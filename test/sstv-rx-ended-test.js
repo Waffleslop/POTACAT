@@ -42,6 +42,45 @@ test('main ends it on lock-lost and on a quality-gate discard', () => {
   assert.ok(/discarded[\s\S]*remoteServer\.broadcastSstvRxEnded\(\{ reason: 'discarded' \}\)/.test(dbg));
 });
 
+// ECHOCAT bug 2026-11-28 (K3SBP, desktop 1.14.8): SSTV stopped mid-picture
+// (Auto-SSTV cancelled by an FT8 start from the phone) left the activity feed
+// on 'sstv' for up to 90 s, so the phone held FT8 on Start.
+function activityFn(main) {
+  const at = main.indexOf('function computeActivityState() {');
+  const end = main.indexOf('\n}\n', at);
+  return main.slice(at, end + 2);
+}
+function runActivity(main, env) {
+  const vm = require('vm');
+  const ctx = Object.assign({
+    Date, Math, settings: {}, jtcatManager: null, autoRxKind: () => '', freedvEngine: null,
+    _isEffectivelyTransmitting: () => false, autoSstvActive: false, autoIdleJtcatActive: false,
+    autoSstvCurrentFreq: null, jtcatWsprHopEnabled: false, _wsprSession: null, js8Threads: { totalUnread: 0 },
+  }, env);
+  vm.createContext(ctx);
+  vm.runInContext(activityFn(main) + '\n;__r = computeActivityState();', ctx);
+  return ctx.__r;
+}
+test('a stopped decoder has no picture in progress: FT8 wins at once', () => {
+  const main = read('main.js');
+  const live = { mode: 'Scottie S2', startedAt: Date.now() - 5000, updatedAt: Date.now() - 1000, line: 40, totalLines: 256 };
+  const ft8 = { running: true, engine: { _mode: 'FT8' } };
+  // Decoder running with a picture in progress: SSTV, as before.
+  assert.strictEqual(runActivity(main, { sstvEngine: {}, _sstvDecode: live, jtcatManager: ft8 }).activity, 'sstv');
+  // Decoder stopped, stale record left behind: FT8.
+  assert.strictEqual(runActivity(main, { sstvEngine: null, _sstvDecode: live, jtcatManager: ft8 }).activity, 'jtcat');
+  assert.strictEqual(runActivity(main, { sstvEngine: null, _sstvDecode: live, jtcatManager: ft8 }).busy.decoding, false);
+});
+test('stopSstv clears the picture in progress, ends it for clients and pushes activity', () => {
+  const main = read('main.js');
+  const at = main.indexOf('  function stopSstv() {');
+  const body = main.slice(at, main.indexOf('\n  }\n', at));
+  const clear = body.indexOf('_sstvDecode = null;');
+  assert.ok(clear > body.indexOf('sstvEngine = null;'), 'cleared after the engine stops');
+  assert.ok(/if \(remoteServer\) \{ try \{ remoteServer\.broadcastSstvRxEnded\(\{ reason: 'stopped' \}\); \} catch \{\} \}/.test(body), 'clients told');
+  assert.ok(body.indexOf('pushActivityState();') > clear, 'activity pushed after clearing');
+});
+
 // The web page: run its real end/stale functions against fake elements.
 test('the web page leaves Receiving on sstv-rx-ended, and on 20 s of silence from an older shack', async () => {
   const web = read('renderer/remote.js');
