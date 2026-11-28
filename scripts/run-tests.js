@@ -667,6 +667,7 @@ const TESTS = [
   'test/cw-sidetone-schedule-test.js',
   'test/echocat-web-micgain-test.js',
   'test/cloud-billing-ui-test.js',
+  'test/cloud-upload-guard-test.js', // #1148: Upload asks first when Cloud has contacts; a record held under any of its ids is not sent again
   'test/ts590-flow-control-test.js',
   'test/ts2000-smeter-test.js',
   'test/rts-asserted-no-flow-test.js', // #136: RTS line "Asserted, no flow control" (YT-1200 pass-through) + the CTS-low log line

@@ -46,6 +46,8 @@
   const uploadNudgeBtn = document.getElementById('cloud-upload-nudge-btn');
   const joinWebLink = document.getElementById('cloud-join-web-link');
   const Billing = window.CloudBillingUi || null;
+  const Guard = window.CloudUploadGuard || null; // #1148 upload caution
+  let _uploadRunning = false;
   let _stripeConfigured = true;      // false after a 503 stripe_not_configured
   let _lastStatus = null;            // the last cloud-get-status payload
   let _lastBilling = null;           // subscription.billing, for the strip's button
@@ -1024,43 +1026,104 @@
   }
 
   /**
+   * #1148: the caution before an Upload when POTACAT Cloud already holds
+   * contacts for this account. The app's own dialog, so the buttons say what
+   * they do. Resolves true only on "Upload anyway"; Cancel, Esc and a closed
+   * dialog are all "no". Cancel has the focus.
+   */
+  function askUploadCaution(d) {
+    return new Promise((resolve) => {
+      const dlg = document.getElementById('cloud-upload-caution-dialog');
+      const go = document.getElementById('cloud-upload-caution-go');
+      const cancel = document.getElementById('cloud-upload-caution-cancel');
+      if (!dlg || !go || !cancel) { resolve(false); return; }
+      document.getElementById('cloud-upload-caution-title').textContent = d.title;
+      document.getElementById('cloud-upload-caution-line1').textContent = d.lines[0] || '';
+      document.getElementById('cloud-upload-caution-line2').textContent = d.lines[1] || '';
+      go.textContent = d.goLabel;
+      cancel.textContent = d.cancelLabel;
+      let done = false;
+      const finish = (yes) => {
+        if (done) return;
+        done = true;
+        go.removeEventListener('click', onGo);
+        cancel.removeEventListener('click', onCancel);
+        dlg.removeEventListener('close', onClose);
+        try { dlg.close(); } catch {}
+        resolve(yes);
+      };
+      const onGo = () => finish(true);
+      const onCancel = () => finish(false);
+      const onClose = () => finish(false); // Esc
+      go.addEventListener('click', onGo);
+      cancel.addEventListener('click', onCancel);
+      dlg.addEventListener('close', onClose);
+      if (typeof dlg.showModal === 'function') dlg.showModal();
+      else dlg.setAttribute('open', '');
+      setTimeout(() => { try { cancel.focus(); } catch {} }, 0);
+    });
+  }
+
+  /** The account's live Cloud count, read now (falls back to the last status). */
+  async function liveCloudCount() {
+    try {
+      const st = await window.api.cloudGetStatus();
+      if (st && st.sync && st.sync.totalQsos != null) return st.sync.totalQsos;
+    } catch {}
+    return _lastStatus && _lastStatus.sync ? _lastStatus.sync.totalQsos : null;
+  }
+
+  /**
    * The first upload of the local log. Shared by the Upload button (asks
    * first), the "not backed up yet" nudge and the Cloud prompt's sign-up
-   * (which already promised the upload, so {confirm:false}).
+   * (which already promised the upload, so {confirm:false}). Every path
+   * shows the #1148 caution first when Cloud already holds contacts.
    */
   async function runInitialUpload(opts) {
     const ask = !(opts && opts.confirm === false);
     const buttons = [initialUploadBtn, uploadNudgeBtn].filter(Boolean);
+    if (_uploadRunning) return; // one at a time (the dialog cannot open twice)
+    _uploadRunning = true;
     buttons.forEach(b => { b.disabled = true; });
-    if (initialUploadBtn) initialUploadBtn.textContent = 'Scanning log...';
     try {
+      // #1148: every path asks first when Cloud already has contacts, the
+      // confirm:false ones too (the "not backed up yet" card, the sign-up
+      // upload): those are where a second shack most often doubles a log.
+      const caution = Guard ? Guard.decideUploadCaution({ cloudQsos: await liveCloudCount() }) : { ask: false };
+      if (caution.ask && !(await askUploadCaution(caution))) return;
+      if (initialUploadBtn) initialUploadBtn.textContent = 'Scanning log...';
       const prep = await window.api.cloudBulkPrepare();
       if (prep.error) {
         alert('Error reading log: ' + prep.error);
         return;
       }
       if (prep.qsoCount === 0) {
-        if (ask) alert('No QSOs found in your log file.');
+        if (ask || caution.ask) alert('No QSOs found in your log file.');
         return;
       }
-      if (ask) {
+      // "Upload anyway" was already the answer; no second question.
+      if (ask && !caution.ask) {
         const msg = `Your log has ${prep.qsoCount.toLocaleString()} QSOs.\n\nEstimated upload time: ${prep.estimatedTime}.\n\nUpload to POTACAT Cloud?`;
         if (!confirm(msg)) return;
       }
       uploadProgress.classList.remove('hidden');
       uploadBar.value = 0;
-      uploadText.textContent = `Uploading 0 / ${prep.qsoCount.toLocaleString()} QSOs...`;
+      uploadText.textContent = `Checking which of your ${prep.qsoCount.toLocaleString()} QSOs POTACAT Cloud already has...`;
 
       const result = await window.api.cloudBulkUpload();
       if (result.error) {
         alert('Upload failed: ' + result.error);
       } else {
-        uploadText.textContent = `Done! ${result.imported.toLocaleString()} QSOs uploaded, ${result.duplicates.toLocaleString()} duplicates skipped.`;
+        // "Already on Cloud" = held before the upload (own id or a merged
+        // alias, never sent) + what the server itself reported it had.
+        const already = (result.skipped || 0) + (result.duplicates || 0);
+        uploadText.textContent = `Done. ${(result.imported || 0).toLocaleString()} uploaded, ${already.toLocaleString()} already on Cloud.`;
         await refreshStatus();
       }
     } catch (err) {
       alert('Upload error: ' + err.message);
     } finally {
+      _uploadRunning = false;
       buttons.forEach(b => { b.disabled = false; });
       if (initialUploadBtn) initialUploadBtn.textContent = 'Upload Existing Log';
       setTimeout(() => uploadProgress.classList.add('hidden'), 8000);

@@ -5029,6 +5029,20 @@
     </div>
   </dialog>
 
+  <!-- Upload caution (#1148): POTACAT Cloud already holds contacts for this
+       account, so a second shack's Upload could store the same log twice.
+       Words: lib/cloud-upload-guard.js; shown by cloud-ui.js askUploadCaution.
+       Cancel is the default. -->
+  <dialog id="cloud-upload-caution-dialog" aria-labelledby="cloud-upload-caution-title">
+    <h3 id="cloud-upload-caution-title"></h3>
+    <p id="cloud-upload-caution-line1" class="cloud-upload-caution-text"></p>
+    <p id="cloud-upload-caution-line2" class="cloud-upload-caution-text"></p>
+    <div class="dialog-buttons">
+      <button type="button" id="cloud-upload-caution-go" class="btn">Upload anyway</button>
+      <button type="button" id="cloud-upload-caution-cancel" class="btn btn-primary" autofocus>Cancel</button>
+    </div>
+  </dialog>
+
   <!-- Manage Operators dialog (multi-op profiles) -->
   <dialog id="operators-dialog">
     <h3 style="display:flex;justify-content:space-between;align-items:baseline;">Manage Operators <span style="font-size:11px;font-weight:normal;color:#666;">ESC to close</span></h3>
@@ -5543,6 +5557,7 @@
   <script src="../lib/mercury-offer.js"></script>
   <script src="../lib/wsjtx-mode-notice.js"></script>
   <script src="../lib/cloud-billing-ui.js"></script>
+  <script src="../lib/cloud-upload-guard.js"></script>
   <script src="../lib/cloud-held.js"></script>
   <script src="../lib/pairing-screen.js"></script>
   <script src="../lib/custom-cat-follow.js"></script>
