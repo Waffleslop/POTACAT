@@ -200,6 +200,7 @@ const TESTS = [
   'test/own-licence-tx-test.js',
   'test/guest-pass-owner-class-test.js',
   'test/privileges-one-source-test.js', // #250: lib/privileges.js is the one table (renderer loads it); unverified classes never refuse TX; no change vs master
+  'test/privileges-cw-phone-test.js', // #1139: CW passes in a US class's phone ranges (97.305(a)); still refused where the class has none
   'test/privileges-verified-gate-test.js', // #250: the ATU wizard and Guest Pass never refuse for an unverified licence class
   'test/rigctld-power-scale-test.js',
   'test/rigctld-yaesu-power-read-test.js', // a Yaesu on rigctld reads its power with w PC; (#656); non-Yaesu rigs still send l RFPOWER

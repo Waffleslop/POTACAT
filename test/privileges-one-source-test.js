@@ -46,6 +46,20 @@ const MODES = [...new Set([
 ])];
 const cellName = (f, m, c) => `${f} kHz ${JSON.stringify(m)} ${JSON.stringify(c)}`;
 
+// GitHub #1139: CW is legal in a US class's phone ranges (FCC Part 97.305(a)),
+// and the CW-L/CW-U rig names count as CW. The only cells allowed to differ
+// from master are CW cells that master refused and that now pass because the
+// frequency is inside one of the class's own ranges where CW now goes. Nothing
+// is ever refused that master allowed, and no other mode moves.
+function cwNowAllowed(f, m, c) {
+  const up = String(m == null ? '' : m).toUpperCase();
+  if (!P.CW_MODES.has(up)) return false;
+  const cls = P.CLASSES[c];
+  if (!cls) return false;
+  return cls.ranges.some(([lo, hi, allowed]) => f >= lo && f <= hi &&
+    (allowed === 'cw' || allowed === 'cw_digi' || (allowed === 'phone' && cls.cwInPhone === true)));
+}
+
 test(`grid is large enough to mean something (${FREQS_KHZ.length} freqs x ${MODES.length} modes x ${CLASSES_TO_PROBE.length} classes)`, () => {
   assert.ok(FREQS_KHZ.length > 200 && MODES.length > 50);
 });
@@ -58,23 +72,27 @@ test('the tables are unchanged: PRIVILEGE_MAP and CLASS_LABELS equal master', ()
   assert.deepStrictEqual([...P.PHONE_MODES], [...BEFORE.PHONE_MODES]);
 });
 
-test('isOutOfPrivilege (spot filter, main side): every grid cell equals master', () => {
-  let n = 0;
+test('isOutOfPrivilege (spot filter, main side): every grid cell equals master, except CW now allowed (#1139)', () => {
+  let n = 0, cw = 0;
   for (const c of CLASSES_TO_PROBE) for (const f of FREQS_KHZ) for (const m of MODES) {
     const was = BEFORE.isOutOfPrivilege(f, m, c);
     const now = P.isOutOfPrivilege(f, m, c);
+    if (now !== was && was === true && now === false && cwNowAllowed(f, m, c)) { cw++; n++; continue; }
     assert.strictEqual(now, was, cellName(f, m, c));
     n++;
   }
   assert.ok(n > 10000, n);
+  assert.ok(cw > 0, 'the #1139 cells are in the grid');
 });
 
-test('txPrivilegeRefusal (key-down): every grid cell equals master, refusal text included', () => {
+test('txPrivilegeRefusal (key-down): every grid cell equals master, refusal text included, except CW now allowed (#1139)', () => {
   let refused = 0;
   for (const c of CLASSES_TO_PROBE) for (const f of FREQS_KHZ) for (const m of MODES) {
     const args = { freqHz: f * 1000, mode: m, licenseClass: c };
     const was = BEFORE.txPrivilegeRefusal(args);
-    assert.strictEqual(P.txPrivilegeRefusal(args), was, cellName(f, m, c));
+    const now = P.txPrivilegeRefusal(args);
+    if (was && now === null && P.emissionOf(m) === 'CW' && cwNowAllowed(f, 'CW', c)) continue;
+    assert.strictEqual(now, was, cellName(f, m, c));
     if (was) refused++;
   }
   assert.ok(refused > 1000, 'the grid exercises refusals too: ' + refused);
@@ -104,7 +122,7 @@ test('renderer spot filter: identical to its old copy except modes the copy lack
     changed++;
     const up = String(m).toUpperCase();
     assert.ok(was === true && now === false, 'a change may only un-hide: ' + cellName(f, m, c));
-    assert.ok(lacked.has(up), 'only a mode the old copy lacked: ' + cellName(f, m, c));
+    assert.ok(lacked.has(up) || cwNowAllowed(f, m, c), 'only a mode the old copy lacked, or CW (#1139): ' + cellName(f, m, c));
   }
   console.log('       (' + changed + ' cells now shown that the old renderer copy hid; modes: ' + [...lacked].join(' ') + ')');
 });
