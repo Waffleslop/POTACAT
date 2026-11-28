@@ -168,5 +168,17 @@ test('main.js: ECHOCAT voice PTT is marked voice and judged by voiceEmission', (
   assert.ok(/tciTxGate\('voice', VoiceDataMode\.voiceEmission\(_currentMode\)/.test(main), 'TCI voice');
 });
 
+test('main.js: the desktop voice key-downs are marked voice too; the plain PTT button is not', () => {
+  const main = readSrc('main.js');
+  assert.ok(main.includes("if (handleRemotePtt(!!state, { audio: true, voice: true }) === false) { // a recording of the operator's voice"), 'voice macro');
+  assert.ok(main.includes("handleRemotePtt(true, { audio: true, lanOwner: 'macro', voice: true })"), 'voice macro over the SCU-LAN10');
+  assert.strictEqual(main.split("handleRemotePtt(true, { audio: true, lanOwner: 'voice', voice: true })").length - 1, 2, 'live voice over the SCU-LAN10');
+  assert.ok(main.includes("handleRemotePtt(!!state, { ...icomLanVoicePttOpts(), voice: true }); // the window's mic"), 'VFO window mic over an Icom LAN');
+  // The plain PTT button keys whatever audio reaches the radio (a data program
+  // included), so it stays judged by the radio's own mode.
+  assert.ok(main.includes('handleRemotePtt(!!state, { audio: false });'), 'plain PTT button unchanged');
+  assert.ok(!/handleRemotePtt\(!!state, \{ audio: false, voice: true \}\)/.test(main));
+});
+
 console.log(`\nvoice-data-mode: ${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);
