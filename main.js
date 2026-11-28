@@ -13038,7 +13038,10 @@ async function startWinlinkShim() {
       _winlinkKeyDowns++; // a call that keyed the radio is never placed again by itself (lib/vara-dial.js)
       const icom = detectRigType() === 'icom' || (getActiveRigModel()?.brand === 'Icom');
       // Packet and VARA FM: the session start put the radio in the rig's packet mode (#128); a frame never changes it.
-      const pttMode = PacketRigMode.keyDownOpts({ icom, resolved: winlinkPacketRigMode(winlinkState.session.mode) });
+      // A QMX runs ARDOP/VARA in USB (its Digi mode is single-tone): the key-down never swaps it to DATA.
+      const pttMode = !WinlinkModes.isFmMode(winlinkState.session.mode) && WinlinkModes.hfKeysInVoiceMode(getActiveRigModel())
+        ? { forceDataMode: false, noDataSwap: true }
+        : PacketRigMode.keyDownOpts({ icom, resolved: winlinkPacketRigMode(winlinkState.session.mode) });
       if (settings.audioSource === 'icom-network') icomNetworkVoiceTx(true, 'Winlink');
       const ringAt = _catLogRing.length;
       let keyed = true;
@@ -13817,7 +13820,7 @@ function winlinkPreviewQsy({ dialKhz, mode, gateway } = {}) {
   if (!_winlinkPreviewReturnTo && _currentFreqHz) _winlinkPreviewReturnTo = winlinkDialHere('before the gateway pick');
   // FM data the operator sets by hand (#128): the pick moves the dial and leaves the radio's mode alone.
   const pickPm = mode === 'packet' ? winlinkPacketRigMode(mode) : null;
-  tuneRadio(khz, mode === 'packet' ? (pickPm && pickPm.byHand ? undefined : 'FM') : 'DIGU', undefined, { origin: 'Winlink gateway pick', purpose: 'winlink' });
+  tuneRadio(khz, mode === 'packet' ? (pickPm && pickPm.byHand ? undefined : 'FM') : winlinkHfRigMode(), undefined, { origin: 'Winlink gateway pick', purpose: 'winlink' });
   _winlinkLeftAtHz = Math.round(khz * 1000);
   winlinkLog(`listening on ${khz.toFixed(1)} kHz for the picked gateway (the radio goes back to ${_winlinkPreviewReturnTo ? (_winlinkPreviewReturnTo.freqHz / 1e6).toFixed(4) + ' MHz' : 'where it was'} when the mail window closes)`);
   return { ok: true };
@@ -16285,7 +16288,7 @@ async function winlinkStartSession({ mode, gateway, dialKhz, url: rowUrl, origin
         } else {
           const tunedAt = Date.now();
           // FM data the operator sets by hand: the dial moves, the radio's mode is left alone.
-          tuneRadio(Number(dialKhz), WinlinkModes.isFmMode(mode) ? (pm && pm.byHand ? undefined : 'FM') : 'DIGU', undefined, { origin: 'Winlink session', purpose: 'winlink' });
+          tuneRadio(Number(dialKhz), WinlinkModes.isFmMode(mode) ? (pm && pm.byHand ? undefined : 'FM') : winlinkHfRigMode(), undefined, { origin: 'Winlink session', purpose: 'winlink' });
           winlinkState.setSession({ tuned: true });
           await winlinkEnterFmDataBeforeDial(mode, pm, tunedAt);
           if (!live()) throw cancelled();
@@ -16401,6 +16404,18 @@ async function winlinkStartSession({ mode, gateway, dialKhz, url: rowUrl, origin
  * The active rig's "Packet mode on the radio", resolved by the one resolver
  * (lib/packet-rig-mode.js, #128). Null for a mode that is not FM.
  */
+/** The mode Winlink HF tunes on this rig: DIGU, or USB on a QMX (lib/winlink-modes.js hfRigMode).
+ *  Logged once per session start when it is not the data mode. */
+let _winlinkHfModeSaidAt = 0;
+function winlinkHfRigMode() {
+  const model = getActiveRigModel();
+  const m = WinlinkModes.hfRigMode(model);
+  if (m !== 'DIGU' && Date.now() - _winlinkHfModeSaidAt > 60000) {
+    _winlinkHfModeSaidAt = Date.now();
+    winlinkLog(`${getActiveRigModelName() || 'this radio'}: ARDOP and VARA go out in ${m}, not the radio's Digi mode, which sends one tone at a time. The radio's SSB menu, Input must be USB or Auto (see the rig's setup notes).`);
+  }
+  return m;
+}
 function winlinkPacketRigMode(mode) {
   if (!WinlinkModes.isFmMode(mode)) return null;
   const rig = winlinkActiveRig();

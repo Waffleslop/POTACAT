@@ -192,7 +192,7 @@ test('an Icom in FM data keeps the forced-DATA key-down; nothing else swaps the 
 });
 test('main.js: the shim keys with those options, and handleRemotePtt honours noDataSwap', () => {
   const shim = main.slice(main.indexOf('setPtt: (on) => {'), main.indexOf('function winlinkUnkeyNow('));
-  assert.ok(/const pttMode = PacketRigMode\.keyDownOpts\(\{ icom, resolved: winlinkPacketRigMode\(winlinkState\.session\.mode\) \}\);/.test(shim));
+  assert.ok(/: PacketRigMode\.keyDownOpts\(\{ icom, resolved: winlinkPacketRigMode\(winlinkState\.session\.mode\) \}\);/.test(shim));
   assert.ok(/handleRemotePtt\(true, \{ audio: true, \.\.\.pttMode, emission: 'DATA', txKind: 'winlink' \}\)/.test(shim));
   assert.ok(/_dataPlanJack\.want && !opts\.noDataSwap/.test(fnSrc(main, 'handleRemotePtt')));
 });
@@ -255,7 +255,7 @@ test('main.js: the session tunes FM first, then asks for the mode, then Pat dial
   const dial = s.indexOf('await patClient.connect(url)');
   assert.ok(tune > 0 && enter > tune && dial > enter, 'after the QSY, before Pat dials');
   assert.ok(/await winlinkEnterFmDataBeforeDial\(mode, pm, tunedAt\);\n\s*if \(!live\(\)\) throw cancelled\(\);/.test(s), 'a stopped attempt goes no further');
-  assert.ok(/tuneRadio\(Number\(dialKhz\), WinlinkModes\.isFmMode\(mode\) \? \(pm && pm\.byHand \? undefined : 'FM'\) : 'DIGU'/.test(s));
+  assert.ok(/tuneRadio\(Number\(dialKhz\), WinlinkModes\.isFmMode\(mode\) \? \(pm && pm\.byHand \? undefined : 'FM'\) : winlinkHfRigMode\(\)/.test(s));
   assert.ok(/winlinkLog\(`packet mode on the radio: \$\{pm\.label\}/.test(s), 'the choice is in the log at every start');
   assert.ok(/const pm = winlinkPacketRigMode\(mode\);/.test(s));
   const pick = fnSrc(main, 'winlinkPreviewQsy');
