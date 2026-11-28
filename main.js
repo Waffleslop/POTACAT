@@ -29000,7 +29000,7 @@ function tciRigVoicePtt(state) {
   if (!tciRig) return state ? 'The TCI server is not connected' : '';
   if (!state) { tciRig.stopVoiceTx('PTT released'); return ''; }
   if (tciRig.voiceTxActive) return '';
-  const why = tciTxGate('voice');
+  const why = tciTxGate('voice', VoiceDataMode.voiceEmission(_currentMode) || undefined); // voice in DIGU is phone (#1139)
   if (why) return why;
   // A JTCAT over in flight makes the link busy, so lib/tci-tx.js refuses; an
   // engine that owns the radio (Winlink, Mercury) was refused above.
@@ -32131,11 +32131,11 @@ function connectRemote() {
     // RS-BA1 streaming voice TX: the phone's mic goes to the radio over the
     // LAN, in DATA mode unless the rig says its DATA OFF MOD is LAN.
     if (icomNetworkVoiceTx(state, 'ECHOCAT phone PTT')) {
-      handleRemotePtt(state, icomLanVoicePttOpts());
+      handleRemotePtt(state, { ...icomLanVoicePttOpts(), voice: true });
     } else if (yaesuLanVoicePtt(state, 'ECHOCAT phone PTT', 'echocat')) {
       // SCU-LAN10: the phone's mic over the LAN; the radio stays in USB/LSB.
     } else {
-      handleRemotePtt(state);
+      handleRemotePtt(state, { voice: true }); // the phone's voice: phone, whatever DATA mode the radio is in (#1139)
     }
     // True key-up latency for the phone's Diagnostics (frame receive →
     // key command issued; excludes WS RTT and the rig's own T/R switch).
@@ -35797,7 +35797,11 @@ function handleRemotePtt(state, opts = {}) {
   // in USB on 28.074 was refused to a Technician as phone (artificialjump's
   // friend on NA4DQ's Guest Pass, 2026-10-29: "Out of band: 28.074 MHz allows
   // CW/digital only on tech privileges").
-  const pttEmission = opts.emission || (opts.forceDataMode ? 'DATA' : null);
+  // opts.voice: the audio is the operator's voice (ECHOCAT PTT). Voice sent
+  // through USB-D/LSB-D (a G90's data port, an Icom's LAN audio in DATA) is
+  // phone, judged by its sideband, never as data (#1139, n0par).
+  const pttEmission = opts.emission ||
+    (opts.voice ? VoiceDataMode.voiceEmission(_currentMode) : (opts.forceDataMode ? 'DATA' : null));
   if (state && ownTxPrivilegeRefused(pttEmission || _currentMode, opts.freqHz)) return false;
   // You cannot key a receiver: while the SDR is what you hear because the
   // radio cannot reach that frequency, PTT is refused and says so.
@@ -46412,6 +46416,7 @@ function channelLeaveMemory(why) {
 
 // LSB/USB by band: the one rule, lib/ssb-sideband.js.
 const SsbSideband = require('./lib/ssb-sideband');
+const VoiceDataMode = require('./lib/voice-data-mode'); // voice in USB-D/LSB-D is phone for the licence check (#1139)
 /** A band button or typed frequency (#445): the sideband to send with it while
  *  the radio is in voice SSB, or undefined to leave the mode alone. */
 function bandJumpMode(freqKhz) {

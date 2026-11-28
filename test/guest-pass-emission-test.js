@@ -51,7 +51,7 @@ const MAIN = readSrc(path.join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n
 test('handleRemotePtt hands its emission to both transmit gates', () => {
   const at = MAIN.indexOf('function handleRemotePtt(');
   const body = MAIN.slice(at, MAIN.indexOf('\n}\n', at));
-  assert.ok(/const pttEmission = opts\.emission \|\| \(opts\.forceDataMode \? 'DATA' : null\);/.test(body));
+  assert.ok(/const pttEmission = opts\.emission \|\|\s*\(opts\.voice \? VoiceDataMode\.voiceEmission\(_currentMode\) : \(opts\.forceDataMode \? 'DATA' : null\)\);/.test(body));
   assert.ok(/gatedSmartSdrTransmit\(state, pttEmission\)/.test(body), 'Flex');
   assert.strictEqual((body.match(/gatedSetTransmit\(state, pttEmission\)/g) || []).length, 2, 'CAT (Flex fallback, plain)');
   // SSB-over-DATA keys after the radio reports DATA, still with the emission.

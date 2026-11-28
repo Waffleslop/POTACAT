@@ -252,7 +252,7 @@ t('handleRemotePtt: the DATA switch is decided by RigAudioJack.pttDataPlan only'
 });
 t('the emission handed to the licence and Guest Pass checks is still what goes out (from the caller, not the jack)', () => {
   const b = fnBody('function handleRemotePtt(');
-  assert.ok(/const pttEmission = opts\.emission \|\| \(opts\.forceDataMode \? 'DATA' : null\);/.test(b));
+  assert.ok(/const pttEmission = opts\.emission \|\|\s*\(opts\.voice \? VoiceDataMode\.voiceEmission\(_currentMode\) : \(opts\.forceDataMode \? 'DATA' : null\)\);/.test(b));
   assert.ok(b.indexOf('const pttEmission') < b.indexOf('RigAudioJack.pttDataPlan'), 'decided before the jack rule');
   assert.ok(/ownTxPrivilegeRefused\(pttEmission \|\| _currentMode, opts\.freqHz\)/.test(b));
 });
