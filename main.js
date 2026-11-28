@@ -35578,15 +35578,15 @@ function txNoteRadioPtt(controller, on) {
   _txUnsolicitedSince = Date.now();
   const tr = controller._transport || {};
   const lines = tr._lastPinState ? { dtr: tr._lastPinState.dtr, rts: tr._lastPinState.rts } : (typeof tr.setPin === 'function' ? {} : null);
-  // A WARNING only when a line POTACAT holds is HIGH (that line may be what
-  // keys the radio). Otherwise it is the hand mic or a footswitch: one plain
-  // line per session, not a warning on every over (transmit-safety review).
-  const lineHigh = !!(lines && (lines.dtr === true || lines.rts === true || tr._hardwareHandshake));
-  if (lineHigh) {
+  // A WARNING only when a line POTACAT drives is HIGH (that line may be what
+  // keys the radio). RTS/CTS flow control is not such a line (#1129). Otherwise
+  // it is the hand mic or a footswitch: one plain line per session, not a
+  // warning on every over (transmit-safety review). Rule: lib/tx-limit.js.
+  if (TxLimitLib.unsolicitedTxLineSuspect({ lines, handshake: !!tr._hardwareHandshake })) {
     sendCatLog(TxLimitLib.unsolicitedTxReport({ lines, handshake: !!tr._hardwareHandshake, pttRoute: pttRouteLabel(), mode: _currentMode, freqHz: _currentFreqHz }));
   } else if (!_txUnsolicitedInfoSaid) {
     _txUnsolicitedInfoSaid = true;
-    sendCatLog('[TX] The radio transmitted without POTACAT keying it (the microphone or a footswitch); the CAT port lines POTACAT holds are low. Said once per session.');
+    sendCatLog(`[TX] The radio transmitted without POTACAT keying it (the microphone or a footswitch); the CAT port lines POTACAT keys with are low${tr._hardwareHandshake ? ' (RTS stays high for RTS/CTS flow control, which does not key the radio)' : ''}. Said once per session.`);
   }
 }
 
