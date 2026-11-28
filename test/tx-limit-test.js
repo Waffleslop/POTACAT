@@ -103,6 +103,24 @@ test('an unsolicited TX report names the PTT lines', () => {
   assert.ok(/did not key it/.test(s) && /DTR low, RTS HIGH/.test(s) && /14\.0740 MHz/.test(s), s);
 });
 
+test('#1129: RTS/CTS flow control is not a keying line (TS-2000, DTR/RTS not used as PTT)', () => {
+  // The reporter's log: DTR and RTS unset, flow control on.
+  assert.strictEqual(T.unsolicitedTxLineSuspect({ lines: {}, handshake: true }), false);
+  assert.strictEqual(T.unsolicitedTxLineSuspect({ lines: { dtr: false }, handshake: true }), false);
+  // Under flow control the driver holds RTS up whatever is asked of it; RTS cannot key.
+  assert.strictEqual(T.unsolicitedTxLineSuspect({ lines: { dtr: false, rts: true }, handshake: true }), false);
+  assert.strictEqual(T.unsolicitedTxLineSuspect({ lines: null, handshake: false }), false);
+  assert.strictEqual(T.unsolicitedTxLineSuspect({ lines: { dtr: false, rts: false }, handshake: false }), false);
+});
+
+test('#1129: a DTR or RTS POTACAT drives high is still suspected', () => {
+  // RTS configured as the PTT line, no flow control.
+  assert.strictEqual(T.unsolicitedTxLineSuspect({ lines: { dtr: false, rts: true }, handshake: false }), true);
+  // DTR as PTT / CW key (a QMX, an Icom), with or without flow control.
+  assert.strictEqual(T.unsolicitedTxLineSuspect({ lines: { dtr: true, rts: false }, handshake: false }), true);
+  assert.strictEqual(T.unsolicitedTxLineSuspect({ lines: { dtr: true }, handshake: true }), true);
+});
+
 const main = readSrc(path.join(__dirname, '..', 'main.js'));
 test('main arms the limit for every PTT POTACAT asserts and disarms it on release', () => {
   const i = main.indexOf('function handleRemotePtt(state, opts = {}) {');
@@ -130,6 +148,11 @@ test('a trip unkeys by every route: CAT TX0, the RTS/DTR line, the audio, and sa
 test('a radio that transmits when POTACAT did not key it is logged with the line state', () => {
   assert.ok(/controller\.on\('ptt', \(on\) => txNoteRadioPtt\(controller, on\)\)/.test(main));
   assert.ok(/function txNoteRadioPtt\(/.test(main) && /unsolicitedTxReport\(/.test(main));
+  // The line rule lives in lib (#1129): main does not count flow control itself.
+  const i = main.indexOf('function txNoteRadioPtt(');
+  const body = main.slice(i, main.indexOf('\n}\n', i));
+  assert.ok(/TxLimitLib\.unsolicitedTxLineSuspect\(/.test(body), 'txNoteRadioPtt asks lib/tx-limit.js');
+  assert.ok(!/\|\|\s*tr\._hardwareHandshake\)/.test(body), 'flow control alone is not a held keying line');
 });
 
 test('an APRS beacon over the radio has its own ceiling per band, behind the beacon\'s own cap', () => {
