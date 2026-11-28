@@ -9915,6 +9915,9 @@ async function connectCat() {
     cat.hasNativeXit = (target.type === 'k4-network');
     // PC watts on the model's scale, Full power (W) included (#184).
     cat.setPowerModel(rigModel);
+    // A Yaesu picked in Settings is a Yaesu from the first tune, not only after
+    // its first FA answer: FT8 goes out as MD0C;, never MD2; DA1; (#1138).
+    if (cat.setRigBrandModel(rigModel)) sendCatLog(`[CAT] rig model ${getActiveRigModelName() || 'Yaesu'} is a Yaesu: MD0 syntax from the first command`);
     // Pull rig-model-driven CAT overrides that CatClient's TCP path used to
     // ignore (the old code assumed every TCP target was Flex). The K4 in
     // particular uses DT instead of DA for the DATA sub-mode toggle, and
