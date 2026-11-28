@@ -8211,6 +8211,25 @@ a.settings-echocat-badge-link:hover {
   min-width: 300px;
 }
 
+/* Upload caution (#1148): large, plain type; theme tokens only. */
+#cloud-upload-caution-dialog {
+  max-width: 480px;
+  width: 90%;
+}
+#cloud-upload-caution-dialog[open] { margin: auto; } /* centred over whatever opened it */
+#cloud-upload-caution-dialog h3 {
+  font-size: 16px;
+  line-height: 1.4;
+  margin: 0 0 12px;
+}
+.cloud-upload-caution-text {
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 0 0 10px;
+  color: var(--text-primary);
+}
+#cloud-upload-caution-dialog .dialog-buttons .btn { font-size: 14px; padding: 7px 16px; }
+
 /* Multi-park dialog */
 #multipark-dialog {
   max-width: 420px;

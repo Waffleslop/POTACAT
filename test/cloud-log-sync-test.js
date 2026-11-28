@@ -408,9 +408,11 @@ check('uploadFullLog: retires uploaded creates, keeps pending edits and deletes'
     { uuid: 'gone', action: 'delete', version: 2 },
   ]);
   let uploaded = null;
+  // Cloud holds neither record yet: /missing answers every id it is asked about.
+  env.cloud.getCloudSync().checkMissing = async (ids) => new Set(ids.map((u) => u.toLowerCase()));
   env.cloud.getCloudSync().bulkUpload = async (qsos) => { uploaded = qsos; return { imported: 1, duplicates: 1 }; };
   const res = await env.cloud.uploadFullLog();
-  assert.deepStrictEqual([res.success, res.total], [true, 2]);
+  assert.deepStrictEqual([res.success, res.total, res.sent, res.skipped], [true, 2, 2, 0]);
   assert.ok(uploaded.every((q) => q.uuid), 'every uploaded record has a uuid');
   assert.ok(parseAllRawQsos(env.logPath)[1].APP_POTACAT_UUID, 'uuid persisted to the file');
   assert.deepStrictEqual(env.cloud.journal.getAll().map((e) => e.action), ['update', 'delete']);
@@ -564,6 +566,78 @@ check('checkMissing: batches at 5000 and lower-cases the answer', async () => {
   const missing = await client.checkMissing(ids);
   assert.deepStrictEqual(sizes, [5000, 1]);
   assert.ok(missing.has(ids[0]) && missing.has(ids[5000]));
+});
+
+// ── #1148: a contact Cloud holds under another PC's id is not sent again ──
+// DUP's own id (UX) is not on Cloud, but the id it absorbed in a merge (UF,
+// written here in upper case) is. NEW's own id and its alias are both missing.
+const DUP = { CALL: 'W9DUP', FREQ: '14.074', MODE: 'FT8', QSO_DATE: '20260103', TIME_ON: '020000', APP_POTACAT_UUID: UX, APP_POTACAT_VERSION: '1', APP_POTACAT_MERGED_UUIDS: UF.toUpperCase() + ',' };
+const NEW = { CALL: 'N3NEW', FREQ: '7.030', MODE: 'CW', QSO_DATE: '20260104', TIME_ON: '030000', APP_POTACAT_UUID: UC, APP_POTACAT_VERSION: '1', APP_POTACAT_MERGED_UUIDS: UR };
+const ALIAS_MISSING = new Set([UX, UC, UR]); // UA (A) and UF (DUP's alias) are on Cloud
+
+check('catch-up (#1148): asks about aliases too, lower-cased; a record held under an alias is not queued', async () => {
+  const env = cloudEnv();
+  writeLog(env.logPath, [A, DUP, NEW]);
+  const pushed = [];
+  missingServer(env.cloud.getCloudSync(), { missing: ALIAS_MISSING, onPush: (b) => pushed.push(...b.changes) });
+  const res = await env.cloud.reconcileWithCloud('boot');
+  const asked = env.cloud.getCloudSync().calls.filter((c) => c.url === '/v1/sync/missing').flatMap((c) => c.body.uuids);
+  assert.deepStrictEqual(asked.slice().sort(), [UA, UX, UF, UC, UR].map((u) => u.toLowerCase()).sort(), 'own ids and aliases, lower-cased, once each');
+  assert.deepStrictEqual([res.checked, res.missing, res.onCloud, res.viaAlias], [3, 1, 2, 1]);
+  assert.deepStrictEqual(pushed.map((c) => c.uuid), [UC], 'only the contact Cloud holds under no id went out');
+  assert.ok(env.logs.some((l) => /Catch-up \(boot\): 1 of 3 local QSOs are not in the cloud yet .*\(1 held under another PC's id\)/.test(l)), env.logs.join('\n'));
+});
+
+check('catch-up (#1148): every id held → nothing queued, and the line counts records, not ids', async () => {
+  const env = cloudEnv();
+  writeLog(env.logPath, [A, DUP]);
+  missingServer(env.cloud.getCloudSync(), { missing: new Set([UX]) });
+  const res = await env.cloud.reconcileWithCloud('signin');
+  assert.deepStrictEqual([res.checked, res.missing], [2, 0]);
+  assert.ok(env.logs.some((l) => /all 2 local QSOs are in the cloud \(1 held under another PC's id\)/.test(l)), env.logs.join('\n'));
+  assert.strictEqual(env.cloud.journal.length, 0);
+});
+
+check('uploadFullLog (#1148): sends only records Cloud holds under no id; reports the rest; ids untouched', async () => {
+  const env = cloudEnv();
+  writeLog(env.logPath, [A, DUP, NEW]);
+  env.cloud.journal.appendMany([
+    { uuid: UX, action: 'create', owner: 'acct-a' }, // would push DUP's duplicate on the next sync
+    { uuid: UC, action: 'create', owner: 'acct-a' },
+    { uuid: UA, action: 'update', version: 2, owner: 'acct-a' },
+  ]);
+  const client = env.cloud.getCloudSync();
+  let sent = null;
+  missingServer(client, { missing: ALIAS_MISSING });
+  client.bulkUpload = async (qsos) => { sent = qsos; return { imported: qsos.length, duplicates: 0 }; };
+  const before = readSrc(env.logPath);
+  const res = await env.cloud.uploadFullLog();
+  assert.deepStrictEqual(sent.map((q) => q.uuid), [UC]);
+  assert.deepStrictEqual([res.imported, res.duplicates, res.sent, res.skipped, res.total], [1, 0, 1, 2, 3]);
+  assert.strictEqual(readSrc(env.logPath), before, 'no record had its ids rewritten');
+  assert.deepStrictEqual(env.cloud.journal.getAll().map((e) => [e.uuid, e.action]), [[UA, 'update']], 'creates retired for sent and held records; the edit stays');
+  assert.ok(env.logs.some((l) => /Upload: sent 1 of 3 local QSOs, 2 already in the cloud \(1 under another PC's id\)/.test(l)), env.logs.join('\n'));
+});
+
+check('uploadFullLog (#1148): everything already on Cloud → no upload request at all', async () => {
+  const env = cloudEnv();
+  writeLog(env.logPath, [A, DUP]);
+  const client = env.cloud.getCloudSync();
+  missingServer(client, { missing: new Set([UX]) });
+  client.bulkUpload = async () => { throw new Error('must not upload'); };
+  const res = await env.cloud.uploadFullLog();
+  assert.deepStrictEqual([res.imported, res.sent, res.skipped], [0, 0, 2]);
+});
+
+check('uploadFullLog (#1148): a /missing failure stops the upload and leaves the journal alone', async () => {
+  const env = cloudEnv();
+  writeLog(env.logPath, [A]);
+  env.cloud.journal.append({ uuid: UA, action: 'create', owner: 'acct-a' });
+  const client = env.cloud.getCloudSync();
+  fakeServer(client, () => { throw new Error('HTTP 503'); });
+  client.bulkUpload = async () => { throw new Error('must not upload'); };
+  await assert.rejects(env.cloud.uploadFullLog(), /HTTP 503/);
+  assert.strictEqual(env.cloud.journal.length, 1);
 });
 
 check('wiring: sign-in schedules the catch-up (never on sign-out); boot runs it once; status is owner-scoped', () => {
