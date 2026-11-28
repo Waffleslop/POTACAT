@@ -214,6 +214,7 @@ const TESTS = [
   'test/jtcat-auto-tone-passband-test.js', // #1032: the automatic CQ tone stays in 500..2400 Hz (inside every common DATA-mode TX filter); an operator's tone is never bounded
   'test/port-picker-test.js',
   'test/pota-parks-db-test.js',
+  'test/park-ref-current-test.js', // AE5JE: an old ref (K-1234, VE-1234 before 2024-02-20) counts as today's park (US-1234); K- loads the US list
   'test/elecraft-data-mode-test.js',
   'test/elecraft-atu-tune-test.js', // Elecraft tunes with SWT (K3 19, KX3 44, KX2 20 by OM;), never AC
   'test/ts590-atu-ac111-test.js', // TS-590S/SG starts a tune with AC111; per its PC command guide (VA2PSL #635); other Kenwoods keep AC011;

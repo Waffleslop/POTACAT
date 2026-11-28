@@ -65,7 +65,8 @@ console.log('a park outside the operator\'s own program still gets its name (N0K
   check(/const park = parkInfoFor\(parkRef\);/.test(block), 'the notes tag uses parkInfoFor');
   const fs0 = main.indexOf('function parkInfoFor(ref) {');
   const f = main.slice(fs0, main.indexOf('\n}\n', fs0));
-  check(/getParkDb\(parksMap, ref\)/.test(f), 'park DB first');
+  // cur = the ref in today's form (K-1234 -> US-1234, lib/park-ref-current.js).
+  check(/getParkDb\(parksMap, (ref|cur)\)/.test(f), 'park DB first');
   check(/String\(x\.reference \|\| ''\)\.trim\(\)\.toUpperCase\(\) === want/.test(f),
     'then the live spot for exactly that park (an n-fer spot\'s name is its first park\'s)');
   check(/grid: hasPos \? latLonToGrid\(sp\.lat, sp\.lon\) : ''/.test(f), 'a grid from the spot\'s coordinates');

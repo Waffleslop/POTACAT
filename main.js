@@ -772,11 +772,13 @@ function spotParkState(ref, call) {
 }
 
 function parkInfoFor(ref) {
+  // An old ref (K-1234) is the park POTA lists today as US-1234.
+  const cur = ParksDb.currentParkRef(String(ref || '').trim());
   let db = null;
-  try { db = getParkDb(parksMap, ref) || null; } catch { db = null; }
+  try { db = getParkDb(parksMap, cur) || null; } catch { db = null; }
   if (!db) {
     const other = parksListForRef(ref);
-    if (other && other.map !== parksMap) { try { db = getParkDb(other.map, ref) || null; } catch { db = null; } }
+    if (other && other.map !== parksMap) { try { db = getParkDb(other.map, cur) || null; } catch { db = null; } }
   }
   if (db && db.name) return db;
   const want = String(ref || '').trim().toUpperCase();
@@ -20858,9 +20860,9 @@ async function saveQsoRecord(qsoData, opts) {
   }
 
   // Update worked parks set when a POTA/WWFF park is logged (live "new-to-me" update)
-  const loggedParkRef = qsoData.potaRef
+  const loggedParkRef = ParksDb.currentParkRefs(qsoData.potaRef
     || qsoData.wwffRef
-    || ((qsoData.sig === 'POTA' || qsoData.sig === 'WWFF') && qsoData.sigInfo ? qsoData.sigInfo.toUpperCase() : '');
+    || ((qsoData.sig === 'POTA' || qsoData.sig === 'WWFF') && qsoData.sigInfo ? qsoData.sigInfo.toUpperCase() : ''));
   if (!logAs && loggedParkRef && !workedParks.has(loggedParkRef)) {
     workedParks.set(loggedParkRef, { reference: loggedParkRef });
     saveLocalWorkedPark(loggedParkRef); // persist to disk
@@ -39620,12 +39622,15 @@ function harvestParksFromLog(logPath) {
     const qsos = parseAllRawQsos(logPath);
     const refs = new Set();
     for (const q of qsos) {
+      // Today's form of each ref (K-1234 -> US-1234, by the QSO's date), so an
+      // old log's parks match today's spots. The log itself is not touched.
+      const add = (r) => { if (r) refs.add(ParksDb.currentParkRef(r, q.QSO_DATE)); };
       const potaRef = (q.POTA_REF || '').trim().toUpperCase();
-      if (potaRef) for (const r of potaRef.split(/[,\s]+/)) if (r) refs.add(r);
+      if (potaRef) for (const r of potaRef.split(/[,\s]+/)) add(r);
       const sig = (q.SIG || '').trim().toUpperCase();
       const sigInfo = (q.SIG_INFO || '').trim().toUpperCase();
       if (sig === 'POTA' && sigInfo) {
-        for (const r of sigInfo.split(/[,\s]+/)) if (r) refs.add(r);
+        for (const r of sigInfo.split(/[,\s]+/)) add(r);
       }
     }
     return [...refs];
@@ -39666,11 +39671,19 @@ function loadWorkedParks() {
       console.error('Failed to parse POTA parks CSV:', err.message);
     }
   }
+  // Every key in today's form (an old hunter CSV or local list may say K-1234;
+  // spots say US-1234): lib/park-ref-current.js.
+  if (creditedParks.size) {
+    const cur = new Map();
+    for (const [ref, park] of creditedParks) { const r = ParksDb.currentParkRef(ref); if (!cur.has(r)) cur.set(r, park); }
+    creditedParks = cur;
+  }
   workedParks = new Map(creditedParks);
 
   // Merge in parks worked via POTACAT's own logger (persisted locally)
   const localParks = loadLocalWorkedParks();
-  for (const ref of localParks) {
+  for (const raw of localParks) {
+    const ref = ParksDb.currentParkRef(raw);
     if (!workedParks.has(ref)) {
       workedParks.set(ref, { reference: ref });
     }
@@ -60386,7 +60399,10 @@ function cloudShackNotice(text, kind) {
     if (m) {
       await ensureParksForRef(m[1] + '-0');
       const list = parksListForRef(m[1] + '-0');
-      if (list) return searchParksDb(list.array, query);
+      // An old prefix ("K-12") searches today's ("US-12").
+      const program = ParksDb.currentProgram(m[1]);
+      const today = program !== m[1].toUpperCase() ? q.replace(/^\s*[A-Z0-9]{1,4}-/i, program + '-') : query;
+      if (list) return searchParksDb(list.array, today);
     }
     return searchParksDb(parksArray, query);
   });
@@ -60597,8 +60613,9 @@ function cloudShackNotice(text, kind) {
     const out = new Map();
     if (settings.potaActivationsPath) {
       try {
-        for (const [ref, a] of parsePotaActivationsCSV(settings.potaActivationsPath)) {
-          out.set(ref, { date: a.date || '', qsoCount: a.qsoCount || 0, source: 'csv' });
+        for (const [raw, a] of parsePotaActivationsCSV(settings.potaActivationsPath)) {
+          const ref = ParksDb.currentParkRef(raw, a.date);
+          if (!out.has(ref)) out.set(ref, { date: a.date || '', qsoCount: a.qsoCount || 0, source: 'csv' });
         }
       } catch (err) {
         sendCatLog(`[activations] could not read the pota.app Activations CSV: ${err.message}`);
@@ -60606,7 +60623,7 @@ function cloudShackNotice(text, kind) {
     }
     try {
       for (const a of getPastActivations()) {
-        const ref = String(a.parkRef || '').toUpperCase();
+        const ref = ParksDb.currentParkRef(String(a.parkRef || '').toUpperCase(), a.date);
         if (!ref) continue;
         const prev = out.get(ref);
         const n = (a.contacts || []).length;
@@ -61211,7 +61228,8 @@ async function loadParksDbForCallsign(callsign) {
 /** Have the list a reference belongs to at hand. Never throws. */
 async function ensureParksForRef(ref) {
   if (ParksDb.isTestRef(ref)) return;
-  const program = ParksDb.programOfRef(ref);
+  // K-1234 loads the US list (POTA has no program K): lib/park-ref-current.js.
+  const program = ParksDb.currentProgramOfRef(ref);
   if (!program || program === parksDbPrefix) return;
   // A program whose list just failed to load is not asked for again at every
   // QSO start or keystroke (readParksProgram notes the failure and for how long).
@@ -61223,7 +61241,7 @@ async function ensureParksForRef(ref) {
 
 /** The loaded list for a reference's program (home or another), or null. */
 function parksListForRef(ref) {
-  const program = ParksDb.programOfRef(ref);
+  const program = ParksDb.currentProgramOfRef(ref);
   if (!program || program === parksDbPrefix) return { array: parksArray, map: parksMap };
   return _parksOther.get(program) || null;
 }
