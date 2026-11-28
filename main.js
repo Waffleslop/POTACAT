@@ -7869,19 +7869,30 @@ let _loggerCatClients = 0;
 // the program's connection drops. See lib/logger-cat-lan-ptt.js.
 const _loggerCatLan = new LoggerCatLanPtt({
   enabled: () => settings.loggerCatLanTx === true,
+  // The window's own pttStart / pttStop (false: no window to press).
   press: (on) => {
     const vfo = vfoPopoutWin && !vfoPopoutWin.isDestroyed() ? vfoPopoutWin : null;
-    if (vfo) { vfo.webContents.send('external-ptt', { on, who: 'logger CAT' }); return true; }
-    if (on) return false;
-    // The window is gone: release the way its own pttStop would.
-    yaesuLanVoicePtt(false, 'logger CAT', 'vfo');
+    if (!vfo) return false;
+    vfo.webContents.send('external-ptt', { on, who: 'Logger CAT' });
     return true;
   },
+  // Every release also unkeys here, so a hung window cannot hold the radio
+  // keyed. Safe: it ends only the voice stream, and with JTCAT, Tune or SSTV
+  // holding the LAN it leaves the radio alone (yaesuLanVoicePtt).
+  releaseRadio: () => yaesuLanVoicePtt(false, 'Logger CAT', 'vfo'),
   log: (line) => sendCatLog(line),
   maxMs: () => (Number(settings.remotePttTimeout) || 180) * 1000,
 });
+// The voice stream is on the air over the SCU-LAN10.
+function yaesuLanVoiceOnAir() {
+  const t = yaesuLanTransport();
+  return _yaesuLanTx.owner === 'voice' && !!(t && t.voiceTxActive);
+}
 function loggerCatState() {
-  return { freqHz: _currentFreqHz || 0, mode: _currentMode || 'USB', ptt: _loggerCatPtt || _loggerCatLan.keyed, smeter: _currentSmeter || 0, powerW: _currentTxPower || 100, wpm: settings.cwWpm || 20 };
+  // On the LAN the program is told "transmitting" only while its key-down
+  // took and the voice stream is on the air (never for a refused one).
+  const lanTx = _loggerCatLan.keyed && yaesuLanVoiceOnAir();
+  return { freqHz: _currentFreqHz || 0, mode: _currentMode || 'USB', ptt: _loggerCatPtt || lanTx, smeter: _currentSmeter || 0, powerW: _currentTxPower || 100, wpm: settings.cwWpm || 20 };
 }
 function loggerCatAction(a, client) {
   if (a.setFreqHz) {
@@ -28363,6 +28374,8 @@ function yaesuLanVoiceStop(why) {
     sendCatLog(`[SCU-LAN10] voice TX stopped (${why})`);
   }
   _yaesuLanTx.release('voice');
+  // #770: a Logger CAT program keyed through the window: it is off the air now.
+  _loggerCatLan.lost(why);
 }
 
 // Who holds the LAN for transmitting (lib/yaesu-lan-tx.js): voice, JTCAT,
@@ -61022,9 +61035,29 @@ function cloudShackNotice(text, kind) {
       handleRemotePtt(!!state, { ...icomLanVoicePttOpts(), voice: true }); // the window's mic: phone, in DATA or not (#1139)
       return;
     }
+    // #770: this key-down is a Logger CAT program's press of this window's
+    // PTT. Only ever on the LAN route, and the program is told "transmitting"
+    // only if it took.
+    const viaLoggerCat = !!state && _loggerCatLan.pending;
+    if (viaLoggerCat) {
+      if (!yaesuLanVoiceRoute()) {
+        _loggerCatLan.refused('the radio is no longer on the Yaesu LAN route');
+        return;
+      }
+      yaesuLanVoicePtt(true, 'Logger CAT (VFO window PTT)', 'vfo');
+      if (yaesuLanVoiceOnAir()) _loggerCatLan.took();
+      else _loggerCatLan.refused('the VFO window PTT was refused (the reason is in the line above)');
+      return;
+    }
     // SCU-LAN10: the window's mic over the LAN (#227).
     if (yaesuLanVoicePtt(!!state, 'VFO window PTT', 'vfo')) return;
     handleRemotePtt(!!state, { audio: false });
+  });
+  // #770: the VFO window refused a Logger CAT key-down before pressing (the
+  // operator holds its PTT, or the SWR guard blocked it). Its PTT may be the
+  // operator's own, so nothing is released.
+  ipcMain.on('external-ptt-refused', (_e, why) => {
+    _loggerCatLan.refused(`the VFO window refused it: ${String(why || 'no reason given').slice(0, 200)}`, { tidy: false });
   });
   // #170: the VFO window's PC mic on that press, as one plain log line.
   // #247: the VFO window reopened its radio audio after a power cycle.

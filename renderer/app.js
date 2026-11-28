@@ -19080,7 +19080,10 @@ async function openSettingsDialog(tab) {
   { const e = document.getElementById('set-enable-logger-cat'), c = document.getElementById('logger-cat-config'), p = document.getElementById('set-logger-cat-port');
     if (e) { e.checked = s.enableLoggerCat === true; if (c) c.classList.toggle('hidden', !e.checked); if (!e.dataset.wired) { e.addEventListener('change', () => c && c.classList.toggle('hidden', !e.checked)); e.dataset.wired = '1'; } }
     if (p) p.value = s.loggerCatPort || 4535;
-    const lt = document.getElementById('set-logger-cat-lan-tx'); if (lt) lt.checked = s.loggerCatLanTx === true; }
+    const lt = document.getElementById('set-logger-cat-lan-tx'); if (lt) lt.checked = s.loggerCatLanTx === true;
+    // #770: keying by the program is a Yaesu SCU-LAN10 setting; shown only for that rig.
+    const ltRow = document.getElementById('logger-cat-lan-tx-row');
+    if (ltRow) ltRow.classList.toggle('hidden', window.RigFamily.rigFamily((s.rigs || []).find(r => r.id === s.activeRigId) || s.catTarget) !== 'yaesu-lan'); }
   setN1mmHost.value = s.n1mmHost || '127.0.0.1';
   setN1mmPort.value = s.n1mmPort || 12060;
   n1mmUdpConfig.classList.toggle('hidden', !s.enableN1mmUdp);

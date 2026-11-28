@@ -48,6 +48,8 @@ contextBridge.exposeInMainWorld('api', {
   nakedPtt: (state) => ipcRenderer.send('naked-ptt', state),
   // #770: a logger keyed over Logger CAT on the Yaesu LAN — press this window's PTT.
   onExternalPtt: (cb) => ipcRenderer.on('external-ptt', (_e, d) => cb(d)),
+  // ...and the window would not press it (its PTT is held, or the SWR guard).
+  externalPttRefused: (why) => ipcRenderer.send('external-ptt-refused', why),
   // #170: what the PC mic did on a PTT press (device, output, level) → one log line.
   vfoPttMicReport: (r) => ipcRenderer.send('vfo-ptt-mic-report', r),
   // #247: POTACAT switched the radio on — reopen the radio audio once its
