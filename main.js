@@ -52166,6 +52166,7 @@ function cloudShackNotice(text, kind) {
       console.log('[SSTV] Engine stopped');
       sendCatLog('[SSTV] Decoder stopped');
     }
+    pushSstvDecoderState();
     // A picture in progress dies with the decoder. Clear it and say so now, so
     // the activity feed turns over at once (FT8 started from ECHOCAT was held
     // on Start for up to 90 s, 2026-11-28) and clients drop their progress bar.
@@ -52174,7 +52175,6 @@ function cloudShackNotice(text, kind) {
       if (remoteServer) { try { remoteServer.broadcastSstvRxEnded({ reason: 'stopped' }); } catch {} }
     }
     pushActivityState();
-    pushSstvDecoderState();
     // Re-arm the audio-feed circuit breaker so the next start() gets a
     // fresh chance. The error condition that tripped it might be transient
     // (state corruption from a previous session) and stop+start usually
