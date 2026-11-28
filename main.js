@@ -28284,7 +28284,7 @@ function yaesuLanVoicePtt(state, who, where) {
       return true;
     }
     if (_yaesuLanTx.owner === 'voice' && t.voiceTxActive) {
-      handleRemotePtt(true, { audio: true, lanOwner: 'voice' }); // a repeated key-down
+      handleRemotePtt(true, { audio: true, lanOwner: 'voice', voice: true }); // a repeated key-down
       return true;
     }
     if (claimYaesuLanTx('voice', who, [where])) return true;
@@ -28299,7 +28299,7 @@ function yaesuLanVoicePtt(state, who, where) {
       releaseYaesuLanTx('voice', 'voice TX start failed');
       return true;
     }
-    if (handleRemotePtt(true, { audio: true, lanOwner: 'voice' }) === false) {
+    if (handleRemotePtt(true, { audio: true, lanOwner: 'voice', voice: true }) === false) {
       yaesuLanVoiceStop('refused key-down');
       return true;
     }
@@ -60925,7 +60925,7 @@ function cloudShackNotice(text, kind) {
     if (!state && yaesuLanVoiceRoute()) { endYaesuLanTx('macro', 'voice macro stop'); return; }
     // The window starts the recording with this request: a refusal stops it,
     // in the window that plays it (the main window or the VFO window).
-    if (handleRemotePtt(!!state, { audio: true }) === false) {
+    if (handleRemotePtt(!!state, { audio: true, voice: true }) === false) { // a recording of the operator's voice: phone (#1139)
       sendCatLog('[Voice] macro stopped: transmit was refused');
       stopVoiceMacroIn(_e.sender);
     }
@@ -60954,7 +60954,7 @@ function cloudShackNotice(text, kind) {
       return;
     }
     if (claimYaesuLanTx('macro', `voice macro "${(payload && payload.label) || ''}"`, voiceMacroWhere(_e.sender))) { stop(); return; }
-    if (handleRemotePtt(true, { audio: true, lanOwner: 'macro' }) === false) {
+    if (handleRemotePtt(true, { audio: true, lanOwner: 'macro', voice: true }) === false) {
       releaseYaesuLanTx('macro', 'voice macro refused');
       sendCatLog('[Voice] macro stopped: transmit was refused');
       stop();
@@ -60991,7 +60991,7 @@ function cloudShackNotice(text, kind) {
   // over the LAN (dax-tx-chunk), in DATA mode unless the rig says its DATA OFF MOD is LAN.
   ipcMain.on('naked-ptt', (_e, state) => {
     if (icomNetworkVoiceTx(!!state, 'VFO window PTT')) {
-      handleRemotePtt(!!state, icomLanVoicePttOpts());
+      handleRemotePtt(!!state, { ...icomLanVoicePttOpts(), voice: true }); // the window's mic: phone, in DATA or not (#1139)
       return;
     }
     // SCU-LAN10: the window's mic over the LAN (#227).

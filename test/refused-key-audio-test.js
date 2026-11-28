@@ -163,7 +163,7 @@ test('SSTV does not send the picture when its key-down is refused', () => {
 
 test('a voice macro stops when its key-down is refused', () => {
   const b = fnBody(MAIN, "ipcMain.on('voice-macro-ptt'");
-  assert.ok(/handleRemotePtt\(!!state, \{ audio: true \}\) === false/.test(b), 'refusal not checked');
+  assert.ok(/handleRemotePtt\(!!state, \{ audio: true, voice: true \}\) === false/.test(b), 'refusal not checked');
   // The stop goes to the window that plays the macro (main window or VFO window).
   assert.ok(/stopVoiceMacroIn\(_e\.sender\)/.test(b) && /macro stopped: transmit was refused/.test(b));
   assert.ok(/function stopVoiceMacroIn\(sender\) \{[^}]*sender\.send\('stop-voice-macro'\)/.test(MAIN));

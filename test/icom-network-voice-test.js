@@ -91,7 +91,7 @@ const read = (f) => readSrc(path.join(ROOT, f)).replace(/\r\n/g, '\n');
     const naked = main.slice(main.indexOf("ipcMain.on('naked-ptt'"), main.indexOf("ipcMain.on('naked-ptt'") + 400);
     assert.ok(/icomNetworkVoiceTx\(!!state, 'VFO window PTT'\)/.test(naked));
     // DATA at the factory setting; the one decision is icomLanVoicePttOpts (test/icom-lan-voice-test.js).
-    assert.ok(/handleRemotePtt\(!!state, icomLanVoicePttOpts\(\)\)/.test(naked));
+    assert.ok(/handleRemotePtt\(!!state, \{ \.\.\.icomLanVoicePttOpts\(\), voice: true \}\)/.test(naked));
     const fn = main.slice(main.indexOf('function icomLanVoicePttOpts('), main.indexOf('function icomLanVoicePttOpts(') + 800);
     assert.ok(/forceDataMode: true/.test(fn));
   });

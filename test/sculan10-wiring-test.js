@@ -225,7 +225,7 @@ test('#227: voice PTT from the VFO window and ECHOCAT takes the LAN, opens the s
   const v = bodyOf(main, 'function yaesuLanVoicePtt(state, who, where) {', '\n}\n');
   const claim = v.indexOf("if (claimYaesuLanTx('voice', who, [where])) return true;");
   const open = v.indexOf('t.startVoiceTx();');
-  const key = v.indexOf("handleRemotePtt(true, { audio: true, lanOwner: 'voice' }) === false");
+  const key = v.indexOf("handleRemotePtt(true, { audio: true, lanOwner: 'voice', voice: true }) === false");
   assert.ok(claim > 0 && claim < open && open < key, 'claimed before the stream, the stream before the key-down');
   assert.ok(!/forceDataMode/.test(v), 'no DATA mode for Yaesu voice');
   assert.ok(/if \(!t \|\| !t\.txReady\) \{[\s\S]*?return true;/.test(v), 'not connected: not keyed');
@@ -302,7 +302,7 @@ test('#227: a voice macro goes over the LAN: main keys it, sends it and unkeys i
   assert.ok(/function playVoiceAudioLan\(bytes, idx, btn, label\) \{\s*voicePlaybackCtx = new AudioContext\(\{ sampleRate: 16000 \}\);/.test(app), 'the browser resamples, filtered');
   const lan = bodyOf(main, "ipcMain.on('voice-macro-lan', (_e, payload) => {", '\n  });');
   assert.ok(lan.indexOf('if (!yaesuLanBufferTxReady())') < lan.indexOf("claimYaesuLanTx('macro'"));
-  assert.ok(lan.indexOf("claimYaesuLanTx('macro'") < lan.indexOf("handleRemotePtt(true, { audio: true, lanOwner: 'macro' })"), 'claim before the key-down');
+  assert.ok(lan.indexOf("claimYaesuLanTx('macro'") < lan.indexOf("handleRemotePtt(true, { audio: true, lanOwner: 'macro', voice: true })"), 'claim before the key-down');
   assert.ok(/\.then\(\(\) => \{ endYaesuLanTx\('macro', 'voice macro done'\); stop\(\); \}\)/.test(lan), 'unkeyed in main, then the window is told');
   assert.ok(/endYaesuLanTx\('macro', 'voice macro failed'\);\n\s*stop\(\);/.test(lan));
   assert.ok(/if \(!state && yaesuLanVoiceRoute\(\)\) \{ endYaesuLanTx\('macro', 'voice macro stop'\); return; \}/.test(main), 'the window\'s stop ends the stream');
