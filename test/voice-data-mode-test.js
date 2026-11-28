@@ -135,5 +135,38 @@ test('the G90 setup note points at the option', () => {
   assert.ok(n.steps.join(' ').includes('Voice in DATA mode (USB-D / LSB-D)'));
 });
 
+console.log('voice-data-mode: voice key-downs are phone for the licence check (#1139)');
+test('a data sideband reads as its voice sideband', () => {
+  for (const [m, want] of [['PKTLSB', 'LSB'], ['PKTUSB', 'USB'], ['DIGL', 'LSB'], ['DIGU', 'USB'],
+    ['LSB-D', 'LSB'], ['USB-D', 'USB'], ['USB-D1', 'USB'], ['LSB-D3', 'LSB'], ['DATA-U', 'USB'],
+    ['DATA-L', 'LSB'], ['PKT-U', 'USB'], ['PKT-L', 'LSB'], ['pktlsb', 'LSB']]) {
+    assert.strictEqual(V.voiceEmission(m), want, m);
+  }
+});
+test('voice and other modes are returned as they are; empty is null', () => {
+  for (const m of ['USB', 'LSB', 'FM', 'AM', 'CW', 'FT8']) assert.strictEqual(V.voiceEmission(m), m);
+  assert.strictEqual(V.voiceEmission(''), null);
+  assert.strictEqual(V.voiceEmission(null), null);
+});
+test('n0par: ECHOCAT voice in L-D on 3.704 MHz passes for an Extra; real data there is still refused', () => {
+  const P = require('../lib/privileges');
+  const extra = 'us_extra';
+  assert.ok(P.isVerified(extra), 'the US Extra table is verified');
+  assert.ok(P.txPrivilegeRefusal({ freqHz: 3704000, mode: 'PKTLSB', licenseClass: extra }), 'data in the phone segment is refused');
+  assert.strictEqual(P.txPrivilegeRefusal({ freqHz: 3704000, mode: V.voiceEmission('PKTLSB'), licenseClass: extra }), null);
+  // Voice in a CW/data-only segment is refused even though the radio says data.
+  assert.ok(P.txPrivilegeRefusal({ freqHz: 3580000, mode: V.voiceEmission('PKTLSB'), licenseClass: extra }), 'voice at 3.580 is refused');
+});
+test('main.js: ECHOCAT voice PTT is marked voice and judged by voiceEmission', () => {
+  const main = readSrc('main.js');
+  assert.ok(/const pttEmission = opts\.emission \|\|\s*\(opts\.voice \? VoiceDataMode\.voiceEmission\(_currentMode\) : \(opts\.forceDataMode \? 'DATA' : null\)\);/.test(main), 'pttEmission');
+  const i = main.indexOf("remoteServer.on('ptt', ({ state }) => {");
+  assert.ok(i > 0, 'the ECHOCAT ptt listener');
+  const body = main.slice(i, i + 6000);
+  assert.ok(body.includes('handleRemotePtt(state, { ...icomLanVoicePttOpts(), voice: true })'), 'Icom LAN voice');
+  assert.ok(body.includes('handleRemotePtt(state, { voice: true })'), 'plain voice');
+  assert.ok(/tciTxGate\('voice', VoiceDataMode\.voiceEmission\(_currentMode\)/.test(main), 'TCI voice');
+});
+
 console.log(`\nvoice-data-mode: ${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

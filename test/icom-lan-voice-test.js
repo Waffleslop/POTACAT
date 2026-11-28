@@ -38,7 +38,7 @@ check('DATA OFF MOD = LAN (rig.lanVoiceInSsb): voice stays in USB / LSB', () => 
   assert.strictEqual(o.audio, true);
 });
 check('both LAN voice paths (ECHOCAT and the VFO window) use it', () => {
-  assert.ok(/icomNetworkVoiceTx\(state, 'ECHOCAT phone PTT'\)\) \{\s*handleRemotePtt\(state, icomLanVoicePttOpts\(\)\);/.test(main));
+  assert.ok(/icomNetworkVoiceTx\(state, 'ECHOCAT phone PTT'\)\) \{\s*handleRemotePtt\(state, \{ \.\.\.icomLanVoicePttOpts\(\), voice: true \}\);/.test(main), 'ECHOCAT: the LAN options, marked voice (#1139)');
   assert.ok(/icomNetworkVoiceTx\(!!state, 'VFO window PTT'\)\) \{\s*handleRemotePtt\(!!state, icomLanVoicePttOpts\(\)\);/.test(main));
 });
 check('the log names the real reason; SSB-over-DATA is named only when it is the setting', () => {
