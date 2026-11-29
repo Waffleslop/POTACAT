@@ -19108,7 +19108,9 @@ function computeActivityState() {
   const now = Date.now();
   // A decode whose line ticks stopped a minute ago died with its signal —
   // never let a stale one pin "decoding" (and "wait for it") forever.
-  const dec = _sstvDecode && now - _sstvDecode.updatedAt < 60 * 1000 ? _sstvDecode : null;
+  // Only while the decoder that set it is still running: a stopped decoder
+  // has no picture in progress (ECHOCAT bug 2026-11-28, FT8 held on Start).
+  const dec = sstvEngine && _sstvDecode && now - _sstvDecode.updatedAt < 60 * 1000 ? _sstvDecode : null;
   const eng = jtcatManager && jtcatManager.running ? jtcatManager.engine : null;
   const mode = eng ? eng._mode : null;
 
@@ -52165,6 +52167,14 @@ function cloudShackNotice(text, kind) {
       sendCatLog('[SSTV] Decoder stopped');
     }
     pushSstvDecoderState();
+    // A picture in progress dies with the decoder. Clear it and say so now, so
+    // the activity feed turns over at once (FT8 started from ECHOCAT was held
+    // on Start for up to 90 s, 2026-11-28) and clients drop their progress bar.
+    if (_sstvDecode) {
+      _sstvDecode = null;
+      if (remoteServer) { try { remoteServer.broadcastSstvRxEnded({ reason: 'stopped' }); } catch {} }
+    }
+    pushActivityState();
     // Re-arm the audio-feed circuit breaker so the next start() gets a
     // fresh chance. The error condition that tripped it might be transient
     // (state corruption from a previous session) and stop+start usually

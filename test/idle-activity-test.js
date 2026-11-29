@@ -174,7 +174,7 @@ function bodyOf(name) {
 // eslint-disable-next-line no-new-func
 const activityWith = new Function('flags', `
   let { autoSstvActive, autoIdleJs8Active, autoIdleJtcatActive, autoIdleAprsActive, autoIdleRxLabel, autoSstvCurrentFreq } = flags;
-  const _sstvDecode = null, jtcatManager = null, freedvEngine = null, settings = {}, jtcatWsprHopEnabled = false;
+  const _sstvDecode = null, sstvEngine = null, jtcatManager = null, freedvEngine = null, settings = {}, jtcatWsprHopEnabled = false;
   const _wsprSession = null, js8Threads = { totalUnread: 0 };
   const _isEffectivelyTransmitting = () => false;
   ${bodyOf('autoRxKind')}
