@@ -565,6 +565,7 @@ const TESTS = [
   'test/cloud-sync-stall-test.js', // a Cloud reply cut off mid-body or never finishing rejects (whole-request deadline); the next sync runs instead of skipping until restart
   'test/adif-rewrite-retry-test.js', // log rewrite: a rename refused by a file held open (OneDrive, antivirus) is retried, then written in place; no stale .tmp
   'test/cloud-pull-cursor-test.js', // the Cloud pull cursor moves only after the pulled QSOs are merged
+  'test/cloud-conflict-merge-test.js', // a Cloud conflict merge that throws keeps its journal entries for the next push
   'test/cloud-device-version-test.js', // Cloud ask 2026-11-26: appVersion rides in the device register payload and the heartbeat body
   'test/cloud-pair-errors-test.js', // a second desktop registers before Cloud pairing; Cloud answers in plain words; its device id never leaves in an export
   'test/cloud-pair-verify-test.js', // Cloud's message and hint reach the browser sign-in page when it refuses a pairing code; shacks not holding their Cloud address are not offered
