@@ -175,6 +175,7 @@ const TESTS = [
   'test/worked-overlay-test.js',
   'test/remote-scope-freq-test.js',
   'test/remote-scope-span-test.js',
+  'test/remote-jtcat-dial-test.js',
   'test/protocol-registration-test.js',
   'test/vara-mac-guide-link-test.js',
   'test/modem-rx-level-test.js',
