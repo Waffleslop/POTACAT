@@ -15995,6 +15995,7 @@ const aprsEcho = AprsEchocat.createController({
   startFeed: () => { if (aprsFeedHooks) aprsFeedHooks.start(); },
   stopFeed: () => { if (aprsFeedHooks) aprsFeedHooks.stop(); },
   feedRunning: () => !!aprsFeed,
+  feedWanted: () => settings.aprsFeedOn !== false, // #1162: the APRS-IS switch; a beacon's heard-watch never turns an Off back on
   setFeedRange: (km) => { if (aprsFeedHooks) aprsFeedHooks.setRange(km); },
   setFollow: (calls) => { if (aprsFeedHooks) aprsFeedHooks.setFollow(calls); }, // aprs-find: calls passed beyond the range
   sendTo: (id, m) => { if (remoteServer && remoteServer.sendAprsTo) remoteServer.sendAprsTo(id, m); },
@@ -51105,7 +51106,8 @@ function cloudShackNotice(text, kind) {
       saveSettings(settings);
     }
     aprsSend('aprs-init', { home: aprsHome(), distUnit: settings.distUnit || 'mi', km: Feed.clampRangeKm(settings.aprsRangeKm), showLastMin: AprsWindowState.normShowLast(settings.aprsShowLastMin), mapView: AprsMap.cleanView(settings.aprsMapView) });
-    aprsStartFeed();
+    if (settings.aprsFeedOn !== false) aprsStartFeed(); // #1162: the switch's saved position; a missing value is On
+    else if (!aprsFeed) aprsSend('aprs-status', { state: 'stopped' }); // Off: the card shows it (a device's feed is left alone)
     if (aprsWin && !aprsWin.isDestroyed()) aprsWin.webContents.send('aprs-heard-you', aprsEcho.heardList()); // the "heard you" marks held now
     if (isRemoteMode()) remoteAprsWatch(true); // #868: listening and the heard stations are the shack's
     aprsListenPush();
@@ -51174,6 +51176,8 @@ function cloudShackNotice(text, kind) {
   // The APRS-IS card's switch: off stops the window's feed (an ECHOCAT device
   // watching the feed keeps it running for itself); on connects again.
   ipcMain.on('aprs-feed-set', (_e, on) => {
+    settings.aprsFeedOn = !!on; // #1162: remembered per profile
+    saveSettings(settings);
     if (on) { aprsStartFeed(); return; }
     aprsEcho.heardStop(); // switched off by the operator: the heard-you watch ends too
     if (aprsEcho.keepsFeed()) { aprsLog('APRS-IS stays connected: an ECHOCAT device is watching it'); return; }
