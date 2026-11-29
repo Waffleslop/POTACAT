@@ -53054,7 +53054,11 @@ function cloudShackNotice(text, kind) {
     // the More menu, the web client and the mobile app all gate on them.
     try { broadcastRigState(); } catch { /* no rig yet */ }
   });
-  ipcMain.on('scope-span', (_e, hz) => { setScopeSpan(hz, 'Band Scope window'); });
+  ipcMain.on('scope-span', (_e, hz) => {
+    // Remote shack: its radio's scope zooms (C2S scope-span, the same message ECHOCAT Web sends).
+    if (isRemoteMode()) { if (isRemoteLinked()) remoteClient.sendRaw({ type: 'scope-span', spanHz: Number(hz) || 0 }); else refuseRemoteNotLinked(null); return; }
+    setScopeSpan(hz, 'Band Scope window');
+  });
   ipcMain.on('scope-set-fps', (_e, fps) => {
     const v = Math.max(1, Math.min(60, Math.round(Number(fps) || 20)));
     if (v === (settings.yaesuScopeFps || 20)) return;
