@@ -564,11 +564,14 @@ const TESTS = [
   'test/cloud-sync-log-test.js', // B10: Cloud sync writes its pulls, errors and "not started" reason to the session log
   'test/cloud-sync-stall-test.js', // a Cloud reply cut off mid-body or never finishing rejects (whole-request deadline); the next sync runs instead of skipping until restart
   'test/adif-rewrite-retry-test.js', // log rewrite: a rename refused by a file held open (OneDrive, antivirus) is retried, then written in place; no stale .tmp
+  'test/cloud-pull-cursor-test.js', // the Cloud pull cursor moves only after the pulled QSOs are merged
   'test/cloud-device-version-test.js', // Cloud ask 2026-11-26: appVersion rides in the device register payload and the heartbeat body
   'test/cloud-pair-errors-test.js', // a second desktop registers before Cloud pairing; Cloud answers in plain words; its device id never leaves in an export
   'test/cloud-pair-verify-test.js', // Cloud's message and hint reach the browser sign-in page when it refuses a pairing code; shacks not holding their Cloud address are not offered
   'test/launch-origin-test.js',
   'test/cloud-merge-dupe-test.js',
+  'test/qso-match-refs-test.js', // a two-fer hunt (same station, same minute, another park) is two contacts, not a duplicate
+  'test/cloud-absorbed-log-test.js', // a pull that merges a look-alike into a local record says so in the session log: one line per pull, first 5, short uuids
   'test/cloud-pull-per-profile-test.js', // #245: profiles sharing one account: each pulls only its own QSOs; the dupe guard and journal stay per profile
   'test/cloud-delete-account-test.js', // Settings > Cloud > Delete account: Cloud answer to sentence; link, in-page confirm and IPC wired
   'test/cloud-held-test.js', // Cloud handoff 2026-11-26: deletes the Cloud holds get one Settings > Cloud notice and a review (delete / keep only); push path unchanged
