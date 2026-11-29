@@ -51,22 +51,9 @@ const THIRD_PARTY = {
 // Restore and save their own place (settings key). Do not add to this list:
 // a new window calls rememberWindowPlace().
 const OWN_PLACE = {
-  win: 'windowBounds',
-  popoutWin: 'mapPopoutBounds',
-  propPopoutWin: 'propPopoutBounds',
-  qsoPopoutWin: 'qsoPopoutBounds',
-  logPopoutWin: 'logPopoutBounds',
-  spotsPopoutWin: 'spotsPopoutBounds',
-  clusterPopoutWin: 'clusterPopoutBounds',
-  actmapPopoutWin: 'actmapPopoutBounds',
+  // #1159: every other window moved onto rememberWindowPlace. The VFO keeps two
+  // places (Large and Small) of its own; its restore goes through placeWindow.
   vfoPopoutWin: 'vfoPopoutBounds',
-  conditionsPopoutWin: 'conditionsPopoutBounds',
-  jtcatPopoutWin: 'jtcatPopoutBounds',
-  mercuryPopoutWin: 'mercuryPopoutBounds',
-  winlinkPopoutWin: 'winlinkPopoutBounds',
-  js8PopoutWin: 'js8PopoutBounds',
-  sstvPopoutWin: 'sstvPopoutBounds',
-  atuWizardWin: 'atuWizardPopoutBounds',
 };
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -135,14 +122,17 @@ for (const w of visible) {
   });
 }
 
-test('rememberWindowPlace restores only an on-screen place and saves on move, resize and close', () => {
+test('rememberWindowPlace restores through placeWindow and saves on move, resize, maximize and close', () => {
   const i = main.indexOf('function rememberWindowPlace(');
   assert.ok(i > 0);
   const f = main.slice(i, main.indexOf('\n}\n', i));
-  assert.ok(/WindowPlace\.restorable\(saved, minWidth, minHeight\) && isOnScreen\(saved\)\) w\.setBounds\(clampToWorkArea\(saved\)\)/.test(f));
+  // #1159: placeWindow -> lib/window-place.js resolvePlace (its monitor, or wholly on one that exists).
+  assert.ok(/placeWindow\(w, settings\[key\], \{ minWidth, minHeight \}, opts\)/.test(f));
   assert.ok(/w\.on\('move', soon\);/.test(f) && /w\.on\('resize', soon\);/.test(f) && /w\.on\('close', \(\) => \{ clearTimeout\(timer\); save\(\); \}\);/.test(f));
+  assert.ok(/w\.on\('maximize', soon\);/.test(f) && /w\.on\('unmaximize', soon\);/.test(f), 'maximized is part of the place');
   assert.ok(/w\.getNormalBounds\(\)/.test(f), 'a maximized window keeps the size it un-maximizes to');
   assert.ok(/w\.isMinimized\(\)/.test(f), 'never saves a minimized place');
+  assert.ok(/WindowPlace\.toPlace\(b, \{ display: screen\.getDisplayMatching\(b\), maximized: w\.isMaximized\(\) \}\)/.test(f), 'saves its monitor and maximized');
 });
 
 test('lib/window-place: what is worth restoring, and when a write is needed', () => {
@@ -192,9 +182,9 @@ for (const [name, key] of [['scopePopoutWin', 'scopePopoutBounds'], ['bandspread
 }
 
 // The helper itself, run against a fake window and fake monitors: the text of
-// isOnScreen, clampToWorkArea and rememberWindowPlace from main.js.
+// isOnScreen, clampToWorkArea, placeWindow and rememberWindowPlace from main.js.
 function placeHarness(displays, settings) {
-  const src = ['isOnScreen', 'clampToWorkArea', 'rememberWindowPlace'].map((fn) => {
+  const src = ['isOnScreen', 'clampToWorkArea', 'placeWindow', 'rememberWindowPlace'].map((fn) => {
     const i = main.indexOf('function ' + fn + '(');
     assert.ok(i > 0, fn + ' is in main.js');
     return main.slice(i, main.indexOf('\n}\n', i) + 3);
@@ -219,18 +209,21 @@ function placeHarness(displays, settings) {
 function fakeWindow(bounds) {
   const on = {};
   const w = {
-    bounds: { ...bounds }, normal: { ...bounds }, minimized: false,
-    setBounds(b) { w.bounds = { ...b }; w.normal = { ...b }; },
+    bounds: { ...bounds }, normal: { ...bounds }, minimized: false, maximized: false, sets: 0,
+    setBounds(b) { w.sets++; w.bounds = { ...b }; w.normal = { ...b }; },
     getBounds: () => w.bounds, getNormalBounds: () => w.normal,
     isDestroyed: () => false, isMinimized: () => w.minimized, isFullScreen: () => false,
+    isMaximized: () => w.maximized, maximize() { w.maximized = true; },
     on(ev, fn) { (on[ev] = on[ev] || []).push(fn); },
+    once(ev, fn) { (on[ev] = on[ev] || []).push(fn); },
     emit(ev) { (on[ev] || []).forEach((fn) => fn()); },
   };
   return w;
 }
-const disp = (x, y, width, height) => ({ bounds: { x, y, width, height }, workArea: { x, y, width, height: height - 48 } });
+const disp = (id, x, y, width, height) => ({ id, bounds: { x, y, width, height }, workArea: { x, y, width, height: height - 48 }, scaleFactor: 1 });
 // Three 1920x1080 monitors side by side; the primary is the middle one.
-const THREE = [disp(0, 0, 1920, 1080), disp(-1920, 0, 1920, 1080), disp(1920, 0, 1920, 1080)];
+const THREE = [disp(1, 0, 0, 1920, 1080), disp(2, -1920, 0, 1920, 1080), disp(3, 1920, 0, 1920, 1080)];
+const rect = (p) => WP.toSaved(p);
 const SCOPE_MIN = { minWidth: 480, minHeight: 300 };
 const DEFAULT_PLACE = { x: 460, y: 220, width: 1000, height: 640 };
 
@@ -241,11 +234,37 @@ test('a scope left maximized on the third monitor reopens on the third monitor (
   // Dragged to the right-hand monitor, maximized there, then closed.
   w.normal = { x: 2200, y: 150, width: 1100, height: 700 };
   w.bounds = { x: 1920, y: 0, width: 1920, height: 1032 };
+  w.maximized = true;
   w.emit('close');
-  assert.deepStrictEqual(settings.scopePopoutBounds, { x: 2200, y: 150, width: 1100, height: 700 });
+  assert.deepStrictEqual(settings.scopePopoutBounds, { x: 2200, y: 150, width: 1100, height: 700, maximized: true,
+    displayId: 3, display: { x: 1920, y: 0, width: 1920, height: 1080 }, scaleFactor: 1 }, '#1159: its monitor and maximized are kept');
   const again = fakeWindow(DEFAULT_PLACE);
   placeHarness(THREE, settings).remember(again, 'scopePopoutBounds', SCOPE_MIN);
-  assert.deepStrictEqual(again.bounds, { x: 2200, y: 150, width: 1100, height: 700 });
+  assert.deepStrictEqual(again.normal, { x: 2200, y: 150, width: 1100, height: 700 });
+  assert.strictEqual(again.maximized, true, '#1159: and maximized again there');
+});
+
+test('#1159: a place saved by an older version (the rect only) still restores; the scaled size is re-applied once shown', () => {
+  const want = { x: 2200, y: 150, width: 1100, height: 700 };
+  const h = placeHarness(THREE, { scopePopoutBounds: { ...want } });
+  const w = fakeWindow(DEFAULT_PLACE);
+  h.remember(w, 'scopePopoutBounds', SCOPE_MIN);
+  assert.deepStrictEqual(w.bounds, want);
+  assert.strictEqual(w.sets, 1, 'a size that landed is set once');
+  // Mixed DPI: the window is rescaled as it is shown on the other monitor.
+  w.bounds = { x: 2200, y: 150, width: 733, height: 467 };
+  w.emit('show');
+  h.runTimers();
+  assert.deepStrictEqual(w.bounds, want, 'set again at its saved size');
+  assert.strictEqual(w.sets, 2);
+  // electron/electron#16444: the move itself sized it in the old monitor's scale.
+  const h2 = placeHarness(THREE, { scopePopoutBounds: { ...want } });
+  const w2 = fakeWindow(DEFAULT_PLACE);
+  const plain = w2.setBounds;
+  w2.setBounds = (b) => { plain(w2.sets === 0 ? { ...b, width: b.width * 1.5, height: b.height * 1.5 } : b); };
+  h2.remember(w2, 'scopePopoutBounds', SCOPE_MIN);
+  assert.deepStrictEqual(w2.bounds, want, 're-applied at once');
+  assert.strictEqual(w2.sets, 2);
 });
 
 test('a move or a resize is saved 0.7 s after it stops, without waiting for close', () => {
@@ -258,7 +277,8 @@ test('a move or a resize is saved 0.7 s after it stops, without waiting for clos
   assert.strictEqual(settings.scopePopoutBounds, undefined, 'not on every pixel of a drag');
   assert.deepStrictEqual(h.timers.filter(Boolean).map((t) => t.ms), [700], 'one pending save');
   assert.strictEqual(h.runTimers(), 1);
-  assert.deepStrictEqual(settings.scopePopoutBounds, { x: -1700, y: 90, width: 900, height: 500 });
+  assert.deepStrictEqual(rect(settings.scopePopoutBounds), { x: -1700, y: 90, width: 900, height: 500 });
+  assert.strictEqual(settings.scopePopoutBounds.displayId, 2, 'the left monitor');
   assert.strictEqual(h.writes, 1);
   w.emit('close');
   assert.strictEqual(h.writes, 1, 'an unchanged place is not written again');
@@ -276,11 +296,12 @@ test('a place on the left monitor (negative x) restores exactly; at exactly the 
   assert.deepStrictEqual(min.bounds, { x: 2000, y: 40, width: 480, height: 300 }, 'the old code wanted height > 300 and dropped this one');
 });
 
-test('its monitor gone: the default place; partly off a screen: pulled back; too small: not restored', () => {
+test('its monitor gone: wholly on the primary at its size; partly off a screen: pulled back; too small: not restored', () => {
   const one = [THREE[0]];
   const gone = fakeWindow(DEFAULT_PLACE);
   placeHarness(one, { scopePopoutBounds: { x: 2200, y: 150, width: 1100, height: 700 } }).remember(gone, 'scopePopoutBounds', SCOPE_MIN);
-  assert.deepStrictEqual(gone.bounds, DEFAULT_PLACE, 'left where Electron centred it on the primary');
+  // #1159: it was left at the default size before; now it keeps the size the operator gave it.
+  assert.deepStrictEqual(gone.bounds, { x: 410, y: 166, width: 1100, height: 700 }, 'centred on the primary work area, at its size');
   const part = fakeWindow(DEFAULT_PLACE);
   placeHarness(one, { scopePopoutBounds: { x: 1500, y: 700, width: 1100, height: 700 } }).remember(part, 'scopePopoutBounds', SCOPE_MIN);
   assert.deepStrictEqual(part.bounds, { x: 820, y: 332, width: 1100, height: 700 }, 'wholly on the work area');

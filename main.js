@@ -471,6 +471,7 @@ const { decideBandPowerReapply } = require('./lib/band-power-reapply');
 const AtuWizard = require('./lib/atu-wizard');
 const AppTheme = require('./lib/app-theme');
 const WindowFrame = require('./lib/window-frame');
+const WindowReopen = require('./lib/window-reopen');
 const { stripSecrets, restoreSecrets, stripSdrUserinfo, sdrUserinfo } = require('./lib/settings-secrets');
 const { buildContestHistory } = require('./lib/contest-history');
 const contestsDb = require('./lib/contests-db');
@@ -42831,22 +42832,50 @@ function clampToWorkArea(bounds) {
 // restart or a profile switch (app.exit, no 'close') keeps the last place.
 // getNormalBounds: a maximized window keeps the size it un-maximizes to.
 // New windows use this; test/window-rules-test.js holds every window to it.
-function rememberWindowPlace(w, key, { minWidth = 200, minHeight = 150 } = {}) {
+// #1159: the place carries maximized and the monitor it was on, so the window
+// comes back on that monitor (lib/window-place.js resolvePlace). opts.maximized:
+// an older separate flag for a place saved before #1159. Returns the place used.
+function rememberWindowPlace(w, key, { minWidth = 200, minHeight = 150 } = {}, opts = {}) {
   const WindowPlace = require('./lib/window-place');
-  const saved = settings[key];
-  if (WindowPlace.restorable(saved, minWidth, minHeight) && isOnScreen(saved)) w.setBounds(clampToWorkArea(saved));
+  const place = placeWindow(w, settings[key], { minWidth, minHeight }, opts);
   let timer = null;
   const save = () => {
     if (!w || w.isDestroyed() || w.isMinimized() || w.isFullScreen()) return;
     const b = w.getNormalBounds();
-    if (WindowPlace.same(settings[key], b)) return;
-    settings[key] = WindowPlace.toSaved(b);
+    const p = WindowPlace.toPlace(b, { display: screen.getDisplayMatching(b), maximized: w.isMaximized() });
+    if (WindowPlace.samePlace(settings[key], p)) return;
+    settings[key] = p;
     saveSettings(settings);
   };
   const soon = () => { clearTimeout(timer); timer = setTimeout(save, 700); };
   w.on('move', soon);
   w.on('resize', soon);
+  w.on('maximize', soon);
+  w.on('unmaximize', soon);
   w.on('close', () => { clearTimeout(timer); save(); });
+  return place;
+}
+
+// #1159: put a window at a saved place on the monitors there are now: its own
+// monitor (by id, then by that monitor's bounds, then by the rect), wholly on a
+// monitor that exists when its own is gone, and maximized if it was.
+// Mixed DPI (Windows, electron/electron#16444): a setBounds that moves a window
+// onto a monitor with another scale factor sizes it in the old monitor's scale,
+// so the size is read back and set once more when it did not land, and again
+// once the window is shown. Bounds are DIP throughout. Returns the place or null.
+function placeWindow(w, saved, { minWidth = 200, minHeight = 150 } = {}, opts = {}) {
+  const WindowPlace = require('./lib/window-place');
+  const place = WindowPlace.resolvePlace(saved, screen.getAllDisplays(), { minWidth, minHeight },
+    { primaryId: screen.getPrimaryDisplay().id, maximized: opts.maximized });
+  if (!place) return null;
+  w.setBounds(place.bounds);
+  if (WindowPlace.needsReapply(place.bounds, w.getBounds())) w.setBounds(place.bounds);
+  w.once('show', () => setTimeout(() => {
+    if (w.isDestroyed() || w.isMaximized() || w.isMinimized()) return;
+    if (WindowPlace.needsReapply(place.bounds, w.getBounds())) w.setBounds(place.bounds);
+  }, 0));
+  if (place.maximized) w.maximize();
+  return place;
 }
 
 function getIconPath() {
@@ -42947,16 +42976,11 @@ function createWindow() {
     },
   });
 
-  // Restore saved window bounds after creation (DPI-aware), clamped to fit screen
-  const saved = settings.windowBounds;
-  const savedValid = !!(saved && saved.width > 200 && saved.height > 150 && isOnScreen(saved));
-  if (savedValid) {
-    win.setBounds(clampToWorkArea(saved));
-  }
-
-  if (settings.windowMaximized) {
-    win.maximize();
-  }
+  // Restore the saved place after creation (#1159: its own monitor, maximized
+  // if it was, mixed DPI re-applied), and save it on move, resize and close.
+  // windowMaximized is the flag older versions kept beside windowBounds.
+  const place = rememberWindowPlace(win, 'windowBounds', { minWidth: 200, minHeight: 150 }, { maximized: settings.windowMaximized });
+  if (!place && settings.windowMaximized) win.maximize();
 
   // Permissions (mic, MIDI paddles, WebHID, ...) are set once for the default
   // session before this window opens: lib/window-security.js.
@@ -42979,8 +43003,8 @@ function createWindow() {
   // 2026-07-21). Once mapped, re-assert the intended display; a maximized
   // window must be cycled unmaximize -> move -> maximize because setBounds
   // is ignored while maximized.
-  if (process.platform === 'linux' && !HEADLESS && savedValid) {
-    const target = clampToWorkArea(saved);
+  if (process.platform === 'linux' && !HEADLESS && place) {
+    const target = place.bounds;
     setTimeout(() => {
       if (!win || win.isDestroyed()) return;
       const wantDisplay = screen.getDisplayMatching(target);
@@ -43018,24 +43042,15 @@ function createWindow() {
   win.on('closed', () => { win = null; });
 
   win.on('close', () => {
-    // Save window bounds before destruction. getNormalBounds(), not
-    // getBounds(): it returns the un-maximized rect even while maximized,
-    // so a user who always runs maximized still gets their monitor
-    // remembered — the old isMaximized() skip meant windowBounds froze at
-    // whatever monitor the window was last closed UN-maximized on, and the
-    // next launch maximized onto the wrong display (KM4CFT 2026-07-21).
-    settings.windowMaximized = win.isMaximized();
-    if (!win.isMinimized()) {
-      settings.windowBounds = win.getNormalBounds();
-    }
-    // Remember whether pop-out windows were open
-    settings.mapPopoutOpen = !!(popoutWin && !popoutWin.isDestroyed());
-    settings.qsoPopoutOpen = !!(qsoPopoutWin && !qsoPopoutWin.isDestroyed());
-    settings.spotsPopoutOpen = !!(spotsPopoutWin && !spotsPopoutWin.isDestroyed());
-    settings.clusterPopoutOpen = !!(clusterPopoutWin && !clusterPopoutWin.isDestroyed());
-    settings.vfoPopoutOpen = !!(vfoPopoutWin && !vfoPopoutWin.isDestroyed());
-    settings.logPopoutOpen = !!(logPopoutWin && !logPopoutWin.isDestroyed());
-    settings.conditionsPopoutOpen = !!(conditionsPopoutWin && !conditionsPopoutWin.isDestroyed());
+    // The place itself (getNormalBounds, so a window kept maximized still
+    // remembers its monitor: KM4CFT 2026-07-21) is saved by rememberWindowPlace
+    // above. windowMaximized stays written for an older version run later.
+    if (!win.isMinimized()) settings.windowMaximized = win.isMaximized();
+    // Remember which pop-outs were open (#1159: lib/window-reopen.js, only
+    // windows that do nothing to the radio when they open).
+    const openWins = { popoutWin, qsoPopoutWin, spotsPopoutWin, clusterPopoutWin, vfoPopoutWin, logPopoutWin,
+      conditionsPopoutWin, scopePopoutWin, bandspreadPopoutWin, actmapPopoutWin, propPopoutWin };
+    Object.assign(settings, WindowReopen.openFlags((name) => !!(openWins[name] && !openWins[name].isDestroyed())));
     saveSettings(settings);
     _appWindowsClosing = true; // the log window closing now declines nothing
     // Every other window, ENUMERATED rather than listed by name.
@@ -43223,38 +43238,11 @@ function createWindow() {
     onRemoteServer((rs) => {
       rs.broadcastDirectory({ nets: directoryNets, swl: directorySwl, userNets: buildUserNetsForBroadcast(), ...landmarksPayload(), ...channelsPayload(), ...favoritesPayload() });
     });
-    // Auto-reopen pop-out map if it was open when the app last closed
-    if (settings.mapPopoutOpen) {
-      ipcMain.emit('popout-map-open');
-    }
-    // Auto-reopen pop-out QSO log if it was open when the app last closed
-    if (settings.qsoPopoutOpen) {
-      ipcMain.emit('qso-popout-open');
-    }
-    // Auto-reopen pop-out spots if it was open when the app last closed
-    if (settings.spotsPopoutOpen) {
-      ipcMain.emit('spots-popout-open');
-    }
-    // Auto-reopen cluster terminal if it was open when the app last closed
-    if (settings.clusterPopoutOpen) {
-      ipcMain.emit('cluster-popout-open');
-    }
-    // Auto-reopen VFO if it was open when the app last closed
-    if (settings.vfoPopoutOpen) {
-      ipcMain.emit('vfo-popout-open');
-    }
-    // Auto-reopen Log QSO pop-out if it was open when the app last closed
-    // (W9TEF 2026-05-08). No prefill: the user gets the live-clock /
-    // CAT-fed default state, same as a manual reopen.
-    if (settings.logPopoutOpen) {
-      ipcMain.emit('log-popout-open');
-    }
-    // Auto-reopen Conditions if it was open when the app last closed. Its
-    // size, position and zoom were already saved on close; without this flag
-    // a restart never brought the window back to use them.
-    if (settings.conditionsPopoutOpen) {
-      ipcMain.emit('conditions-popout-open');
-    }
+    // Reopen the pop-outs that were open when the app last closed (#1159:
+    // lib/window-reopen.js lists them, each with why it is safe; JTCAT, Winlink,
+    // SSTV and the other windows that start a radio action stay closed). Each
+    // opens exactly as its menu button opens it: no prefill, nothing armed.
+    for (const ch of WindowReopen.channelsToReopen(settings)) ipcMain.emit(ch);
   });
 }
 
@@ -49102,24 +49090,12 @@ function cloudShackNotice(text, kind) {
       },
     });
 
-    // Restore saved bounds after creation (DPI-aware)
-    const saved = settings.mapPopoutBounds;
-    if (saved && saved.width > 200 && saved.height > 150 && isOnScreen(saved)) {
-      popoutWin.setBounds(clampToWorkArea(saved));
-    }
+    rememberWindowPlace(popoutWin, 'mapPopoutBounds', { minWidth: 360, minHeight: 300 });
     popoutWin.show();
 
     popoutWin.setMenuBarVisibility(false);
     popoutWin.loadFile(path.join(__dirname, 'renderer', 'map-popout.html'), { query: themeQuery() });
 
-    popoutWin.on('close', () => {
-      if (popoutWin && !popoutWin.isDestroyed()) {
-        if (!popoutWin.isMaximized() && !popoutWin.isMinimized()) {
-          settings.mapPopoutBounds = popoutWin.getBounds();
-          saveSettings(settings);
-        }
-      }
-    });
 
     popoutWin.on('closed', () => {
       popoutWin = null;
@@ -49191,22 +49167,11 @@ function cloudShackNotice(text, kind) {
       },
     });
 
-    const saved = settings.propPopoutBounds;
-    if (saved && saved.width > 200 && saved.height > 150 && isOnScreen(saved)) {
-      propPopoutWin.setBounds(clampToWorkArea(saved));
-    }
+    rememberWindowPlace(propPopoutWin, 'propPopoutBounds', { minWidth: 480, minHeight: 360 });
     propPopoutWin.show();
     propPopoutWin.setMenuBarVisibility(false);
     propPopoutWin.loadFile(path.join(__dirname, 'renderer', 'prop-popout.html'), { query: themeQuery() });
 
-    propPopoutWin.on('close', () => {
-      if (propPopoutWin && !propPopoutWin.isDestroyed()) {
-        if (!propPopoutWin.isMaximized() && !propPopoutWin.isMinimized()) {
-          settings.propPopoutBounds = propPopoutWin.getBounds();
-          saveSettings(settings);
-        }
-      }
-    });
 
     propPopoutWin.on('closed', () => {
       propPopoutWin = null;
@@ -49511,11 +49476,7 @@ function cloudShackNotice(text, kind) {
       },
     });
 
-    // Restore saved bounds (DPI-aware)
-    const saved = settings.qsoPopoutBounds;
-    if (saved && saved.width > 200 && saved.height > 150 && isOnScreen(saved)) {
-      qsoPopoutWin.setBounds(clampToWorkArea(saved));
-    }
+    rememberWindowPlace(qsoPopoutWin, 'qsoPopoutBounds', { minWidth: 560, minHeight: 360 });
 
     qsoPopoutWin.setMenuBarVisibility(false);
     qsoPopoutWin.loadFile(path.join(__dirname, 'renderer', 'qso-popout.html'), { query: themeQuery() });
@@ -49540,14 +49501,6 @@ function cloudShackNotice(text, kind) {
     }, 1500);
     qsoPopoutWin.on('closed', () => clearTimeout(qsoShowFallback));
 
-    qsoPopoutWin.on('close', () => {
-      if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) {
-        if (!qsoPopoutWin.isMaximized() && !qsoPopoutWin.isMinimized()) {
-          settings.qsoPopoutBounds = qsoPopoutWin.getBounds();
-          saveSettings(settings);
-        }
-      }
-    });
 
     qsoPopoutWin.on('closed', () => {
       qsoPopoutWin = null;
@@ -49637,22 +49590,11 @@ function cloudShackNotice(text, kind) {
         nodeIntegration: false,
       },
     });
-    const saved = settings.logPopoutBounds;
-    if (saved && saved.width > 200 && saved.height > 150 && isOnScreen(saved)) {
-      logPopoutWin.setBounds(clampToWorkArea(saved));
-    }
+    rememberWindowPlace(logPopoutWin, 'logPopoutBounds', { minWidth: 360, minHeight: 420 });
     if (quiet) logPopoutWin.showInactive(); else logPopoutWin.show();
     logPopoutWin.setMenuBarVisibility(false);
     logPopoutWin.loadFile(path.join(__dirname, 'renderer', 'log-popout.html'), { query: themeQuery() });
 
-    logPopoutWin.on('close', () => {
-      if (logPopoutWin && !logPopoutWin.isDestroyed()) {
-        if (!logPopoutWin.isMaximized() && !logPopoutWin.isMinimized()) {
-          settings.logPopoutBounds = logPopoutWin.getBounds();
-          saveSettings(settings);
-        }
-      }
-    });
     logPopoutWin.on('closed', () => {
       logPopoutWin = null;
       setTypedCall('popout', ''); // a closed window is not holding a call
@@ -49785,24 +49727,12 @@ function cloudShackNotice(text, kind) {
       },
     });
 
-    // Restore saved bounds (DPI-aware)
-    const saved = settings.spotsPopoutBounds;
-    if (saved && saved.width > 200 && saved.height > 150 && isOnScreen(saved)) {
-      spotsPopoutWin.setBounds(clampToWorkArea(saved));
-    }
+    rememberWindowPlace(spotsPopoutWin, 'spotsPopoutBounds', { minWidth: 480, minHeight: 300 });
     spotsPopoutWin.show();
 
     spotsPopoutWin.setMenuBarVisibility(false);
     spotsPopoutWin.loadFile(path.join(__dirname, 'renderer', 'spots-popout.html'), { query: themeQuery() });
 
-    spotsPopoutWin.on('close', () => {
-      if (spotsPopoutWin && !spotsPopoutWin.isDestroyed()) {
-        if (!spotsPopoutWin.isMaximized() && !spotsPopoutWin.isMinimized()) {
-          settings.spotsPopoutBounds = spotsPopoutWin.getBounds();
-          saveSettings(settings);
-        }
-      }
-    });
 
     spotsPopoutWin.on('closed', () => {
       spotsPopoutWin = null;
@@ -49876,24 +49806,12 @@ function cloudShackNotice(text, kind) {
       },
     });
 
-    // Restore saved bounds (DPI-aware)
-    const saved = settings.clusterPopoutBounds;
-    if (saved && saved.width > 200 && saved.height > 150 && isOnScreen(saved)) {
-      clusterPopoutWin.setBounds(clampToWorkArea(saved));
-    }
+    rememberWindowPlace(clusterPopoutWin, 'clusterPopoutBounds', { minWidth: 420, minHeight: 260 });
     clusterPopoutWin.show();
 
     clusterPopoutWin.setMenuBarVisibility(false);
     clusterPopoutWin.loadFile(path.join(__dirname, 'renderer', 'cluster-popout.html'), { query: themeQuery() });
 
-    clusterPopoutWin.on('close', () => {
-      if (clusterPopoutWin && !clusterPopoutWin.isDestroyed()) {
-        if (!clusterPopoutWin.isMaximized() && !clusterPopoutWin.isMinimized()) {
-          settings.clusterPopoutBounds = clusterPopoutWin.getBounds();
-          saveSettings(settings);
-        }
-      }
-    });
 
     clusterPopoutWin.on('closed', () => {
       clusterPopoutWin = null;
@@ -50066,24 +49984,12 @@ function cloudShackNotice(text, kind) {
       },
     });
 
-    // Restore saved bounds (DPI-aware)
-    const saved = settings.actmapPopoutBounds;
-    if (saved && saved.width > 200 && saved.height > 150 && isOnScreen(saved)) {
-      actmapPopoutWin.setBounds(clampToWorkArea(saved));
-    }
+    rememberWindowPlace(actmapPopoutWin, 'actmapPopoutBounds', { minWidth: 420, minHeight: 360 });
     actmapPopoutWin.show();
 
     actmapPopoutWin.setMenuBarVisibility(false);
     actmapPopoutWin.loadFile(path.join(__dirname, 'renderer', 'actmap-popout.html'), { query: themeQuery() });
 
-    actmapPopoutWin.on('close', () => {
-      if (actmapPopoutWin && !actmapPopoutWin.isDestroyed()) {
-        if (!actmapPopoutWin.isMaximized() && !actmapPopoutWin.isMinimized()) {
-          settings.actmapPopoutBounds = actmapPopoutWin.getBounds();
-          saveSettings(settings);
-        }
-      }
-    });
 
     actmapPopoutWin.on('closed', () => {
       actmapPopoutWin = null;
@@ -50261,10 +50167,10 @@ function cloudShackNotice(text, kind) {
         contextIsolation: true, nodeIntegration: false,
       },
     });
+    // #1159: restored through placeWindow (its monitor gone: wholly on one that
+    // is there; mixed DPI re-applied). Its own save below keeps the two sizes.
     const saved = settings.vfoPopoutBounds;
-    if (saved && saved.width > 200 && saved.height > 150 && isOnScreen(saved)) {
-      vfoPopoutWin.setBounds(clampToWorkArea(saved));
-    }
+    placeWindow(vfoPopoutWin, saved, { minWidth: 200, minHeight: 150 });
     // Left small: open small, where it was and as wide as it was, instead of
     // opening large and shrinking (Casey 2026-11-10: the window remembers its
     // open state, size and position).
@@ -50440,11 +50346,10 @@ function cloudShackNotice(text, kind) {
     // than 400, taller than 300) threw away the narrow strip people keep on a
     // second screen and reopened it at 1100x720 (W9TEF 2026-10-22: "remembers
     // its open/close status, but not the size/position").
-    const saved = settings.conditionsPopoutBounds;
-    if (saved && saved.width >= CONDITIONS_MIN_W && saved.height >= CONDITIONS_MIN_H && isOnScreen(saved)) {
-      conditionsPopoutWin.setBounds(clampToWorkArea(saved));
-    }
-    if (settings.conditionsPopoutMaximized) conditionsPopoutWin.maximize();
+    // #1159: the helper keeps maximized too; conditionsPopoutMaximized is the
+    // flag older versions wrote beside the bounds.
+    rememberWindowPlace(conditionsPopoutWin, 'conditionsPopoutBounds', { minWidth: CONDITIONS_MIN_W, minHeight: CONDITIONS_MIN_H },
+      { maximized: settings.conditionsPopoutMaximized });
     conditionsPopoutWin.show();
     conditionsPopoutWin.setMenuBarVisibility(false);
     conditionsPopoutWin.loadFile(path.join(__dirname, 'renderer', 'conditions-popout.html'), { query: themeQuery() });
@@ -50462,11 +50367,8 @@ function cloudShackNotice(text, kind) {
     });
     conditionsPopoutWin.on('close', () => {
       if (conditionsPopoutWin && !conditionsPopoutWin.isDestroyed() && !conditionsPopoutWin.isMinimized()) {
-        // getNormalBounds(): the un-maximized rect even while maximized, so a
-        // window kept maximized still remembers its screen (the main window's
-        // KM4CFT rule); skipping a maximized close saved nothing at all.
+        // The place (and maximized) is rememberWindowPlace's; this keeps the zoom.
         settings.conditionsPopoutMaximized = conditionsPopoutWin.isMaximized();
-        settings.conditionsPopoutBounds = conditionsPopoutWin.getNormalBounds();
         try { settings.conditionsPopoutZoom = conditionsPopoutWin.webContents.getZoomLevel(); } catch { /* ignore */ }
         saveSettings(settings);
       }
@@ -50609,10 +50511,7 @@ function cloudShackNotice(text, kind) {
         backgroundThrottling: false,
       },
     });
-    const saved = settings.jtcatPopoutBounds;
-    if (saved && saved.width > 400 && saved.height > 300 && isOnScreen(saved)) {
-      jtcatPopoutWin.setBounds(clampToWorkArea(saved));
-    }
+    rememberWindowPlace(jtcatPopoutWin, 'jtcatPopoutBounds', { minWidth: 760, minHeight: 480 });
     jtcatPopoutWin.show();
     jtcatPopoutWin.setMenuBarVisibility(false);
     jtcatPopoutWin.loadFile(path.join(__dirname, 'renderer', 'jtcat-popout.html'), { query: themeQuery() });
@@ -50624,14 +50523,6 @@ function cloudShackNotice(text, kind) {
       screen.on('display-metrics-changed', sendJtcatWorkArea);
       screen.on('display-removed', sendJtcatWorkArea);
     }
-    jtcatPopoutWin.on('close', () => {
-      if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) {
-        if (!jtcatPopoutWin.isMaximized() && !jtcatPopoutWin.isMinimized()) {
-          settings.jtcatPopoutBounds = jtcatPopoutWin.getBounds();
-          saveSettings(settings);
-        }
-      }
-    });
     jtcatPopoutWin.on('closed', () => {
       jtcatPopoutWin = null;
       // The operator closed the window an idle-RX session was running in (a
@@ -50801,16 +50692,10 @@ function cloudShackNotice(text, kind) {
         contextIsolation: true, nodeIntegration: false,
       },
     });
-    const saved = settings.mercuryPopoutBounds;
-    if (saved && saved.width > 400 && saved.height > 300 && isOnScreen(saved)) mercuryPopoutWin.setBounds(clampToWorkArea(saved));
+    rememberWindowPlace(mercuryPopoutWin, 'mercuryPopoutBounds', { minWidth: 480, minHeight: 360 });
     mercuryPopoutWin.show();
     mercuryPopoutWin.setMenuBarVisibility(false);
     mercuryPopoutWin.loadFile(path.join(__dirname, 'renderer', 'mercury-popout.html'), { query: themeQuery() });
-    mercuryPopoutWin.on('close', () => {
-      if (mercuryPopoutWin && !mercuryPopoutWin.isDestroyed() && !mercuryPopoutWin.isMaximized() && !mercuryPopoutWin.isMinimized()) {
-        settings.mercuryPopoutBounds = mercuryPopoutWin.getBounds(); saveSettings(settings);
-      }
-    });
     mercuryPopoutWin.on('closed', () => { mercuryPopoutWin = null; });
     mercuryPopoutWin.webContents.on('did-finish-load', () => {
       // Reflect current connection + replay the recent transcript so a reopened
@@ -50841,33 +50726,10 @@ function cloudShackNotice(text, kind) {
         contextIsolation: true, nodeIntegration: false,
       },
     });
-    const saved = settings.winlinkPopoutBounds;
-    if (saved && saved.width > 500 && saved.height > 360 && isOnScreen(saved)) winlinkPopoutWin.setBounds(clampToWorkArea(saved));
+    rememberWindowPlace(winlinkPopoutWin, 'winlinkPopoutBounds', { minWidth: 600, minHeight: 420 });
     winlinkPopoutWin.show();
     winlinkPopoutWin.setMenuBarVisibility(false);
     winlinkPopoutWin.loadFile(path.join(__dirname, 'renderer', 'winlink-popout.html'), { query: themeQuery() });
-    // Position and size are saved on every move/resize (debounced), not only
-    // on close, so they survive a quit with the window open or a kill.
-    let winlinkBoundsTimer = null;
-    const saveWinlinkBounds = () => {
-      if (!winlinkPopoutWin || winlinkPopoutWin.isDestroyed()) return;
-      if (winlinkPopoutWin.isMaximized() || winlinkPopoutWin.isMinimized()) return;
-      if (winlinkBoundsTimer) clearTimeout(winlinkBoundsTimer);
-      winlinkBoundsTimer = setTimeout(() => {
-        winlinkBoundsTimer = null;
-        if (!winlinkPopoutWin || winlinkPopoutWin.isDestroyed()) return;
-        settings.winlinkPopoutBounds = winlinkPopoutWin.getBounds();
-        saveSettings(settings);
-      }, 400);
-    };
-    winlinkPopoutWin.on('resize', saveWinlinkBounds);
-    winlinkPopoutWin.on('move', saveWinlinkBounds);
-    winlinkPopoutWin.on('close', () => {
-      if (winlinkBoundsTimer) clearTimeout(winlinkBoundsTimer);
-      if (winlinkPopoutWin && !winlinkPopoutWin.isDestroyed() && !winlinkPopoutWin.isMaximized() && !winlinkPopoutWin.isMinimized()) {
-        settings.winlinkPopoutBounds = winlinkPopoutWin.getBounds(); saveSettings(settings);
-      }
-    });
     winlinkPopoutWin.on('closed', () => {
       winlinkPopoutWin = null; _winlinkWatchAudio = false; winlinkMailViewClosed('window closed'); winlinkSyncModemBridge();
       if (_remoteWinlink.wanted) remoteWinlinkView(false); // #299: the shack's dial goes back, as when a phone leaves its Mail tab
@@ -50904,16 +50766,10 @@ function cloudShackNotice(text, kind) {
         contextIsolation: true, nodeIntegration: false,
       },
     });
-    const saved = settings.js8PopoutBounds;
-    if (saved && saved.width > 400 && saved.height > 300 && isOnScreen(saved)) js8PopoutWin.setBounds(clampToWorkArea(saved));
+    rememberWindowPlace(js8PopoutWin, 'js8PopoutBounds', { minWidth: 560, minHeight: 420 });
     js8PopoutWin.show();
     js8PopoutWin.setMenuBarVisibility(false);
     js8PopoutWin.loadFile(path.join(__dirname, 'renderer', 'js8call-popout.html'), { query: themeQuery() });
-    js8PopoutWin.on('close', () => {
-      if (js8PopoutWin && !js8PopoutWin.isDestroyed() && !js8PopoutWin.isMaximized() && !js8PopoutWin.isMinimized()) {
-        settings.js8PopoutBounds = js8PopoutWin.getBounds(); saveSettings(settings);
-      }
-    });
     js8PopoutWin.on('closed', () => {
       js8PopoutWin = null;
       if (autoIdleJs8Active) markUserActive(); // see the JTCAT window's closed handler
@@ -52650,23 +52506,12 @@ function cloudShackNotice(text, kind) {
         autoplayPolicy: 'no-user-gesture-required',
       },
     });
-    const saved = settings.sstvPopoutBounds;
-    if (saved && saved.width > 400 && saved.height > 300 && isOnScreen(saved)) {
-      sstvPopoutWin.setBounds(clampToWorkArea(saved));
-    }
+    rememberWindowPlace(sstvPopoutWin, 'sstvPopoutBounds', { minWidth: 640, minHeight: 480 });
     sstvPopoutWin.show();
     sstvPopoutWin.setMenuBarVisibility(false);
     const sstvQuery = themeQuery();
     if (target) { sstvQuery.freqKhz = String(target.freqKhz); sstvQuery.mode = target.mode; }
     sstvPopoutWin.loadFile(path.join(__dirname, 'renderer', 'sstv-popout.html'), { query: sstvQuery });
-    sstvPopoutWin.on('close', () => {
-      if (sstvPopoutWin && !sstvPopoutWin.isDestroyed()) {
-        if (!sstvPopoutWin.isMaximized() && !sstvPopoutWin.isMinimized()) {
-          settings.sstvPopoutBounds = sstvPopoutWin.getBounds();
-          saveSettings(settings);
-        }
-      }
-    });
     sstvPopoutWin.on('closed', () => {
       sstvPopoutWin = null;
       sstvPopoutOpenedBy = null;
@@ -52764,17 +52609,10 @@ function cloudShackNotice(text, kind) {
         nodeIntegration: false,
       },
     });
-    const saved = settings.atuWizardPopoutBounds;
-    if (saved && saved.width > 400 && saved.height > 300 && isOnScreen(saved)) atuWizardWin.setBounds(clampToWorkArea(saved));
+    rememberWindowPlace(atuWizardWin, 'atuWizardPopoutBounds', { minWidth: 560, minHeight: 420 });
     atuWizardWin.show();
     atuWizardWin.setMenuBarVisibility(false);
     atuWizardWin.loadFile(path.join(__dirname, 'renderer', 'atu-wizard-popout.html'), { query: themeQuery() });
-    atuWizardWin.on('close', () => {
-      if (atuWizardWin && !atuWizardWin.isDestroyed() && !atuWizardWin.isMaximized() && !atuWizardWin.isMinimized()) {
-        settings.atuWizardPopoutBounds = atuWizardWin.getBounds();
-        saveSettings(settings);
-      }
-    });
     // Closing the window ends a run: a carrier nobody is watching is not a thing to leave keyed.
     atuWizardWin.on('closed', () => { atuWizardWin = null; atuWizardAbort('the Tuner Memories window was closed'); });
     atuWizardWin.webContents.on('did-finish-load', () => {
