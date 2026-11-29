@@ -5,6 +5,9 @@
 // log, though appends still work. The rewrite retries the rename briefly,
 // then writes the new content over the log in place; only when that fails
 // too does it throw, with the log left as it was. No .tmp is left behind.
+// Before the in-place write the log is copied to <log>.bak-rewrite; the copy
+// is removed once the write succeeds, and restores the log (and stays on
+// disk) if the write fails partway. No backup, no in-place write.
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -12,15 +15,22 @@ const path = require('path');
 const { rewriteAdifFile } = require('../lib/adif-writer');
 
 let passed = 0;
+let failed = 0;
 function t(name, fn) {
-  fn();
-  passed++;
-  console.log('  ok ' + name);
+  try {
+    fn();
+    passed++;
+    console.log('  ok ' + name);
+  } catch (err) {
+    failed++;
+    console.log('  FAIL ' + name + ': ' + err.message);
+  }
 }
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'adif-rewrite-'));
 const realRename = fs.renameSync;
 const realWrite = fs.writeFileSync;
+const realCopy = fs.copyFileSync;
 
 function freshLog(name) {
   const p = path.join(dir, name);
@@ -86,6 +96,56 @@ try {
     assert.ok(!fs.existsSync(p + '.tmp'));
   });
 
+  t('a successful in-place write removes the backup', () => {
+    const p = freshLog('bak-ok.adi');
+    fs.renameSync = () => { throw locked('EBUSY'); };
+    let backupSeen = null;
+    fs.writeFileSync = (file, ...rest) => {
+      if (file === p) backupSeen = fs.existsSync(p + '.bak-rewrite') ? fs.readFileSync(p + '.bak-rewrite', 'utf-8') : null;
+      return realWrite(file, ...rest);
+    };
+    let how;
+    try { how = rewriteAdifFile(p, QSOS); } finally { fs.renameSync = realRename; fs.writeFileSync = realWrite; }
+    assert.strictEqual(how, 'copied');
+    assert.strictEqual(backupSeen, 'ORIGINAL CONTENT', 'the backup exists while the log is written in place');
+    assert.ok(!fs.existsSync(p + '.bak-rewrite'), 'backup removed after success');
+    assert.match(fs.readFileSync(p, 'utf-8'), /<CALL:5>K0TST/);
+  });
+
+  t('an in-place write that fails partway restores the log, keeps the backup and rethrows', () => {
+    const p = freshLog('bak-partial.adi');
+    realWrite(p + '.bak-rewrite', 'OLDER BACKUP', 'utf-8');
+    fs.renameSync = () => { throw locked('EPERM'); };
+    fs.writeFileSync = (file, data, ...rest) => {
+      if (file === p) {
+        realWrite(file, String(data).slice(0, 10), ...rest); // cut short
+        const e = new Error('ENOSPC: no space left on device, write'); e.code = 'ENOSPC'; throw e;
+      }
+      return realWrite(file, data, ...rest);
+    };
+    try {
+      assert.throws(() => rewriteAdifFile(p, QSOS), (err) => err.code === 'EPERM' && /rename/.test(err.message));
+    } finally { fs.renameSync = realRename; fs.writeFileSync = realWrite; }
+    assert.strictEqual(fs.readFileSync(p, 'utf-8'), 'ORIGINAL CONTENT', 'log restored from the backup');
+    assert.strictEqual(fs.readFileSync(p + '.bak-rewrite', 'utf-8'), 'ORIGINAL CONTENT', 'backup kept (older one overwritten)');
+    assert.ok(!fs.existsSync(p + '.tmp'));
+    fs.unlinkSync(p + '.bak-rewrite');
+  });
+
+  t('when the backup copy fails, the log is not written in place and the rename error is thrown', () => {
+    const p = freshLog('bak-fail.adi');
+    fs.renameSync = () => { throw locked('EBUSY'); };
+    fs.copyFileSync = () => { const e = new Error('ENOSPC: no space left on device, copyfile'); e.code = 'ENOSPC'; throw e; };
+    let inPlace = 0;
+    fs.writeFileSync = (file, ...rest) => { if (file === p) inPlace++; return realWrite(file, ...rest); };
+    try {
+      assert.throws(() => rewriteAdifFile(p, QSOS), (err) => err.code === 'EBUSY' && /rename/.test(err.message));
+    } finally { fs.renameSync = realRename; fs.writeFileSync = realWrite; fs.copyFileSync = realCopy; }
+    assert.strictEqual(inPlace, 0, 'no in-place write without a backup');
+    assert.strictEqual(fs.readFileSync(p, 'utf-8'), 'ORIGINAL CONTENT');
+    assert.ok(!fs.existsSync(p + '.tmp'));
+  });
+
   t('other rename errors are not retried', () => {
     const p = freshLog('other.adi');
     let calls = 0;
@@ -99,7 +159,9 @@ try {
 } finally {
   fs.renameSync = realRename;
   fs.writeFileSync = realWrite;
+  fs.copyFileSync = realCopy;
   try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
 }
 
-console.log(`adif-rewrite-retry-test: ${passed} passed`);
+console.log(`adif-rewrite-retry-test: ${passed} passed, ${failed} failed`);
+if (failed) process.exit(1);
