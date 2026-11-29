@@ -567,6 +567,7 @@ const TESTS = [
   'test/cloud-pair-verify-test.js', // Cloud's message and hint reach the browser sign-in page when it refuses a pairing code; shacks not holding their Cloud address are not offered
   'test/launch-origin-test.js',
   'test/cloud-merge-dupe-test.js',
+  'test/qso-match-refs-test.js', // a two-fer hunt (same station, same minute, another park) is two contacts, not a duplicate
   'test/cloud-pull-per-profile-test.js', // #245: profiles sharing one account: each pulls only its own QSOs; the dupe guard and journal stay per profile
   'test/cloud-delete-account-test.js', // Settings > Cloud > Delete account: Cloud answer to sentence; link, in-page confirm and IPC wired
   'test/cloud-held-test.js', // Cloud handoff 2026-11-26: deletes the Cloud holds get one Settings > Cloud notice and a review (delete / keep only); push path unchanged
