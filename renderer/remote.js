@@ -9097,7 +9097,7 @@
         if (d.chaseMatch) badges += '<span class="ft8-badge ft8-badge-chase" title="Chase target: ' + esc(ft8ChaseTarget) + '">◎</span>';
         if (d.newDxcc) badges += '<span class="ft8-badge ft8-badge-dxcc" data-entity="' + esc(d.entity || '') + '" title="New DXCC: ' + esc(d.entity || '') + '">D</span>';
         if (d.wantedState && d.state && d.state.code) badges += '<span class="ft8-badge ft8-badge-state" title="' + esc(d.state.certain ? 'New state: ' + d.state.code : 'New state? ' + d.state.code) + '">' + esc(d.state.code) + (d.state.certain ? '' : '?') + '</span>';
-        if (d.newGrid) badges += '<span class="ft8-badge ft8-badge-grid" data-grid="' + esc(d.grid || '') + '" title="New grid: ' + esc(d.grid || '') + '">G</span>';
+        if (d.newGrid) badges += '<span class="ft8-badge ft8-badge-grid" data-grid="' + esc(d.grid || '') + '" title="New grid: ' + esc(d.grid || '') + (Number.isFinite(d.gridFromMemory) ? ' (sent ' + (d.gridFromMemory < 1 ? 'under a minute' : d.gridFromMemory + ' min') + ' ago)' : '') + '">G</span>';
         if (d.newCall) badges += '<span class="ft8-badge ft8-badge-call" data-call="' + esc(d.call || '') + '" title="New call: ' + esc(d.call || '') + '">C</span>';
         if (d.watched) badges += '<span class="ft8-badge ft8-badge-watch" title="Watchlist">W</span>';
         if (d.call && donorCallsigns.has(d.call.toUpperCase())) badges += '<span class="ft8-badge ft8-badge-donor" title="POTACAT Supporter">\uD83D\uDC3E</span>';
