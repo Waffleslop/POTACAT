@@ -9838,6 +9838,7 @@ async function connectCat() {
       paddleKey: _newRigModel && _newRigModel.cw && _newRigModel.cw.paddleKey,
       protocol: _newRigModel && _newRigModel.protocol,
       hasKeyPort: !!settings.cwKeyPort,
+      taKey: !!(_newRigModel && _newRigModel.cw && _newRigModel.cw.taKey),
     });
     _setCwPaddleAvailability(_pa.available, _pa.reason || 'rig-changed');
   }

@@ -26,6 +26,23 @@ t('Yaesu/Kenwood wording is unchanged', () => {
   assert.strictEqual(txrxPttOnlyHint(null), s);
 });
 
+t('Kenwood (TS-2000): no second USB port or Yaesu menus, names the CW Key Port and the text box (#1170)', () => {
+  const s = txrxPttOnlyHint(RIG_MODELS['TS-2000']);
+  assert.ok(!/OTHER USB|USB COM port|Standard COM Port|Enhanced|PC KEYING|FTDX10|FT-710|Yaesu/.test(s), s);
+  assert.ok(/Kenwood/.test(s));
+  assert.ok(/CW text box/.test(s));
+  assert.ok(s.includes('"CW Key Port — optional (DTR/RTS keying)" in Settings > ECHOCAT'), s);
+  assert.ok(s.includes('"Enable Remote CW Keyer"'), s);
+  assert.ok(s.includes('"CW keying line" in the rig editor (Settings > Radio)'), s);
+});
+
+t('the Kenwood hint quotes labels that exist in the settings page', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
+  assert.ok(html.includes('CW Key Port &mdash; optional (DTR/RTS keying)'));
+  assert.ok(html.includes('Enable Remote CW Keyer'));
+  assert.ok(html.includes('CW keying line'));
+});
+
 t('main.js takes the hint from lib/cw-paddle-hint.js, not inline text', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   assert.ok(/txrxPttOnlyHint\(rigModel\)/.test(src));
