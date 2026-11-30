@@ -632,7 +632,7 @@ const { isWinlinkSessionFault } = require('./lib/winlink-fault');
 const { createSpotSourceCache } = require('./lib/spot-source-cache');
 const WorkedMatrix = require('./lib/worked-matrix');
 const { jtcatDxpeditionDials } = require('./lib/dxpedition-dials');
-const { HeardGrids } = require('./lib/heard-grids');
+const { HeardGrids, enrichDecodeGrid } = require('./lib/heard-grids');
 // The grid each station last said on the air (lib/heard-grids.js): fills a
 // QSO started from an RR73 or report, whose own text carries no grid.
 const jtcatHeardGrids = new HeardGrids();
@@ -25223,15 +25223,9 @@ function startJtcat(mode) {
         r.call = uc;
         r.newCall = !rosterWorkedCalls.has(uc);
         r.watched = wlCalls.length > 0 && wlCalls.some(w => uc.indexOf(w) >= 0 || w.indexOf(uc) >= 0);
-        // Extract grid from CQ messages (e.g. "CQ K1ABC FN42")
-        // Maidenhead grids: longitude field A-R, latitude field A-J, then 2 digits
-        const gm = (r.text || '').match(/\b([A-R]{2}\d{2})\s*$/i);
-        // Exclude FT8 exchanges that look like grids (RR73, RR99, etc.)
-        if (gm && !(/^RR\d{2}$/i.test(gm[1]))) {
-          r.grid = gm[1].toUpperCase();
-          r.newGrid = !rosterWorkedGrids.has(r.grid);
-          jtcatHeardGrids.note(uc, r.grid);
-        }
+        // The grid in the message, or (RR73, 73, a report) the one this
+        // station said in the last 30 minutes, for the G badge (lib/heard-grids.js).
+        enrichDecodeGrid(r, uc, jtcatHeardGrids, rosterWorkedGrids);
         workedOverlayEnrichDecode(r, uc, currentBand, data.mode || 'FT8');
         jtcatSpotRefEnrichDecode(r, uc, currentBand);
         // Chase target highlight (renderer/cq-target.js). One rule for popout + phone.
@@ -59914,12 +59908,7 @@ function cloudShackNotice(text, kind) {
             r.call = uc;
             r.newCall = !rosterWorkedCalls.has(uc);
             r.watched = wlCalls.length > 0 && wlCalls.some(w => uc.indexOf(w) >= 0 || w.indexOf(uc) >= 0);
-            const gm = (r.text || '').match(/\b([A-R]{2}\d{2})\s*$/i);
-            if (gm && !(/^RR\d{2}$/i.test(gm[1]))) {
-              r.grid = gm[1].toUpperCase();
-              r.newGrid = !rosterWorkedGrids.has(r.grid);
-              jtcatHeardGrids.note(uc, r.grid);
-            }
+            enrichDecodeGrid(r, uc, jtcatHeardGrids, rosterWorkedGrids);
             workedOverlayEnrichDecode(r, uc, currentBand, s.mode || 'FT8');
             jtcatSpotRefEnrichDecode(r, uc, currentBand);
                         // CQ modifier (NA/EU/POTA/TEST...) for the watchlist tag highlighter.

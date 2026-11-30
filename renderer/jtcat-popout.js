@@ -1162,7 +1162,7 @@ function _applyPopoutTheme(payload) {
     // straddling grid shows every candidate with a ?), still needed on this
     // band and mode under the worked-overlay scope (main enriches d.state).
     if (d.wantedState && d.state && d.state.code) badges += '<span class="jp-badge jp-badge-state" title="' + esc(d.state.certain ? 'New state: ' + d.state.code + ' is one you still need on this band and mode' : (d.state.source === 'qrz' ? 'New state? QRZ lists ' + d.state.code + ' as their home state (no grid in the message), one you still need' : 'New state? Grid ' + (d.grid || '') + ' straddles ' + d.state.code + '; at least one of them is one you still need')) + '">' + esc(d.state.code) + (d.state.certain ? '' : '?') + '</span>';
-    if (d.newGrid) badges += '<span class="jp-badge jp-badge-grid" data-grid="' + esc(d.grid || '') + '" title="G: New grid — you have not worked grid ' + esc(d.grid || '?') + ' before">G</span>';
+    if (d.newGrid) badges += '<span class="jp-badge jp-badge-grid" data-grid="' + esc(d.grid || '') + '" title="G: New grid — you have not worked grid ' + esc(d.grid || '?') + ' before' + (Number.isFinite(d.gridFromMemory) ? ' (not in this message; they sent it ' + (d.gridFromMemory < 1 ? 'under a minute' : d.gridFromMemory + ' min') + ' ago)' : '') + '">G</span>';
     if (d.newCall) badges += '<span class="jp-badge jp-badge-call" data-call="' + esc(d.call || '') + '" title="C: New call — ' + esc(d.call || 'this station') + ' is not in your log yet">C</span>';
     if (d.watched) badges += '<span class="jp-badge jp-badge-watch" title="W: Watchlist — ' + esc(d.call || 'this station') + ' matches your watchlist">W</span>';
     // Tracked-event station (Casey 2026-07-06): render as a NORMAL-looking
