@@ -53,7 +53,7 @@ test('TX = RX + N kHz, to the hertz, for each N', () => {
     const p = S.plan({ ...BASE, offsetKhz: n });
     assert.strictEqual(p.ok, true, 'N=' + n);
     assert.strictEqual(p.txHz, 14074000 + n * 1000, 'N=' + n);
-    assert.deepStrictEqual(p.steps[p.steps.length - 1], { action: 'set-freq-other', hz: 14074000 + n * 1000 });
+    assert.deepStrictEqual(p.steps.find(st => st.action === 'set-freq-other'), { action: 'set-freq-other', hz: 14074000 + n * 1000 });
   }
 });
 
@@ -75,17 +75,21 @@ test('the words are the ones heard on the air', () => {
 });
 
 // --- On, then back to simplex ---
-test('from simplex: split on FIRST, then the TX VFO (Commander sets TX only once split is on)', () => {
+test('from simplex: split on FIRST, then the TX VFO, then its mode saved and copied (#1169)', () => {
   const p = S.plan({ ...BASE, offsetKhz: 1 });
   assert.deepStrictEqual(p.steps, [
     { action: 'set-split', value: true },
     { action: 'set-freq-other', hz: 14075000 },
+    { action: 'set-mode-other', save: true },
   ]);
 });
 
-test('already in split: a new N only moves the TX VFO', () => {
+test('already in split: a new N moves the TX VFO and re-copies the mode, keeping the first saved mode', () => {
   const p = S.plan({ ...BASE, split: true, offsetKhz: 5 });
-  assert.deepStrictEqual(p.steps, [{ action: 'set-freq-other', hz: 14079000 }]);
+  assert.deepStrictEqual(p.steps, [
+    { action: 'set-freq-other', hz: 14079000 },
+    { action: 'set-mode-other', save: false },
+  ]);
 });
 
 test('split off restores simplex: pressing again sends split off and nothing else', () => {
@@ -98,16 +102,52 @@ test('split off restores simplex: pressing again sends split off and nothing els
   assert.strictEqual(on.steps[0].value, true);
 });
 
-test('it never transmits: the only actions are split and the other VFO', () => {
+test('it never transmits: the only actions are split and the other VFO (frequency and mode)', () => {
   for (const split of [false, true]) {
     for (const n of S.OFFSETS_KHZ) {
       for (const st of S.press({ ...BASE, split, offsetKhz: n }).steps) {
-        assert.ok(['set-split', 'set-freq-other'].includes(st.action), st.action);
+        assert.ok(['set-split', 'set-freq-other', 'set-mode-other'].includes(st.action), st.action);
       }
     }
   }
   const body = readSrc(path.join(root, 'lib', 'split-up.js'));
   assert.ok(!/ptt|transmit\(|keyDown|setPtt/i.test(body.replace(/\/\/.*$/gm, '').replace(/it does not transmit/g, '')), 'no PTT in the module');
+});
+
+// --- The TX VFO's mode (#1169, KJ4M IC-7300: B in USB keyed sidetone, no CW RF) ---
+test('main: split-up sends the mode copy through cat.copyModeToOther, after the TX frequency, only while split is on', () => {
+  const at = main.indexOf("case 'split-up'");
+  const body = main.slice(at, at + 4000);
+  assert.ok(/st\.action === 'set-mode-other'/.test(body), 'the set-mode-other step is handled');
+  assert.ok(/typeof cat\.copyModeToOther !== 'function'/.test(body), 'guarded: a link without it sends nothing');
+  assert.ok(/copyModeToOther\(\{ save \}\)/.test(body), 'passes the save flag');
+  assert.ok(/!_currentSplit/.test(body.slice(body.indexOf('const sendMode'))), 'only while split is on');
+});
+
+test('main: Split off (set-split false) puts the saved TX VFO mode back before split goes off', () => {
+  const at = main.indexOf("case 'set-split': {");
+  const body = main.slice(at, at + 800);
+  const r = body.indexOf('restoreModeOther()');
+  assert.ok(r > 0, 'restoreModeOther on split off');
+  assert.ok(/!on && typeof cat\.restoreModeOther === 'function'/.test(body), 'only on off, only where the link has it');
+  assert.ok(r < body.indexOf('cat.setSplit(on)'), 'before 0F 00');
+});
+
+test('other families send nothing new: no mode-copy method on Kenwood/Yaesu or rigctld, and the controller declines', () => {
+  const { RigController } = require('../lib/rig-controller');
+  for (const [C, model] of [[KenwoodCodec, RIG_MODELS['TS-590S/SG']], [KenwoodCodec, RIG_MODELS['FT-991/991A']],
+    [RigctldCodec, { brand: 'Hamlib', protocol: 'rigctld', caps: {}, maxPower: 100 }]]) {
+    const writes = [];
+    const codec = new C(model, (d) => writes.push(d));
+    assert.strictEqual(typeof codec.copyModeToOther, 'undefined', model.brand);
+    assert.strictEqual(typeof codec.restoreModeOther, 'undefined', model.brand);
+    const ctl = Object.create(RigController.prototype);
+    ctl._codec = codec;
+    Object.defineProperty(ctl, 'connected', { value: true });
+    assert.strictEqual(ctl.copyModeToOther({ save: true }), false);
+    assert.strictEqual(ctl.restoreModeOther(), false);
+    assert.deepStrictEqual(writes, [], 'nothing written');
+  }
 });
 
 // --- VFO lock ---
