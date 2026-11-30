@@ -54802,6 +54802,8 @@ function cloudShackNotice(text, kind) {
       case 'set-split': {
         const on = !!data.value;
         if (cat && cat.connected && typeof cat.setSplit === 'function') {
+          // Split off puts back the TX VFO mode Split up changed (#1169; Icom only, nothing saved = nothing sent).
+          if (!on && typeof cat.restoreModeOther === 'function' && cat.restoreModeOther()) sendCatLog('[CAT] TX VFO mode put back');
           cat.setSplit(on);
         }
         // Route the state through sendCatSplit() — the ONE split sink — rather
@@ -54858,9 +54860,16 @@ function cloudShackNotice(text, kind) {
           if (left > 0) setTimeout(() => sendTx(left - 1), 400);
           else sendCatLog('[CAT] The radio did not take the split TX frequency');
         };
+        // The TX VFO takes the receive VFO's mode (#1169: B in USB keyed no CW RF on an IC-7300).
+        // Only a codec with the command acts (Icom 26 01); every other link sends nothing new.
+        const sendMode = (save) => {
+          if (!cat || !cat.connected || !_currentSplit || typeof cat.copyModeToOther !== 'function') return;
+          if (cat.copyModeToOther({ save })) sendCatLog('[CAT] TX VFO mode set to the receive mode');
+        };
         let wait = 0;
         for (const st of p.steps) {
           if (st.action === 'set-split') { applyRigControl(st, source, meta); wait = 150; }
+          else if (st.action === 'set-mode-other') { if (wait) setTimeout(() => sendMode(st.save), wait); else sendMode(st.save); }
           else if (wait) setTimeout(() => sendTx(tries), wait);
           else sendTx(tries);
         }
