@@ -26,6 +26,16 @@ test('remembers the last grid a station said, case-folded, never RR73', () => {
   assert.strictEqual(h.get('K1ABC'), 'FN31', 'the latest wins');
   assert.strictEqual(h.get('W9XYZ'), '');
 });
+test('the default memory is 30 minutes, for the log fill and the badge alike', () => {
+  let t = 0;
+  const h = new HeardGrids({ now: () => t });
+  h.note('K1ABC', 'FN42');
+  t = 30 * 60000;
+  assert.strictEqual(h.get('K1ABC'), 'FN42');
+  t = 30 * 60000 + 1;
+  assert.strictEqual(h.get('K1ABC'), '', 'a rover is not logged with a grid older than 30 minutes');
+  assert.strictEqual(BADGE_TTL_MS, 30 * 60000);
+});
 test('forgets after the TTL and caps its size', () => {
   let t = 0;
   const h = new HeardGrids({ now: () => t, ttlMs: 1000, max: 2 });
@@ -93,7 +103,7 @@ test('RR73, 73 and a report from the same station show its grid for 30 minutes',
   enrichDecodeGrid(late, 'K1ABC', h, new Set());
   assert.strictEqual(late.grid, undefined, 'after 30 minutes no grid');
   assert.strictEqual(late.newGrid, undefined, 'and no G');
-  assert.strictEqual(h.get('K1ABC'), 'FN42', 'the log fill still has it (3 hours)');
+  assert.strictEqual(h.get('K1ABC'), '', 'the log fill forgets it too (30 minutes, Casey 2026-11-30)');
 });
 test('a rover: a newly decoded grid replaces the remembered one at once', () => {
   const { h, at } = fixture();

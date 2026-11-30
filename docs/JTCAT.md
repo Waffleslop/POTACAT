@@ -27,7 +27,7 @@ lib/ft8_native, renderer/jtcat-popout.* or the ECHOCAT jtcat-* messages.
 - A decode's grid and G (newGrid) come from lib/heard-grids.js `enrichDecodeGrid`: the grid in the
   message, or, for a reply, report, RR73 or 73, the grid that station sent in the last 30 minutes
   (`gridFromMemory` = minutes ago; the badge title says so). A newly decoded grid replaces it at once.
-  A CQ with no grid never borrows one. The log fill keeps the 3-hour memory (Casey 2026-11-30).
+  A CQ with no grid never borrows one. The log fill uses the same 30-minute memory (Casey 2026-11-30).
 - The pop-out to shack bridge is lib/remote-bridge.js (a row per channel; the test fails otherwise).
 
 ## Operating rules that are settings (names only; semantics in each module's header)
