@@ -68,6 +68,33 @@ expect({ transportType: 'serial', paddleKey: 'dtr', protocol: 'kenwood', hasKeyP
 expect({ transportType: 'flex', paddleKey: 'txrx', protocol: 'smartsdr', hasKeyPort: false },
   true, null, 'Flex/SmartSDR');
 
+console.log('Kenwood TA route keys only when the model has taKey (#1170):');
+// TS-2000: paddleKey 'ta', taKey false. Its paddle route is bare PTT, so the
+// phone must hear "unavailable" at connect, not after the first press.
+expect({ transportType: 'serial', paddleKey: 'ta', taKey: false, protocol: 'kenwood', hasKeyPort: false },
+  false, 'txrx-ptt-only', 'TS-2000 ta without taKey, no key port');
+expect({ transportType: 'serial', paddleKey: 'ta', taKey: false, protocol: 'kenwood', hasKeyPort: true },
+  true, null, 'TS-2000 ta without taKey WITH key port configured');
+// TS-480/590/890/990: taKey true keeps today's behaviour.
+expect({ transportType: 'serial', paddleKey: 'ta', taKey: true, protocol: 'kenwood', hasKeyPort: false },
+  true, null, 'Kenwood ta with taKey, no key port (unchanged)');
+{
+  // The real model rows, as main.js passes them.
+  const { RIG_MODELS } = require('../lib/rig-models');
+  const fromRow = (name) => {
+    const m = RIG_MODELS[name];
+    return cwPaddleAvailability({ transportType: 'serial', paddleKey: m.cw.paddleKey, protocol: m.protocol, hasKeyPort: false, taKey: !!m.cw.taKey });
+  };
+  check(fromRow('TS-2000').available === false, 'TS-2000 model row reads unavailable with no key port');
+  check(fromRow('TS-590S/SG').available === true, 'TS-590S/SG model row unchanged (available)');
+}
+{
+  // main.js must pass taKey, or the rule above never sees it.
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'main.js'), 'utf8');
+  const call = src.slice(src.indexOf('const _pa = cwPaddleAvailability({'), src.indexOf('_setCwPaddleAvailability(_pa.available'));
+  check(call.includes('taKey: !!(_newRigModel && _newRigModel.cw && _newRigModel.cw.taKey)'), 'main.js passes the model taKey at rig connect');
+}
+
 console.log('Precedence: key port beats rigctld beats kenwood-txrx:');
 expect({ transportType: 'rigctld', paddleKey: 'txrx', protocol: 'kenwood', hasKeyPort: false },
   false, 'rigctld-no-per-element-cw', 'Yaesu-over-rigctld reports the rigctld reason');
