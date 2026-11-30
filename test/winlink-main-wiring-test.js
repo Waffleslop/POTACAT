@@ -267,9 +267,8 @@ test('the mail window gets the RF power setting, forward power and SWR, and sets
   const popout = read('renderer/winlink-popout.js');
   assert.ok(/action: 'set-tx-power'/.test(popout));
   assert.ok(/onCatSwrRatio/.test(popout) && /onCatFwdPower/.test(popout));
-  // Position and size: saved on move/resize as well as close.
-  assert.ok(/winlinkPopoutWin\.on\('resize', saveWinlinkBounds\);\n\s*winlinkPopoutWin\.on\('move', saveWinlinkBounds\);/.test(main));
-  assert.ok(/settings\.winlinkPopoutBounds = winlinkPopoutWin\.getBounds\(\); saveSettings\(settings\);/.test(main));
+  // Position and size: saved on move/resize as well as close, by the shared helper (#1159).
+  assert.ok(/rememberWindowPlace\(winlinkPopoutWin, 'winlinkPopoutBounds', /.test(main));
 });
 
 console.log('waterfall for ECHOCAT devices');
