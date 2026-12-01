@@ -436,6 +436,7 @@ const TESTS = [
   'test/vfo-voice-macros-test.js', // the VFO window's voice macro bar follows renames and recordings
   'test/jtcat-remote-anchor-test.js',
   'test/rsba1-transport.test.js',
+  'test/rsba1-voice-fill-log-test.js', // #1177: one line per Icom-network voice over, audio vs silence-fill frames and the incoming chunk rate
   'test/activation-log-test.js',
   'test/activation-program-test.js',
   'test/adif-mode-test.js', // #381: MFSK submodes (JS8, JTTY, FT4, FT2) read by name everywhere
