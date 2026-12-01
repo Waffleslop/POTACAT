@@ -843,6 +843,7 @@ const TESTS = [
   'test/voice-data-mode-test.js',
   'test/n3fjp-pull-test.js',
   'test/tx-limit-test.js', // one stuck-TX limit over every key-down POTACAT starts; a radio keyed without us is logged
+  'test/stray-tx-test.js', // our own CAT tune and the TX report in flight at our release are not "the radio transmitted without POTACAT"
   'test/ptt-data-mode-order-test.js', // SSB-over-DATA keys only once the radio reports DATA; the voice mode is restored after unkey and confirmed
   'test/ssb-over-data-fm-test.js', // SSB-over-DATA leaves FM and AM alone on a radio with no FM or AM data form (#561)
   'test/winlink-compose-hint-test.js', // #188 NA4DQ: compose placeholder follows the mode (packet/VARA FM never say HF)
