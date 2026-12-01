@@ -12,7 +12,9 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const F = require('../lib/ft891-tx-audio-input');
+// The rule lives in lib/yaesu-tx-audio-input.js since the FT-991A joined it;
+// this file checks the FT-891 half is what #602 shipped, unchanged.
+const F = require('../lib/yaesu-tx-audio-input').forModel('FT-891');
 
 let pass = 0, fail = 0;
 const pending = [];
@@ -174,14 +176,14 @@ test('never a menu outside the four, never EX0401 (standing Yaesu rule)', async 
 const ROOT = path.join(__dirname, '..');
 const MAIN = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
 test('main.js: attached on the serial Kenwood-protocol link, restored on every disconnect path', () => {
-  assert.ok(/require\('\.\/lib\/ft891-tx-audio-input'\)/.test(MAIN));
+  assert.ok(/require\('\.\/lib\/yaesu-tx-audio-input'\)/.test(MAIN));
   const serial = MAIN.slice(MAIN.indexOf('// Kenwood/Yaesu serial'));
   const end = serial.indexOf('bindRigStateEvents(cat);');
-  assert.ok(end > 0 && /ft891TxAudioInputAttach\(cat, transport, target\)/.test(serial.slice(0, end)), 'attached in the serial branch');
+  assert.ok(end > 0 && /yaesuTxAudioInputAttach\(cat, transport, target\)/.test(serial.slice(0, end)), 'attached in the serial branch');
   const restoreFn = MAIN.slice(MAIN.indexOf('async function restoreIcomNetworkDataMod('));
-  assert.ok(/restoreFt891TxAudioInput\(reason\)/.test(restoreFn.slice(0, 600)), 'restored with the other menu guards');
+  assert.ok(/restoreYaesuTxAudioInput\(reason\)/.test(restoreFn.slice(0, 600)), 'restored with the other menu guards');
   const remote = MAIN.slice(MAIN.indexOf('Entering remote-client mode'));
-  assert.ok(/restoreFt891TxAudioInput\('remote shack'\)/.test(remote.slice(0, 1200)), 'restored before the local CAT is dropped for a remote shack');
+  assert.ok(/restoreYaesuTxAudioInput\('remote shack'\)/.test(remote.slice(0, 1200)), 'restored before the local CAT is dropped for a remote shack');
   const quit = MAIN.slice(MAIN.indexOf("restoreIcomNetworkDataMod('app quit')") - 200, MAIN.indexOf("restoreIcomNetworkDataMod('app quit')") + 100);
   assert.ok(/cat\.disconnect\(\)/.test(quit), 'quit restores before it disconnects');
 });
@@ -189,14 +191,14 @@ test('main.js: attached on the serial Kenwood-protocol link, restored on every d
 test('rig editor: the Transmit audio input row is offered for the FT-891 and saved on the rig', () => {
   const APP = fs.readFileSync(path.join(ROOT, 'renderer', 'app.js'), 'utf8');
   const HTML = fs.readFileSync(path.join(ROOT, 'renderer', 'index.html'), 'utf8');
-  assert.ok(/<script src="\.\.\/lib\/ft891-tx-audio-input\.js"><\/script>/.test(HTML));
+  assert.ok(/<script src="\.\.\/lib\/yaesu-tx-audio-input\.js"><\/script>/.test(HTML));
   const sync = APP.slice(APP.indexOf('function syncTxAudioInputRow('));
-  assert.ok(/Ft891TxAudioInput\.hasChoice\(model\)/.test(sync.slice(0, 1500)), 'row shown for the FT-891');
+  assert.ok(/YaesuTxAudioInput\.forModel\(model\)/.test(sync.slice(0, 1500)), 'row shown for the FT-891');
   const save = APP.slice(APP.indexOf("const txAudioInputEl = document.getElementById('set-tx-audio-input');"));
-  assert.ok(/Ft891TxAudioInput\.hasChoice\(model\)/.test(save.slice(0, 600)), 'choice saved for the FT-891');
+  assert.ok(/YaesuTxAudioInput\.choiceFor\(\{ model, txAudioInput: txAudioInputEl\.value \}\)/.test(save.slice(0, 600)), 'choice saved for the FT-891');
   assert.ok(/ft891-tx-audio-input-test\.js/.test(fs.readFileSync(path.join(ROOT, 'scripts', 'run-tests.js'), 'utf8')));
   // The row's help text is the lib's HELP, shown as it is.
-  assert.ok(/help\.textContent = ft891 \? window\.Ft891TxAudioInput\.HELP/.test(sync.slice(0, 1500)), 'the help is HELP');
+  assert.ok(/help\.textContent = yaesu \? yaesu\.HELP/.test(sync.slice(0, 1500)), 'the help is HELP');
 });
 
 test('rig editor help: says the hand mic is silent with Rear (Casey, 2026-11-23)', () => {
