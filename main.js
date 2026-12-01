@@ -35552,6 +35552,7 @@ function jtcatNoteTxPowerForMode(mode, message, freqHz, engineHz) {
 // voice 10 min, WSPR exempt). jcoreyc's FT-710 sat keyed at 0 W in DATA-U
 // until POTACAT was closed; nothing but per-feature timers existed.
 const TxLimitLib = require('./lib/tx-limit');
+const StrayTxLib = require('./lib/stray-tx'); // which radio TX reports are POTACAT's own tune or release tail
 const SoundGuard = require('./lib/sound-guard'); // voiceTx: may a sound play during this transmission
 let _txLimit = null;
 function txLimit() {
@@ -35620,19 +35621,50 @@ function txLimitTrip(t) {
 // the operator may be on the hand mic.
 let _txUnsolicitedSince = 0;
 let _txUnsolicitedInfoSaid = false;
+// lib/stray-tx.js: a tune POTACAT started on any radio (RigController stamps
+// _ownTuneStartedAt) and a TX report already in flight when POTACAT released
+// (RigController stamps _pttReleasedAt; other routes: txNoteOwnRelease) are
+// ours. Only what this note counts changes: nothing here keys or unkeys.
+let _txOwnReleasedAt = 0;   // POTACAT's effective TX state went off (handleRemotePtt, VOX, Icom network, CW lockout)
+let _txOwnTuneEndedAt = 0;  // the radio went back to receive after a tune POTACAT started
+let _txExcusedAs = '';      // why the TX the radio reports now was counted as ours
+let _txStrayRecheck = null; // ask again once the excuse has run out, if the radio still reports TX
+function txNoteOwnRelease() { _txOwnReleasedAt = Date.now(); }
 function txNoteRadioPtt(controller, on) {
   if (controller !== cat) return;
   if (!on) {
+    if (_txStrayRecheck) { clearTimeout(_txStrayRecheck); _txStrayRecheck = null; }
+    if (_txExcusedAs === 'own-tune') _txOwnTuneEndedAt = Date.now();
+    _txExcusedAs = '';
     if (_txUnsolicitedSince) sendCatLog(`[TX] the radio is back on receive after ${Math.round((Date.now() - _txUnsolicitedSince) / 1000)} s of transmit POTACAT did not start`);
     _txUnsolicitedSince = 0;
     return;
   }
   if (_txUnsolicitedSince) return;
-  // Ours: a PTT POTACAT asserted, a CW envelope, the external-ATU carrier, a test transmit, the radio's own ATU tune.
-  if (_isEffectivelyTransmitting() || controller._pttCommanded || controller._cwHoldTimer || _externalAtuActive || _stationSetupTxTest || _stationSetupTxBusy) return;
-  if (_atuTuneEpisode) return;
-  // CW POTACAT keyed on the CW Key Port (paddle, pyserial text): the radio's TX is ours (#1117).
-  if (_cwOwnKeyingNow()) return;
+  // Ours: a PTT POTACAT asserted, a CW envelope, the external-ATU carrier, a test transmit, a Flex ATU tune,
+  // CW POTACAT keyed on the CW Key Port (paddle, pyserial text; #1117).
+  const ownNow = !!(_isEffectivelyTransmitting() || controller._pttCommanded || controller._cwHoldTimer || _externalAtuActive || _stationSetupTxTest || _stationSetupTxBusy
+    || _atuTuneEpisode || _cwOwnKeyingNow());
+  // Also ours: a tune POTACAT started on this radio (any make), and the report
+  // that was already on its way when POTACAT released.
+  const judged = StrayTxLib.judgeRadioTx({
+    now: Date.now(), ownNow,
+    tuneStartedAt: controller._ownTuneStartedAt || 0, tuneEndedAt: _txOwnTuneEndedAt,
+    releasedAt: Math.max(controller._pttReleasedAt || 0, _txOwnReleasedAt),
+    pollIntervalMs: (controller._model && controller._model.pollIntervalMs) || 0,
+  });
+  if (judged.verdict !== 'not-ours') {
+    _txExcusedAs = judged.verdict;
+    if (judged.recheckInMs > 0) {
+      if (_txStrayRecheck) clearTimeout(_txStrayRecheck);
+      _txStrayRecheck = setTimeout(() => {
+        _txStrayRecheck = null;
+        if (controller === cat && controller._transmitting) txNoteRadioPtt(controller, true);
+      }, judged.recheckInMs);
+    }
+    return;
+  }
+  _txExcusedAs = '';
   // #1051: the radio keyed at the radio (hand mic, footswitch) during idle: the
   // operator is there. Idle ends, and the radio is not retuned under them.
   idleRxOperatorTook('the radio was keyed at the radio');
@@ -36227,8 +36259,11 @@ function _isEffectivelyTransmitting() {
   return _remoteTxState || (Date.now() < _cwTxLockoutUntilMs) || !!(tciRig && tciRig.txActive && tciRigTarget());
 }
 
+let _txLastEffectiveState = false;
 function _broadcastEffectiveTxState() {
   const state = _isEffectivelyTransmitting();
+  if (!state && _txLastEffectiveState) txNoteOwnRelease(); // lib/stray-tx.js: the report in flight at our release is ours
+  _txLastEffectiveState = !!state;
   if (!state) customCatReader.txEnded(); // #242: reads held during TX
   if (win && !win.isDestroyed()) {
     win.webContents.send('remote-tx-state', state);

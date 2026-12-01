@@ -72,6 +72,7 @@ function loadNote(lines, ownKeying = false) {
     _cwOwnKeyingNow: () => ownKeying, // #1117: CW POTACAT keyed on the CW Key Port
     idleRxOperatorTook: () => {}, // #1051: a hand-mic over during Idle Mode ends it (test/idle-mode-1051-wiring-test.js)
     TxLimitLib: require('../lib/tx-limit'),
+    StrayTxLib: require('../lib/stray-tx'), // a tune POTACAT started, the report in flight at its release
   };
   vm.createContext(ctx);
   vm.runInContext(slice('let _txUnsolicitedSince = 0;', '// --- SSB-over-DATA: key only once') + '\nthis.note = txNoteRadioPtt;', ctx);
