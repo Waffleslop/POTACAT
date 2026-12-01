@@ -10388,7 +10388,7 @@ async function connectCat() {
       if (reported === networkCodec.radioAddress) return;
       const was = networkCodec.radioAddress;
       networkCodec.setRadioAddress(reported);
-      const msg = `[Icom Network] radio reports CI-V address ${civHex(reported)}${info.name ? ` (${info.name})` : ''}; configured ${civHex(was)} — using ${civHex(reported)}. Set the Radio Model picker to match so this is not a surprise next time.`;
+      const msg = `[Icom Network] radio reports CI-V address ${civHex(reported)}${info.name ? ` (${info.name})` : ''}; configured ${civHex(was)} — POTACAT is using the radio's own address, so nothing needs changing.`;
       sendCatLog(msg);
       appendIcomNetworkDiagnostic(msg);
     });

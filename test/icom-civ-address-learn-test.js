@@ -106,5 +106,21 @@ test('main: only the USB serial Icom path learns; it hunts after 5 s of silence 
   assert.ok(/const ICOM_CIV_HUNT_MS = 5000;/.test(main));
 });
 
+test('main: on the LAN the radio\'s own CI-V address is used, and the log says nothing needs changing', () => {
+  // The Radio Model picker sets no address and POTACAT already uses the one
+  // the radio announced, so "Set the Radio Model picker to match" sent the
+  // operator to change something that does nothing (reported by email).
+  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const i = main.indexOf("transport.on('radio-info'");
+  assert.ok(i > 0, 'radio-info handler not found');
+  const block = main.slice(i, main.indexOf('});', i));
+  assert.ok(/networkCodec\.setRadioAddress\(reported\)/.test(block), 'the announced address is used');
+  const line = (block.match(/const msg = (.*)/) || [])[1] || '';
+  assert.ok(line, 'log line not found');
+  assert.ok(!/Radio Model picker/.test(line), line);
+  assert.ok(!/\b(Set|Change)\b/.test(line), 'no instruction to change anything: ' + line);
+  assert.ok(/nothing needs changing/.test(line), line);
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
