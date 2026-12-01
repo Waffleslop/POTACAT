@@ -95,6 +95,24 @@ test('a QSO POTACAT started fills DX Call / Grid / Report / Tx Enabled, held thr
   assert.strictEqual(bridgeStatusFields({ dialHz: 14074000, qso: null, now: 70000 }, memo).dxCall, '', 'cleared a minute later');
   assert.strictEqual(bridgeStatusFields({ dialHz: 14074000, qso: { call: 'W9XYZ', phase: 'cq' }, now: 80000 }, {}).dxCall, '', 'a CQ shell is not a QSO');
 });
+// #1173 (Discord, 2026-12-01): a home grid typed in lower case ("em66at") went
+// out as typed; GridTracker2 needs the field pair in capitals A-R, else it
+// sets MY grid to II99. WSJT-X sends "EM66at": field and square upper, subsquare lower.
+const { wsjtxGrid } = require('../lib/wsjtx');
+test('the DE grid goes out in WSJT-X form (#1173)', () => {
+  assert.strictEqual(typeof wsjtxGrid, 'function', 'wsjtxGrid exported');
+  assert.strictEqual(wsjtxGrid('em66at'), 'EM66at');
+  assert.strictEqual(wsjtxGrid('EM66AT'), 'EM66at');
+  assert.strictEqual(wsjtxGrid(' em66 '), 'EM66');
+  assert.strictEqual(wsjtxGrid('EM66at'), 'EM66at');
+  assert.strictEqual(wsjtxGrid(''), '');
+  assert.strictEqual(wsjtxGrid(null), '');
+  assert.strictEqual(bridgeStatusFields({ dialHz: 14074000, deGrid: 'em66at', now: 1 }, {}).deGrid, 'EM66at');
+  const r = reader(encodeStatus('POTACAT', bridgeStatusFields({ dialHz: 14074000, mode: 'FT8', deCall: 'K3SBP', deGrid: 'em66', now: 1 }, {})));
+  r.u32(); r.u32(); r.u32(); r.utf8(); r.u64();
+  r.utf8(); r.utf8(); r.utf8(); r.utf8(); r.u8(); r.u8(); r.u8(); r.i32(); r.i32(); r.utf8();
+  assert.strictEqual(r.utf8(), 'EM66', 'DE grid on the wire');
+});
 test('main: every Status goes through bridgeStatusFields, QSO changes send one, decodes no longer override DX Call', () => {
   const fn = src.slice(src.indexOf('function wsjtxBridgeStatus()'), src.indexOf('function wsjtxBridgeStatus()') + 1500);
   assert.ok(/return bridgeStatusFields\(\{/.test(fn) && /_wsjtxStatusMemo\)/.test(fn));
