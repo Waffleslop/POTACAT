@@ -309,7 +309,7 @@ function onAir(pcm, leadSec, tailSec) {
     assert.strictEqual((readSrc(path.join(root, 'renderer', 'index.html')).match(/<option value="JTTY">JTTY<\/option>/g) || []).length, 3, 'main window mode selects');
     assert.ok(/CW_DIGI_MODES_SET = new Set\(\[[^\]]*'JTTY'/.test(readSrc(path.join(root, 'renderer', 'app.js'))), 'main window RST');
     const remote = readSrc(path.join(root, 'renderer', 'remote.js'));
-    assert.ok(/KNOWN_MODES = new Set\(\[[^\]]*'JTTY'/.test(remote) && /LOG_MODE_OPTIONS = \[[^\]]*'JTTY'/.test(remote), 'ECHOCAT Web log form');
+    assert.ok(require('../lib/spot-mode-filter').webCategory('JTTY') === 'JTTY' && /LOG_MODE_OPTIONS = \[[^\]]*'JTTY'/.test(remote), 'ECHOCAT Web log form');
     const main = readSrc(path.join(root, 'main.js'));
     assert.ok(main.includes("String(q.SUBMODE || '').toUpperCase() === 'JTTY'") && main.includes('_lotwJttyNoticed = true'), 'LoTW upload names the missing submode once');
     assert.ok(readSrc(path.join(root, 'renderer', 'jtcat-popout.js')).includes("callsign: his, mode: 'JTTY'"), 'pane Log button prefills the QSO');
