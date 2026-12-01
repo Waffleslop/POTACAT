@@ -263,6 +263,7 @@ const TESTS = [
   'test/spot-source-cache-test.js',
   'test/map-marker-reconcile-test.js', // #246: map markers reconcile by spot key; CW/SOTA pins no longer blink out per push
   'test/ft-mode-filter-test.js',
+  'test/spot-mode-filter-test.js', // AM in the spot Mode filter (2026-12-01): its own entry, AMTOR is not AM, old saves keep what they showed
   'test/jtcat-map-popup-test.js',
   'test/worked-matrix-test.js',
   'test/prior-contacts-test.js', // #154: Prior contacts card from the hunter table and FT8 decode list right-click; check mark hover
