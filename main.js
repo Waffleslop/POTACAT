@@ -341,7 +341,7 @@ if (process.env.POTACAT_NO_PREFETCH !== '1') {
 }
 const { execFile, execFileSync, spawn } = require('child_process');
 const { fetchSpots: fetchPotaSpots, fetchSpotHistory: fetchPotaSpotHistory, parkStatesFromLocation } = require('./lib/pota');
-const { fetchSpots: fetchSotaSpots, fetchSummitCoordsBatch, summitCache, loadAssociations, getAssociationName, SotaUploader, sotaChaseSummits } = require('./lib/sota');
+const { fetchSpots: fetchSotaSpots, latestSpotPerActivator: latestSotaSpotPerActivator, fetchSummitCoordsBatch, summitCache, loadAssociations, getAssociationName, SotaUploader, sotaChaseSummits } = require('./lib/sota');
 const sotaUploader = new SotaUploader();
 const { CatClient, RigctldClient, CivClient, listSerialPorts } = require('./lib/cat');
 // New rig abstraction layer
@@ -37891,11 +37891,14 @@ async function processSotaSpots(raw) {
     summitCode: s._summitCode,
   })));
 
-  const all = spotsWithSplit.filter((s) => {
-    // Skip spots with no frequency (pre-announced activations with no QRG)
+  // Skip spots with no frequency (pre-announced activations with no QRG),
+  // then keep each activator's newest spot: a QSY to another band replaces
+  // the old row (lib/sota.js latestSpotPerActivator).
+  const withFreq = spotsWithSplit.filter((s) => {
     const f = parseFloat(s.frequency);
     return !isNaN(f) && f > 0;
-  }).map((s) => {
+  });
+  const all = latestSotaSpotPerActivator(withFreq).map((s) => {
     const freqMHz = parseFloat(s.frequency);
     const freqKHz = LogFreqField.exactKhzText(freqMHz * 1000); // SOTA gives MHz: kHz to the hertz, 7.0355 is 7035.5 (#794)
     const ref = s._ref;
@@ -37944,10 +37947,7 @@ async function processSotaSpots(raw) {
       spotter: (s.callsign || '').toUpperCase(),
     };
   });
-  // Dedupe: keep latest spot per callsign+band (allows multi-band activations)
-  const seen = new Map();
-  for (const s of all) { seen.set(s.callsign + '_' + s.band, s); }
-  return [...seen.values()];
+  return all;
 }
 
 function processWwffSpots(raw) {
