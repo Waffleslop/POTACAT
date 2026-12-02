@@ -116,19 +116,9 @@
       stations[call] = { marker: marker, grid: grid, lat: pos.lat, lon: pos.lon, lastSeen: Date.now() };
     }
 
+    // The short way round, cut at the 180 line (#1187); a multi-line for L.polyline.
     function computeArc(lat1, lon1, lat2, lon2) {
-      var points = [];
-      var dLat = lat2 - lat1, dLon = lon2 - lon1;
-      var dist = Math.sqrt(dLat * dLat + dLon * dLon);
-      var bulge = dist * 0.2;
-      var perpLat = -dLon / (dist || 1), perpLon = dLat / (dist || 1);
-      for (var i = 0; i <= ARC_SEGMENTS; i++) {
-        var t = i / ARC_SEGMENTS;
-        var lat = lat1 + dLat * t, lon = lon1 + dLon * t;
-        var offset = 4 * t * (1 - t) * bulge;
-        points.push([lat + perpLat * offset, lon + perpLon * offset]);
-      }
-      return points;
+      return MapArc.segments(lat1, lon1, lat2, lon2, ARC_SEGMENTS, 0.2);
     }
 
     function drawQsoArc(fromCall, toCall) {
