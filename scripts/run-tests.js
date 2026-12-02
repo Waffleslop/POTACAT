@@ -28,6 +28,7 @@ const TESTS = [
   'test/icom-network-data-mod-test.js', // #853: over the network the IC-7610's LAN source follows the DATA number in use (DATA1/2/3 MOD 00 92/93/94)
   'test/icom-filter-readback-test.js', // NJ2DX 2026-11-21: an Icom's IF filter width is read back (1A 03), also right after a mode change, so the VFO shows the real width
   'test/rig-test.js',
+  'test/cat-never-answered-1188-test.js', // #1188: a serial radio silent since its port opened is reported as not answering (baud, port, cable), not as a dropped USB link
   'test/icom-baud-list-test.js', // #238: every baud select offers 4800-115200; Icom path accepts each
   'test/cat-port-presence-test.js',
   'test/cat-connect-gate-test.js',

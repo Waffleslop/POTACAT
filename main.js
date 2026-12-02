@@ -4811,9 +4811,13 @@ function sendCatStatus(s) {
         // A Flex Direct station has no USB to drop: "lost" there means the
         // radio holds no slice POTACAT can tune (it will create one).
         const flexDirect = !!(smartSdr && smartSdr.connected && smartSdr.mode === 'self');
+        // #1188: no reply since the port opened is a setup problem, not a drop.
+        const neverAnswered = !flexDirect && !!(s && s.neverAnswered && s.advice);
         sendCatLog(flexDirect
           ? '[CAT] RADIO LINK LOST — the Flex has no slice for POTACAT to tune. Tunes will be refused until one exists (POTACAT creates one after a few seconds).'
-          : '[CAT] RADIO LINK LOST — the rig is no longer reachable (USB/serial dropped?). ' + (sdrOnlyNow() ? 'Tunes move only the connected SDR until it returns (Radio off: SDR only).' : 'Tunes will be refused until it returns.'));
+          : neverAnswered
+            ? '[CAT] RADIO NOT ANSWERING — ' + s.advice
+            : '[CAT] RADIO LINK LOST — the rig is no longer reachable (USB/serial dropped?). ' + (sdrOnlyNow() ? 'Tunes move only the connected SDR until it returns (Radio off: SDR only).' : 'Tunes will be refused until it returns.'));
         // De-key the dedicated CW key line too. It's a SEPARATE USB-serial
         // adapter from the CAT port, so the rig/PTT reconnect safety never
         // touched it — a CW send caught mid-key by a serial glitch could latch
@@ -4835,7 +4839,9 @@ function sendCatStatus(s) {
             win.webContents.send('app-notice', {
               message: rf
                 ? 'Radio link lost during CW TX — RF may be resetting the USB. Add a ferrite/ground; the key line will be released when it returns.'
-                : (flexDirect ? 'Radio link lost — the Flex has no slice for POTACAT; creating one' : 'Radio link lost — check the USB/serial connection'),
+                : (flexDirect ? 'Radio link lost — the Flex has no slice for POTACAT; creating one'
+                  : neverAnswered ? 'The radio is not answering — check its CAT baud rate, the COM port and the cable'
+                  : 'Radio link lost — check the USB/serial connection'),
               warn: true, duration: 8000,
             });
           }
