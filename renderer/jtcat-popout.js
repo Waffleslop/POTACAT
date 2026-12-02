@@ -777,21 +777,9 @@ function _applyPopoutTheme(payload) {
     if (!isMe) fetchQrzName(call);
   }
 
+  // The short way round, cut at the 180 line (#1187); a multi-line for L.polyline.
   function computeArc(lat1, lon1, lat2, lon2) {
-    var points = [];
-    var n = ARC_SEGMENTS;
-    var dLat = lat2 - lat1, dLon = lon2 - lon1;
-    var dist = Math.sqrt(dLat * dLat + dLon * dLon);
-    var bulge = dist * 0.2;
-    var perpLat = -dLon / (dist || 1), perpLon = dLat / (dist || 1);
-    for (var i = 0; i <= n; i++) {
-      var t = i / n;
-      var lat = lat1 + dLat * t;
-      var lon = lon1 + dLon * t;
-      var offset = 4 * t * (1 - t) * bulge;
-      points.push([lat + perpLat * offset, lon + perpLon * offset]);
-    }
-    return points;
+    return MapArc.segments(lat1, lon1, lat2, lon2, ARC_SEGMENTS, 0.2);
   }
 
   function drawQsoArc(fromCall, toCall) {
@@ -829,6 +817,7 @@ function _applyPopoutTheme(payload) {
     var polylineMatchesFrom = false;
     if (fromStn && pts && pts.length > 0) {
       var p0 = pts[0];
+      if (Array.isArray(p0)) p0 = p0[0]; // multi-line: first point of the first piece
       polylineMatchesFrom = (Math.abs(p0.lat - fromStn.lat) < 1 && Math.abs(p0.lng - fromStn.lon) < 1);
     }
     el.classList.remove('jtcat-arc-forward', 'jtcat-arc-reverse');
@@ -4642,7 +4631,7 @@ function _applyPopoutTheme(payload) {
         if ((lat == null || lon == null) && r.rxGrid) { var ll = gridToLatLon(r.rxGrid); if (ll) { lat = ll.lat; lon = ll.lon; } }
         if (lat == null || lon == null) return;
         var color = wsprSnrColor(r.snr);
-        if (home) wsprHeardLayer.addLayer(L.polyline([[home.lat, home.lon], [lat, lon]], { color: color, weight: 1, opacity: 0.55, dashArray: '4 3' }));
+        if (home) wsprHeardLayer.addLayer(L.polyline(MapArc.segments(home.lat, home.lon, lat, lon, 1, 0), { color: color, weight: 1, opacity: 0.55, dashArray: '4 3' }));
         var m = L.circleMarker([lat, lon], { radius: 4, color: '#fff', weight: 1, fillColor: color, fillOpacity: 0.9 });
         m.bindPopup(wsprQrzCallHtml(r.rxCall) + ' heard you' +
           '<br>' + (r.snr != null ? r.snr + ' dB' : '') +
@@ -4690,7 +4679,7 @@ function _applyPopoutTheme(payload) {
     wsprMarkerLayer.addLayer(m);
     if (myGrid) {
       var home = gridToLatLon(myGrid);
-      if (home) wsprMarkerLayer.addLayer(L.polyline([[home.lat, home.lon], [ll.lat, ll.lon]], { color: color, weight: 1, opacity: 0.22 }));
+      if (home) wsprMarkerLayer.addLayer(L.polyline(MapArc.segments(home.lat, home.lon, ll.lat, ll.lon, 1, 0), { color: color, weight: 1, opacity: 0.22 }));
     }
   }
 
