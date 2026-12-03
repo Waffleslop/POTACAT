@@ -60,6 +60,9 @@
     .qso-table td.col-QSO_DATE { color: var(--log-date); }
     .qso-table td.col-TIME_ON  { color: var(--log-time); }
     .qso-table td.col-CALL     { color: var(--log-call); font-weight: 600; }
+    /* The call is a link to its QRZ.com page: it keeps the column's colour, underlined; links blue on hover. */
+    .qso-table .log-call-link { cursor: pointer; text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; }
+    .qso-table .log-call-link:hover { color: var(--accent-blue, #4fc3f7); text-decoration-style: solid; }
     .qso-table td.col-FREQ     { color: var(--log-freq); }
     .qso-table td.col-MODE     { color: var(--log-mode); }
     .qso-table td.col-BAND     { color: var(--log-band); }
@@ -443,6 +446,8 @@
   </div>
 
   <script src="../lib/qso-identity.js"></script>
+  <script src="jtcat-parser.js"></script>
+  <script src="../lib/qrz-link.js"></script>
   <script src="../lib/freq-dots.js"></script>
   <script src="../lib/log-freq-field.js"></script>
   <script src="../lib/adif-mode.js"></script>
