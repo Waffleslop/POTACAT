@@ -18,7 +18,11 @@
 
     .cd-head { flex-shrink: 0; min-height: 76px; box-sizing: border-box; padding: 10px 24px; display: flex; align-items: center; gap: 16px;
       flex-wrap: wrap; border-bottom: 1px solid var(--border-primary); }
-    .cd-call { font-size: 32px; font-weight: 700; letter-spacing: 1px; }
+    /* The call opens its QRZ page, like Open QRZ page beside Refresh (2026-12-02). */
+    .cd-call { font-size: 32px; font-weight: 700; letter-spacing: 1px; background: none; border: 0; padding: 0; margin: 0;
+      color: var(--text-primary); font-family: inherit; cursor: pointer; }
+    .cd-call:hover, .cd-call:focus-visible { color: var(--accent-blue, #4fc3f7); text-decoration: underline; }
+    .cd-call:disabled { cursor: default; color: var(--text-primary); text-decoration: none; }
     .cd-pill { font-weight: 600; font-size: 13px; padding: 5px 12px; border-radius: 14px; }
     .cd-pill.confirmed { background: var(--accent-green, #4ecca3); color: var(--on-accent-green, #10241c); }
     .cd-pill.worked { background: var(--accent-blue, #4fc3f7); color: var(--on-accent-blue, #0b1a24); }
@@ -113,7 +117,7 @@
   </div>
 
   <div class="cd-head" id="cd-head" hidden>
-    <span class="cd-call" id="cd-call"></span>
+    <button type="button" class="cd-call" id="cd-call"></button>
     <span class="cd-pill" id="cd-pill" hidden></span>
     <span class="cd-headline" id="cd-headline"></span>
     <span class="cd-spacer"></span>
