@@ -7581,7 +7581,7 @@ function yaesuTxAudioInputAttach(controller, transport, target) {
   const rule = YaesuTxAudioInput.forModel(getActiveRigModelName());
   if (!rule || !rule.appliesToLink(target && target.type)) return;
   const rigOf = () => (settings.rigs || []).find((r) => r && r.id === settings.activeRigId);
-  if (!rule.choiceFor(rigOf())) return; // the default: the radio's menus are not touched
+  if (!rule.choiceFor(rigOf())) return; // "As set on the radio" (the FT-891's default): the menus are not touched. An FT-991/991A with nothing saved gets the rear USB jack.
   const tag = '[' + rule.DISPLAY + ' audio input] ';
   const guard = rule.createGuard({
     choice: () => rule.choiceFor(rigOf()),

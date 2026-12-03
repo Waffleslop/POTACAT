@@ -3884,7 +3884,9 @@ if (rigModelSelect) rigModelSelect.addEventListener('change', syncYaesuLanMuteMo
 // first transmit; the others are blank = Rear, as before.
 // The FT-891 (#602) and FT-991/991A (lib/yaesu-tx-audio-input.js): the same rig
 // field sets the radio's MIC SELECT / PORT SELECT menus while POTACAT is
-// connected; blank = leave them alone. Only the FT-991A offers "Rear USB jack".
+// connected. Only the FT-991/991A offers "Rear USB jack", and there it is the
+// default: a blank rig shows it, and "As set on the radio" is saved as 'radio'.
+// On the FT-891 blank = leave them alone, as before.
 function syncTxAudioInputRow() {
   const row = document.getElementById('rig-tx-audio-input');
   const sel = document.getElementById('set-tx-audio-input');
@@ -3894,10 +3896,15 @@ function syncTxAudioInputRow() {
   const ok = window.TxAudioInput.hasChoice(model) || !!yaesu;
   row.classList.toggle('hidden', !ok);
   const blank = sel.querySelector('option[value=""]');
-  if (blank) blank.textContent = yaesu ? yaesu.BLANK_LABEL
-    : ok && window.TxAudioInput.MODELS[model] == null ? 'Ask on first transmit' : 'Rear (data / ACC2 socket), the default';
-  const labels = yaesu ? yaesu.LABELS : window.TxAudioInput.LABELS;
-  for (const v of ['usb', 'rear', 'front']) {
+  const yaesuDefault = yaesu ? yaesu.DEFAULT_CHOICE : null; // FT-991/991A: blank means the rear USB jack
+  if (blank) {
+    blank.textContent = yaesu ? yaesu.BLANK_LABEL
+      : ok && window.TxAudioInput.MODELS[model] == null ? 'Ask on first transmit' : 'Rear (data / ACC2 socket), the default';
+    blank.hidden = !!yaesuDefault; blank.disabled = !!yaesuDefault;
+  }
+  const labels = Object.assign({}, yaesu ? yaesu.LABELS : window.TxAudioInput.LABELS);
+  if (yaesuDefault) labels.radio = yaesu.BLANK_LABEL;
+  for (const v of ['radio', 'usb', 'rear', 'front']) {
     const o = sel.querySelector('option[value="' + v + '"]');
     if (!o) continue;
     const offered = !!labels[v];
@@ -3905,6 +3912,7 @@ function syncTxAudioInputRow() {
     if (offered) o.textContent = labels[v];
     else if (sel.value === v) sel.value = '';
   }
+  if (yaesuDefault && sel.value === '') sel.value = yaesuDefault;
   const help = document.getElementById('tx-audio-input-help');
   if (help) {
     if (help.dataset.kenwood == null) help.dataset.kenwood = help.textContent; // the page's own (Kenwood) text
@@ -4051,7 +4059,7 @@ async function openRigEditor(mode, rigId) {
       const catLabelEl = document.getElementById('set-rig-cat-label');
       if (catLabelEl) catLabelEl.value = rig.catLabel || '';
       if (rigModelSelect) { rigModelSelect.value = rig.model || ''; syncYaesuLanMuteMonitorRow(); }
-      { const t = document.getElementById('set-tx-audio-input'); if (t) t.value = rig.txAudioInput === 'front' || rig.txAudioInput === 'rear' || rig.txAudioInput === 'usb' ? rig.txAudioInput : ''; syncTxAudioInputRow(); }
+      { const t = document.getElementById('set-tx-audio-input'); if (t) t.value = rig.txAudioInput === 'front' || rig.txAudioInput === 'rear' || rig.txAudioInput === 'usb' || rig.txAudioInput === 'radio' ? rig.txAudioInput : ''; syncTxAudioInputRow(); }
       { const t = document.getElementById('set-tx-channel'); if (t) t.value = rig.txChannel === 'left' ? 'left' : 'both'; } // #654
       { const t = document.getElementById('set-icom-usb-data-mod'); if (t) t.checked = !rig.icomUsbDataModOff; syncIcomUsbDataModRow(); } // sweep 1a: absent = on
       { const t = document.getElementById('set-cw-sideband'); if (t) t.value = window.CwSideband ? CwSideband.settingOf(rig) : 'band'; syncCwSidebandRow(); } // #753: absent = Automatic
@@ -4284,7 +4292,7 @@ async function saveRigEditor() {
   })();
   const txAudioInputEl = document.getElementById('set-tx-audio-input');
   const rigTxAudioInput = txAudioInputEl && (((txAudioInputEl.value === 'front' || txAudioInputEl.value === 'rear') && window.TxAudioInput && window.TxAudioInput.hasChoice(model))
-      || (window.YaesuTxAudioInput && window.YaesuTxAudioInput.choiceFor({ model, txAudioInput: txAudioInputEl.value }))) ? txAudioInputEl.value : ''; // #594, FT-891 / FT-991A #602
+      || (window.YaesuTxAudioInput && window.YaesuTxAudioInput.savedValueOk(model, txAudioInputEl.value))) ? txAudioInputEl.value : ''; // #594, FT-891 / FT-991A #602
   const icomUsbDataModEl = document.getElementById('set-icom-usb-data-mod');
   const rigIcomUsbDataModOff = !!(icomUsbDataModEl && !icomUsbDataModEl.checked); // sweep 1a: stored only when off
   const txChannelEl = document.getElementById('set-tx-channel');

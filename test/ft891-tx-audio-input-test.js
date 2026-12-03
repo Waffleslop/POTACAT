@@ -195,10 +195,14 @@ test('rig editor: the Transmit audio input row is offered for the FT-891 and sav
   const sync = APP.slice(APP.indexOf('function syncTxAudioInputRow('));
   assert.ok(/YaesuTxAudioInput\.forModel\(model\)/.test(sync.slice(0, 1500)), 'row shown for the FT-891');
   const save = APP.slice(APP.indexOf("const txAudioInputEl = document.getElementById('set-tx-audio-input');"));
-  assert.ok(/YaesuTxAudioInput\.choiceFor\(\{ model, txAudioInput: txAudioInputEl\.value \}\)/.test(save.slice(0, 600)), 'choice saved for the FT-891');
+  assert.ok(/YaesuTxAudioInput\.savedValueOk\(model, txAudioInputEl\.value\)/.test(save.slice(0, 600)), 'choice saved for the FT-891');
+  const Y = require('../lib/yaesu-tx-audio-input');
+  assert.strictEqual(Y.savedValueOk('FT-891', 'rear'), true);
+  assert.strictEqual(Y.savedValueOk('FT-891', 'front'), true);
+  assert.strictEqual(Y.savedValueOk('FT-891', 'usb'), false);
   assert.ok(/ft891-tx-audio-input-test\.js/.test(fs.readFileSync(path.join(ROOT, 'scripts', 'run-tests.js'), 'utf8')));
   // The row's help text is the lib's HELP, shown as it is.
-  assert.ok(/help\.textContent = yaesu \? yaesu\.HELP/.test(sync.slice(0, 1500)), 'the help is HELP');
+  assert.ok(/help\.textContent = yaesu \? yaesu\.HELP/.test(sync.slice(0, 2600)), 'the help is HELP');
 });
 
 test('rig editor help: says the hand mic is silent with Rear (Casey, 2026-11-23)', () => {
