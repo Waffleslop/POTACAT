@@ -419,6 +419,7 @@ const ProtocolRegistration = require('./lib/protocol-registration'); // who may 
 const TuneLinkGuard = require('./lib/tune-link-guard'); // a potacat://tune link stops automatic JTCAT TX before it tunes
 const FakeIt = require('./lib/jtcat-fake-it'); // split operation "Fake It" (fakeItShiftForTx / fakeItRestoreDial)
 const JtcatCaptureGate = require('./lib/jtcat-capture-gate'); // #746: ECHOCAT off releases a phone-driven capture
+const JtcatPostTxDiag = require('./lib/jtcat-post-tx-diag'); // #133: the receive cycles after our TX, in the CAT log
 const { WsprScheduler } = require('./lib/wspr/scheduler');
 const WsprPowerMemory = require('./lib/wspr-power-memory'); // pre-beacon RF power remember/restore decisions
 const WsprBeaconPower = require('./lib/wspr-beacon-power'); // the beacon's per-frame RF power, on this rig's scale (#521)
@@ -5374,6 +5375,31 @@ function applyRigPreset(idOrPreset, origin, why) {
 
 let _rigPresetHeldMode = '';
 let _jtcatLastTxEndMs = 0;
+// #133 (with #757): what the FT8 receiver got in the first cycles after our own
+// transmission, in the CAT log (lib/jtcat-post-tx-diag.js). Diagnostic only;
+// it reads the engine and changes nothing.
+const jtcatPostTxDiag = JtcatPostTxDiag.createPostTxDiag();
+function jtcatPostTxDiagTick(data) {
+  try {
+    const feeds = jtcatPostTxDiag.takeFeeds();
+    if (!ft8Engine || !data || (data.mode !== 'FT8' && data.mode !== 'FT4' && data.mode !== 'FT2')) return;
+    const popoutOpen = !!(jtcatPopoutWin && !jtcatPopoutWin.isDestroyed());
+    const phoneConnected = !!(remoteServer && remoteServer.hasClient && remoteServer.hasClient());
+    const cycleMs = data.mode === 'FT8' ? 15000 : data.mode === 'FT4' ? 7500 : 3800;
+    const decodes = Array.isArray(data.results) ? data.results.length : 0;
+    const r = jtcatPostTxDiag.onDecode({
+      lastTxEndMs: _jtcatLastTxEndMs, periodStartMs: data.periodStartMs, cycleMs, decodes,
+      phoneDriven: phoneConnected && !popoutOpen,
+    });
+    if (!r.log) return;
+    const pa = ft8Engine._lastPostedAudio;
+    const audio = pa && pa.periodStartMs === data.periodStartMs ? pa : null;
+    sendCatLog('[JTCAT] ' + JtcatPostTxDiag.formatLine({
+      k: r.k, sinceTxMs: Date.now() - _jtcatLastTxEndMs, decodes, audio, feeds, phoneConnected,
+      bridgeOpen: !!(remoteAudioWin && !remoteAudioWin.isDestroyed()),
+    }));
+  } catch { /* a diagnostic never breaks the decode path */ }
+}
 
 function rigPresetTransmitting() {
   if (_remoteTxState) return true;
@@ -25278,6 +25304,7 @@ function startJtcat(mode) {
       const sliceBand = jtcatManager ? jtcatManager.getDialFreq('default').band : '';
       remoteServer.broadcastJtcatDecode({ ...data, time: timeStr, sliceId: 'default', band: sliceBand });
     }
+    jtcatPostTxDiagTick(data); // #133: the receive cycles after our TX, in the CAT log
     // "Chime when a station calls me": asked before the QSO machines below
     // take an answer to our CQ into a QSO.
     jtcatChimeCallers(data);
@@ -59893,6 +59920,10 @@ function cloudShackNotice(text, kind) {
       // Fallback: buf might be an object with numeric keys from structured clone
       try { samples = new Float32Array(Object.values(buf)); } catch { return; }
     }
+    // #133: which window fed the engine, for the after-TX log line.
+    jtcatPostTxDiag.noteFeed(_e.sender === (win && !win.isDestroyed() && win.webContents) ? 'main window'
+      : (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed() && _e.sender === jtcatPopoutWin.webContents) ? 'FT8 window'
+      : 'window ' + (_e.sender && _e.sender.id), samples.length);
     if (_jtcatAudioDiag <= 3 || _jtcatAudioDiag % 200 === 0) {
       let max = 0;
       for (let j = 0; j < Math.min(100, samples.length); j++) max = Math.max(max, Math.abs(samples[j]));
