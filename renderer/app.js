@@ -19490,7 +19490,7 @@ async function openSettingsDialog(tab) {
       cwDl.appendChild(opt);
       if (pttDl) pttDl.appendChild(opt.cloneNode(true));
     }
-    if (s.cwKeyPort) setCwKeyPort.value = s.cwKeyPort;
+    setCwKeyPort.value = s.cwKeyPort || '';
   } catch { /* ports unavailable */ }
   updateRemoteAudioSummary(s.remoteAudioInput, s.remoteAudioOutput);
   // Remote Launcher

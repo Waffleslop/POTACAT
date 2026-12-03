@@ -5,7 +5,8 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const { keyPortCanKey, morseTextMs, keyPortBusyHint } = require('../lib/cw-key-port-route');
+const Route = require('../lib/cw-key-port-route');
+const { keyPortCanKey, morseTextMs, keyPortBusyHint } = Route;
 
 let passed = 0;
 function test(name, fn) {
@@ -52,10 +53,114 @@ test('busy hint names ModemManager on Linux only', () => {
   assert.strictEqual(keyPortBusyHint({ platform: 'linux', stderr: 'ModuleNotFoundError: No module named serial' }), '');
 });
 
+// #1197: a CW Key Port that names the CAT port is treated as blank. Windows
+// serial ports are exclusive, so POTACAT never opens it a second time; the
+// paddle then has to key on the CAT port's own line, as with no key port.
+const SERIAL_COM5 = { type: 'serial', path: 'COM5' };
+test('key port equal to the CAT port cannot key (Windows)', () => {
+  assert.strictEqual(keyPortCanKey({ platform: 'win32', cwKeyPort: 'COM5', catTarget: SERIAL_COM5 }), false);
+});
+test('Windows names compare without case and without the device prefix', () => {
+  assert.strictEqual(Route.keyPortIsCatPort({ platform: 'win32', cwKeyPort: 'com5', catTarget: SERIAL_COM5 }), true);
+  assert.strictEqual(Route.keyPortIsCatPort({ platform: 'win32', cwKeyPort: '\\\\.\\COM5', catTarget: SERIAL_COM5 }), true);
+  assert.strictEqual(Route.keyPortIsCatPort({ platform: 'win32', cwKeyPort: ' COM5 ', catTarget: SERIAL_COM5 }), true);
+});
+test('a different port still keys on its own', () => {
+  assert.strictEqual(Route.keyPortIsCatPort({ platform: 'win32', cwKeyPort: 'COM15', catTarget: SERIAL_COM5 }), false);
+  assert.strictEqual(keyPortCanKey({ platform: 'win32', cwKeyPort: 'COM9', catTarget: SERIAL_COM5 }), true);
+  assert.strictEqual(Route.effectiveKeyPort({ platform: 'win32', cwKeyPort: 'COM9', catTarget: SERIAL_COM5 }), 'COM9');
+});
+test('the rigctld serial port counts as the CAT port', () => {
+  assert.strictEqual(keyPortCanKey({ platform: 'win32', cwKeyPort: 'COM7', catTarget: { type: 'rigctld', serialPort: 'COM7' } }), false);
+});
+test('a network CAT link has no serial port to clash with', () => {
+  assert.strictEqual(keyPortCanKey({ platform: 'win32', cwKeyPort: 'COM5', catTarget: { type: 'icom-network', host: '192.0.2.1' } }), true);
+  assert.strictEqual(keyPortCanKey({ platform: 'win32', cwKeyPort: 'COM5' }), true);
+});
+test('POSIX paths are case-sensitive; a symlink resolves to its device', () => {
+  assert.strictEqual(Route.keyPortIsCatPort({ platform: 'linux', cwKeyPort: '/dev/ttyUSB0', catTarget: { type: 'serial', path: '/dev/ttyusb0' } }), false);
+  const resolve = (p) => (p === QMX_IF05 ? '/dev/ttyACM1' : p);
+  assert.strictEqual(Route.keyPortIsCatPort({ platform: 'linux', cwKeyPort: QMX_IF05, catTarget: { type: 'serial', path: '/dev/ttyACM1' }, resolve }), true);
+  assert.strictEqual(Route.keyPortIsCatPort({ platform: 'linux', cwKeyPort: QMX_IF05, catTarget: { type: 'serial', path: '/dev/ttyACM0' }, resolve }), false);
+  const broken = () => { throw new Error('ENOENT'); };
+  assert.strictEqual(Route.keyPortIsCatPort({ platform: 'linux', cwKeyPort: '/dev/ttyACM0', catTarget: { type: 'serial', path: '/dev/ttyACM0' }, resolve: broken }), true);
+});
+test('macOS tty. and cu. name the same device', () => {
+  assert.strictEqual(Route.keyPortIsCatPort({ platform: 'darwin', cwKeyPort: '/dev/tty.usbmodem2', catTarget: { type: 'serial', path: '/dev/cu.usbmodem2' } }), true);
+});
+test('effective key port is blank when it is the CAT port', () => {
+  assert.strictEqual(Route.effectiveKeyPort({ platform: 'win32', cwKeyPort: 'COM5', catTarget: SERIAL_COM5 }), '');
+  assert.strictEqual(Route.effectiveKeyPort({ platform: 'win32', cwKeyPort: '', catTarget: SERIAL_COM5 }), '');
+});
+test('paddle route: a DTR rig keys on the CAT line unless a key port can key', () => {
+  const canKey = keyPortCanKey({ platform: 'win32', cwKeyPort: 'COM5', catTarget: SERIAL_COM5 });
+  assert.strictEqual(Route.paddleMethodFor({ paddleKey: 'dtr', keyPortOpen: false, keyPortCanKey: canKey }), 'main-dtr');
+  assert.strictEqual(Route.paddleMethodFor({ paddleKey: 'dtr', keyPortOpen: false, keyPortCanKey: true }), 'dtr');
+  assert.strictEqual(Route.paddleMethodFor({ paddleKey: 'dtr', keyPortOpen: true, keyPortCanKey: false }), 'dtr');
+  assert.strictEqual(Route.paddleMethodFor({ paddleKey: 'txrx', keyPortOpen: false, keyPortCanKey: false }), 'txrx');
+  assert.strictEqual(Route.paddleMethodFor({ keyPortOpen: false, keyPortCanKey: false }), 'txrx');
+});
+test('the key-port-is-CAT-port notice is said once a session, however many elements', () => {
+  const said = [];
+  const note = Route.keyPortIsCatNotice((m) => said.push(m));
+  for (let i = 0; i < 209; i++) note('COM5');
+  assert.strictEqual(said.length, 1);
+  assert.match(said[0], /COM5/);
+  assert.match(said[0], /CAT/);
+  assert.match(said[0], /CW Key Port/);
+  assert.match(said[0], /Settings > ECHOCAT/);
+});
+
+// The key port is stored twice: settings.cwKeyPort and the active rig's
+// rig.cwKeyPort, which a rig switch copies back over the first. A full
+// Settings save carries the rig list too, and used to leave the rig's old
+// port in place, so a cleared box came back at the next rig switch.
+test('a save that clears the key port clears the active rig copy, even with the rig list', () => {
+  const s = {
+    activeRigId: 'a', cwKeyPort: '',
+    rigs: [{ id: 'a', name: 'IC-7300', cwKeyPort: 'COM5', cwKeyLine: 'rts', catTarget: SERIAL_COM5 },
+      { id: 'b', name: 'Other', cwKeyPort: 'COM9' }],
+  };
+  assert.strictEqual(Route.syncActiveRigKeyPort(s, { cwKeyPort: '', rigs: s.rigs }), true);
+  assert.strictEqual(s.rigs[0].cwKeyPort, '');
+  assert.strictEqual(s.rigs[0].cwKeyLine, 'rts');
+  assert.deepStrictEqual(s.rigs[0].catTarget, SERIAL_COM5);
+  assert.strictEqual(s.rigs[1].cwKeyPort, 'COM9');
+});
+test('a save without the key port leaves every rig alone', () => {
+  const s = { activeRigId: 'a', cwKeyPort: '', rigs: [{ id: 'a', cwKeyPort: 'COM5' }] };
+  assert.strictEqual(Route.syncActiveRigKeyPort(s, { rigs: s.rigs }), false);
+  assert.strictEqual(s.rigs[0].cwKeyPort, 'COM5');
+  assert.strictEqual(Route.syncActiveRigKeyPort({ cwKeyPort: 'COM5' }, { cwKeyPort: 'COM5' }), false);
+});
+test('a rig switch (global = the rig copy) changes nothing', () => {
+  const s = { activeRigId: 'b', cwKeyPort: 'COM9', rigs: [{ id: 'a', cwKeyPort: 'COM5' }, { id: 'b', cwKeyPort: 'COM9' }] };
+  assert.strictEqual(Route.syncActiveRigKeyPort(s, { cwKeyPort: 'COM9', activeRigId: 'b' }), false);
+});
+
 // Wiring guards in main.js: the rules above are what the router uses.
 const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+test('main.js save handler keeps the rig copy in step through the lib rule', () => {
+  assert.match(main, /CwKeyPortRoute\.syncActiveRigKeyPort\(settings, newSettings\)/);
+  assert.doesNotMatch(main, /has\('cwKeyPort'\) && !has\('rigs'\)/);
+});
+test('CW keying reads the effective key port, not the raw setting', () => {
+  for (const fn of ['function ensureCwKeyPortLazyOpen(', 'function connectCwKeyPort(', 'function _sendCwTextToRadioImpl(', 'function onCwTextUnavailable(', 'function buildPaddleKeyRig(']) {
+    const at = main.indexOf(fn);
+    assert.ok(at > 0, fn);
+    const end = main.indexOf('\nfunction ', at + 10);
+    const body = main.slice(at, end > 0 ? end : at + 20000);
+    assert.doesNotMatch(body, /settings\.cwKeyPort/, `${fn} reads settings.cwKeyPort directly`);
+  }
+  assert.match(main, /function _keyPortKeysPaddle\(\)[\s\S]{0,200}cwKeyPort: cwKeyPortPath\(\)/);
+});
+test('Settings shows a cleared key port as empty, not the last value', () => {
+  const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
+  assert.doesNotMatch(app, /if \(s\.cwKeyPort\) setCwKeyPort\.value = s\.cwKeyPort;/);
+  assert.match(app, /setCwKeyPort\.value = s\.cwKeyPort \|\| '';/);
+});
 test('paddle router skips CAT-port DTR when the key port can key', () => {
-  assert.match(main, /paddleMethod === 'dtr' && !\(cwKeyPort && cwKeyPort\.isOpen\) && !_keyPortKeysPaddle\(\)/);
+  assert.match(main, /let paddleMethod = CwKeyPortRoute\.paddleMethodFor\(\{\s*paddleKey: cwCaps\.paddleKey,\s*keyPortOpen: !!\(cwKeyPort && cwKeyPort\.isOpen\),\s*keyPortCanKey: _keyPortKeysPaddle\(\)/);
 });
 test('a CAT-port pin-unsupported never switches the paddle off while the key port can key', () => {
   const at = main.indexOf("transport.on('pin-unsupported'");
