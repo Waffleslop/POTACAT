@@ -48,6 +48,8 @@
   function drawHeader() {
     $('cd-head').hidden = false;
     $('cd-call').textContent = vm.call;
+    $('cd-call').disabled = !vm.qrzUrl;
+    $('cd-call').title = vm.qrzUrl ? 'Open ' + vm.call + ' on QRZ.com' : '';
     const pill = $('cd-pill');
     pill.hidden = !vm.statusLabel;
     pill.textContent = vm.statusLabel;
@@ -217,7 +219,10 @@
     const r = await api.copyText(vm.qsl.address.copy); // the clipboard only: nothing goes into the log
     if (r && r.ok) { $('cd-copy').textContent = 'Copied'; $('cd-copy').classList.add('done'); }
   });
-  $('cd-qrz').addEventListener('click', () => { if (vm && vm.qrzUrl && api.openExternal) api.openExternal(vm.qrzUrl); });
+  // Open QRZ page and the call itself: the page works without a QRZ login.
+  const openQrz = () => { if (vm && vm.qrzUrl && api.openExternal) api.openExternal(vm.qrzUrl); };
+  $('cd-qrz').addEventListener('click', openQrz);
+  $('cd-call').addEventListener('click', openQrz);
   $('cd-refresh').addEventListener('click', () => api.refresh && api.refresh());
   $('tb-min').addEventListener('click', () => api.minimize && api.minimize());
   $('tb-close').addEventListener('click', () => api.close && api.close());

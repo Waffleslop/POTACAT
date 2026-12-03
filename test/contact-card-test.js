@@ -177,7 +177,8 @@ test('header buttons and the source line', () => {
   assert.strictEqual(vm.qrzUrl, 'https://www.qrz.com/db/W1XYZ', 'the base call');
   assert.strictEqual(vm.full, true);
   assert.strictEqual(vm.source, 'Looked up on QRZ.com (XML subscription).');
-  assert.strictEqual(CC.build({ ...base, qrz: null, qrzState: 'off' }).qrzUrl, '', 'no QRZ, no QRZ button');
+  assert.strictEqual(CC.build({ ...base, qrz: null, qrzState: 'off' }).qrzUrl, 'https://www.qrz.com/db/W1XYZ', 'the QRZ page needs no login: always offered (2026-12-02)');
+  assert.strictEqual(CC.build({ ...base, call: 'NETNAME', qrz: null, qrzState: 'off' }).qrzUrl, '', 'not a callsign, no QRZ button');
 });
 
 test('without QRZ: log and prefix data, the quiet subscription line, the QSL box says where it comes from', () => {
@@ -188,11 +189,12 @@ test('without QRZ: log and prefix data, the quiet subscription line, the QSL box
   assert.strictEqual(vm.operator.name, 'Jane');
   assert.strictEqual(vm.operator.town, 'Springfield, MA, United States');
   assert.deepStrictEqual(vm.operator.pills, [{ text: 'FN32', kind: 'grid' }]);
-  assert.strictEqual(vm.operator.note, 'A QRZ XML subscription adds the photo, full name and mailing address. Turn on QRZ.com lookups in Settings > Station.');
+  assert.strictEqual(vm.operator.note, 'A QRZ XML subscription adds the photo, full name and mailing address.', 'how to turn QRZ on is said once, in the footer');
   assert.deepStrictEqual(vm.station.map((r) => r.label), ['State', 'DXCC', 'CQ / ITU zone', 'POTA']);
   assert.strictEqual(vm.stationNote, 'From your log and the callsign prefix. Fields nobody knows are left out.');
   assert.deepStrictEqual(vm.qsl, { available: false, via: '', address: null, email: '', note: 'Mailing address and QSL route come from QRZ XML.' });
-  assert.strictEqual(vm.source, 'No QRZ.com lookup: from your log and the callsign prefix.');
+  assert.strictEqual(vm.source, 'From your log and the callsign prefix. Add your QRZ login in Settings > Station (QRZ.com Callsign Lookup) to see QRZ details here.');
+  assert.ok(!/No QRZ.com lookup/.test(vm.source), 'the old footer line is gone');
 });
 
 test('a QRZ login with no XML subscription: what QRZ gave, and one quiet line', () => {
@@ -207,6 +209,9 @@ test('a QRZ login with no XML subscription: what QRZ gave, and one quiet line', 
 test('a subscriber QRZ does not know, and a refused login, say so', () => {
   assert.strictEqual(CC.build({ ...base, qrz: null }).operator.note, 'QRZ.com has no record for W1XYZ.');
   assert.strictEqual(CC.build({ ...base, qrz: null, qrzState: 'login-failed' }).operator.note, CC.NOTE_LOGIN);
+  assert.strictEqual(CC.build({ ...base, qrz: null }).source, 'From your log and the callsign prefix. QRZ.com had nothing for W1XYZ just now; Refresh asks again.');
+  assert.strictEqual(CC.build({ ...base, qrz: null, qrzState: 'no-subscription' }).source, CC.sourceNoAnswer('W1XYZ'));
+  assert.strictEqual(CC.build({ ...base, qrz: null, qrzState: 'login-failed' }).source, 'From your log and the callsign prefix. QRZ.com did not accept your login: check it in Settings > Station.');
 });
 
 test('missing fields are left out, never shown empty', () => {
