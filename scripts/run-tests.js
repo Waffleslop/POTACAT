@@ -590,6 +590,7 @@ const TESTS = [
   'test/rig-setup-notes-test.js',
   'test/rig-model-connection-test.js', // #1084: picking X6100 keeps a connection that reaches it or selects FLRig, never Serial CAT; other models unchanged
   'test/prop-empty-state-test.js',
+  'test/prop-popout-menu-over-map-test.js', // #1205: Propagation pop-out Band/Mode menus paint above the Leaflet map
   'test/rotctld-client-test.js',
   'test/station-setup-test.js',
   'test/station-setup-after-welcome-test.js',
