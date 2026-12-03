@@ -8837,6 +8837,7 @@
     lbList.innerHTML = filtered.map(q => {
       const idx = q.idx;
       const call = esc(q.CALL || '');
+      const qrzUrl = QrzLink.qrzUrl(q.CALL || ''); // the call opens its QRZ page, as in the desktop Logbook
       const freqMhz = q.FREQ ? FreqDots.fromMhz(q.FREQ) : '';
       const mode = esc(AdifMode.recordMode(q));
       const ref = esc(q.SIG_INFO || '');
@@ -8892,7 +8893,7 @@
 
       return `<div class="lb-card" data-idx="${idx}">
         <div class="lb-card-header" data-idx="${idx}">
-          <span class="lb-call">${call}</span>
+          ${qrzUrl ? `<span class="lb-call lb-call-link" role="link" data-qrz="${esc(qrzUrl)}" title="Open ${call} on QRZ.com">${call}</span>` : `<span class="lb-call">${call}</span>`}
           <span class="lb-freq">${freqMhz}</span>
           <span class="lb-mode">${mode}</span>
           <span class="lb-ref">${ref}</span>
@@ -8919,6 +8920,13 @@
 
   // Logbook click handlers (expand, save, delete)
   lbList.addEventListener('click', (e) => {
+    // The callsign opens its QRZ page; the rest of the header still opens the
+    // edit fields (the spot cards work the same way, LZ3AW 2026-10-16).
+    const callLink = e.target.closest('.lb-call-link');
+    if (callLink) {
+      if (callLink.dataset.qrz) window.open(callLink.dataset.qrz, '_blank', 'noopener');
+      return;
+    }
     // Save button
     const saveBtn = e.target.closest('.lb-save-btn');
     if (saveBtn) {
