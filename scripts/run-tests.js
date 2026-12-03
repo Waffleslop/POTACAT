@@ -963,6 +963,7 @@ const TESTS = [
   'test/qso-chunker-test.js', // chunked all-qsos: every chunk under the byte cap, order and every record kept
   'test/remote-client-dial-test.js', // RemoteClient: an unreachable leg never crashes the app; a fingerprint mismatch advances once
   'test/remote-tune-echo-test.js', // a tune is echoed to the client at once, not on the next CAT poll
+  'test/tune-plausible-test.js', // #1202: a frequency no radio can tune is refused with tune-blocked and a reason to the window or device that asked
   'test/revoke-kick.test.js', // revoking a device closes its live session (4004), spares others and blocks re-auth
   'test/kick-after-hello-test.js', // ECHOCAT: a no-token socket displaces no one until its hello and is closed by the auth timer; kicked.byName, tunnel byHost
   'test/narrow-local-trust-test.js', // ECHOCAT: a *.potacat.com Host is tunnel traffic; with the Cloud Tunnel on, loopback needs a token unless it is our page in a local browser

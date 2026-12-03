@@ -32136,7 +32136,11 @@ function connectRemote() {
     // Only clear XIT for manual freq entry (no mode); apply CW XIT for spot clicks
     // A band button or typed frequency from the device: the band's sideband
     // in voice SSB, the same as on the desktop (#445).
-    tuneRadio(freqKhz, mode || (pickSideband && bandJumpMode(freqKhz)) || mode, bearing, { clearXit: !mode });
+    const _tuned = tuneRadio(freqKhz, mode || (pickSideband && bandJumpMode(freqKhz)) || mode, bearing, { clearXit: !mode });
+    if (_tuned && _tuned.refused) {
+      // Said on the device that asked, not a silent snap-back (#1202).
+      remoteServer.sendToAsker({ type: 'tune-blocked', reason: _tuned.refused });
+    }
     // The wrong-band TX guard exists for a DESKTOP spots-table click moving the
     // radio under a JTCAT window (KF0U). A tune from the ECHOCAT device is the
     // operator's own deliberate move from the screen running FT8 — a spot
@@ -46523,6 +46527,7 @@ function channelLeaveMemory(why) {
 // LSB/USB by band: the one rule, lib/ssb-sideband.js.
 const SsbSideband = require('./lib/ssb-sideband');
 const VoiceDataMode = require('./lib/voice-data-mode'); // voice in USB-D/LSB-D is phone for the licence check (#1139)
+const TunePlausible = require('./lib/tune-plausible'); // a frequency no radio can tune, and the words for it (#1202)
 /** A band button or typed frequency (#445): the sideband to send with it while
  *  the radio is in voice SSB, or undefined to leave the mode alone. */
 function bandJumpMode(freqKhz) {
@@ -46560,10 +46565,12 @@ function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose } = {}) {
   // repeater's offset (#308).
   if (_memoryRecalled) channelLeaveMemory('a tune to ' + (freqHz / 1e6).toFixed(4) + ' MHz');
   const _freqMhzGuard = freqHz / 1e6;
-  if (!Number.isFinite(freqHz) || freqHz <= 0 || _freqMhzGuard > 2000) {
+  const _implausible = TunePlausible.implausibleTune(freqHz);
+  if (_implausible) {
     sendCatLog(`[tune] ⚠ REJECTED implausible frequency ${Number.isFinite(freqHz) ? _freqMhzGuard.toFixed(6) : freqKhz} MHz`
       + (origin ? ` — caller origin:\n${origin}` : ''));
-    return;
+    // The caller that asked says why on its screen (#1202); internal callers ignore it.
+    return { refused: _implausible.reason };
   }
   if (!freqToBand(_freqMhzGuard)) {
     // Throttle so scrolling across an off-band stretch (SWL) can't flood the
@@ -54546,7 +54553,8 @@ function cloudShackNotice(text, kind) {
     } else {
       // A band button or typed frequency names no mode: in voice SSB it takes
       // the band's sideband, as a spot click does (#445).
-      tuneRadio(frequency, mode || (pickSideband && bandJumpMode(frequency)) || mode, bearing, { origin });
+      const _tuned = tuneRadio(frequency, mode || (pickSideband && bandJumpMode(frequency)) || mode, bearing, { origin });
+      if (_tuned && _tuned.refused) _e.sender.send('tune-blocked', _tuned.refused);
     }
     // Auto-tune KiwiSDR to match (already done above when JTCAT follows it)
     if (!sdrFollowed && kiwiActive && kiwiClient && kiwiClient.connected) {
