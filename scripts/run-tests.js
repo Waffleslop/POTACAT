@@ -273,6 +273,7 @@ const TESTS = [
   'test/contact-weather-test.js', // Contact details: Open-Meteo weather at the grid-square centre, 30 min cache per square, stubbed fetch
   'test/contact-card-wiring-test.js', // Contact details: Logbook row Details and Log QSO Details open one themed window by call + QSO identity; it never writes the log
   'test/contact-card-wire-test.js', // ECHOCAT get-contact-card: the window's model to the asking device only; Guest Pass refused
+  'test/logbook-qrz-links-test.js', // Logbook QRZ links (Casey 2026-12-02): call -> qrz.com/db/<base call> in Logbook, Contact details and ECHOCAT Web; double-click still edits; footer says what to do; Details re-asks a call QRZ gave nothing for after 10 min
   'test/prefix-overlay-test.js',
   'test/dxpedition-dials-test.js',
   'test/renderer-global-api-test.js',

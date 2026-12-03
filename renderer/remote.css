@@ -2642,6 +2642,9 @@ html, body {
 }
 
 .lb-call { font-weight: 700; font-size: 14px; color: #fff; min-width: 70px; }
+/* The call opens its QRZ.com page: underlined, blue when pointed at. */
+.lb-call-link { cursor: pointer; text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; }
+.lb-call-link:hover { color: #4fc3f7; text-decoration-style: solid; }
 .lb-freq { font-size: 12px; font-family: monospace; color: var(--text); min-width: 72px; }
 .lb-mode { font-size: 10px; padding: 1px 5px; border-radius: 3px; background: #333; color: var(--text-dim); }
 .lb-ref { font-size: 12px; color: var(--pota); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -3720,7 +3720,7 @@ async function sdrConnectRefresh() {
   }
   sdrConnectSetChoice('set-sdr-scope-lna', keepGain, keepGain === 'auto' ? '' : 'Step ' + keepGain);
   const which = r.activeDevice || (r.devices && r.devices[0]) || 'no receiver open';
-  sdrConnectStatus('Found SDRconnect' + (r.apiVersion ? ' (API ' + r.apiVersion + ')' : '') + ', ' + which + ', ' + (r.canControl === false ? 'someone else is in control.' : 'in control.'));
+  sdrConnectStatus('Found SDRconnect' + (r.apiVersion ? ' (API ' + r.apiVersion + ')' : '') + ', ' + which + ', ' + (r.canControl === false ? 'another program has control of SDRconnect. Close the other SDRconnect client, then press Refresh.' : 'in control.'));
 }
 function syncSdrScopeForm() {
   const en = document.getElementById('set-sdr-scope-enabled');

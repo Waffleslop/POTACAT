@@ -41970,6 +41970,9 @@ function startSdrConnectScope(cfg) {
     if (sdrScopeClient !== scope) return;
     const d = SdrConnectProto.describeSdrConnectError('no-control');
     sendCatLog(ok ? '[Scope] SDRconnect: control is back; the receiver follows the dial again' : `[Scope] SDRconnect: ${d.headline}. ${d.detail}`);
+    // No picture and no control: say so, not "starting" (#1192). Frames that do arrive show the picture.
+    if (!ok && yaesuScopeState.status !== 'live') yaesuScopeSetStatus('error', d);
+    else if (ok && yaesuScopeState.diag && yaesuScopeState.diag.key === 'no-control') yaesuScopeSetStatus('starting', null);
   });
   scope.on('state', (st, info) => {
     if (sdrScopeClient !== scope) return;
