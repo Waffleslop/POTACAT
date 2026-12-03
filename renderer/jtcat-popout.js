@@ -1164,7 +1164,7 @@ function _applyPopoutTheme(payload) {
       var evTitle = evM.status === 'new-slot' ? 'Tracked event — worked, NEW band/mode' : 'Tracked event — NEEDED';
       badges += '<span class="jp-badge jp-badge-event" style="background:' + esc(evM.badgeColor || '#1776cf') + ';color:#fff;" title="' + evTitle + '">' + esc(evM.badge) + '</span>';
     }
-    var entityStr = d.entity ? '<span class="jp-entity">' + esc(d.entity) + '</span>' : '';
+    var entityStr = d.entity ? '<span class="jp-entity" title="' + esc(d.entity).replace(/"/g, '&quot;') + '">' + esc(d.entity) + '</span>' : '';
 
     var row = document.createElement('div');
     // Spot-list highlight — match on the decoded DX call. isNewPark bumps
