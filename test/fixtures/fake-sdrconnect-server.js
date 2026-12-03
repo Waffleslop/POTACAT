@@ -92,6 +92,8 @@ class FakeSdrConnect extends EventEmitter {
       case 'audio_stream_enable': this.streams.audio = m.value === 'true'; return;
       case 'iq_stream_enable': this.streams.iq = m.value === 'true'; return;
       case 'device_stream_enable':
+        // Starting the receiver is hardware control too (an assumption: the API does not say).
+        if (this.props.can_control !== 'true') return;
         this.streams.device = m.value === 'true';
         this.pushProperty('started', m.value);
         return;
