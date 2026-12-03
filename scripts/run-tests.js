@@ -930,6 +930,7 @@ const TESTS = [
   'test/startup-prefetch-test.js', // the first window sooner: startup read-ahead, electron-updater on first use
   'test/tls-der-int-test.js', // ECHOCAT self-signed cert: the random serial is minimal DER (a leading 0x00 made OpenSSL reject ~1 in 512 certs)
   'test/rigctld-data-fm-test.js', // #259: DIGFM/DIGAM have rigctld tokens (PKTFM/PKTAM), so a packet key-down on FM sends the DATA mode
+  'test/rigctld-no-data-mode-test.js', // #1195: a Hamlib backend whose dump_caps Mode list has no PKTUSB (IC-746PRO) gets USB for FT8, not a rejected M PKTUSB
   'test/launcher-cert-der-test.js', // Remote Launcher cert: minimal DER serial; a saved cert that doesn't parse is regenerated
   'test/clean-exit-marker-test.js', // #550: a Launcher run never consumes the GUI's clean-exit marker or rotates its startup.log, so a clean quit is not reported as a crash
   'test/serial-quit-test.js', // #657: every serial port closed and every native serial call finished before quit (macOS SIGABRT)
