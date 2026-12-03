@@ -3625,19 +3625,11 @@
     return entries.some((e) => (!band || e.band === band) && (!mode || e.mode === mode));
   }
 
-  // Map spot mode to filter category
-  var KNOWN_MODES = new Set(['CW', 'SSB', 'FT8', 'FT4', 'FT2', 'JS8', 'FM', 'RTTY', 'PSK31', 'JTTY', 'FREEDV']);
   function spotModeCategory(mode) {
-    // Distinguish "no mode listed" (some POTA activators only spot a
-    // freq) from "mode listed but exotic" (AM, etc.). Lets users untick
-    // FreeDV/Other while keeping no-mode activations visible.
-    if (!mode) return 'unknown';
-    var m = mode.toUpperCase();
-    if (m === 'USB' || m === 'LSB') return 'SSB';
-    if (m === 'AM') return 'other';
-    if (m === 'FREEDV' || m === 'DV' || m.startsWith('FREEDV')) return 'FREEDV';
-    if (KNOWN_MODES.has(m)) return m;
-    return 'other';
+    // Spot mode to filter category, the desktop's rule (lib/spot-mode-filter.js):
+    // 'unknown' for no mode listed (some POTA activators spot only a
+    // frequency), 'other' for an exotic one. AM is its own entry (2026-12-01).
+    return window.SpotModeFilter.webCategory(mode);
   }
 
   // DX Expeditions — the desktop's Spots > DX Expeditions toggles. Main
@@ -4272,6 +4264,7 @@
       filters: {
         bands: getFilterValues(bandFilterEl),
         modes: getFilterValues(modeFilterEl),
+        amEntry: true, // this list has AM as its own entry (lib/spot-mode-filter.js)
         regions: getFilterValues(regionFilterEl),
         sort: spotSort,
         newOnly: showNewOnly,
@@ -4282,8 +4275,11 @@
   }
   function applyFilters(f) {
     if (!f) return;
+    // A list saved before AM had its own entry gains AM when Other is ticked
+    // (AM spots were Other then); lib/spot-mode-filter.js echoModes.
+    const savedModes = window.SpotModeFilter.echoModes(f);
     [bandFilterEl, modeFilterEl, regionFilterEl].forEach((el, i) => {
-      const vals = [f.bands, f.modes, f.regions][i];
+      const vals = [f.bands, savedModes, f.regions][i];
       const allCb = ddPanel(el).querySelector('input[value="all"]');
       const itemCbs = [...ddPanel(el).querySelectorAll('input:not([value="all"])')];
       if (!vals) {

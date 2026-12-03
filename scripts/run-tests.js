@@ -28,6 +28,7 @@ const TESTS = [
   'test/icom-network-data-mod-test.js', // #853: over the network the IC-7610's LAN source follows the DATA number in use (DATA1/2/3 MOD 00 92/93/94)
   'test/icom-filter-readback-test.js', // NJ2DX 2026-11-21: an Icom's IF filter width is read back (1A 03), also right after a mode change, so the VFO shows the real width
   'test/rig-test.js',
+  'test/cat-never-answered-1188-test.js', // #1188: a serial radio silent since its port opened is reported as not answering (baud, port, cable), not as a dropped USB link
   'test/icom-baud-list-test.js', // #238: every baud select offers 4800-115200; Icom path accepts each
   'test/cat-port-presence-test.js',
   'test/cat-connect-gate-test.js',
@@ -263,6 +264,7 @@ const TESTS = [
   'test/spot-source-cache-test.js',
   'test/map-marker-reconcile-test.js', // #246: map markers reconcile by spot key; CW/SOTA pins no longer blink out per push
   'test/ft-mode-filter-test.js',
+  'test/spot-mode-filter-test.js', // AM in the spot Mode filter (2026-12-01): its own entry, AMTOR is not AM, old saves keep what they showed
   'test/jtcat-map-popup-test.js',
   'test/worked-matrix-test.js',
   'test/prior-contacts-test.js', // #154: Prior contacts card from the hunter table and FT8 decode list right-click; check mark hover
@@ -437,6 +439,7 @@ const TESTS = [
   'test/vfo-voice-macros-test.js', // the VFO window's voice macro bar follows renames and recordings
   'test/jtcat-remote-anchor-test.js',
   'test/rsba1-transport.test.js',
+  'test/rsba1-voice-fill-log-test.js', // #1177: one line per Icom-network voice over, audio vs silence-fill frames and the incoming chunk rate
   'test/activation-log-test.js',
   'test/activation-program-test.js',
   'test/adif-mode-test.js', // #381: MFSK submodes (JS8, JTTY, FT4, FT2) read by name everywhere
@@ -843,6 +846,7 @@ const TESTS = [
   'test/voice-data-mode-test.js',
   'test/n3fjp-pull-test.js',
   'test/tx-limit-test.js', // one stuck-TX limit over every key-down POTACAT starts; a radio keyed without us is logged
+  'test/stray-tx-test.js', // our own CAT tune and the TX report in flight at our release are not "the radio transmitted without POTACAT"
   'test/ptt-data-mode-order-test.js', // SSB-over-DATA keys only once the radio reports DATA; the voice mode is restored after unkey and confirmed
   'test/ssb-over-data-fm-test.js', // SSB-over-DATA leaves FM and AM alone on a radio with no FM or AM data form (#561)
   'test/winlink-compose-hint-test.js', // #188 NA4DQ: compose placeholder follows the mode (packet/VARA FM never say HF)

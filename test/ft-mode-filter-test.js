@@ -31,12 +31,14 @@ test('a saved combined "FT" restores as all three', () => {
   for (const m of ['FT8', 'FT4', 'FT2']) assert.ok(body.includes(`modeSet.add('${m}')`), m);
 });
 test('a spot matches its own FT entry (exact mode), so FT4 alone hides FT8', () => {
-  const fn = app.slice(app.indexOf('if (!spotMode) return false;'), app.indexOf('if (!spotMode) return false;') + 200);
-  assert.ok(/if \(selectedModes\.has\(spotMode\)\) return true;/.test(fn));
+  const F = require('../lib/spot-mode-filter');
+  assert.ok(F.matches('FT4', new Set(['FT4'])));
+  assert.ok(!F.matches('FT8', new Set(['FT4'])));
+  assert.ok(/function modeMatches\(spotMode, selectedModes\) \{\s*return window\.SpotModeFilter\.matches\(/.test(app));
 });
 test('ECHOCAT Web lists FT2 and classes FT2 spots as FT2', () => {
   assert.ok(read('renderer/remote.html').includes('<input type="checkbox" value="FT2"> FT2</label>'));
-  assert.ok(/KNOWN_MODES = new Set\(\[[^\]]*'FT2'/.test(read('renderer/remote.js')));
+  assert.strictEqual(require('../lib/spot-mode-filter').webCategory('FT2'), 'FT2');
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

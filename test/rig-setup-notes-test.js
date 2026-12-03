@@ -200,8 +200,20 @@ test('the Icom pickers and the model table agree on every CI-V address the note 
   }
 });
 test('CI-V note names the model default the way the radio menu shows it', () => {
-  const n = note(resolve({ model: 'IC-7760', radioType: 'icom-network' }), 'icom-civ-address');
+  const n = note(resolve({ model: 'IC-7760', radioType: 'icom' }), 'icom-civ-address');
   assert.ok(n && /at B2h$/.test(n.title), n && n.title);
+});
+
+test('CI-V note: an Icom on the LAN is never told to change its CI-V address', () => {
+  // Over the LAN the radio announces its own CI-V address at login and
+  // POTACAT uses it, so any address works (reported by email, IC-7300MK2 at 96h).
+  for (const model of ['IC-7300 MK II', 'IC-7300', 'IC-7610', 'IC-7760', 'IC-705', 'IC-9700']) {
+    const notes = resolve({ model, radioType: 'icom-network' });
+    assert.ok(!note(notes, 'icom-civ-address'), model + ' on the LAN got the CI-V address note');
+    for (const r of notes) for (const st of r.steps) assert.ok(!/CI-V Address/.test(st), model + ': ' + st);
+  }
+  assert.ok(note(resolve({ model: 'IC-7300', radioType: 'icom' }), 'icom-civ-address'), 'USB keeps the note');
+  assert.ok(note(resolve({ model: 'IC-7300', radioType: 'civ-tcp' }), 'icom-civ-address'), 'CI-V over TCP keeps the note');
 });
 
 test('CI-V note: the IC-7100 path starts with SET on the controller, other Icoms keep MENU > SET', () => {

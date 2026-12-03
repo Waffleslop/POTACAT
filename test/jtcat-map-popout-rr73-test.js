@@ -44,9 +44,9 @@ function harness() {
   const el = () => ({ addEventListener() {}, style: {}, setAttribute() {}, removeAttribute() {} });
   const parser = require('../renderer/jtcat-parser.js');
   const sandbox = {
-    window: { api, JtcatParser: parser },
+    window: { api, JtcatParser: parser, MapArc: require('../lib/map-arc.js') },
     document: { getElementById: el, addEventListener() {}, documentElement: el() },
-    L, setTimeout, Date, Promise, console, JtcatParser: parser,
+    L, setTimeout, Date, Promise, console, JtcatParser: parser, MapArc: require('../lib/map-arc.js'),
   };
   sandbox.window.window = sandbox.window;
   vm.createContext(sandbox);

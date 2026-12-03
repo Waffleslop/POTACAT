@@ -11637,42 +11637,16 @@ document.addEventListener('click', () => {
 });
 
 // --- Filtering ---
-const DIGI_MODES = new Set(['FT8', 'FT4', 'FT2', 'RTTY', 'FREEDV', 'JT65', 'JT9', 'PSK31', 'OLIVIA', 'MFSK', 'DATA', 'DIGU', 'DIGL']);
+// The Mode filter's rules live in lib/spot-mode-filter.js (shared with
+// ECHOCAT Web). A spot with no mode shows only under All (M7XFY 2026-05-24);
+// AM is its own entry (2026-12-01), AMTOR is not AM.
 function modeMatches(spotMode, selectedModes) {
-  if (!selectedModes) return true;
-  // Empty-mode spots: hide them under any specific mode filter. M7XFY 2026-05-24
-  // selected "CW only" and saw mode-less POTA spots leak through — for a strict
-  // CW hunter those are noise, since "unknown mode" is by definition not CW.
-  // Earlier (K3SBP 2026-05-14) we let them through because users were surprised
-  // when they disappeared from an SSB-only filter — the inverse complaint. The
-  // strict reading wins: "All" is how you see everything; a specific filter
-  // means specific. Re-add an Unknown pill in the dropdown if a user wants
-  // both behaviors at once.
-  if (!spotMode) return false;
-  if (selectedModes.has(spotMode)) return true;
-  if (selectedModes.has('SSB') && (spotMode === 'USB' || spotMode === 'LSB')) return true;
-  // FT8/4/2 meta-mode — single dropdown entry maps to all three FT family
-  // modes underneath. Mirrors the SSB→USB/LSB pattern.
-  if (selectedModes.has('FT') && (spotMode === 'FT8' || spotMode === 'FT4' || spotMode === 'FT2')) return true;
-  if (selectedModes.has('DIGI') && DIGI_MODES.has(spotMode)) return true;
-  if (selectedModes.has('FREEDV') && (spotMode === 'FREEDV' || spotMode === 'DV' || (spotMode && spotMode.startsWith('FREEDV')))) return true;
-  return false;
+  return window.SpotModeFilter.matches(spotMode, selectedModes);
 }
 
-/** Map CAT radio mode (USB, LSB, CW, FM, RTTY, etc.) to filter category. */
+/** Map CAT radio mode (USB, LSB, CW, AM, FM, RTTY, etc.) to filter category. */
 function radioModeToFilter(catMode) {
-  if (!catMode) return null;
-  const m = catMode.toUpperCase();
-  if (m === 'CW' || m === 'CW-L' || m === 'CWL' || m === 'CW-U' || m === 'CWU' || m === 'CWR') return 'CW';
-  if (m === 'USB' || m === 'LSB' || m === 'SSB' || m === 'AM') return 'SSB';
-  if (m === 'FM' || m === 'NFM' || m === 'WFM' || m === 'FM-N' || m === 'FMN') return 'FM';
-  if (m === 'RTTY' || m === 'RTTY-U' || m === 'RTTY-L' || m === 'RTTYR' || m === 'RTTY-LSB' || m === 'RTTY-USB') return 'RTTY';
-  if (m === 'FT8') return 'FT8';
-  if (m === 'FT4') return 'FT4';
-  if (m === 'FREEDV') return 'FREEDV';
-  // DATA modes (DIGU/PKTUSB/DIGL/PKTLSB) and PSK -> show all digital spots
-  if (m === 'DIGU' || m === 'PKTUSB' || m === 'DIGL' || m === 'PKTLSB' || m === 'PSK') return 'DIGI';
-  return null;
+  return window.SpotModeFilter.radioModeToFilter(catMode);
 }
 
 function spotAgeSecs(spotTime) {
