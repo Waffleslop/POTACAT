@@ -18663,15 +18663,9 @@ function js8PushStatus() {
  */
 function js8HandleRx(d) {
   // The raw frame line, WSJT-X-style, for the all-traffic pane.
-  pushJs8Tail({
-    kind: d.directed ? (js8IsForMe(d) ? 'to-me' : 'directed') : 'activity',
-    text: d.message,
-    from: (d.directed && d.directed[0]) || d.compound || '',
-    to: (d.directed && d.directed[1]) || '',
-    snr: d.snr, offset: Math.round(d.freq), dial: _currentFreqHz || 0,
-    utc: Date.now(),
-    submode: d.mode,
-  });
+  // submode goes out as its name ('NORMAL'), the js8-activity contract (#1216).
+  const { buildJs8ActivityEntry } = require('./lib/js8-activity-entry');
+  pushJs8Tail(buildJs8ActivityEntry(d, { forMe: !!(d.directed && js8IsForMe(d)), dialHz: _currentFreqHz || 0 }));
 
   const msg = js8RxAssembler.ingest(d);
   if (!msg) return;
