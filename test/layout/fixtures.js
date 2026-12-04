@@ -34,6 +34,10 @@ const DECODES = [
   { id: 'long-free-text', d: { db: 9, dt: -0.3, df: 3001, text: 'K1ABC W2XYZ R-08 THIS IS A LONG FREE TEXT LINE' } },
   // Wanted-state badge (WAS): a straddling grid shows every candidate with a ?
   { id: 'state-badge', d: { db: -3, dt: 0.4, df: 1210, text: 'CQ K2ABC FN20' }, badges: '<span class="ft8-badge ft8-badge-state">NJ/NY/PA?</span><span class="ft8-badge ft8-badge-call">C</span>', entity: 'United States' },
+  // #1200: a long country name shows in full when the row has room for it, and
+  // gives way (cut short) before the message does when it has not.
+  { id: 'long-country', d: { db: -9, dt: 0.2, df: 1730, text: 'CQ TN5SN JI75' }, entity: 'Republic of the Congo' },
+  { id: 'long-call-long-country', d: { db: -15, dt: 0.6, df: 2480, text: 'CQ POTA TN5/W1ABCD/P JI75' }, badges: '<span class="ft8-badge ft8-badge-dxcc">D</span><span class="ft8-badge ft8-badge-call">C</span>', entity: 'Democratic Republic of the Congo' },
   { id: 'tx', tx: true, text: 'W2XYZ K1ABC -12', txHz: 1523 },
 ];
 

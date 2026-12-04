@@ -236,6 +236,36 @@ if (!data) {
       decodeColumns(data[k], 'jp', k); decodeNumbers(data[k], 'jp', k);
     });
   }
+  // #1200: the country after a Band Activity decode shows in full whenever the row
+  // has room for it ("Republic of the Congo" was cut at a fixed 120 px with half
+  // the row empty). It is cut short only when the message needs the room, and the
+  // message never wraps to make room for the country.
+  for (const k of keys.filter(k => /-band$/.test(k))) {
+    test(`${k}: a country is cut short only when the row has no room for it (#1200)`, () => {
+      let withCountry = 0;
+      for (const r of data[k]) {
+        const ent = cellByPrefix(r, 'jp', 'entity');
+        if (!ent) continue;
+        withCountry++;
+        const msg = cellByPrefix(r, 'jp', 'msg');
+        const db = cellByPrefix(r, 'jp', 'db');
+        const slack = msg.width - msg.textWidth;
+        if (ent.sw > ent.cw + PX) {
+          assert.ok(slack <= 2, `${k}: country "${ent.text}" on "${r.id}" is cut off (${ent.sw}px in ${ent.cw}px) while the message has ${slack}px to spare`);
+        }
+        if (msg.height > db.height + PX) {
+          assert.ok(ent.width <= PX, `${k}: the message on "${r.id}" wraps while the country "${ent.text}" still takes ${ent.width}px`);
+        }
+        assert.ok(ent.left + ent.width <= r.box.left + r.box.width + PX, `${k}: country on "${r.id}" runs past the row's right edge`);
+      }
+      assert.ok(withCountry >= 3, `${k}: the fixtures include rows with a country`);
+      if (/-900-/.test(k)) {
+        const r = data[k].find(x => x.id === 'long-country');
+        const ent = cellByPrefix(r, 'jp', 'entity');
+        assert.ok(ent.sw <= ent.cw + PX, `${k}: "Republic of the Congo" is cut off at 900 px (${ent.sw}px in ${ent.cw}px)`);
+      }
+    });
+  }
 }
 
 console.log(`\nlayout alignment: ${passed} passed, ${failures.length} failed`);
