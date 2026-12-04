@@ -548,6 +548,7 @@ const TESTS = [
   'test/js8-rx-assembler-test.js',
   'test/js8-engine-test.js',
   'test/js8-remote-test.js',
+  'test/js8-activity-entry-test.js',
   'test/idle-activity-test.js',
   'test/auto-sstv-cancel-525-test.js',
   'test/idle-mode-remote-test.js',
