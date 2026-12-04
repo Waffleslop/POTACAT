@@ -528,6 +528,7 @@ const TESTS = [
   'test/rx-direct-source-test.js', // #936: JTCAT/SSTV pop-outs hear Icom network audio, not the local input
   'test/capture-stall-test.js', // kc8zp_ryan: JTCAT capture rebuilt when the OS mutes/suspends it or it stops delivering
   'test/jtcat-capture-gate-test.js', // #133: a remote-started FT8 capture is restarted like a desktop one; one capture build at a time
+  'test/jtcat-post-tx-diag-test.js', // #133: the receive cycles after our own TX (decodes, samples, peak, feeders) go to the CAT log
   'test/remote-off-release-test.js', // #746: ECHOCAT turned off releases the radio input a phone-started FT8/JS8 held
   'test/rig-capture-layout-test.js', // #757: every capture of the radio input asks for 1 channel, so two captures of one Linux source share a layout
   'test/jtcat-log-comment-test.js', // dcxweaver: the "JTCAT FT8" COMMENT is optional (default on)
