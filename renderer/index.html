@@ -4671,6 +4671,19 @@
     </div>
   </dialog>
 
+  <!-- Delete a rig (#1201): asks first and names the rig. Words: lib/rig-delete-confirm.js;
+       shown by app.js askRigDelete. Outside Settings so showModal() opens it above Settings.
+       Cancel is the default. -->
+  <dialog id="rig-delete-dialog" aria-labelledby="rig-delete-title">
+    <h3 id="rig-delete-title"></h3>
+    <p id="rig-delete-line1" class="rig-delete-text"></p>
+    <p id="rig-delete-line2" class="rig-delete-text"></p>
+    <div class="dialog-buttons">
+      <button type="button" id="rig-delete-go" class="btn btn-danger">Delete rig</button>
+      <button type="button" id="rig-delete-cancel" class="btn btn-primary" autofocus>Cancel</button>
+    </div>
+  </dialog>
+
   <!-- Cloud Tunnel diagnostics dialog -->
   <dialog id="tunnel-diag-dialog">
     <h3 style="display:flex;justify-content:space-between;align-items:baseline;">Cloud Tunnel Diagnostics <span style="font-size:11px;font-weight:normal;color:#666;">ESC to close</span></h3>
@@ -5635,6 +5648,7 @@
   <script src="../lib/wsjtx-mode-notice.js"></script>
   <script src="../lib/cloud-billing-ui.js"></script>
   <script src="../lib/cloud-upload-guard.js"></script>
+  <script src="../lib/rig-delete-confirm.js"></script>
   <script src="../lib/cloud-held.js"></script>
   <script src="../lib/pairing-screen.js"></script>
   <script src="../lib/custom-cat-follow.js"></script>

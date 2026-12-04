@@ -3455,9 +3455,10 @@ function renderRigList(rigs, activeRigId) {
     deleteBtn.textContent = '\u2715';
     deleteBtn.title = 'Delete this rig';
     deleteBtn.setAttribute('aria-label', 'Delete ' + rigLabel);
-    deleteBtn.addEventListener('click', (e) => {
+    deleteBtn.addEventListener('click', async (e) => {
       e.stopPropagation();
-      deleteRig(rig.id);
+      // #1201: ask first, naming the rig; Cancel is the default.
+      if (await askRigDelete(rig, { description: descEl.textContent, isActive })) deleteRig(rig.id);
     });
 
     // Wrap the action buttons so they can be pinned to the right edge of the
@@ -4163,6 +4164,45 @@ function closeRigEditor() {
   hamlibTestResult.textContent = '';
   hamlibTestResult.className = '';
   if (flrigTestResult) { flrigTestResult.textContent = ''; flrigTestResult.className = ''; }
+}
+
+/**
+ * #1201: "Delete the rig ...?" in the app's own dialog (words from
+ * lib/rig-delete-confirm.js). Resolves true only on "Delete rig"; Cancel, Esc
+ * and a closed dialog are all "no". Cancel has the focus.
+ */
+function askRigDelete(rig, opts) {
+  return new Promise((resolve) => {
+    const dlg = document.getElementById('rig-delete-dialog');
+    const go = document.getElementById('rig-delete-go');
+    const cancel = document.getElementById('rig-delete-cancel');
+    if (!dlg || !go || !cancel || !window.RigDeleteConfirm || dlg.open) { resolve(false); return; }
+    const d = window.RigDeleteConfirm.rigDeleteConfirm(rig, opts);
+    document.getElementById('rig-delete-title').textContent = d.title;
+    document.getElementById('rig-delete-line1').textContent = d.lines[0] || '';
+    document.getElementById('rig-delete-line2').textContent = d.lines[1] || '';
+    go.textContent = d.goLabel;
+    cancel.textContent = d.cancelLabel;
+    let done = false;
+    const finish = (yes) => {
+      if (done) return;
+      done = true;
+      go.removeEventListener('click', onGo);
+      cancel.removeEventListener('click', onCancel);
+      dlg.removeEventListener('close', onClose);
+      try { dlg.close(); } catch {}
+      resolve(yes);
+    };
+    const onGo = () => finish(true);
+    const onCancel = () => finish(false);
+    const onClose = () => finish(false); // Esc
+    go.addEventListener('click', onGo);
+    cancel.addEventListener('click', onCancel);
+    dlg.addEventListener('close', onClose);
+    if (typeof dlg.showModal === 'function') dlg.showModal();
+    else dlg.setAttribute('open', '');
+    setTimeout(() => { try { cancel.focus(); } catch {} }, 0);
+  });
 }
 
 async function deleteRig(rigId) {
