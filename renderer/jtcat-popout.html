@@ -106,6 +106,9 @@
     .jp-row .jp-dt { min-width: 42px; text-align: right; color: var(--text-secondary); font-size: 14px; }
     .jp-row .jp-df { min-width: 48px; text-align: right; color: var(--text-secondary); }
     .jp-row .jp-msg { flex: 1 1 auto; }
+    /* Only the message and the country give way when a row is short; the time, numbers and
+       badges keep their width, so every column starts at the same x on every row (#1200). */
+    .jp-row > :not(.jp-msg):not(.jp-entity) { flex-shrink: 0; }
     .jp-row.jp-cq { background: rgba(0, 120, 0, 0.25); }
     .jp-row.jp-cq .jp-msg { color: var(--accent-green, #4ecca3); font-weight: bold; }
     /* Directed at us (someone answered our CQ): red is the ACCENT, not the
