@@ -20985,8 +20985,10 @@ async function saveQsoRecord(qsoData, opts) {
         comments: qsoData.respotComment || '',
       });
       trackRespot('pota');
+      sendCatLog(`[Re-spot] POTA posted: ${qsoData.callsign} @ ${qsoData.sigInfo}`);
     } catch (respotErr) {
       console.error('POTA re-spot failed:', respotErr.message);
+      sendCatLog(`[Re-spot] POTA failed: ${qsoData.callsign} @ ${qsoData.sigInfo}: ${String(respotErr.message).slice(0, 120)}`);
       return { success: true, respotError: respotErr.message };
     }
   }
