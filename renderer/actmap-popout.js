@@ -271,7 +271,6 @@ function shareData() {
   const bands = [...new Set(contacts.map((c) => c.band).filter(Boolean))].sort((x, y) => bandOrder(x) - bandOrder(y));
   const modes = [...new Set(contacts.map((c) => String(c.mode || '').toUpperCase()).filter(Boolean))];
   const p2p = contacts.filter((c) => Array.isArray(c.theirParks) && c.theirParks.length).length;
-  const states = new Set(contacts.map((c) => String(c.state || '').toUpperCase()).filter(Boolean)).size;
   return {
     format: formatSel ? formatSel.value : 'post',
     callsign: myCallsign,
@@ -282,7 +281,8 @@ function shareData() {
     date: utcDate,
     qsos: contacts.length,
     p2p,
-    states: states >= 2 ? states : 0,
+    // Main counts States (US/Canada park) or Countries from these (#1220).
+    contactPlaces: contacts.map((c) => ({ callsign: c.callsign || '', state: c.state || '' })),
     bands,
     modes,
     park: parkLat != null ? { lat: parkLat, lon: parkLon } : null,
