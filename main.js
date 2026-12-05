@@ -33637,9 +33637,11 @@ function connectRemote() {
     try {
       // Look up park coordinates
       let park = null;
+      let parkLocationDesc = '';
       if (parkRef) {
         const p = getParkDb(parksMap, parkRef);
         if (p) park = { ref: parkRef, name: p.name || '', lat: parseFloat(p.latitude) || null, lon: parseFloat(p.longitude) || null };
+        if (p) parkLocationDesc = p.locationDesc || '';
       }
       // What the LOG holds for each contact (state, grid, band — NA4DQ
       // 2026-10-24: a recap read off the phone's thin copies said "0 States").
@@ -33687,7 +33689,15 @@ function connectRemote() {
           placedBy: loc ? (loc.source === 'grid' ? 'grid' : 'call-area') : '',
         });
       }
-      remoteServer.sendActivationMapData({ parkRef, park, resolvedContacts });
+      // The recap's States / Countries tile, by the share image's rule (#1220).
+      const places = ActivationMapData.placesTile({
+        locationDesc: parkLocationDesc, parkRefs: parkRef ? [parkRef] : [],
+        contacts: resolvedContacts.map((c) => {
+          const e = ctyDb && c.callsign ? resolveCallsign(c.callsign, ctyDb) : null;
+          return { state: c.state, country: (e && e.name) || c.entityName };
+        }),
+      });
+      remoteServer.sendActivationMapData({ parkRef, park, resolvedContacts, places });
     } catch (err) {
       console.error('[Echo CAT] Activation map data error:', err.message);
       remoteServer.sendActivationMapData({ parkRef, park: null, resolvedContacts: [] });
@@ -50165,7 +50175,10 @@ function cloudShackNotice(text, kind) {
     const action = opts && opts.action === 'copy' ? 'copy' : 'save';
     let image;
     try {
-      image = await renderActivationShareImage((opts && opts.share) || {});
+      // The location line and the States / Countries tile (#1220).
+      const share = { ...((opts && opts.share) || {}) };
+      Object.assign(share, ActivationMapData.shareFacts(share, (cs) => { const e = ctyDb && resolveCallsign(cs, ctyDb); return (e && e.name) || ''; }));
+      image = await renderActivationShareImage(share);
     } catch (err) {
       return { ok: false, error: err.message };
     }

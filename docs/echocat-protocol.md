@@ -384,7 +384,7 @@ Brief: docs/activation-ask-before-tune.md.
 | `get-past-activations` | C→S | History of past activations for a park. |
 | `past-activations` | S→C | Past-activation results. |
 | `get-activation-map-data` | C→S | Map data for an activation (contacts on map). |
-| `activation-map-data` | S→C | Map payload. |
+| `activation-map-data` | S→C | Map payload: `{ parkRef, park, resolvedContacts, places }`. `places` (desktops after 1.14.9, #1220) is the recap's places tile, `{ kind: 'states'\|'countries', count, label }`: States for a US or Canadian park, else Countries (distinct DXCC entities); `count` is 0 below 2 (hide the tile). Older desktops omit it. |
 
 ### Worked-parks / directory / donors
 
