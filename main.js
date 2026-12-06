@@ -355,6 +355,8 @@ const SpotAge = require('./lib/spot-age'); // Max Spot Age, shared with the tabl
 const SpotHides = require('./lib/spot-hides'); // hidden spots, one list for every surface (K8IKO)
 const LogAs = require('./lib/log-as'); // log a QSO for another operator on this machine (KD9WI)
 const LoggerForward = require('./lib/logger-forward'); // external-logger fan-out: live saves + Cloud-pulled phone QSOs (#267)
+const LogbookResendLog = require('./lib/logbook-resend-log'); // session-log lines for Resend to Logbook (#1232)
+const JtcatLatencyLog = require('./lib/jtcat-latency-log'); // session-log lines for JTCAT audio latency (#1232)
 const WatchlistGroups = require('./lib/watchlist-groups'); // state tokens in the watchlist (N0KAH)
 const { normalizeSerialPath, normalizeSettingsSerialPaths } = require('./lib/serial-path'); // "COM Port 10" -> COM10 (KF0TDB)
 const { TcpTransport, SerialTransport, calloutTwin } = require('./lib/transport');
@@ -25001,6 +25003,7 @@ function startJtcat(mode) {
         typeof ft8Engine.setAudioLatencyMs === 'function') {
       if (settings.jtcatAudioLatencyManual && typeof settings.jtcatAudioLatencyMs === 'number') {
         ft8Engine.setAudioLatencyMs(settings.jtcatAudioLatencyMs);
+        sendCatLog(JtcatLatencyLog.latencyStartLine({ manual: true, ms: settings.jtcatAudioLatencyMs }));
       } else {
         ft8Engine.setAudioLatencyAuto(true);
         // Seed the auto loop from the last persisted value so a restart
@@ -25012,6 +25015,7 @@ function startJtcat(mode) {
             typeof settings.jtcatAudioLatencyMs === 'number') {
           ft8Engine.seedAudioLatencyMs(settings.jtcatAudioLatencyMs);
         }
+        sendCatLog(JtcatLatencyLog.latencyStartLine({ manual: false, ms: settings.jtcatAudioLatencyMs }));
       }
     }
     if (typeof ft8Engine.setHoldTxFreq === 'function') {
@@ -25070,7 +25074,10 @@ function startJtcat(mode) {
   // immediately (before the auto loop has gathered enough samples).
   if (ft8Engine && typeof ft8Engine.on === 'function') {
     ft8Engine.removeAllListeners('audio-latency-changed');
-    ft8Engine.on('audio-latency-changed', ({ ms, auto }) => {
+    ft8Engine.on('audio-latency-changed', (evt) => {
+      const { ms, auto } = evt;
+      // Every automatic change goes to the session log, old and new (#1232).
+      if (auto) sendCatLog(JtcatLatencyLog.latencyChangeLine(evt));
       if (auto && settings.jtcatAudioLatencyMs !== ms) {
         settings.jtcatAudioLatencyMs = ms;
         // Don't flip the manual flag — auto stays on across runs.
@@ -58682,17 +58689,26 @@ function cloudShackNotice(text, kind) {
   ipcMain.handle('resend-qsos-to-logbook', async (_e, rawQsos) => {
     if (!settings.logbookType) return { success: false, error: 'No logbook configured' };
     let sent = 0;
+    const type = settings.logbookType;
+    const total = rawQsos.length;
+    sendCatLog(LogbookResendLog.resendStartLine({ type, total }));
+    let index = 0;
     for (const raw of rawQsos) {
+      index++;
+      const call = raw && (raw.CALL || raw.call);
       try {
         const qsoData = rawQsoToQsoData(raw);
         await forwardToLogbook(qsoData);
         sent++;
+        sendCatLog(LogbookResendLog.resendQsoLine({ type, index, total, call }));
         // Small delay between sends to avoid flooding
         if (rawQsos.length > 1) await new Promise(r => setTimeout(r, 150));
       } catch (err) {
         console.error('Resend QSO failed:', err.message);
+        sendCatLog(LogbookResendLog.resendQsoLine({ type, index, total, call, error: err.message }));
       }
     }
+    sendCatLog(LogbookResendLog.resendDoneLine({ type, sent, total }));
     return { success: true, sent, total: rawQsos.length };
   });
 

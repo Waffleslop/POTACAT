@@ -126,6 +126,8 @@ const TESTS = [
   'test/jtcat-parser-test.js',
   'test/jtcat-qso-card-test.js',     // QSO logged is a centred card in theme colours
   'test/ft8-engine-rebaseline-test.js',
+  'test/jtcat-latency-log-test.js',
+  'test/logbook-resend-log-test.js',
   'test/guest-pass-test.js',
   'test/pass-code-log-test.js',
   'test/guest-pass-onair-call-test.js', // the pass's station call is the on-air call (K3SBP on W7RTA's pass)
