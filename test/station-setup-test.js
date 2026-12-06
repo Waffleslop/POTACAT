@@ -155,6 +155,16 @@ t('listen test: ok / low (still ok) / silent / error / unsupported / none yet', 
   assert.ok(none.actions.some(a => a.id === 'rx-test'));
 });
 
+t('FT-710 on a Mac: listen failure and no-power both show the 44,100 Hz note (#1226)', () => {
+  const rx = (platform) => step(evalRig({ model: 'FT-710', platform, live: { rxTest: { result: 'error', error: 'NotReadableError' } } }), 'rx-audio');
+  const mac = JSON.stringify(rx('darwin').instructions);
+  assert.match(mac, /Audio MIDI Setup/, 'listen failure on a Mac names Audio MIDI Setup');
+  assert.match(mac, /44,100 Hz/);
+  assert.doesNotMatch(JSON.stringify(rx('win32').instructions), /Audio MIDI Setup/, 'not on Windows');
+  const tx = step(evalRig({ model: 'FT-710', platform: 'darwin', live: { txTest: { result: 'no-power', keyed: true } } }), 'tx-test');
+  assert.match(JSON.stringify(tx.instructions), /Audio MIDI Setup/, 'no-power card on a Mac names it too');
+});
+
 t('no audio device chosen: rx and tx need the operator, and the TX test waits', () => {
   const r = evalRig({ model: 'IC-7300', input: '', output: '', live: { rxTest: null, txDeviceTest: null, txTest: null } });
   assert.strictEqual(step(r, 'rx-audio').state, 'needs');
