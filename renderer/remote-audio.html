@@ -7,6 +7,7 @@
      both audio sources apply identical DSP. -->
 <script src="tx-eq-chain.js"></script>
 <script src="../lib/mac-mic-access.js"></script>
+<script src="../lib/audio-input-error.js"></script>
 <script src="../lib/freedv-speech-level.js"></script>
 <script>
 // Hidden BrowserWindow — WebRTC audio bridge between radio USB audio and phone
@@ -115,23 +116,17 @@ window.api.onStartAudio(async (config) => {
         // actionable half: OverconstrainedError = stale/unknown id,
         // NotReadableError = another app holds the device, NotAllowedError =
         // OS/browser permission.
-        const why = [e && e.name, e && e.message].filter(Boolean).join(': ') || String(e);
-        // A raw ALSA id can NEVER be opened by the browser capture path. The
-        // device picker
-        // offers an "ALSA hardware (raw)" section from the addon's own
-        // enumeration (renderer/app.js enumerateAudioDevicesAugmented) and no
-        // browser capture path consumes those ids — so the operator picks a
-        // device that looks right and gets "not found" forever, across reboots.
-        // Exactly the trap the OUTPUT side hit, same operator, three weeks
-        // earlier (KF1G 2026-08-13). Name it and name the fix.
-        const isAlsaId = String(config.inputDeviceId || '').indexOf('alsa:') === 0;
+        // The text lives in lib/audio-input-error.js: a raw ALSA id (which
+        // the browser capture path can never open, KF1G 2026-08-13 and
+        // 2026-09-05), a device that is there but will not start
+        // (NotReadableError: another program holds it, or the sample rate,
+        // FT-710 on a Mac #1225), and a device that is gone. Each says the
+        // microphone was NOT used and where to fix it.
+        const isMac = /Mac/i.test(navigator.platform || navigator.userAgent || '');
         window.api.sendAudioStatus({
-          error: isAlsaId
-            ? 'The radio audio input is a raw ALSA device ("' + config.inputDeviceId + '"), which the audio bridge cannot open — '
-              + 'no audio was captured (the microphone was NOT used). Pick the PulseAudio/PipeWire entry for the same '
-              + 'card in Settings > Radio, Edit the rig, Audio Devices, RX audio in, not the one under "ALSA hardware (raw)".'
-            : 'Radio audio input not found, so no audio was captured (the microphone was NOT used). '
-              + 'Pick the radio\'s input again in Settings > Radio, Edit the rig, Audio Devices, RX audio in. Reason: ' + why,
+          error: window.AudioInputError.radioInputOpenError({
+            error: e, deviceId: config.inputDeviceId, platform: isMac ? 'darwin' : '',
+          }),
         });
         return; // no capture at all — see above
       }
