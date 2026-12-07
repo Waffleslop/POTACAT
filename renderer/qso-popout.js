@@ -631,6 +631,19 @@ if (window.api && window.api.onSetSearch) {
   });
 }
 
+// "Open today in the Logbook" (#1239): show one date range, the other filters cleared.
+if (window.api && window.api.onSetDates) {
+  window.api.onSetDates((r) => {
+    searchInput.value = ''; searchText = '';
+    filterBandEl.value = ''; filterBand = '';
+    filterModeEl.value = ''; filterMode = '';
+    filterRegionEl.value = ''; filterRegion = '';
+    filterFromEl.value = (r && r.from) || ''; filterFrom = filterFromEl.value;
+    filterToEl.value = (r && r.to) || ''; filterTo = filterToEl.value;
+    render();
+  });
+}
+
 // --- Filter bar events ---
 filterBandEl.addEventListener('change', () => { filterBand = filterBandEl.value; render(); });
 filterModeEl.addEventListener('change', () => { filterMode = filterModeEl.value; render(); });
