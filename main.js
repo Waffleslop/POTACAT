@@ -45964,16 +45964,17 @@ function migrateRigSettings(s) {
     setTimeout(() => { try { renamedModels.forEach((line) => sendCatLog(line)); } catch { /* no log yet */ } }, 0);
     saveSettings(s);
   }
-  // Dedup rigs with identical catTarget (could happen from repeated migration)
+  // Drop exact copies of a rig (could happen from repeated migration). Only a
+  // rig equal in everything but its id goes: two rigs on one connection with
+  // different names or models are both kept (#1236), and each removal is logged.
   if (s.rigs.length > 1) {
-    const seen = new Set();
     const before = s.rigs.length;
-    s.rigs = s.rigs.filter(r => {
-      const key = JSON.stringify(r.catTarget);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+    const { rigs: keptRigs, removed } = RigMigration.dedupeRigs(s.rigs);
+    s.rigs = keptRigs;
+    if (removed.length) {
+      const lines = removed.map((r) => RigMigration.dedupeLogLine(r, r && r.name));
+      setTimeout(() => { try { lines.forEach((line) => sendCatLog(line)); } catch { /* no log yet */ } }, 0);
+    }
     if (s.rigs.length < before) {
       if (!s.rigs.find(r => r.id === s.activeRigId)) {
         s.activeRigId = s.rigs[0]?.id || null;
