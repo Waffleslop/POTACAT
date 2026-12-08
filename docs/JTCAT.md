@@ -185,6 +185,7 @@ Departures from WSJT-X (do not "fix"):
 lib/ft8-engine-test.js, lib/psk-engine-test.js, test/jtty-*.js, test/jtcat-*.js,
 test/jtcat-chimes-test.js (the chimes: triggers, non-triggers, rate limit, wiring),
 test/jtcat-session-limit-test.js (Stop Run and Hunt after N minutes),
+test/jtcat-post-tx-diag-test.js (#133: the CAT log line for the receive cycles after our own TX),
 test/hunt-chase-state-test.js (Same as Call with a US state; the other Call targets unchanged),
 test/decode-contract-test.js (real worker, native and WASM), test/layout-alignment-test.js (rows at
 phone and desktop widths, CI only), test/remote-bridge-test.js, test/k9cyt-requests-test.js.

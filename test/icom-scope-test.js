@@ -301,6 +301,22 @@ check('Station Setup: Hamlib in between, a slow baud, then live', () => {
   assert.ok(/CI-V USB Baud Rate, choose 115200/.test(slow.instructions[0].steps[0]));
   assert.strictEqual(run('icom', { overCiv: true, status: 'live' }).state, 'ok');
 });
+check('#1194 Station Setup: a slow IC-7300 MK II is not sent to a CI-V USB Baud Rate item it does not have', () => {
+  // IC-7300MK2 Basic Manual rev 2c PDF p.58 (CI-V Baud Rate is for [REMOTE]
+  // only; no USB baud item) and PDF p.77 (USB serial port works whatever the
+  // PC's baud). IC-7300MK2 CI-V Reference Guide rev 0 PDF p.3 agrees.
+  const St = require('../lib/station-setup');
+  const run = (model) => St.evaluateChecklist({
+    rig: { id: 'r', name: model, model, radioType: 'icom', active: true }, modelInfo: { brand: 'Icom' },
+    live: { callsign: 'K3SBP', grid: 'FN20', catConnected: true, freqHz: 14074000, scope: { icom: true, model, overCiv: true, baudTooSlow: true, baud: 19200 } }, platform: 'win32',
+  }).steps.find((s) => s.id === 'icom-band-scope');
+  const mk2 = run('IC-7300 MK II').instructions[0].steps.join(' ');
+  assert.ok(!/CI-V USB Baud Rate/.test(mk2), 'the MK II has no CI-V USB Baud Rate item: ' + mk2);
+  assert.ok(/Baud Rate 115200/.test(mk2) && /\[REMOTE\] jack/.test(mk2), mk2);
+  // The IC-7610 needs CI-V USB Port unlinked first; the IC-7300 keeps its one step.
+  assert.ok(/Unlink from \[REMOTE\]/.test(run('IC-7610').instructions[0].steps.join(' ')));
+  assert.ok(/CI-V USB Baud Rate, choose 115200/.test(run('IC-7300').instructions[0].steps.join(' ')));
+});
 check('main.js: the Icom source is wired into the one scope state', () => {
   assert.ok(/if \(!caps\.nativeScope && icomScopeModel\(\)\) caps\.nativeScope = 'icom';/.test(main));
   assert.ok(/if \(icom\) return 'icom';/.test(main), 'scopeSourceKind knows icom');

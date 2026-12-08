@@ -296,6 +296,52 @@ test('someone else in control: nothing is sent; control back: the dial is applie
   });
 });
 
+test('#1192 no control and the receiver stopped: no start, no stall loop; control back: started and streaming', async () => {
+  await withFake({ props: { can_control: 'false', started: 'false' } }, async (fake) => {
+    const reg = new C.SessionRegistry({ ...FAST, stallMs: 150 });
+    const scope = new C.SdrConnectScope({ cfg: scopeCfg(fake.port), registry: reg });
+    const problems = [];
+    const states = [];
+    scope.on('state', (st, info) => states.push([st, info && info.key]));
+    scope.start(7100000);
+    scope.session.on('problem', (i) => problems.push(i.key));
+    await once(scope, 'ready');
+    await sleep(600);
+    assert.deepStrictEqual(problems, [], 'no stalled loop while another program holds control');
+    assert.strictEqual(scope.session.state, 'live', 'the connection stays open');
+    assert.strictEqual(fake.connections, 1, 'no reconnects');
+    assert.strictEqual(fake.events('device_stream_enable').length, 0, 'no start without control');
+    assert.ok(states.some(([st, k]) => st === 'live' && k === 'no-control'), 'the scope says who is in control');
+    const d = P.describeSdrConnectError('no-control');
+    assert.ok(/another program/i.test(d.headline), d.headline);
+    assert.ok(/Band scope from an SDR/.test(d.action) && /Refresh/.test(d.action), d.action);
+    fake.pushProperty('can_control', 'true');
+    await waitFor(() => fake.events('device_stream_enable').some((m) => m.value === 'true'), 2000, 'the receiver started');
+    assert.strictEqual(fake.props.started, 'true');
+    const frames = [];
+    scope.on('frame', (f) => frames.push(f));
+    fake.pushSpectrum(new Uint8Array(P.BINS || 1024).fill(100));
+    await waitFor(() => frames.length > 0, 2000, 'frames after control came back');
+    await scope.stop();
+    assert.strictEqual(fake.props.started, 'false', 'the receiver POTACAT started is stopped again');
+  });
+});
+
+test('#1192 control comes back without a push: POTACAT asks again and resumes', async () => {
+  await withFake({ props: { can_control: 'false', started: 'false' } }, async (fake) => {
+    const reg = new C.SessionRegistry({ ...FAST, stallMs: 100 });
+    const scope = new C.SdrConnectScope({ cfg: scopeCfg(fake.port), registry: reg });
+    const ctl = [];
+    scope.on('control', (ok) => ctl.push(ok));
+    scope.start(7100000);
+    await once(scope, 'ready');
+    fake.props.can_control = 'true';   // silently, no property_changed
+    await waitFor(() => fake.events('device_stream_enable').length > 0, 2000, 'the start after control came back');
+    assert.deepStrictEqual(ctl, [false, true]);
+    await scope.stop();
+  });
+});
+
 test('a dropped connection: reconnects, sends the dial and the stream again', async () => {
   await withFake({}, async (fake) => {
     const reg = new C.SessionRegistry(FAST);

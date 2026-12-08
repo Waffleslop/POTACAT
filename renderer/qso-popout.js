@@ -427,7 +427,8 @@ const _virt = {
     for (const c of visibleColumns()) {
       const td = document.createElement('td');
       const text = c.get(q);
-      td.textContent = text;
+      if (c.key === 'CALL') fillCallCell(td, text);
+      else td.textContent = text;
       td.className = 'col-' + c.key;   // colour follows the column, not its position
       td.style.width = colWidth(c) + 'px';
       if (c.field) {
@@ -627,6 +628,19 @@ if (window.api && window.api.onSetSearch) {
     searchText = (q || '').trim();
     render();
     searchInput.focus();
+  });
+}
+
+// "Open today in the Logbook" (#1239): show one date range, the other filters cleared.
+if (window.api && window.api.onSetDates) {
+  window.api.onSetDates((r) => {
+    searchInput.value = ''; searchText = '';
+    filterBandEl.value = ''; filterBand = '';
+    filterModeEl.value = ''; filterMode = '';
+    filterRegionEl.value = ''; filterRegion = '';
+    filterFromEl.value = (r && r.from) || ''; filterFrom = filterFromEl.value;
+    filterToEl.value = (r && r.to) || ''; filterTo = filterToEl.value;
+    render();
   });
 }
 
@@ -885,6 +899,32 @@ tbody.addEventListener('dblclick', async (e) => {
   }
 });
 
+// --- Callsign: opens its QRZ.com page (Casey 2026-12-02) ---
+// The call in each row is a link to https://www.qrz.com/db/<base call>
+// (lib/qrz-link.js), opened in the browser through main's open-external
+// allowlist. Its click is its own: it does not select the row. A double-click
+// still edits the call, so the page opens only once no second click came.
+const QRZ_OPEN_DELAY_MS = 450;
+let qrzOpenTimer = null;
+function fillCallCell(td, call) {
+  td.textContent = '';
+  const url = QrzLink.qrzUrl(call);
+  if (!url) { td.textContent = call; return; }
+  const link = document.createElement('span');
+  link.className = 'log-call-link';
+  link.setAttribute('role', 'link');
+  link.textContent = call;
+  link.title = 'Open ' + call + ' on QRZ.com. Double-click to edit the call.';
+  link.addEventListener('click', (e) => {
+    e.stopPropagation(); // the row's selection, Details and Delete do not see this click
+    clearTimeout(qrzOpenTimer);
+    qrzOpenTimer = null;
+    if (e.detail > 1) return; // the second click of a double-click: editing, not QRZ
+    qrzOpenTimer = setTimeout(() => { qrzOpenTimer = null; window.api.openExternal(url); }, QRZ_OPEN_DELAY_MS);
+  });
+  td.appendChild(link);
+}
+
 // --- Inline edit (dblclick) ---
 tbody.addEventListener('dblclick', (e) => {
   const td = e.target.closest('td.editable');
@@ -910,7 +950,7 @@ tbody.addEventListener('dblclick', (e) => {
   input.focus();
   if (input.type === 'text') input.select();
 
-  function cancel() { td.textContent = original; }
+  function cancel() { if (field === 'CALL') fillCallCell(td, original); else td.textContent = original; }
 
   async function save() {
     let newVal = input.value.trim();

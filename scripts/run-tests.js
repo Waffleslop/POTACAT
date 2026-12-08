@@ -29,6 +29,7 @@ const TESTS = [
   'test/icom-network-data-mod-test.js', // #853: over the network the IC-7610's LAN source follows the DATA number in use (DATA1/2/3 MOD 00 92/93/94)
   'test/icom-filter-readback-test.js', // NJ2DX 2026-11-21: an Icom's IF filter width is read back (1A 03), also right after a mode change, so the VFO shows the real width
   'test/rig-test.js',
+  'test/cat-never-answered-1188-test.js', // #1188: a serial radio silent since its port opened is reported as not answering (baud, port, cable), not as a dropped USB link
   'test/icom-baud-list-test.js', // #238: every baud select offers 4800-115200; Icom path accepts each
   'test/cat-port-presence-test.js',
   'test/cat-connect-gate-test.js',
@@ -126,6 +127,8 @@ const TESTS = [
   'test/jtcat-parser-test.js',
   'test/jtcat-qso-card-test.js',     // QSO logged is a centred card in theme colours
   'test/ft8-engine-rebaseline-test.js',
+  'test/jtcat-latency-log-test.js',
+  'test/logbook-resend-log-test.js',
   'test/guest-pass-test.js',
   'test/pass-code-log-test.js',
   'test/guest-pass-onair-call-test.js', // the pass's station call is the on-air call (K3SBP on W7RTA's pass)
@@ -236,6 +239,7 @@ const TESTS = [
   'test/ptt-client-id-test.js', // #941: a reconnecting ECHOCAT Web page releases PTT its own dead socket holds; another id or none never does
   'test/error-banner-text-test.js', // #806: ECHOCAT Web error banner shows the message on iPhone Safari (stack has no message there)
   'test/freedv-diag-test.js', // #717: FreeDV audio in, sync on/off and capture failures in the session log, rate-limited
+  'test/freedv-lan-feed-test.js', // #1244: SCU-LAN10 audio feeds FreeDV receive at 8 kHz; the sound-card copy yields while it arrives
   'test/freedv-mac-mic-test.js', // #718: FreeDV capture runs the macOS microphone check and a 10 s silence watch, the shared rule
   'test/freedv-stop-during-open-test.js', // #905: a FreeDV stop during the capture open wins: the late stream is stopped and nothing is kept
   'test/freedv-ptt-refusal-test.js', // FDV1: voice PTT refused in FreeDV modes until FreeDV transmit exists; one sentence on every surface
@@ -273,6 +277,7 @@ const TESTS = [
   'test/contact-weather-test.js', // Contact details: Open-Meteo weather at the grid-square centre, 30 min cache per square, stubbed fetch
   'test/contact-card-wiring-test.js', // Contact details: Logbook row Details and Log QSO Details open one themed window by call + QSO identity; it never writes the log
   'test/contact-card-wire-test.js', // ECHOCAT get-contact-card: the window's model to the asking device only; Guest Pass refused
+  'test/logbook-qrz-links-test.js', // Logbook QRZ links (Casey 2026-12-02): call -> qrz.com/db/<base call> in Logbook, Contact details and ECHOCAT Web; double-click still edits; footer says what to do; Details re-asks a call QRZ gave nothing for after 10 min
   'test/prefix-overlay-test.js',
   'test/dxpedition-dials-test.js',
   'test/renderer-global-api-test.js',
@@ -400,6 +405,9 @@ const TESTS = [
   'test/settings-file-test.js', // settings written via temp+rename with a .bak; a truncated file is restored, never read as a fresh install
   'test/profile-switch-guard-test.js', // #344: no settings save between an operator switch and the restart; the new operator keeps its own callsign, log and Cloud sign-in
   'test/rig-list-lost-test.js', // #314: moving the operator pointer keeps the rig list; a catTarget becomes a rig only from a file with no rig list, and the log says so
+  'test/rig-dedupe-test.js', // #1236: only exact copies of a rig are removed at startup; two rigs on one connection stay
+  'test/qsos-today-test.js', // #1239: QSOs today in the main toolbar, the phone's count rules
+  'test/ft710-atas-tune-test.js', // #1241: FT-710 ATU button tunes an ATAS when TUNER TYPE SELECT says so
   'test/wsjtx-qdatetime-test.js', // QSO Logged dates are valid UTC; an invalid one never goes out as 1899 (ik4idf Logger32); comments capped at 50 UTF-8 bytes for Logger32, cut between characters (#520, #754)
   'test/kg4-us-calls-test.js', // #342 KG4 + two letters is Guantanamo, else US
   'test/dxcc-entity-prefix-test.js', // #522 KL7 is Alaska, KH8 American Samoa, 6W/IK2HKT Senegal with CALL whole; cty.dat's entity beats QRZ's country
@@ -421,6 +429,7 @@ const TESTS = [
   'test/yaesu-sd-break-in-delay-test.js', // Yaesu CAT audit: FT-710/FTDX10/FTDX101 SD is a two-digit index 00-33, sent and read
   'test/tx-audio-input-test.js', // TS-480/590/890/990 transmit audio input per rig; TS-480 asks on first transmit (#594)
   'test/ft891-tx-audio-input-test.js', // FT-891 transmit audio input per rig: MIC SELECT / DATA IN SELECT set while connected, put back after (#602)
+  'test/yaesu-tx-audio-input-test.js', // FT-991/991A transmit audio input per rig (Rear USB for ECHOCAT voice): MIC SELECT / PORT SELECT set while connected, put back after (#602 rule)
   'test/tx-channel-test.js', // transmit on left only or both channels, per rig: modem bridge, FT8, Tune (#654)
   'test/rig-list-a11y-test.js', // #603: every rig-list control names its rig for VoiceOver
   'test/split-first-tune-test.js', // #113 item 2: no split OFF unless POTACAT turned split on
@@ -522,10 +531,12 @@ const TESTS = [
   'test/icom-ptt-memory-mode-test.js', // nj7n_nate: no frequency re-send around an Icom PTT mode swap (memory mode)
   'test/ssb-sideband-tune-test.js', // a 60 m SSB spot tunes USB
   'test/ssb-sideband-one-rule-test.js', // #445: band buttons and typed frequencies pick LSB/USB by band in voice SSB; one copy of the rule
+  'test/audio-input-error-test.js', // #1225: a radio input that was found but would not start is not called "not found"
   'test/mac-mic-access-test.js', // #463: a Mac that refuses the microphone is named, logged and in Report a Bug
   'test/rx-direct-source-test.js', // #936: JTCAT/SSTV pop-outs hear Icom network audio, not the local input
   'test/capture-stall-test.js', // kc8zp_ryan: JTCAT capture rebuilt when the OS mutes/suspends it or it stops delivering
   'test/jtcat-capture-gate-test.js', // #133: a remote-started FT8 capture is restarted like a desktop one; one capture build at a time
+  'test/jtcat-post-tx-diag-test.js', // #133: the receive cycles after our own TX (decodes, samples, peak, feeders) go to the CAT log
   'test/remote-off-release-test.js', // #746: ECHOCAT turned off releases the radio input a phone-started FT8/JS8 held
   'test/rig-capture-layout-test.js', // #757: every capture of the radio input asks for 1 channel, so two captures of one Linux source share a layout
   'test/jtcat-log-comment-test.js', // dcxweaver: the "JTCAT FT8" COMMENT is optional (default on)
@@ -545,6 +556,7 @@ const TESTS = [
   'test/js8-rx-assembler-test.js',
   'test/js8-engine-test.js',
   'test/js8-remote-test.js',
+  'test/js8-activity-entry-test.js',
   'test/idle-activity-test.js',
   'test/auto-sstv-cancel-525-test.js',
   'test/idle-mode-remote-test.js',
@@ -589,6 +601,7 @@ const TESTS = [
   'test/rig-setup-notes-test.js',
   'test/rig-model-connection-test.js', // #1084: picking X6100 keeps a connection that reaches it or selects FLRig, never Serial CAT; other models unchanged
   'test/prop-empty-state-test.js',
+  'test/prop-popout-menu-over-map-test.js', // #1205: Propagation pop-out Band/Mode menus paint above the Leaflet map
   'test/rotctld-client-test.js',
   'test/station-setup-test.js',
   'test/station-setup-after-welcome-test.js',
@@ -686,6 +699,7 @@ const TESTS = [
   'test/echocat-web-micgain-test.js',
   'test/cloud-billing-ui-test.js',
   'test/cloud-upload-guard-test.js', // #1148: Upload asks first when Cloud has contacts; a record held under any of its ids is not sent again
+  'test/rig-delete-confirm-test.js', // #1201: deleting a rig asks first, names the rig, Cancel is the default
   'test/ts590-flow-control-test.js',
   'test/ts2000-smeter-test.js',
   'test/rts-asserted-no-flow-test.js', // #136: RTS line "Asserted, no flow control" (YT-1200 pass-through) + the CTS-low log line
@@ -902,6 +916,7 @@ const TESTS = [
   'test/n3fjp-deleted-test.js', // a contact deleted after an N3FJP pull is not brought back by the daily re-read
   'test/n3fjp-call-in-progress-test.js', // #712 the call in progress goes to N3FJP's entry window; debounced; never logs
   'test/kenwood-tx-latch-test.js', // a Kenwood is not latched in transmit after a hand-mic over (IF; P8 asked during TX)
+  'test/meter-diag-log-test.js', // #312: Icom S-meter / ALC requests and replies in session.log, rate-limited; bytes and decoding unchanged
   'test/civ-pacing-ptt-order-test.js', // CI-V pacing never sends TX OFF before TX ON; the newest key state wins
   'test/forced-data-no-tune-test.js', // a forced-DATA key-down sets the mode only; never a frequency write (Icom repeater memories)
   'test/rts-trial-keyed-test.js', // the RTS/CTS trial never saves a setting that keys the radio; a shorter no-answer wait
@@ -930,6 +945,7 @@ const TESTS = [
   'test/startup-prefetch-test.js', // the first window sooner: startup read-ahead, electron-updater on first use
   'test/tls-der-int-test.js', // ECHOCAT self-signed cert: the random serial is minimal DER (a leading 0x00 made OpenSSL reject ~1 in 512 certs)
   'test/rigctld-data-fm-test.js', // #259: DIGFM/DIGAM have rigctld tokens (PKTFM/PKTAM), so a packet key-down on FM sends the DATA mode
+  'test/rigctld-no-data-mode-test.js', // #1195: a Hamlib backend whose dump_caps Mode list has no PKTUSB (IC-746PRO) gets USB for FT8, not a rejected M PKTUSB
   'test/launcher-cert-der-test.js', // Remote Launcher cert: minimal DER serial; a saved cert that doesn't parse is regenerated
   'test/clean-exit-marker-test.js', // #550: a Launcher run never consumes the GUI's clean-exit marker or rotates its startup.log, so a clean quit is not reported as a crash
   'test/serial-quit-test.js', // #657: every serial port closed and every native serial call finished before quit (macOS SIGABRT)
@@ -962,6 +978,7 @@ const TESTS = [
   'test/qso-chunker-test.js', // chunked all-qsos: every chunk under the byte cap, order and every record kept
   'test/remote-client-dial-test.js', // RemoteClient: an unreachable leg never crashes the app; a fingerprint mismatch advances once
   'test/remote-tune-echo-test.js', // a tune is echoed to the client at once, not on the next CAT poll
+  'test/tune-plausible-test.js', // #1202: a frequency no radio can tune is refused with tune-blocked and a reason to the window or device that asked
   'test/revoke-kick.test.js', // revoking a device closes its live session (4004), spares others and blocks re-auth
   'test/kick-after-hello-test.js', // ECHOCAT: a no-token socket displaces no one until its hello and is closed by the auth timer; kicked.byName, tunnel byHost
   'test/narrow-local-trust-test.js', // ECHOCAT: a *.potacat.com Host is tunnel traffic; with the Cloud Tunnel on, loopback needs a token unless it is our page in a local browser
@@ -1005,6 +1022,7 @@ const SERIAL = new Set([
   'test/pair-request-retry-test.js', // fixed port 17330, sockets killed after 150 ms and 300-400 ms waits
   'test/pairing-server-test.js', // fixed port 17366, a real ECHOCAT server and 300-500 ms waits for the held pair request
   'test/rotorez-test.js', // the brake-delay state machine on real timers (20-450 ms waits)
+  'test/adif-rewrite-retry-test.js', // 650 ms of rename retries plus file I/O under a 1 s budget; failed twice in CI beside the SSTV files on 2026-12-08 (#1242), passes alone
 ]);
 
 // SERIAL files that may be retried once after a failure (timing under load,

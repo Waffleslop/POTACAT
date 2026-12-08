@@ -355,6 +355,8 @@ const SpotAge = require('./lib/spot-age'); // Max Spot Age, shared with the tabl
 const SpotHides = require('./lib/spot-hides'); // hidden spots, one list for every surface (K8IKO)
 const LogAs = require('./lib/log-as'); // log a QSO for another operator on this machine (KD9WI)
 const LoggerForward = require('./lib/logger-forward'); // external-logger fan-out: live saves + Cloud-pulled phone QSOs (#267)
+const LogbookResendLog = require('./lib/logbook-resend-log'); // session-log lines for Resend to Logbook (#1232)
+const JtcatLatencyLog = require('./lib/jtcat-latency-log'); // session-log lines for JTCAT audio latency (#1232)
 const WatchlistGroups = require('./lib/watchlist-groups'); // state tokens in the watchlist (N0KAH)
 const { normalizeSerialPath, normalizeSettingsSerialPaths } = require('./lib/serial-path'); // "COM Port 10" -> COM10 (KF0TDB)
 const { TcpTransport, SerialTransport, calloutTwin } = require('./lib/transport');
@@ -419,6 +421,7 @@ const ProtocolRegistration = require('./lib/protocol-registration'); // who may 
 const TuneLinkGuard = require('./lib/tune-link-guard'); // a potacat://tune link stops automatic JTCAT TX before it tunes
 const FakeIt = require('./lib/jtcat-fake-it'); // split operation "Fake It" (fakeItShiftForTx / fakeItRestoreDial)
 const JtcatCaptureGate = require('./lib/jtcat-capture-gate'); // #746: ECHOCAT off releases a phone-driven capture
+const JtcatPostTxDiag = require('./lib/jtcat-post-tx-diag'); // #133: the receive cycles after our TX, in the CAT log
 const { WsprScheduler } = require('./lib/wspr/scheduler');
 const WsprPowerMemory = require('./lib/wspr-power-memory'); // pre-beacon RF power remember/restore decisions
 const WsprBeaconPower = require('./lib/wspr-beacon-power'); // the beacon's per-frame RF power, on this rig's scale (#521)
@@ -529,7 +532,7 @@ const IdleRadioReturn = require('./lib/idle-radio-return'); // #1051: every idle
 const RadioTuneRoute = require('./lib/radio-tune-route'); // the path tuneRadio drives the radio on: TCI, Flex Direct, CAT, or none
 const IcomNetworkDataMod = require('./lib/icom-network-data-mod'); // #853: which DATA MOD item gets LAN over the network (DATA1/2/3 on an IC-7610)
 const IcomUsbDataMod = require('./lib/icom-usb-data-mod'); // sweep 1a: DATA MOD to USB for a data session over USB, put back after
-const Ft891TxAudioInput = require('./lib/ft891-tx-audio-input'); // #602: FT-891 MIC SELECT / DATA IN SELECT per rig, put back after
+const YaesuTxAudioInput = require('./lib/yaesu-tx-audio-input'); // #602 FT-891, FT-991A: MIC SELECT / PORT SELECT menus per rig, put back after
 const AprsRfFrequency = require('./lib/aprs-rf-frequency'); // APRS: the 2 m frequency by grid square (phase 2), 30 m worldwide (phase 3)
 const AprsRfFrames = require('./lib/aprs-rf-frames');       // APRS phase 2: Dire Wolf's AGW monitor frames -> APRS packets
 const AprsRadioReturn = require('./lib/aprs-radio-return'); // APRS phase 2: the radio goes back after listening
@@ -625,6 +628,7 @@ const FreedvStatus = require('./lib/freedv-status'); // freedv-status to ECHOCAT
 const FreedvDisplayMode = require('./lib/freedv-display-mode'); // #716: FREEDV-<codec> on every surface while the engine runs
 const DataModePicker = require('./lib/data-mode-picker'); // DIGU / DIGL in a mode picker: which radios have them, the badge
 const { FreedvDiag } = require('./lib/freedv-diag'); // #717: audio in, sync and a 30 s summary in the session log
+const FreedvLanFeed = require('./lib/freedv-lan-feed'); // #1244: FreeDV receive from SCU-LAN10 audio
 const { decideDialFollow, followsKnob } = require('./lib/jtcat-dial-follow');
 const JtcatRxSource = require('./lib/jtcat-rx-source'); // #243: JTCAT can hear a WebSDR instead of the radio
 const { StreamResampler } = require('./lib/stream-resampler');
@@ -1198,6 +1202,7 @@ function _noteSettingsMtime(p) {
 // settings file is written until the restart (lib/profile-switch-guard.js).
 const ProfileSwitchGuard = require('./lib/profile-switch-guard');
 const RigMigration = require('./lib/rig-migration'); // #314: when a catTarget becomes a rig
+const QsosToday = require('./lib/qsos-today'); // #1239: QSOs today in the main toolbar (the phone's count rules)
 const _settingsWriteGate = ProfileSwitchGuard.createSettingsWriteGate({
   log: (line) => { console.log(line); try { sendCatLog(line); } catch { /* log not up */ } },
 });
@@ -4811,9 +4816,13 @@ function sendCatStatus(s) {
         // A Flex Direct station has no USB to drop: "lost" there means the
         // radio holds no slice POTACAT can tune (it will create one).
         const flexDirect = !!(smartSdr && smartSdr.connected && smartSdr.mode === 'self');
+        // #1188: no reply since the port opened is a setup problem, not a drop.
+        const neverAnswered = !flexDirect && !!(s && s.neverAnswered && s.advice);
         sendCatLog(flexDirect
           ? '[CAT] RADIO LINK LOST — the Flex has no slice for POTACAT to tune. Tunes will be refused until one exists (POTACAT creates one after a few seconds).'
-          : '[CAT] RADIO LINK LOST — the rig is no longer reachable (USB/serial dropped?). ' + (sdrOnlyNow() ? 'Tunes move only the connected SDR until it returns (Radio off: SDR only).' : 'Tunes will be refused until it returns.'));
+          : neverAnswered
+            ? '[CAT] RADIO NOT ANSWERING — ' + s.advice
+            : '[CAT] RADIO LINK LOST — the rig is no longer reachable (USB/serial dropped?). ' + (sdrOnlyNow() ? 'Tunes move only the connected SDR until it returns (Radio off: SDR only).' : 'Tunes will be refused until it returns.'));
         // De-key the dedicated CW key line too. It's a SEPARATE USB-serial
         // adapter from the CAT port, so the rig/PTT reconnect safety never
         // touched it — a CW send caught mid-key by a serial glitch could latch
@@ -4835,7 +4844,9 @@ function sendCatStatus(s) {
             win.webContents.send('app-notice', {
               message: rf
                 ? 'Radio link lost during CW TX — RF may be resetting the USB. Add a ferrite/ground; the key line will be released when it returns.'
-                : (flexDirect ? 'Radio link lost — the Flex has no slice for POTACAT; creating one' : 'Radio link lost — check the USB/serial connection'),
+                : (flexDirect ? 'Radio link lost — the Flex has no slice for POTACAT; creating one'
+                  : neverAnswered ? 'The radio is not answering — check its CAT baud rate, the COM port and the cable'
+                  : 'Radio link lost — check the USB/serial connection'),
               warn: true, duration: 8000,
             });
           }
@@ -5368,6 +5379,31 @@ function applyRigPreset(idOrPreset, origin, why) {
 
 let _rigPresetHeldMode = '';
 let _jtcatLastTxEndMs = 0;
+// #133 (with #757): what the FT8 receiver got in the first cycles after our own
+// transmission, in the CAT log (lib/jtcat-post-tx-diag.js). Diagnostic only;
+// it reads the engine and changes nothing.
+const jtcatPostTxDiag = JtcatPostTxDiag.createPostTxDiag();
+function jtcatPostTxDiagTick(data) {
+  try {
+    const feeds = jtcatPostTxDiag.takeFeeds();
+    if (!ft8Engine || !data || (data.mode !== 'FT8' && data.mode !== 'FT4' && data.mode !== 'FT2')) return;
+    const popoutOpen = !!(jtcatPopoutWin && !jtcatPopoutWin.isDestroyed());
+    const phoneConnected = !!(remoteServer && remoteServer.hasClient && remoteServer.hasClient());
+    const cycleMs = data.mode === 'FT8' ? 15000 : data.mode === 'FT4' ? 7500 : 3800;
+    const decodes = Array.isArray(data.results) ? data.results.length : 0;
+    const r = jtcatPostTxDiag.onDecode({
+      lastTxEndMs: _jtcatLastTxEndMs, periodStartMs: data.periodStartMs, cycleMs, decodes,
+      phoneDriven: phoneConnected && !popoutOpen,
+    });
+    if (!r.log) return;
+    const pa = ft8Engine._lastPostedAudio;
+    const audio = pa && pa.periodStartMs === data.periodStartMs ? pa : null;
+    sendCatLog('[JTCAT] ' + JtcatPostTxDiag.formatLine({
+      k: r.k, sinceTxMs: Date.now() - _jtcatLastTxEndMs, decodes, audio, feeds, phoneConnected,
+      bridgeOpen: !!(remoteAudioWin && !remoteAudioWin.isDestroyed()),
+    }));
+  } catch { /* a diagnostic never breaks the decode path */ }
+}
 
 function rigPresetTransmitting() {
   if (_remoteTxState) return true;
@@ -7565,47 +7601,49 @@ function restoreIcomUsbDataMod(reason) {
   try { h.guard.restore(reason); } catch (e) { sendCatLog('[Icom DATA MOD] ' + e.message); }
 }
 
-// #602: the FT-891's transmit audio input (rig.txAudioInput), set on its
-// MIC SELECT / DATA IN SELECT menus while POTACAT is connected over serial CAT,
-// and put back when it disconnects (lib/ft891-tx-audio-input.js).
-let _ft891TxAudioInput = null; // { guard, controller }
-function ft891TxAudioInputAttach(controller, transport, target) {
-  _ft891TxAudioInput = null;
-  const modelName = getActiveRigModelName();
-  if (!Ft891TxAudioInput.hasChoice(modelName) || !Ft891TxAudioInput.appliesToLink(target && target.type)) return;
+// #602: the transmit audio input of a Yaesu that picks it in its menus
+// (FT-891, FT-991/991A; rig.txAudioInput), set on its MIC SELECT / PORT SELECT
+// menus while POTACAT is connected over serial CAT, and put back when it
+// disconnects (lib/yaesu-tx-audio-input.js).
+let _yaesuTxAudioInput = null; // { guard, controller, tag }
+function yaesuTxAudioInputAttach(controller, transport, target) {
+  _yaesuTxAudioInput = null;
+  const rule = YaesuTxAudioInput.forModel(getActiveRigModelName());
+  if (!rule || !rule.appliesToLink(target && target.type)) return;
   const rigOf = () => (settings.rigs || []).find((r) => r && r.id === settings.activeRigId);
-  if (!Ft891TxAudioInput.choiceFor(rigOf())) return; // the default: the radio's menus are not touched
-  const guard = Ft891TxAudioInput.createGuard({
-    choice: () => Ft891TxAudioInput.choiceFor(rigOf()),
+  if (!rule.choiceFor(rigOf())) return; // "As set on the radio" (the FT-891's default): the menus are not touched. An FT-991/991A with nothing saved gets the rear USB jack.
+  const tag = '[' + rule.DISPLAY + ' audio input] ';
+  const guard = rule.createGuard({
+    choice: () => rule.choiceFor(rigOf()),
     query: (cmd) => controller.queryRaw(cmd, { timeoutMs: 1500 }).catch(() => null),
     send: (cmd) => controller.sendRaw(cmd),
-    log: (line) => sendCatLog('[FT-891 audio input] ' + line),
+    log: (line) => sendCatLog(tag + line),
     notice: (message) => { if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message, duration: 15000 }); },
   });
-  _ft891TxAudioInput = { guard, controller };
+  _yaesuTxAudioInput = { guard, controller, tag };
   // Each time the link comes up (a dropped USB cable reconnects the same
   // controller); menus already set stay set and keep the operator's values.
   transport.on('connect', () => {
     setTimeout(() => {
-      if (cat !== controller || !_ft891TxAudioInput || _ft891TxAudioInput.guard !== guard || !controller.connected) return;
-      guard.apply().catch((e) => sendCatLog('[FT-891 audio input] ' + e.message));
+      if (cat !== controller || !_yaesuTxAudioInput || _yaesuTxAudioInput.guard !== guard || !controller.connected) return;
+      guard.apply().catch((e) => sendCatLog(tag + e.message));
     }, 1000);
   });
 }
-function restoreFt891TxAudioInput(reason) {
-  const h = _ft891TxAudioInput;
-  _ft891TxAudioInput = null;
+function restoreYaesuTxAudioInput(reason) {
+  const h = _yaesuTxAudioInput;
+  _yaesuTxAudioInput = null;
   if (!h) return;
   if (!h.controller || !h.controller.connected) {
-    if (Object.keys(h.guard.held).length) sendCatLog(`[FT-891 audio input] the link is already closed (${reason}): POTACAT could not put the radio's own transmit audio input menus back; set them on the radio if needed`);
+    if (Object.keys(h.guard.held).length) sendCatLog(`${h.tag}the link is already closed (${reason}): POTACAT could not put the radio's own transmit audio input menus back; set them on the radio if needed`);
     return;
   }
-  try { h.guard.restore(reason); } catch (e) { sendCatLog('[FT-891 audio input] ' + e.message); }
+  try { h.guard.restore(reason); } catch (e) { sendCatLog(h.tag + e.message); }
 }
 
 async function restoreIcomNetworkDataMod(reason = 'disconnect') {
   restoreIcomUsbDataMod(reason); // every disconnect path calls this one: the USB DATA MOD goes back first
-  restoreFt891TxAudioInput(reason); // and the FT-891's transmit audio input menus (#602)
+  restoreYaesuTxAudioInput(reason); // and the FT-891 / FT-991A transmit audio input menus (#602)
   const state = _icomNetworkDataModRestore;
   if (!state) return false;
   _icomNetworkDataModRestore = null;
@@ -8849,7 +8887,7 @@ function ensureRemoteClient() {
   // already early-returns in remote mode, but an ALREADY-running `cat` was never
   // torn down. The user re-selects a local rig (→ connectCat) to come back.
   if (cat) {
-    restoreFt891TxAudioInput('remote shack'); // #602: the radio's own menus back before the port closes
+    restoreYaesuTxAudioInput('remote shack'); // #602: the radio's own menus back before the port closes
     try { cat.removeAllListeners(); cat.disconnect(); _rememberCatClose(cat); } catch {}
     cat = null;
   }
@@ -10557,7 +10595,7 @@ async function connectCat() {
     if (hs.source !== 'rig' && SerialHsTrial.trialSkipReason(model, target) === 'ptt-rts') {
       if (_serialHsTrial.get(target.path) !== 'ptt-rts') { _serialHsTrial.set(target.path, 'ptt-rts'); sendCatLog(SerialHsTrial.pttRtsSkipLine(target.path)); }
     } else if (hs.source !== 'rig' && SerialHsTrial.trialApplies(model, target)) armSerialHandshakeNoAnswerTrial(cat, transport, target, hs);
-    if (model.protocol === 'kenwood') ft891TxAudioInputAttach(cat, transport, target); // #602: FT-891 transmit audio input, put back on disconnect
+    if (model.protocol === 'kenwood') yaesuTxAudioInputAttach(cat, transport, target); // #602: FT-891 / FT-991A transmit audio input, put back on disconnect
     // Lines low at open on every Yaesu (holdSerialLinesLow): Windows raises DTR/RTS on open.
     transport.connect({ path: target.path, baudRate: target.baudRate || 9600, dtrOff: holdSerialLinesLow(model, target), connectDelay: model.connectDelay, serialHandshake: hs.handshake, stopBits: model.serialStopBits });
   }
@@ -18629,15 +18667,9 @@ function js8PushStatus() {
  */
 function js8HandleRx(d) {
   // The raw frame line, WSJT-X-style, for the all-traffic pane.
-  pushJs8Tail({
-    kind: d.directed ? (js8IsForMe(d) ? 'to-me' : 'directed') : 'activity',
-    text: d.message,
-    from: (d.directed && d.directed[0]) || d.compound || '',
-    to: (d.directed && d.directed[1]) || '',
-    snr: d.snr, offset: Math.round(d.freq), dial: _currentFreqHz || 0,
-    utc: Date.now(),
-    submode: d.mode,
-  });
+  // submode goes out as its name ('NORMAL'), the js8-activity contract (#1216).
+  const { buildJs8ActivityEntry } = require('./lib/js8-activity-entry');
+  pushJs8Tail(buildJs8ActivityEntry(d, { forMe: !!(d.directed && js8IsForMe(d)), dialHz: _currentFreqHz || 0 }));
 
   const msg = js8RxAssembler.ingest(d);
   if (!msg) return;
@@ -20957,8 +20989,10 @@ async function saveQsoRecord(qsoData, opts) {
         comments: qsoData.respotComment || '',
       });
       trackRespot('pota');
+      sendCatLog(`[Re-spot] POTA posted: ${qsoData.callsign} @ ${qsoData.sigInfo}`);
     } catch (respotErr) {
       console.error('POTA re-spot failed:', respotErr.message);
+      sendCatLog(`[Re-spot] POTA failed: ${qsoData.callsign} @ ${qsoData.sigInfo}: ${String(respotErr.message).slice(0, 120)}`);
       return { success: true, respotError: respotErr.message };
     }
   }
@@ -24971,6 +25005,7 @@ function startJtcat(mode) {
         typeof ft8Engine.setAudioLatencyMs === 'function') {
       if (settings.jtcatAudioLatencyManual && typeof settings.jtcatAudioLatencyMs === 'number') {
         ft8Engine.setAudioLatencyMs(settings.jtcatAudioLatencyMs);
+        sendCatLog(JtcatLatencyLog.latencyStartLine({ manual: true, ms: settings.jtcatAudioLatencyMs }));
       } else {
         ft8Engine.setAudioLatencyAuto(true);
         // Seed the auto loop from the last persisted value so a restart
@@ -24982,6 +25017,7 @@ function startJtcat(mode) {
             typeof settings.jtcatAudioLatencyMs === 'number') {
           ft8Engine.seedAudioLatencyMs(settings.jtcatAudioLatencyMs);
         }
+        sendCatLog(JtcatLatencyLog.latencyStartLine({ manual: false, ms: settings.jtcatAudioLatencyMs }));
       }
     }
     if (typeof ft8Engine.setHoldTxFreq === 'function') {
@@ -25040,7 +25076,10 @@ function startJtcat(mode) {
   // immediately (before the auto loop has gathered enough samples).
   if (ft8Engine && typeof ft8Engine.on === 'function') {
     ft8Engine.removeAllListeners('audio-latency-changed');
-    ft8Engine.on('audio-latency-changed', ({ ms, auto }) => {
+    ft8Engine.on('audio-latency-changed', (evt) => {
+      const { ms, auto } = evt;
+      // Every automatic change goes to the session log, old and new (#1232).
+      if (auto) sendCatLog(JtcatLatencyLog.latencyChangeLine(evt));
       if (auto && settings.jtcatAudioLatencyMs !== ms) {
         settings.jtcatAudioLatencyMs = ms;
         // Don't flip the manual flag — auto stays on across runs.
@@ -25272,6 +25311,7 @@ function startJtcat(mode) {
       const sliceBand = jtcatManager ? jtcatManager.getDialFreq('default').band : '';
       remoteServer.broadcastJtcatDecode({ ...data, time: timeStr, sliceId: 'default', band: sliceBand });
     }
+    jtcatPostTxDiagTick(data); // #133: the receive cycles after our TX, in the CAT log
     // "Chime when a station calls me": asked before the QSO machines below
     // take an answer to our CQ into a QSO.
     jtcatChimeCallers(data);
@@ -28562,6 +28602,7 @@ let _yaesuLanAudioFrames = 0;
 let _yaesuLanResamplers = null;
 let _lastYaesuLanFeedMs = 0;     // JTCAT freshness (the renderer capture yields to it)
 let _lastSstvYaesuLanFeedMs = 0; // SSTV freshness for lib/sstv-feed-gate.js
+let _lastFreedvYaesuLanFeedMs = 0; // #1244: FreeDV freshness (the renderer capture yields to it)
 function yaesuLanAudioActive() {
   return settings.audioSource === 'yaesu-lan' && !!(settings.catTarget && settings.catTarget.type === 'yaesu-lan') && !!(cat && cat.connected);
 }
@@ -28573,7 +28614,7 @@ function handleYaesuLanAudioFrame(frame) {
   _yaesuLanAudioFrames++;
   if (!_yaesuLanResamplers || _yaesuLanResamplers.rate !== rate) {
     const { StreamingResampler } = require('./lib/mercury-audio-bridge');
-    _yaesuLanResamplers = { rate, to12k: new StreamingResampler(rate, 12000), to24k: new StreamingResampler(rate, 24000), to48k: new StreamingResampler(rate, 48000) };
+    _yaesuLanResamplers = { rate, to12k: new StreamingResampler(rate, 12000), to24k: new StreamingResampler(rate, 24000), to48k: new StreamingResampler(rate, 48000), to8k: new StreamingResampler(rate, 8000) };
   }
   // 1) ECHOCAT bridge: any sample rate (frame.sampleRate).
   if (remoteAudioWin) audioSafeSend(remoteAudioWin.webContents, 'smartsdr-audio-frame', { pcm, sampleRate: rate });
@@ -28604,6 +28645,17 @@ function handleYaesuLanAudioFrame(frame) {
       if (sstvPopoutWin) audioSafeSend(sstvPopoutWin.webContents, 'sstv-vita49-audio', { pcm: out, sampleRate: 48000 });
       _lastSstvYaesuLanFeedMs = Date.now();
       sstvEngine.feedAudio(out);
+    }
+  }
+  // 5) FreeDV receive: 8 kHz Int16 (#1244). Receive only.
+  if (freedvEngine) {
+    const mono8k = _yaesuLanResamplers.to8k.process(pcm);
+    if (mono8k.length) {
+      const samples = FreedvLanFeed.toInt16(mono8k);
+      const audioLine = _freedvDiag.audio(samples); // before feedRxAudio hands the buffer to the worker
+      if (audioLine) sendCatLog(audioLine);
+      freedvEngine.feedRxAudio(samples);
+      _lastFreedvYaesuLanFeedMs = Date.now();
     }
   }
   if (_yaesuLanAudioFrames === 1 || _yaesuLanAudioFrames % 3000 === 0) {
@@ -32130,7 +32182,11 @@ function connectRemote() {
     // Only clear XIT for manual freq entry (no mode); apply CW XIT for spot clicks
     // A band button or typed frequency from the device: the band's sideband
     // in voice SSB, the same as on the desktop (#445).
-    tuneRadio(freqKhz, mode || (pickSideband && bandJumpMode(freqKhz)) || mode, bearing, { clearXit: !mode });
+    const _tuned = tuneRadio(freqKhz, mode || (pickSideband && bandJumpMode(freqKhz)) || mode, bearing, { clearXit: !mode });
+    if (_tuned && _tuned.refused) {
+      // Said on the device that asked, not a silent snap-back (#1202).
+      remoteServer.sendToAsker({ type: 'tune-blocked', reason: _tuned.refused });
+    }
     // The wrong-band TX guard exists for a DESKTOP spots-table click moving the
     // radio under a JTCAT window (KF0U). A tune from the ECHOCAT device is the
     // operator's own deliberate move from the screen running FT8 — a spot
@@ -41962,6 +42018,9 @@ function startSdrConnectScope(cfg) {
     if (sdrScopeClient !== scope) return;
     const d = SdrConnectProto.describeSdrConnectError('no-control');
     sendCatLog(ok ? '[Scope] SDRconnect: control is back; the receiver follows the dial again' : `[Scope] SDRconnect: ${d.headline}. ${d.detail}`);
+    // No picture and no control: say so, not "starting" (#1192). Frames that do arrive show the picture.
+    if (!ok && yaesuScopeState.status !== 'live') yaesuScopeSetStatus('error', d);
+    else if (ok && yaesuScopeState.diag && yaesuScopeState.diag.key === 'no-control') yaesuScopeSetStatus('starting', null);
   });
   scope.on('state', (st, info) => {
     if (sdrScopeClient !== scope) return;
@@ -45919,16 +45978,17 @@ function migrateRigSettings(s) {
     setTimeout(() => { try { renamedModels.forEach((line) => sendCatLog(line)); } catch { /* no log yet */ } }, 0);
     saveSettings(s);
   }
-  // Dedup rigs with identical catTarget (could happen from repeated migration)
+  // Drop exact copies of a rig (could happen from repeated migration). Only a
+  // rig equal in everything but its id goes: two rigs on one connection with
+  // different names or models are both kept (#1236), and each removal is logged.
   if (s.rigs.length > 1) {
-    const seen = new Set();
     const before = s.rigs.length;
-    s.rigs = s.rigs.filter(r => {
-      const key = JSON.stringify(r.catTarget);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+    const { rigs: keptRigs, removed } = RigMigration.dedupeRigs(s.rigs);
+    s.rigs = keptRigs;
+    if (removed.length) {
+      const lines = removed.map((r) => RigMigration.dedupeLogLine(r, r && r.name));
+      setTimeout(() => { try { lines.forEach((line) => sendCatLog(line)); } catch { /* no log yet */ } }, 0);
+    }
     if (s.rigs.length < before) {
       if (!s.rigs.find(r => r.id === s.activeRigId)) {
         s.activeRigId = s.rigs[0]?.id || null;
@@ -46514,6 +46574,7 @@ function channelLeaveMemory(why) {
 // LSB/USB by band: the one rule, lib/ssb-sideband.js.
 const SsbSideband = require('./lib/ssb-sideband');
 const VoiceDataMode = require('./lib/voice-data-mode'); // voice in USB-D/LSB-D is phone for the licence check (#1139)
+const TunePlausible = require('./lib/tune-plausible'); // a frequency no radio can tune, and the words for it (#1202)
 /** A band button or typed frequency (#445): the sideband to send with it while
  *  the radio is in voice SSB, or undefined to leave the mode alone. */
 function bandJumpMode(freqKhz) {
@@ -46551,10 +46612,12 @@ function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose } = {}) {
   // repeater's offset (#308).
   if (_memoryRecalled) channelLeaveMemory('a tune to ' + (freqHz / 1e6).toFixed(4) + ' MHz');
   const _freqMhzGuard = freqHz / 1e6;
-  if (!Number.isFinite(freqHz) || freqHz <= 0 || _freqMhzGuard > 2000) {
+  const _implausible = TunePlausible.implausibleTune(freqHz);
+  if (_implausible) {
     sendCatLog(`[tune] ⚠ REJECTED implausible frequency ${Number.isFinite(freqHz) ? _freqMhzGuard.toFixed(6) : freqKhz} MHz`
       + (origin ? ` — caller origin:\n${origin}` : ''));
-    return;
+    // The caller that asked says why on its screen (#1202); internal callers ignore it.
+    return { refused: _implausible.reason };
   }
   if (!freqToBand(_freqMhzGuard)) {
     // Throttle so scrolling across an off-band stretch (SWL) can't flood the
@@ -47629,7 +47692,12 @@ function displayMode() { return sdrHoldsDial() ? (listenSdr.mode || _currentMode
 /** The active radio's receive ranges, or null with no radio to hear through. */
 function rigReachNow() {
   const noCat = !!(settings.catTarget && settings.catTarget.type === 'none');
-  const linked = !!((cat && cat.connected) || (smartSdr && smartSdr.connected) || noCat);
+  const linked = ListenSource.rigLinked({
+    catConnected: !!(cat && cat.connected),
+    smartSdrConnected: !!(smartSdr && smartSdr.connected),
+    tciLinked: tciRigLinked(), // Zeus / Thetis: no CAT client, the TCI link is the radio (#1235)
+    noCat,
+  });
   if (!linked) return null;
   let model = null;
   try { model = getActiveRigModel(); } catch { /* no model */ }
@@ -49587,6 +49655,24 @@ function cloudShackNotice(text, kind) {
       ipcMain.emit('qso-popout-open');
       // Window's renderer needs to load before it can accept the search msg.
       setTimeout(fire, 600);
+    }
+  });
+
+  // Open the Logbook filtered to a date range (#1239: "Open today in the
+  // Logbook" from the QSOs-today panel). from/to are the date inputs' YYYY-MM-DD.
+  ipcMain.on('qso-popout-open-dates', (_e, range) => {
+    const from = String((range && range.from) || '');
+    const to = String((range && range.to) || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return;
+    const fire = () => {
+      if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) qsoPopoutWin.webContents.send('qso-popout-set-dates', { from, to });
+    };
+    if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) {
+      ipcMain.emit('qso-popout-open'); // restores and shows it if it was hidden
+      fire();
+    } else {
+      ipcMain.emit('qso-popout-open');
+      if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) qsoPopoutWin.webContents.once('did-finish-load', fire);
     }
   });
 
@@ -54537,7 +54623,8 @@ function cloudShackNotice(text, kind) {
     } else {
       // A band button or typed frequency names no mode: in voice SSB it takes
       // the band's sideband, as a spot click does (#445).
-      tuneRadio(frequency, mode || (pickSideband && bandJumpMode(frequency)) || mode, bearing, { origin });
+      const _tuned = tuneRadio(frequency, mode || (pickSideband && bandJumpMode(frequency)) || mode, bearing, { origin });
+      if (_tuned && _tuned.refused) _e.sender.send('tune-blocked', _tuned.refused);
     }
     // Auto-tune KiwiSDR to match (already done above when JTCAT follows it)
     if (!sdrFollowed && kiwiActive && kiwiClient && kiwiClient.connected) {
@@ -58640,17 +58727,26 @@ function cloudShackNotice(text, kind) {
   ipcMain.handle('resend-qsos-to-logbook', async (_e, rawQsos) => {
     if (!settings.logbookType) return { success: false, error: 'No logbook configured' };
     let sent = 0;
+    const type = settings.logbookType;
+    const total = rawQsos.length;
+    sendCatLog(LogbookResendLog.resendStartLine({ type, total }));
+    let index = 0;
     for (const raw of rawQsos) {
+      index++;
+      const call = raw && (raw.CALL || raw.call);
       try {
         const qsoData = rawQsoToQsoData(raw);
         await forwardToLogbook(qsoData);
         sent++;
+        sendCatLog(LogbookResendLog.resendQsoLine({ type, index, total, call }));
         // Small delay between sends to avoid flooding
         if (rawQsos.length > 1) await new Promise(r => setTimeout(r, 150));
       } catch (err) {
         console.error('Resend QSO failed:', err.message);
+        sendCatLog(LogbookResendLog.resendQsoLine({ type, index, total, call, error: err.message }));
       }
     }
+    sendCatLog(LogbookResendLog.resendDoneLine({ type, sent, total }));
     return { success: true, sent, total: rawQsos.length };
   });
 
@@ -59887,6 +59983,10 @@ function cloudShackNotice(text, kind) {
       // Fallback: buf might be an object with numeric keys from structured clone
       try { samples = new Float32Array(Object.values(buf)); } catch { return; }
     }
+    // #133: which window fed the engine, for the after-TX log line.
+    jtcatPostTxDiag.noteFeed(_e.sender === (win && !win.isDestroyed() && win.webContents) ? 'main window'
+      : (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed() && _e.sender === jtcatPopoutWin.webContents) ? 'FT8 window'
+      : 'window ' + (_e.sender && _e.sender.id), samples.length);
     if (_jtcatAudioDiag <= 3 || _jtcatAudioDiag % 200 === 0) {
       let max = 0;
       for (let j = 0; j < Math.min(100, samples.length); j++) max = Math.max(max, Math.abs(samples[j]));
@@ -60216,6 +60316,9 @@ function cloudShackNotice(text, kind) {
 
   let _freedvRxCount = 0;
   ipcMain.on('freedv-rx-audio', (_e, buf) => {
+    // #1244: SCU-LAN10 audio feeds FreeDV from main while it arrives; the
+    // sound-card copy would be a second, wrong source.
+    if (FreedvLanFeed.rendererYields({ lanActive: yaesuLanAudioActive(), lastLanFeedMs: _lastFreedvYaesuLanFeedMs, now: Date.now() })) return;
     if (freedvEngine) {
       const samples = buf instanceof Int16Array ? buf : new Int16Array(buf);
       if (++_freedvRxCount <= 3 || _freedvRxCount % 200 === 0) {
@@ -60688,6 +60791,20 @@ function cloudShackNotice(text, kind) {
     } catch {
       return [];
     }
+  });
+
+  // QSOs today (#1239): the Today panel's totals, read from the same log file
+  // the Logbook and the phone's all-qsos read. Read-only.
+  ipcMain.handle('qsos-today-summary', () => {
+    const dateKey = QsosToday.utcDateKey(Date.now());
+    let records = [];
+    try {
+      const logPath = qsoLogPath();
+      if (fs.existsSync(logPath)) records = parseAllRawQsos(logPath);
+    } catch { records = []; }
+    return QsosToday.summarize(QsosToday.todayRecords(records, dateKey), dateKey, {
+      freqToBand, mode: (q) => adifAppMode(q.MODE, q.SUBMODE),
+    });
   });
 
   ipcMain.handle('update-qso', async (event, { idx, fields: edit, identity }) => {
