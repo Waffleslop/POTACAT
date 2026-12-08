@@ -2090,6 +2090,28 @@ function openCatPopoverFromWsjtxChip(e) {
   _catPopoverAnchor = wsjtxStatusEl;
   openCatPopover();
 }
+// Answering Winlink calls when idle (main.js winlinkListenPush): the status-bar
+// chip, green while it listens, amber while it transmits; Off ends it now.
+(function winlinkListenChip() {
+  const chip = document.getElementById('winlink-listen-chip');
+  const text = document.getElementById('winlink-listen-chip-text');
+  const off = document.getElementById('winlink-listen-off');
+  if (!chip || !window.api || !window.api.onWinlinkListenState) return;
+  const show = (st) => {
+    const s = st || {};
+    chip.classList.toggle('hidden', !s.active);
+    chip.classList.toggle('tx', !!(s.active && s.tx));
+    if (!s.active) return;
+    const where = Number(s.dialKhz) > 0 ? ' on ' + (Number(s.dialKhz) / 1000).toFixed(4) + ' MHz' : '';
+    text.textContent = s.tx ? 'Winlink transmitting' + (s.caller ? ' to ' + s.caller : '')
+      : s.state === 'call' || s.state === 'finishing' ? 'Winlink call from ' + (s.caller || 'a station')
+        : s.state === 'resting' ? 'Winlink listening paused (transmit time used)'
+          : 'Winlink listening' + where;
+  };
+  window.api.onWinlinkListenState(show);
+  if (window.api.winlinkListenState) window.api.winlinkListenState().then(show).catch(() => {});
+  off.addEventListener('click', (e) => { e.stopPropagation(); window.api.winlinkListenOff(); });
+})();
 wsjtxStatusEl.addEventListener('click', openCatPopoverFromWsjtxChip);
 wsjtxStatusEl.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openCatPopoverFromWsjtxChip(e); }
@@ -3034,6 +3056,8 @@ function winlinkStampRigAudio(rigs) {
     if (r && r.id === currentActiveRigId && (cap || play)) {
       r.winlinkAudio = { captureLabel: cap || '', playbackLabel: play || '', driveLevel: drive };
     }
+    // Answer Winlink calls when idle: kept for each radio.
+    if (r && r.id === currentActiveRigId && window.winlinkListenStamp) r.winlinkListen = window.winlinkListenStamp();
     // The virtual cable VARA is wired to (phase 4): saved on the active rig like its audio devices.
     if (r && r.id === currentActiveRigId && setVaraCableIn && winlinkVaraSection && !winlinkVaraSection.classList.contains('hidden')) {
       const inputId = setVaraCableIn.value || '', outputId = setVaraCableOut.value || '';
@@ -3390,6 +3414,7 @@ function renderRigList(rigs, activeRigId) {
   currentRigs = rigs || [];
   currentActiveRigId = activeRigId || null;
   if (window.refreshWinlinkAudioRow) window.refreshWinlinkAudioRow();
+  if (window.refreshWinlinkListenRow) window.refreshWinlinkListenRow();
 
   // "None" option
   const noneItem = document.createElement('div');
@@ -6654,6 +6679,84 @@ if (setMercuryEnable) {
       if (socket) via.textContent = `${rig.name || 'This radio'} is on ${src === 'smartsdr' ? 'Flex Direct' : 'Icom Network'}: the modem's audio rides POTACAT's own stream — no sound device to pick, nothing to set up.`;
       else via.textContent = '';
     };
+    // Answer Winlink calls when idle (Casey 2026-12-08): per radio, off by default.
+    // The channel is checked here as it is typed (lib/winlink-auto-control.js, the
+    // same check main makes before every start); a channel that fails cannot be
+    // turned on, and the reason is shown in plain words.
+    const wlListen = {
+      on: document.getElementById('set-winlink-listen'),
+      dial: document.getElementById('set-winlink-listen-dial'),
+      bw: document.getElementById('set-winlink-listen-bw'),
+      finish: document.getElementById('set-winlink-listen-finish'),
+      duty: document.getElementById('set-winlink-listen-duty'),
+      power: document.getElementById('set-winlink-listen-power'),
+      check: document.getElementById('winlink-listen-check'),
+    };
+    const wlListenRig = () => (typeof currentRigs !== 'undefined' && Array.isArray(currentRigs) ? currentRigs : []).find((x) => x.id === currentActiveRigId) || null;
+    const wlListenLimit = (el, lo, hi, def) => {
+      const n = Math.round(Number(el.value));
+      if (el.value === '' || !Number.isFinite(n)) return def;
+      return Math.min(hi, Math.max(lo, n));
+    };
+    function wlListenCheckNow() {
+      if (!wlListen.on || !window.WinlinkAutoControl) return null;
+      const rig = wlListenRig();
+      const dial = Number(wlListen.dial.value);
+      if (!rig) {
+        wlListen.check.textContent = 'Choose a radio first (Settings > Radio). This setting is kept for each radio.';
+        wlListen.check.className = 'help-text bad';
+        wlListen.on.checked = false; wlListen.on.disabled = true;
+        return null;
+      }
+      if (!(dial > 0)) {
+        wlListen.check.textContent = "Type the channel's dial frequency in kHz to turn this on.";
+        wlListen.check.className = 'help-text';
+        wlListen.on.checked = false; wlListen.on.disabled = true;
+        return null;
+      }
+      const r = window.WinlinkAutoControl.checkChannel({ dialKhz: dial, bwHz: Number(wlListen.bw.value), licenseClass: setLicenseClass ? setLicenseClass.value : 'none' });
+      const who = r.classLabel ? 'Checked for ' + r.classLabel + ' (Settings > Station > License Class). ' : '';
+      wlListen.check.textContent = (r.ok ? '' : 'Not allowed. ') + who + r.why;
+      wlListen.check.className = 'help-text ' + (r.ok ? 'good' : 'bad');
+      wlListen.on.disabled = !r.ok;
+      if (!r.ok) wlListen.on.checked = false;
+      return r;
+    }
+    window.refreshWinlinkListenRow = function refreshWinlinkListenRow() {
+      if (!wlListen.on) return;
+      const rig = wlListenRig();
+      const c = (rig && rig.winlinkListen) || {};
+      wlListen.on.checked = c.on === true;
+      wlListen.dial.value = Number(c.dialKhz) > 0 ? String(c.dialKhz) : '';
+      wlListen.bw.value = String([200, 500, 1000, 2000].includes(Number(c.bwHz)) ? Number(c.bwHz) : 500);
+      wlListen.finish.value = c.finishCapMin != null ? c.finishCapMin : 3;
+      wlListen.duty.value = c.dutyMinPerHour != null ? c.dutyMinPerHour : 15;
+      wlListen.power.value = c.powerW != null ? c.powerW : 25;
+      wlListenCheckNow();
+    };
+    /** The values to save on the active rig (winlinkStampRigAudio). Limits held to their ranges, as main holds them. */
+    window.winlinkListenStamp = function winlinkListenStamp() {
+      const r = wlListenCheckNow();
+      const dial = Math.round(Number(wlListen.dial.value) * 10) / 10;
+      return {
+        on: !!(r && r.ok && wlListen.on.checked),
+        dialKhz: dial > 0 ? dial : 0,
+        bwHz: Number(wlListen.bw.value) || 500,
+        finishCapMin: wlListenLimit(wlListen.finish, 0, 10, 3),
+        dutyMinPerHour: wlListenLimit(wlListen.duty, 1, 30, 15),
+        powerW: wlListenLimit(wlListen.power, 1, 200, 25),
+      };
+    };
+    if (wlListen.on) {
+      for (const el of [wlListen.dial, wlListen.bw]) { el.addEventListener('input', wlListenCheckNow); el.addEventListener('change', wlListenCheckNow); }
+      if (setLicenseClass) setLicenseClass.addEventListener('change', wlListenCheckNow);
+      for (const el of [wlListen.finish, wlListen.duty, wlListen.power]) {
+        el.addEventListener('change', () => {
+          const lo = Number(el.min), hi = Number(el.max), def = Number(el.defaultValue);
+          el.value = wlListenLimit(el, lo, hi, def);
+        });
+      }
+    }
     const ardopBtn = document.getElementById('winlink-ardop-discover');
     const ardopStatus = document.getElementById('winlink-ardop-status');
     const ardopDevs = document.getElementById('winlink-ardop-devices');

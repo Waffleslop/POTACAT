@@ -7180,6 +7180,34 @@ a.settings-echocat-badge-link:hover {
   cursor: pointer;
 }
 .status.wsjtx-mode-chip:focus-visible { outline: 2px solid var(--warn); outline-offset: 1px; }
+/* Answering Winlink calls when idle: receive in the theme's green, transmit in its caution amber. */
+.status.winlink-listen-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--tint-green);
+  color: var(--accent-green);
+  border: 1px solid var(--accent-green);
+}
+.status.winlink-listen-chip.hidden { display: none; }
+.status.winlink-listen-chip.tx {
+  background: var(--warn-subtle);
+  color: var(--warn);
+  border-color: var(--warn);
+}
+.winlink-listen-off {
+  background: transparent;
+  color: inherit;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font: inherit;
+  font-size: 11px;
+  padding: 0 6px;
+  cursor: pointer;
+}
+.winlink-listen-off:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+#winlink-listen-check.bad { color: var(--accent-red-text); }
+#winlink-listen-check.good { color: var(--accent-green); }
 .status.wsjtx-off {
   background: var(--bg-tertiary);
   color: var(--text-secondary);
