@@ -70,7 +70,8 @@ test('Elecraft stop sends nothing (no tuner-off command); Yaesu and Kenwood unch
   assert.deepStrictEqual(k.c.getAtuStartSequence(), [{ cmd: 'AC011;', delay: 0 }]);
   assert.strictEqual(k.c.getAtuStopCmd(), 'AC000;');
   const y = codecFor('FT-710');
-  assert.deepStrictEqual(y.c.getAtuStartSequence(), [{ cmd: 'AC003;', delay: 0 }]);
+  // The FT-710 asks its tuner type first, so the codec runs the tune (#1241, test/ft710-atas-tune-test.js).
+  assert.strictEqual(y.c.getAtuStartSequence(), null);
 });
 
 test('RigController on a KX2 reaches the codec (OM; then SWT20;)', () => {
