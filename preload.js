@@ -454,6 +454,7 @@ contextBridge.exposeInMainWorld('api', {
   sendClusterCommand: (text, nodeId) => ipcRenderer.invoke('send-cluster-command', text, nodeId),
   getRecentQsos: () => ipcRenderer.invoke('get-recent-qsos'),
   getAllQsos: () => ipcRenderer.invoke('get-all-qsos'),
+  qsosTodaySummary: () => ipcRenderer.invoke('qsos-today-summary'), // #1239
   updateQso: (data) => ipcRenderer.invoke('update-qso', data),
   deleteQso: (idx, identity) => ipcRenderer.invoke('delete-qso', idx, identity), // identity: lib/qso-identity.js (#988)
   deleteQsosByMatch: (match) => ipcRenderer.invoke('delete-qsos-by-match', match),
@@ -522,6 +523,7 @@ contextBridge.exposeInMainWorld('api', {
   onPopoutOpenLog: (cb) => ipcRenderer.on('popout-open-log', (_e, spot) => cb(spot)),
   // Pop-out QSO log
   qsoPopoutOpen: () => ipcRenderer.send('qso-popout-open'),
+  qsoPopoutOpenDates: (from, to) => ipcRenderer.send('qso-popout-open-dates', { from, to }), // #1239
   openLogPopout: (prefill) => ipcRenderer.send('log-popout-open', prefill),
   onLogPopoutStatus: (cb) => ipcRenderer.on('log-popout-status', (_e, open) => cb(open)),
   onLogPopoutCallsign: (cb) => ipcRenderer.on('log-popout-callsign', (_e, call) => cb(call)),

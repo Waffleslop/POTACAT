@@ -1201,6 +1201,7 @@ function _noteSettingsMtime(p) {
 // settings file is written until the restart (lib/profile-switch-guard.js).
 const ProfileSwitchGuard = require('./lib/profile-switch-guard');
 const RigMigration = require('./lib/rig-migration'); // #314: when a catTarget becomes a rig
+const QsosToday = require('./lib/qsos-today'); // #1239: QSOs today in the main toolbar (the phone's count rules)
 const _settingsWriteGate = ProfileSwitchGuard.createSettingsWriteGate({
   log: (line) => { console.log(line); try { sendCatLog(line); } catch { /* log not up */ } },
 });
@@ -49644,6 +49645,24 @@ function cloudShackNotice(text, kind) {
     }
   });
 
+  // Open the Logbook filtered to a date range (#1239: "Open today in the
+  // Logbook" from the QSOs-today panel). from/to are the date inputs' YYYY-MM-DD.
+  ipcMain.on('qso-popout-open-dates', (_e, range) => {
+    const from = String((range && range.from) || '');
+    const to = String((range && range.to) || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return;
+    const fire = () => {
+      if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) qsoPopoutWin.webContents.send('qso-popout-set-dates', { from, to });
+    };
+    if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) {
+      ipcMain.emit('qso-popout-open'); // restores and shows it if it was hidden
+      fire();
+    } else {
+      ipcMain.emit('qso-popout-open');
+      if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) qsoPopoutWin.webContents.once('did-finish-load', fire);
+    }
+  });
+
   // ── Ragchew log pop-out (Ctrl+L) ──────────────────────────────────────
   ipcMain.on('log-popout-open', (_e, prefill) => {
     const quiet = _logPopoutQuiet;
@@ -60756,6 +60775,20 @@ function cloudShackNotice(text, kind) {
     } catch {
       return [];
     }
+  });
+
+  // QSOs today (#1239): the Today panel's totals, read from the same log file
+  // the Logbook and the phone's all-qsos read. Read-only.
+  ipcMain.handle('qsos-today-summary', () => {
+    const dateKey = QsosToday.utcDateKey(Date.now());
+    let records = [];
+    try {
+      const logPath = qsoLogPath();
+      if (fs.existsSync(logPath)) records = parseAllRawQsos(logPath);
+    } catch { records = []; }
+    return QsosToday.summarize(QsosToday.todayRecords(records, dateKey), dateKey, {
+      freqToBand, mode: (q) => adifAppMode(q.MODE, q.SUBMODE),
+    });
   });
 
   ipcMain.handle('update-qso', async (event, { idx, fields: edit, identity }) => {
