@@ -497,6 +497,8 @@ const { attachMercuryRadioBridge } = require('./lib/mercury-radio-bridge');
 const mercuryAudioBridge = require('./lib/mercury-audio-bridge');
 const MercuryAppProto = require('./lib/mercury-app-protocol');
 const WinlinkPat = require('./lib/winlink-pat');
+const WinlinkAutoControl = require('./lib/winlink-auto-control'); // answering calls when idle: the 47 CFR 97.221 check, and the only --listen
+const WinlinkIdleListen = require('./lib/winlink-idle-listen');   // answering calls when idle: start/stop, the operator's limits, the transmit guards
 const WinlinkMailView = require('./lib/winlink-mail-view'); // first-run words shared with every surface (#435)
 const WinlinkDiag = require('./lib/winlink-diag');
 const WinlinkHistory = require('./lib/winlink-history');
@@ -2184,6 +2186,7 @@ let mercuryRxFile = null;       // in-progress inbound file { name, size, receiv
 // Winlink via Pat (lib/winlink-*.js; the section after disconnectMercury()).
 let _winlinkPendingCompose = null; // a compose the Mail window opens on (Activation's Winlink spot)
 let patProc = null;             // the `pat http` child process
+let _patListening = false;      // this Pat was started with --listen (only winlinkListenPat asks for that)
 let patClient = null;           // WinlinkClient on Pat's loopback API
 let _patHttpPort = 0;           // Pat's API port this run (127.0.0.1 only)
 let _patVaraAddr = '';          // varahf.addr in the config Pat has loaded
@@ -3517,6 +3520,7 @@ function tripSwrGuard(swr) {
   _swrClearOkRun = 0;
   _atuSweepSinceTrip = false;
   // Kill whatever is transmitting, through the normal teardown paths.
+  try { winlinkListenTxFault('the SWR guard tripped'); } catch {}
   if (jtcatTuneState.active) stopJtcatTune();
   if (jtcatFullAutoCq) stopFullAutoCq('SWR guard tripped');
   if (ft8Engine) {
@@ -11500,6 +11504,7 @@ function acquireRadio(who) {
       if (d.preempted === 'jtcat') haltJtcatForPreemption();
       else if (d.preempted === 'mercury' && mercuryClient) { try { mercuryClient.abort(); } catch { /* already gone */ } }
       else if (d.preempted === 'winlink') winlinkAbortSession('another engine took the radio', { kind: 'preempted' });
+      if (d.preempted === 'winlink') winlinkListenTxFault('another engine took the radio'); // answering calls when idle
     }
     radioOwner = d.owner;
     return true;
@@ -12714,7 +12719,7 @@ function stopWinlinkGpsd() {
 /** The service codes in the config Pat was last given (winlinkGateways downloads again when they changed). */
 let _patServiceCodes = ['PUBLIC'];
 /** Write Pat's config for this launch / this session. Returns the varahf address written. */
-function writePatConfig({ varaAddr } = {}) {
+function writePatConfig({ varaAddr, ardopBw } = {}) {
   const p = winlinkPaths();
   fs.mkdirSync(p.dir, { recursive: true });
   fs.mkdirSync(p.mbox, { recursive: true });
@@ -12727,7 +12732,8 @@ function writePatConfig({ varaAddr } = {}) {
     shimPort: _winlinkShimPort || null,
     transport: {
       ardopPort: _winlinkArdopPort(),
-      ardopBw: settings.winlinkArdopBw,
+      // Answering calls when idle: the listener's own bandwidth, the one the legal check passed.
+      ardopBw: ardopBw || settings.winlinkArdopBw,
       varaAddr: addr,
       varaBw: settings.winlinkVaraBw,
       varaFmAddr: VaraProcess.varaAddr(_winlinkVaraHost('fm'), _winlinkVaraFmPort()),
@@ -12751,14 +12757,20 @@ function writePatConfig({ varaAddr } = {}) {
 function killPat() {
   if (patClient) { try { patClient.close(); } catch {} patClient = null; }
   if (patProc) { patProc._potacatStopping = true; try { patProc.kill(); } catch {} patProc = null; }
+  _patListening = false;
 }
 
-function spawnPat() {
+/**
+ * Start `pat http`. A client always; listenArgs only from winlinkRestartPat
+ * for winlinkListenPat, the listening policy path (test/winlink-listen-guard-test.js).
+ */
+function spawnPat(listenArgs = null) {
   return new Promise((resolve, reject) => {
     const bin = findPat();
     const p = winlinkPaths();
-    const args = WinlinkPat.buildPatArgs({ configPath: p.config, mboxDir: p.mbox, logPath: p.log, eventLogPath: p.eventLog, formsDir: p.forms });
+    const args = listenArgs || WinlinkPat.buildPatArgs({ configPath: p.config, mboxDir: p.mbox, logPath: p.log, eventLogPath: p.eventLog, formsDir: p.forms });
     killPat();
+    _patListening = !!listenArgs;
     let tail = '';
     winlinkLog('spawn: ' + [bin.path, ...args].map((a) => /\s/.test(a) ? `"${a}"` : a).join(' '));
     let proc;
@@ -12816,6 +12828,7 @@ async function winlinkWaitPatReady(ms = WINLINK_PAT_READY_MS) {
 
 function winlinkOnPatEvent(ev) {
   if (!ev) return;
+  if (_wlListen) winlinkListenOnPatEvent(ev); // answering calls when idle: a call, its mail, its end
   if (ev.kind === 'progress') {
     winlinkState.applyProgress(ev);
     winlinkSessionTouch();
@@ -12976,7 +12989,7 @@ async function connectWinlink() {
  * @returns {Promise<boolean>} Pat answers again
  */
 let _winlinkPatRestart = null;
-function winlinkRestartPat(why) {
+function winlinkRestartPat(why, { listenArgs = null, ardopBw } = {}) {
   if (_winlinkPatRestart) return _winlinkPatRestart;
   _winlinkPatRestart = (async () => {
     if (winlinkSessionActive()) { winlinkLog('Pat is not restarted: a session is running'); return false; }
@@ -12988,8 +13001,8 @@ function winlinkRestartPat(why) {
       if (!port) throw new Error('no free local port for Pat (8590-8599)');
       _patHttpPort = port;
       await startWinlinkGpsd();
-      writePatConfig({ varaAddr: _patVaraAddr || undefined });
-      await spawnPat();
+      writePatConfig({ varaAddr: _patVaraAddr || undefined, ardopBw });
+      await spawnPat(listenArgs);
       patClient = new WinlinkClient({ port: _patHttpPort });
       patClient.on('event', winlinkOnPatEvent);
       patClient.openEvents();
@@ -13102,7 +13115,10 @@ async function startWinlinkShim() {
         }
         return false;
       }
-      if (_swrTripped) { winlinkLog('refused Pat\'s PTT — the SWR guard has tripped'); winlinkNoteCause('swr', ''); return false; }
+      if (_swrTripped) { winlinkLog('refused Pat\'s PTT — the SWR guard has tripped'); winlinkNoteCause('swr', ''); winlinkListenTxFault('the SWR guard has tripped'); return false; }
+      // Answering calls when idle: never above the operator's power limit for it.
+      const overW = winlinkListenOverPower();
+      if (overW) { winlinkLog(`refused Pat's PTT — the radio is at ${overW} W, over the ${_wlListen.limits.powerW} W limit for answering calls`); winlinkListenTxFault(`the radio's power (${overW} W) is over the limit for answering calls`); return false; }
       if (yaesuLanTxRefusal()) { winlinkLog('refused Pat\'s PTT — ' + yaesuLanTxRefusal()); winlinkNoteCause('ptt-refused', yaesuLanTxRefusal()); return false; }
       if (_winlinkUnkeyTimer) {
         // Keyed again inside the drain hold: stay keyed, nothing to re-assert.
@@ -13148,12 +13164,14 @@ async function startWinlinkShim() {
         winlinkLog(`the radio refused to transmit — ending the attempt: ${why}`);
         winlinkState.setSession({ ptt: false }); winlinkSessionPush();
         winlinkAbortSession(`the radio refused to transmit: ${why}`, { kind: 'ptt-refused', detail: why });
+        winlinkListenTxFault(`the radio refused to transmit: ${why}`);
         return false;
       }
       winlinkLaneKeyDown(); // the start of this frame (it arrived before the request to key), then the rest
       armWinlinkTxFailsafe();
       winlinkSessionTouch();
       winlinkState.setSession({ ptt: true }); winlinkSessionPush();
+      if (_wlListen) { _wlListen.ptt(true); winlinkListenPush(); } // the hour's transmit, the watchdog, the chip turns amber
       return true;
     },
   }, { host: '127.0.0.1', log: winlinkLog });
@@ -13170,6 +13188,7 @@ function winlinkUnkeyNow() {
   winlinkTxBurstEnd();
   if (settings.audioSource === 'icom-network') icomNetworkVoiceTx(false, 'Winlink');
   winlinkState.setSession({ ptt: false }); winlinkSessionPush();
+  if (_wlListen) { _wlListen.ptt(false); winlinkListenPush(); }
 }
 /**
  * Key-down for the modem audio lane: it sends what the modem wrote before its
@@ -13273,6 +13292,7 @@ function armWinlinkTxFailsafe() {
     if (winlinkAudio) winlinkAudio.key(false);
     winlinkTxBurstEnd();
     winlinkAbortSession('the transmitter stayed keyed for 30 s', { kind: 'tx-failsafe' });
+    winlinkListenTxFault('the transmitter stayed keyed for 30 s');
   }, WINLINK_PTT_FAILSAFE_MS);
 }
 
@@ -13319,6 +13339,7 @@ async function startWinlinkAudio({ modemRate = ModemAudioServerMod.MODEM_RATE } 
   // holds it until the key-down (lib/modem-prekey.js), never discards it: the
   // discard cost 44 of 50 ARDOP connect requests their leader (#289).
   srv.on('tx-note', (n) => { if (winlinkTxActive) _winlinkTxBurst.noteLevel(n.samples, n.peak, n.rate); });
+  srv.on('tx-note', () => { if (_wlListen) _wlListen.modemAlive(); }); // answering calls when idle: the modem is still sending (the PTT watchdog)
   srv.on('tx-out', (mono24k) => { if (winlinkTxActive) winlinkDispatchOut(mono24k); });
   srv.on('tx-out', (mono24k) => { if (_aprsRfKeyed && !winlinkTxActive) winlinkDispatchOut(mono24k); }); // APRS phase 7: a radio beacon's one frame takes the same road
   srv.on('prekey-sent', (d) => winlinkPreKeyNoted(d.ms));
@@ -16240,6 +16261,9 @@ function winlinkSessionPush() {
  * @returns {{ok:boolean, error?:string, reason?:string}}
  */
 async function winlinkStartSession({ mode, gateway, dialKhz, url: rowUrl, origin, autoRetry, fromEchocat } = {}) {
+  // Answering calls when idle ends at once on a Connect, and Pat is a client again before the call.
+  if (_wlListen) winlinkListenOperator('winlink-connect');
+  if (_wlListenTeardown) { try { await _wlListenTeardown; } catch {} }
   if (!(await winlinkEnsureStarted())) return { ok: false, error: winlinkState.snapshot().patError || 'Winlink could not start — see the [Winlink] lines in the log' };
   if (!settings.winlinkNoticeAcceptedAt) return { ok: false, error: 'Read and accept the Winlink notice first' };
   if (!settings.winlinkPassword) return { ok: false, error: 'Set your Winlink password in Settings > Station > Winlink first' };
@@ -35649,6 +35673,7 @@ function txLimitTrip(t) {
   try { if (win && !win.isDestroyed()) win.webContents.send('stop-voice-macro'); } catch {}
   try { if (mercuryClient) mercuryClient.abort(); } catch {}
   try { aprsRfAbort('the stuck-TX limit tripped'); } catch {}
+  try { winlinkListenTxFault('the stuck-TX limit tripped'); } catch {}
   try { if (typeof freedvEngine !== 'undefined' && freedvEngine) freedvEngine.setTxEnabled(false); } catch {}
   try { if (remoteServer && remoteServer._pttActive) remoteServer.forcePttRelease(); } catch {}
   // PTT: the dispatcher's release, then each route directly.
@@ -35900,7 +35925,8 @@ function handleRemotePtt(state, opts = {}) {
   if (state) noteOwnerActivity('ptt'); // every key-down is owner use while the owner holds a lent radio (#200)
   // #1051: a key-down during idle is the operator: idle ends, and the radio is
   // never retuned under a transmission.
-  if (state) idleRxOperatorTook('a transmit started');
+  // Answering calls when idle keys through the shim (txKind 'winlink'): that is the idle session itself.
+  if (state && !(autoIdleWinlinkActive && opts.txKind === 'winlink')) idleRxOperatorTook('a transmit started');
   // SWR-guard latch backstop — covers every PTT source (voice macros, mobile
   // device PTT, naked PTT) in one place. Releases (state=false) always pass.
   if (state && _swrTripped) {
@@ -45005,7 +45031,11 @@ function markUserActive(opts) {
   // #1051: an action that takes the radio itself (a spot click, a transmit, a
   // knob turn, a mode started) says so in opts.operatorTook: idle ends and the
   // radio stays where the operator is taking it. Anything else puts it back.
-  if (autoSstvActive && !(opts && opts.selfDriven)) cancelAutoSstv({ operatorTook: opts && opts.operatorTook });
+  if (autoSstvActive && !(opts && opts.selfDriven)) {
+    // Answering calls when idle: a call in progress may finish for the operator's finish limit; an action that takes the radio cuts it.
+    if (autoIdleWinlinkActive && _wlListen) winlinkListenOperator(opts && opts.operatorTook ? 'operator-took' : 'activity', opts && opts.operatorTook);
+    else cancelAutoSstv({ operatorTook: opts && opts.operatorTook });
+  }
   // If CAT polling was paused for inactivity, resume it now — user is back
   if (idlePolePaused && cat && cat.resumePolling) {
     cat.resumePolling();
@@ -45117,6 +45147,8 @@ let autoIdleRxLabel = null; // 'WSPR' | 'PSK31' | 'JTTY' | 'JS8' | 'APRS' — na
 let autoIdleAprsActive = false;
 let autoIdleAprsOwnsListen = false;
 let autoIdleJttyBand = null; // the band an idle JTTY session is on ('20m' day / '40m' night)
+// Answering Winlink calls when idle (Casey 2026-12-08): the idle mode on a rig with it turned on (winlinkListen* below).
+let autoIdleWinlinkActive = false;
 
 // #1051: every idle mode that moves the radio puts it back where it found it
 // (frequency, mode; filter width on a CAT radio), through this one return
@@ -45163,6 +45195,7 @@ let _idleActivityLoggedAt = 0;
 // phone's SSTV tab (K3SBP 2026-09-27).
 function autoRxKind() {
   if (!autoSstvActive) return null;
+  if (autoIdleWinlinkActive) return 'winlink';
   if (autoIdleAprsActive) return 'aprs';
   if (autoIdleJs8Active) return 'js8';
   if (autoIdleJtcatActive) return autoIdleRxLabel === 'PSK31' ? 'psk31' : autoIdleRxLabel === 'JTTY' ? 'jtty' : 'wspr';
@@ -45387,7 +45420,8 @@ function sstvQuietCancel(reason) {
 
 function startAutoSstvTimer() {
   stopAutoSstvTimer();
-  if (!settings.enableAutoSstv) return;
+  // Answering Winlink calls when idle uses the same countdown, with or without another idle mode on.
+  if (!settings.enableAutoSstv && !winlinkListenSettings().on) return;
   // Dev only (never in a packaged build): POTACAT_DEV_IDLE_SEC=20 makes the
   // idle countdown 20 s and checks every 5 s, so an idle mode can be watched
   // starting and stopping in a scratch instance.
@@ -45490,6 +45524,9 @@ function triggerAutoSstv() {
     return;
   }
   _autoRxAprsDeferLogged = false;
+  // Answering Winlink calls when idle: on this rig it IS the idle mode (it replaces the others, never beside one).
+  if (winlinkListenSettings().on) { winlinkListenStartIdle(); return; }
+  if (!settings.enableAutoSstv) return; // the countdown ran for the listener, which is off now
   // Where every idle mode found the radio: APRS listening's return point (Casey 2026-11-19).
   idleRxHome = { freqHz: Number(_currentFreqHz) || 0, mode: String(_currentMode || '') };
   // WSPR/PSK31-on-idle variant: open the JTCAT popout in that mode (it owns
@@ -45639,6 +45676,17 @@ function cancelAutoSstv(opts) {
     _lastTuneBand = _idlePreAtuBand;
     _atuOwedTune = null;
   }
+  if (autoIdleWinlinkActive) {
+    // Answering calls when idle: Pat a client again, the modem stopped, DAX and power put back, then the one return.
+    autoIdleWinlinkActive = false;
+    winlinkListenTeardown();
+    sendCatLog('[Auto-RX] Winlink listening stopped');
+    idleRxRestore();
+    autoIdleRxLabel = null;
+    pushActivityState();
+    winlinkListenPush();
+    return;
+  }
   if (autoIdleJs8Active) {
     // JS8-on-idle teardown: close the window only if WE opened it — close =
     // stop frees the radio (and the close handler already spares a session a
@@ -45774,9 +45822,269 @@ function idleRxOnDial(hz) {
 function idleRxEndAtQuit() {
   if (!autoSstvActive || autoIdleAprsActive) return; // APRS: aprsListenStop('quit')
   autoSstvActive = false;
+  if (autoIdleWinlinkActive) { autoIdleWinlinkActive = false; winlinkListenTeardown({ quit: true }); }
   if (autoIdleJtcatActive && autoIdlePrevJtcatMode) settings.jtcatLastMode = autoIdlePrevJtcatMode;
   sendCatLog('[Auto-RX] ' + (autoIdleRxLabel || 'SSTV') + ' receive stopped (POTACAT closing)');
   idleRxRestore();
+}
+
+// ── Answer Winlink calls when idle (the P2P listener, phase 1) ──────────────
+// Casey, 2026-12-08: "build listener first. allow listen. limits ok but let
+// user be able to edit." Per rig (rig.winlinkListen), off by default. It is an
+// idle mode: Idle Mode's countdown and holds start it, and on a rig with it on
+// it replaces SSTV / WSPR / PSK31 / JTTY / JS8 / APRS on idle. The rules are
+// lib/winlink-idle-listen.js; the legal check is lib/winlink-auto-control.js and
+// is not a setting. Pat listens only through winlinkListenPat, the policy path.
+// ARDOP takes its audio over POTACAT's socket on every rig, Flex Direct
+// included; a Flex's TX audio source is switched to DAX for it and put back
+// (winlinkFlexDaxOn / winlinkFlexDaxRestore, as for a session).
+let _wlListen = null;          // the machine while the mode runs, else null
+let _wlListenCfg = null;       // the channel and limits it runs on
+let _wlListenTimer = null;
+let _wlListenUp = false;       // the modem, the radio and a listening Pat are set up
+let _wlListenPower = null;     // {priorW, setW} when the power limit changed the radio's power
+let _wlListenDeferSaid = '';   // one log line per reason a start was held off
+let _wlListenTeardown = null;  // Pat on its way back to a client (a Connect waits for it)
+
+/** The active rig's setting, every field in range (lib/winlink-idle-listen.js normalizeSettings). */
+function winlinkListenSettings(rig) {
+  let r = rig;
+  if (r === undefined) { try { r = winlinkActiveRig(); } catch { r = null; } }
+  return WinlinkIdleListen.normalizeSettings(r && r.winlinkListen);
+}
+/** The 47 CFR 97.221 check for a channel, against the licence class in Settings > Station. */
+function winlinkListenLegal(cfg) {
+  return WinlinkAutoControl.checkChannel({ dialKhz: cfg.dialKhz, bwHz: cfg.bwHz, licenseClass: settings.licenseClass });
+}
+
+/** Idle Mode's countdown ran out on a rig with the setting on: start, or say once why not. */
+function winlinkListenStartIdle() {
+  if (_wlListen) return true;
+  const cfg = winlinkListenSettings();
+  const legal = winlinkListenLegal(cfg);
+  let ardop = null;
+  try { ardop = winlinkModes().find((m) => m.id === 'ardop'); } catch {}
+  let remoteWatching = false;
+  try { remoteWatching = !!(remoteServer && remoteServer.running && remoteServer.activeClientContext()); } catch {}
+  let powerKnown = false;
+  try { powerKnown = sstvPowerControl().canSet && Number(_currentTxPower) > 0; } catch {}
+  const why = WinlinkIdleListen.startBlocker({
+    on: cfg.on, legalOk: legal.ok, remoteMode: isRemoteMode(), jtcatDecoding: autoSstvBlockedByJtcat(),
+    aprsListening: aprsListenHoldsRadio(), remoteWatching,
+    winlinkSession: winlinkSessionActive() || !!_winlinkPatRestart || !!_wlListenTeardown,
+    radioBusy: !!radioOwner && radioOwner !== 'none', swrTripped: !!_swrTripped,
+    noticeAccepted: !!settings.winlinkNoticeAcceptedAt, ardopAvailable: !!(ardop && ardop.available), powerKnown,
+  });
+  if (why) {
+    const detail = why === 'legal' ? legal.why : why === 'no-ardop' ? (ardop && ardop.reason) || '' : why === 'radio' ? String(radioOwner) : '';
+    if (_wlListenDeferSaid !== why) { _wlListenDeferSaid = why; sendCatLog('[Auto-RX] ' + WinlinkIdleListen.blockerText(why, detail)); }
+    return false;
+  }
+  _wlListenDeferSaid = '';
+  autoSstvActive = true;
+  autoIdleWinlinkActive = true;
+  autoIdleRxLabel = 'Winlink';
+  idleRxBegin('WINLINK');
+  _wlListenCfg = cfg;
+  _wlListenUp = false;
+  _wlListen = WinlinkIdleListen.createListenMachine({ limits: cfg });
+  sendCatLog(`[Auto-RX] Winlink listening: checked for ${legal.classLabel}. ${legal.why}`);
+  _wlListenTimer = setInterval(winlinkListenTick, 5000);
+  winlinkListenApply(_wlListen.start({ dialKhz: cfg.dialKhz, bwHz: cfg.bwHz }));
+  pushActivityState();
+  return true;
+}
+
+/** Carry out what the machine said (lib/winlink-idle-listen.js createListenMachine). */
+function winlinkListenApply(r, why = '') {
+  if (!r) return;
+  for (const line of r.log || []) sendCatLog('[Auto-RX] ' + line);
+  const d = r.do || [];
+  if (d.includes('drop-ptt') && winlinkTxActive) winlinkUnkeyNow();
+  if (d.includes('cut-call') && patClient) patClient.disconnect(true).catch(() => {});
+  if (d.includes('end')) {
+    const took = d.includes('return-radio') ? '' : (why || r.why || 'the operator took the radio');
+    winlinkListenTeardown();
+    if (autoSstvActive && autoIdleWinlinkActive) cancelAutoSstv({ operatorTook: took });
+    return;
+  }
+  if (d.includes('start-listening')) { if (_wlListenUp) winlinkListenResume(); else winlinkListenGo(); }
+  // A call that finishes after the operator came back needs nothing here: ARDOP takes one call at a
+  // time, and the end of that call ends the mode. Resting (the hour's transmit used up): no answering.
+  if (d.includes('stop-listening') && r.state === 'resting') winlinkListenRest();
+  winlinkListenPush();
+}
+
+/** The operator did something (markUserActive, a Connect, the off switch). */
+function winlinkListenOperator(kind, why = '') {
+  if (!_wlListen) return;
+  winlinkListenApply(_wlListen.operator(kind, { took: !!why }), why || '');
+}
+/** A transmit guard fired: the SWR guard, the stuck-TX limit, the 30 s failsafe, a refused key-down. */
+function winlinkListenTxFault(why) {
+  if (!_wlListen) return;
+  winlinkListenApply(_wlListen.txFault(why));
+}
+/** The radio's power is over the listener's limit (watts), or 0. */
+function winlinkListenOverPower() {
+  if (!_wlListen) return 0;
+  const w = Number(_currentTxPower) || 0;
+  return w > _wlListen.limits.powerW + 0.5 ? w : 0;
+}
+
+/** The first start: Pat, the modem, the radio, the power limit, DAX, then Pat listening. */
+async function winlinkListenGo() {
+  const m = _wlListen;
+  const cfg = _wlListenCfg;
+  const live = () => _wlListen === m && m && m.active();
+  try {
+    if (!(await winlinkEnsureStarted())) throw new Error(winlinkState.snapshot().patError || 'Winlink could not start');
+    if (!live()) return;
+    if (!_winlinkShimPort) throw new Error('the radio control shim is not running');
+    if (!acquireRadio('winlink')) throw new Error(`the radio is in use by ${radioOwner}`);
+    winlinkListenPowerCap(cfg.powerW);
+    if (!live()) return;
+    tuneRadio(cfg.dialKhz, winlinkHfRigMode(), undefined, { purpose: 'winlink-listen' });
+    await spawnArdop();
+    if (!live()) return;
+    await winlinkModemAudioConnected('ardopcf');
+    if (!live()) return;
+    winlinkFlexDaxOn();
+    winlinkHoldAwake(true, 'ardop');
+    if (!(await winlinkListenPat(true))) throw new Error('Pat did not start listening');
+    if (!live()) return;
+    _winlinkShimArmed = true;
+    _wlListenUp = true;
+    m.patAlive();
+    sendCatLog(`[Auto-RX] Winlink listening: Pat is answering ARDOP calls to ${String(settings.myCallsign || '').toUpperCase()} on ${cfg.dialKhz.toFixed(1)} kHz`);
+    winlinkListenPush();
+  } catch (e) {
+    if (_wlListen === m) winlinkListenApply(m.txFault(`could not start: ${(e && e.message) || e}`));
+  }
+}
+
+/** The hour's transmit is used up: nothing keys, Pat a client until there is room. */
+function winlinkListenRest() {
+  if (_winlinkShimArmed) _winlinkShimDisarmedAt = Date.now();
+  _winlinkShimArmed = false;
+  if (_patListening) winlinkListenPat(false).catch(() => {});
+}
+/** Room again: Pat listening, the shim armed. */
+async function winlinkListenResume() {
+  const m = _wlListen;
+  if (!m) return;
+  if (!(await winlinkListenPat(true))) { if (_wlListen === m) winlinkListenApply(m.txFault('Pat did not start listening again')); return; }
+  if (_wlListen !== m || !m.active()) return;
+  _winlinkShimArmed = true;
+  m.patAlive();
+}
+
+/**
+ * THE policy path (Casey, 2026-12-08): the only caller of
+ * WinlinkAutoControl.patListenArgs, the only place Pat is told to listen
+ * (test/winlink-listen-guard-test.js). on: Pat restarted listening on the
+ * channel the legal check passed, at its bandwidth; off: a client again.
+ */
+async function winlinkListenPat(on) {
+  if (_winlinkPatRestart) { try { await _winlinkPatRestart; } catch {} }
+  if (!on) return winlinkRestartPat('Pat back to a client after answering calls');
+  const cfg = _wlListenCfg;
+  if (!_wlListen || !cfg) return false;
+  const grant = WinlinkAutoControl.listenGrant({ dialKhz: cfg.dialKhz, bwHz: cfg.bwHz, licenseClass: settings.licenseClass });
+  const p = winlinkPaths();
+  const base = WinlinkPat.buildPatArgs({ configPath: p.config, mboxDir: p.mbox, logPath: p.log, eventLogPath: p.eventLog, formsDir: p.forms });
+  const listenArgs = grant ? WinlinkAutoControl.patListenArgs(base, grant) : null;
+  if (!listenArgs) { winlinkLog('Pat is not set to listen: the channel no longer passes the legal check'); return false; }
+  return winlinkRestartPat(`answering calls on ${cfg.dialKhz.toFixed(1)} kHz, ARDOP ${cfg.bwHz} Hz`, { listenArgs, ardopBw: cfg.bwHz });
+}
+
+/** Pat's /ws events while the mode runs (winlinkOnPatEvent). */
+function winlinkListenOnPatEvent(ev) {
+  const m = _wlListen;
+  if (!m) return;
+  m.patAlive();
+  if (ev.kind === 'status') {
+    if (ev.connected) winlinkListenApply(m.callStarted(WinlinkIdleListen.callerFromRemoteAddr(ev.remoteAddr)));
+    else if (m.state === 'call' || m.state === 'finishing') winlinkListenApply(m.callEnded());
+    return;
+  }
+  if (ev.kind === 'progress' && ev.done && ev.direction) { winlinkListenApply(m.mail(ev.direction, ev.subject, ev.mid)); return; }
+  if (ev.kind === 'log') {
+    const call = WinlinkIdleListen.callFromPatLine(ev.text);
+    if (call) winlinkListenApply(m.callStarted(call));
+  }
+}
+
+/** Every 5 s while the mode runs. */
+function winlinkListenTick() {
+  const m = _wlListen;
+  if (!m) return;
+  const cfg = winlinkListenSettings();
+  if (!cfg.on) { winlinkListenOperator('off'); return; }
+  // A new channel or bandwidth, or a licence class it no longer passes for: it ends (Idle Mode starts it again on the new one).
+  if (cfg.dialKhz !== _wlListenCfg.dialKhz || cfg.bwHz !== _wlListenCfg.bwHz || !winlinkListenLegal(_wlListenCfg).ok) {
+    winlinkListenTxFault('the channel, or its legal check, changed in Settings');
+    return;
+  }
+  if (_swrTripped) { winlinkListenTxFault('the SWR guard has tripped'); return; }
+  // Pat restarted by something else (no --listen any more): it is not answering, so the mode ends.
+  if (_wlListenUp && !_patListening && !_winlinkPatRestart && (m.state === 'listening' || m.state === 'call')) { winlinkListenTxFault('Pat was restarted and is no longer listening'); return; }
+  if (patClient && _wlListenUp) patClient.status().then(() => { if (_wlListen === m) m.patAlive(); }).catch(() => {});
+  else if (!_wlListenUp) m.patAlive(); // still setting up: winlinkListenGo has its own limits
+  winlinkListenApply(m.tick());
+}
+
+/** The power limit: set at the start when the radio is above it; put back at the end if nobody changed it since. */
+function winlinkListenPowerCap(capW) {
+  _wlListenPower = null;
+  const cur = Number(_currentTxPower) || 0;
+  if (cur > 0 && cur <= capW + 0.5) { sendCatLog(`[Auto-RX] Winlink listening: the radio is at ${Math.round(cur)} W, within the ${capW} W limit, so its power is left as it is`); return; }
+  const w = setRadioTxPowerRaw(capW);
+  if (!w) throw new Error(`could not set the radio's power to the ${capW} W limit`);
+  _wlListenPower = { priorW: cur, setW: w };
+  sendCatLog(`[Auto-RX] Winlink listening: power ${w} W while answering calls (was ${Math.round(cur)} W; put back when it ends)`);
+}
+function winlinkListenPowerRestore() {
+  const p = _wlListenPower;
+  _wlListenPower = null;
+  if (!p || !(p.priorW > 0)) return;
+  const now = Number(_currentTxPower) || 0;
+  if (Math.abs(now - p.setW) > 1) { sendCatLog(`[Auto-RX] Winlink listening: the power was changed to ${Math.round(now)} W since, so it is left there`); return; }
+  if (setRadioTxPowerRaw(p.priorW)) sendCatLog(`[Auto-RX] Winlink listening: power put back to ${Math.round(p.priorW)} W`);
+}
+
+/**
+ * The mode is over: nothing keys, the modem stops, DAX and the power go back,
+ * the radio is released and Pat is a client again (not at quit). The radio's
+ * place goes back through the idle return (cancelAutoSstv). Idempotent.
+ */
+function winlinkListenTeardown({ quit = false } = {}) {
+  if (!_wlListen && !_wlListenTimer) return;
+  _wlListen = null;
+  _wlListenUp = false;
+  if (_wlListenTimer) { clearInterval(_wlListenTimer); _wlListenTimer = null; }
+  if (_winlinkShimArmed) _winlinkShimDisarmedAt = Date.now();
+  _winlinkShimArmed = false;
+  if (winlinkTxActive) winlinkUnkeyNow();
+  if (patClient && _patListening) patClient.disconnect(true).catch(() => {});
+  killArdop();
+  winlinkFlexDaxRestore();
+  try { winlinkListenPowerRestore(); } catch {}
+  if (radioOwner === 'winlink' && !winlinkSessionActive()) releaseRadio('winlink');
+  winlinkHoldAwake(false);
+  if (!quit && _patListening) {
+    _wlListenTeardown = winlinkListenPat(false).catch(() => false).finally(() => { _wlListenTeardown = null; });
+  }
+  winlinkListenPush();
+}
+
+/** The main window's status-bar chip (renderer/app.js winlink-listen-state). */
+function winlinkListenPush() {
+  const m = _wlListen;
+  const s = m
+    ? { active: true, state: m.state, tx: !!winlinkTxActive, caller: m.caller || '', dialKhz: _wlListenCfg ? _wlListenCfg.dialKhz : 0 }
+    : { active: false };
+  try { if (win && !win.isDestroyed()) win.webContents.send('winlink-listen-state', s); } catch {}
 }
 
 function generateTelemetryId() {
@@ -46653,7 +46961,9 @@ function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose } = {}) {
   // someone else using the radio: idle ends first, and the radio is not put
   // back over that tune.
   if (autoSstvActive && !autoIdleAprsActive) {
-    const whose = IdleRadioReturn.tuneDuringIdle({ origin, purpose });
+    let whose = IdleRadioReturn.tuneDuringIdle({ origin, purpose });
+    // Answering calls when idle opens no window: its one tune says so, any other is someone else.
+    if (autoIdleWinlinkActive && whose === 'own' && purpose !== 'winlink-listen') { whose = 'outside'; origin = origin || 'POTACAT'; }
     if (whose === 'outside') {
       markUserActive({ operatorTook: `a tune from ${origin}` });
     } else if (whose === 'own') {
@@ -51408,6 +51718,9 @@ function cloudShackNotice(text, kind) {
   // the same winlink* functions; a radio session starts only from Connect.
   // Driving a remote shack (#299): the window is the shack's; this PC's Pat is not started.
   ipcMain.on('winlink-popout-open', () => { openWinlinkPopout(); if (isRemoteMode()) remoteWinlinkView(true); else winlinkEnsureStarted(); });
+  // Answering Winlink calls when idle: the status-bar chip's one-click off (it ends now; the setting stays on for the next idle).
+  ipcMain.on('winlink-listen-off', () => { if (_wlListen) winlinkListenOperator('off'); });
+  ipcMain.handle('winlink-listen-state', () => (_wlListen ? { active: true, state: _wlListen.state, tx: !!winlinkTxActive, caller: _wlListen.caller || '', dialKhz: _wlListenCfg ? _wlListenCfg.dialKhz : 0 } : { active: false }));
   ipcMain.handle('winlink-pota-spot-template', (_e, o = {}) => winlinkPotaSpotTemplate(o));
   // Activation's "Winlink" spot button: the Mail window opens on the spot,
   // filled in; the operator reads it, queues it and starts the session.
@@ -58382,7 +58695,8 @@ function cloudShackNotice(text, kind) {
     sdrScopeSettingsChanged(sdrScopeBefore, sdrScopeSettingsForActiveRig());
 
     // Restart auto-SSTV timer if settings changed
-    if (has('enableAutoSstv') || has('autoSstvInactivityMin')) {
+    // rigs: a rig's "Answer Winlink calls when idle" uses the same countdown.
+    if (has('enableAutoSstv') || has('autoSstvInactivityMin') || has('rigs') || has('activeRigId')) {
       startAutoSstvTimer();
     }
 
