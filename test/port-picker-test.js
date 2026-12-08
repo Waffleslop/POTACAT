@@ -126,5 +126,65 @@ test('typed-list port fields show the whole list on click', () => {
   assert.ok(/\['set-cw-key-port', 'set-winkeyer-port', 'set-nocat-ptt-port'\]\.forEach\(\(id\) => showWholePortListOnClick/.test(APP));
 });
 
+// #1206: a click moves the saved port into the placeholder so the whole
+// list shows; blur put it back if the box was empty, so click, Backspace,
+// click away restored the port the operator had just deleted.
+function fakeInput(value) {
+  const el = {
+    value, placeholder: 'None, or type COM port', dataset: {}, listeners: {},
+    addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); },
+    fire(ev, arg) { (this.listeners[ev] || []).forEach((f) => f(arg || {})); },
+  };
+  return el;
+}
+// eslint-disable-next-line no-new-func
+const showWholePortListOnClick = new Function(bodyOf('showWholePortListOnClick') + '\nreturn showWholePortListOnClick;')();
+test('click then click away with nothing picked keeps the saved port', () => {
+  const el = fakeInput('COM9'); showWholePortListOnClick(el);
+  el.fire('mousedown');
+  assert.strictEqual(el.value, '');
+  assert.strictEqual(el.placeholder, 'COM9');
+  el.fire('blur');
+  assert.strictEqual(el.value, 'COM9');
+  assert.strictEqual(el.placeholder, 'None, or type COM port');
+});
+test('click, Backspace, click away leaves the box cleared (#1206)', () => {
+  const el = fakeInput('COM9'); showWholePortListOnClick(el);
+  el.fire('mousedown');
+  el.fire('keydown', { key: 'Backspace' });
+  el.fire('blur');
+  assert.strictEqual(el.value, '');
+  assert.strictEqual(el.placeholder, 'None, or type COM port');
+});
+test('click, Delete, click away leaves the box cleared (#1206)', () => {
+  const el = fakeInput('COM9'); showWholePortListOnClick(el);
+  el.fire('mousedown');
+  el.fire('keydown', { key: 'Delete' });
+  el.fire('blur');
+  assert.strictEqual(el.value, '');
+});
+test('typing and erasing it again leaves the box cleared (#1206)', () => {
+  const el = fakeInput('COM9'); showWholePortListOnClick(el);
+  el.fire('mousedown');
+  el.value = 'C'; el.fire('input');
+  el.value = ''; el.fire('input');
+  el.fire('blur');
+  assert.strictEqual(el.value, '');
+});
+test('other keys (arrows to browse the list) do not count as clearing', () => {
+  const el = fakeInput('COM9'); showWholePortListOnClick(el);
+  el.fire('mousedown');
+  el.fire('keydown', { key: 'ArrowDown' });
+  el.fire('blur');
+  assert.strictEqual(el.value, 'COM9');
+});
+test('a pick from the list is kept', () => {
+  const el = fakeInput('COM9'); showWholePortListOnClick(el);
+  el.fire('mousedown');
+  el.value = 'None'; el.fire('change');
+  el.fire('blur');
+  assert.strictEqual(el.value, 'None');
+});
+
 console.log(`\nPort pickers: ${pass} passed, ${fail} failed`);
 process.exit(fail === 0 ? 0 : 1);
