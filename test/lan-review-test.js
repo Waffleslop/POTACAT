@@ -31,7 +31,7 @@ test('the VFO window plays LAN audio itself, and main sends it the frames', () =
   const ctx = {
     settings: { audioSource: 'yaesu-lan' }, _yaesuLanAudioFrames: 0, require,
     _yaesuLanResamplers: { rate: 16000, to12k: { process: () => [] }, to24k: { process: () => [] }, to48k: { process: () => [] } },
-    remoteAudioWin: null, win: null, jtcatPopoutWin: null, jtcatManager: null, sstvEngine: null, sstvPopoutWin: null, _sstvFeedPaused: false,
+    remoteAudioWin: null, win: null, jtcatPopoutWin: null, jtcatManager: null, sstvEngine: null, sstvPopoutWin: null, _sstvFeedPaused: false, freedvEngine: null,
     vfoPopoutWin: { isDestroyed: () => false, webContents: 'vfo' },
     audioSafeSend: (wc, ch, d) => sent.push([wc, ch, d.sampleRate]),
     SstvFeedGate: { streamAudioDecision: () => ({ accept: false }) },

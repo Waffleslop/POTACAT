@@ -628,6 +628,7 @@ const FreedvStatus = require('./lib/freedv-status'); // freedv-status to ECHOCAT
 const FreedvDisplayMode = require('./lib/freedv-display-mode'); // #716: FREEDV-<codec> on every surface while the engine runs
 const DataModePicker = require('./lib/data-mode-picker'); // DIGU / DIGL in a mode picker: which radios have them, the badge
 const { FreedvDiag } = require('./lib/freedv-diag'); // #717: audio in, sync and a 30 s summary in the session log
+const FreedvLanFeed = require('./lib/freedv-lan-feed'); // #1244: FreeDV receive from SCU-LAN10 audio
 const { decideDialFollow, followsKnob } = require('./lib/jtcat-dial-follow');
 const JtcatRxSource = require('./lib/jtcat-rx-source'); // #243: JTCAT can hear a WebSDR instead of the radio
 const { StreamResampler } = require('./lib/stream-resampler');
@@ -28601,6 +28602,7 @@ let _yaesuLanAudioFrames = 0;
 let _yaesuLanResamplers = null;
 let _lastYaesuLanFeedMs = 0;     // JTCAT freshness (the renderer capture yields to it)
 let _lastSstvYaesuLanFeedMs = 0; // SSTV freshness for lib/sstv-feed-gate.js
+let _lastFreedvYaesuLanFeedMs = 0; // #1244: FreeDV freshness (the renderer capture yields to it)
 function yaesuLanAudioActive() {
   return settings.audioSource === 'yaesu-lan' && !!(settings.catTarget && settings.catTarget.type === 'yaesu-lan') && !!(cat && cat.connected);
 }
@@ -28612,7 +28614,7 @@ function handleYaesuLanAudioFrame(frame) {
   _yaesuLanAudioFrames++;
   if (!_yaesuLanResamplers || _yaesuLanResamplers.rate !== rate) {
     const { StreamingResampler } = require('./lib/mercury-audio-bridge');
-    _yaesuLanResamplers = { rate, to12k: new StreamingResampler(rate, 12000), to24k: new StreamingResampler(rate, 24000), to48k: new StreamingResampler(rate, 48000) };
+    _yaesuLanResamplers = { rate, to12k: new StreamingResampler(rate, 12000), to24k: new StreamingResampler(rate, 24000), to48k: new StreamingResampler(rate, 48000), to8k: new StreamingResampler(rate, 8000) };
   }
   // 1) ECHOCAT bridge: any sample rate (frame.sampleRate).
   if (remoteAudioWin) audioSafeSend(remoteAudioWin.webContents, 'smartsdr-audio-frame', { pcm, sampleRate: rate });
@@ -28643,6 +28645,17 @@ function handleYaesuLanAudioFrame(frame) {
       if (sstvPopoutWin) audioSafeSend(sstvPopoutWin.webContents, 'sstv-vita49-audio', { pcm: out, sampleRate: 48000 });
       _lastSstvYaesuLanFeedMs = Date.now();
       sstvEngine.feedAudio(out);
+    }
+  }
+  // 5) FreeDV receive: 8 kHz Int16 (#1244). Receive only.
+  if (freedvEngine) {
+    const mono8k = _yaesuLanResamplers.to8k.process(pcm);
+    if (mono8k.length) {
+      const samples = FreedvLanFeed.toInt16(mono8k);
+      const audioLine = _freedvDiag.audio(samples); // before feedRxAudio hands the buffer to the worker
+      if (audioLine) sendCatLog(audioLine);
+      freedvEngine.feedRxAudio(samples);
+      _lastFreedvYaesuLanFeedMs = Date.now();
     }
   }
   if (_yaesuLanAudioFrames === 1 || _yaesuLanAudioFrames % 3000 === 0) {
@@ -60303,6 +60316,9 @@ function cloudShackNotice(text, kind) {
 
   let _freedvRxCount = 0;
   ipcMain.on('freedv-rx-audio', (_e, buf) => {
+    // #1244: SCU-LAN10 audio feeds FreeDV from main while it arrives; the
+    // sound-card copy would be a second, wrong source.
+    if (FreedvLanFeed.rendererYields({ lanActive: yaesuLanAudioActive(), lastLanFeedMs: _lastFreedvYaesuLanFeedMs, now: Date.now() })) return;
     if (freedvEngine) {
       const samples = buf instanceof Int16Array ? buf : new Int16Array(buf);
       if (++_freedvRxCount <= 3 || _freedvRxCount % 200 === 0) {
