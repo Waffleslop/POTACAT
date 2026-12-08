@@ -1020,6 +1020,7 @@ const SERIAL = new Set([
   'test/pair-request-retry-test.js', // fixed port 17330, sockets killed after 150 ms and 300-400 ms waits
   'test/pairing-server-test.js', // fixed port 17366, a real ECHOCAT server and 300-500 ms waits for the held pair request
   'test/rotorez-test.js', // the brake-delay state machine on real timers (20-450 ms waits)
+  'test/adif-rewrite-retry-test.js', // 650 ms of rename retries plus file I/O under a 1 s budget; failed twice in CI beside the SSTV files on 2026-12-08 (#1242), passes alone
 ]);
 
 // SERIAL files that may be retried once after a failure (timing under load,
