@@ -347,6 +347,7 @@ const { CatClient, RigctldClient, CivClient, listSerialPorts } = require('./lib/
 // New rig abstraction layer
 const { RigController } = require('./lib/rig-controller');
 const { RIG_CONTROLS } = require('./lib/rig-controls');
+const { voiceTapOverSummary } = require('./lib/voice-tap-stats');
 const _rigGainSteps = require('./lib/rig-gain-steps'); // preamp/ATT ladders (KB2UXB)
 const { normalizeMuteRules } = require('./lib/spot-mute-rules'); // per-band region mutes (N7BBQ)
 const { normalizePresets: normalizeSpotFilterPresets } = require('./lib/spot-filter-presets'); // named spot filter sets
@@ -57390,6 +57391,11 @@ function cloudShackNotice(text, kind) {
     if (status.error) {
       sendCatLog(`[Echo CAT Audio] ERROR: ${status.error}`);
       console.error('[Echo CAT Audio] Error:', status.error);
+    }
+    // #1177: one line per over on the direct routes, the bridge's own count
+    // of what its TX tap rendered and forwarded (lib/voice-tap-stats.js).
+    if (status.txTap && typeof status.txTap === 'object') {
+      sendCatLog(`[Echo CAT Audio] ${voiceTapOverSummary(status.txTap).line}`);
     }
   });
 

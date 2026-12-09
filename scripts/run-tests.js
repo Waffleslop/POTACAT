@@ -449,6 +449,7 @@ const TESTS = [
   'test/jtcat-remote-anchor-test.js',
   'test/rsba1-transport.test.js',
   'test/rsba1-voice-fill-log-test.js', // #1177: one line per Icom-network voice over, audio vs silence-fill frames and the incoming chunk rate
+  'test/voice-tx-tap-1177-test.js', // #1177: bridge TX tap gated to transmit + per-over render/delivery count; web TX Level scales the sent audio (lib/tx-level.js)
   'test/activation-log-test.js',
   'test/activation-program-test.js',
   'test/adif-mode-test.js', // #381: MFSK submodes (JS8, JTTY, FT4, FT2) read by name everywhere

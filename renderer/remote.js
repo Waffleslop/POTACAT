@@ -246,6 +246,7 @@
   let audioCtx = null;   // Web Audio context for gain boost
   let gainNode = null;   // GainNode for RX volume
   let txGainNode = null; // GainNode for TX mic level
+  let txLevelTrack = null; // the mic after txGainNode, sent when TX Level is not 100% (#1177)
   let rxAnalyser = null; // AnalyserNode for RX metering
   let rxSource = null;   // MediaStreamAudioSourceNode tapping the remote track
   let rxDestConnected = false; // is rxAnalyser → audioCtx.destination wired?
@@ -4849,6 +4850,8 @@
     if (kiwiGainNodeE) kiwiGainNodeE.gain.value = 0;
     // Unmute mic track so audio reaches radio modulator
     if (localAudioStream) localAudioStream.getAudioTracks().forEach(t => { t.enabled = true; });
+    // TX Level away from 100% sends through Web Audio: wake a suspended context.
+    if (txLevelTrack && audioCtx && audioCtx.state !== 'running') audioCtx.resume().catch(() => {});
     if (typeof smConnected !== 'undefined' && smConnected && smMicTrack) smMicTrack.enabled = true;
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: 'ptt', state: true }));
@@ -6361,8 +6364,36 @@
   rcTxGain.addEventListener('input', function() {
     var pct = parseInt(rcTxGain.value, 10);
     rcTxGainVal.textContent = pct + '%';
-    if (txGainNode) txGainNode.gain.value = pct / 100;
+    if (txGainNode) txGainNode.gain.value = TxLevel.gain(pct);
+    applyTxLevelRoute();
   });
+
+  // TX Level changes the audio sent, not only the meter (#1177). At 100% the
+  // raw microphone track goes out as it always has; away from 100% the track
+  // after txGainNode does (lib/tx-level.js). Swapped on the sender only while
+  // it carries one of the two mic tracks, so an SSB macro or the speaker-mic
+  // bridge keeps its own track; each calls this again when it gives the mic back.
+  function txLevelPct() {
+    return rcTxGain ? parseInt(rcTxGain.value, 10) : 100;
+  }
+  function micSendTrack() {
+    var raw = localAudioStream ? (localAudioStream.getAudioTracks()[0] || null) : null;
+    return TxLevel.micSendTrack(txLevelPct(), raw, txLevelTrack);
+  }
+  function applyTxLevelRoute() {
+    if (!pc || !localAudioStream) return;
+    var want = micSendTrack();
+    if (!want) return;
+    var raw = localAudioStream.getAudioTracks()[0] || null;
+    var senders = pc.getSenders();
+    for (var s = 0; s < senders.length; s++) {
+      var t = senders[s].track;
+      if (!t || t.kind !== 'audio') continue;
+      if (t !== raw && t !== txLevelTrack) return; // a macro or the speaker mic holds the sender
+      if (t !== want) senders[s].replaceTrack(want).catch(function (e) { console.warn('[TX Level] track swap failed:', e && e.message); });
+      return;
+    }
+  }
 
   // Shack-side TX drive — what POTACAT feeds the RADIO (vs rcTxGain above,
   // which scales this browser's own mic and never leaves the page). Sends on
@@ -6600,21 +6631,32 @@
           rxAnalyser.fftSize = 256;
           gainNode.connect(rxAnalyser);
           rxDestConnected = false;
-          // TX chain: mic -> txGainNode -> txAnalyser (metering only, audio sent via WebRTC track)
+          // TX chain: mic -> txGainNode -> txAnalyser (the meter) and
+          // -> txLevelDest, whose track is what WebRTC sends when TX Level
+          // is not 100% (#1177; before, the slider moved only the meter).
           txGainNode = audioCtx.createGain();
-          txGainNode.gain.value = 1.0;
+          txGainNode.gain.value = TxLevel.gain(txLevelPct());
           txAnalyser = audioCtx.createAnalyser();
           txAnalyser.fftSize = 256;
           var micSource = audioCtx.createMediaStreamSource(localAudioStream);
           micSource.connect(txGainNode);
           txGainNode.connect(txAnalyser);
           // Don't connect txAnalyser to destination — we don't want sidetone
+          try {
+            var txLevelDest = audioCtx.createMediaStreamDestination();
+            txGainNode.connect(txLevelDest);
+            txLevelTrack = txLevelDest.stream.getAudioTracks()[0] || null;
+          } catch (e) {
+            txLevelTrack = null;
+          }
           startMeterRendering();
         } catch (e) {
           console.warn('Web Audio API unavailable:', e.message);
         }
         // Mute mic by default — only unmute during PTT to prevent VOX/feedback TX cycling
         localAudioStream.getAudioTracks().forEach(t => { t.enabled = false; });
+        // No Web Audio graph: the slider could only lie, so it is off.
+        if (rcTxGain) rcTxGain.disabled = !TxLevel.canLevel(txLevelTrack);
         micReady = true;
       } catch (err) {
         console.error('Audio error:', err);
@@ -6636,8 +6678,9 @@
         ? _turnIceServers
         : (_useStun ? [{ urls: 'stun:stun.l.google.com:19302' }] : []);
       pc = new RTCPeerConnection({ iceServers: iceServers });
+      // The mic at the TX Level the operator set (raw at 100%, see micSendTrack).
       for (const track of localAudioStream.getTracks()) {
-        pc.addTrack(track, localAudioStream);
+        pc.addTrack(track.kind === 'audio' ? (micSendTrack() || track) : track, localAudioStream);
       }
       pc.ontrack = (event) => {
         setAudioStatus('Live');
@@ -6705,6 +6748,7 @@
     if (rxSource) { try { rxSource.disconnect(); } catch (e) {} rxSource = null; }
     rxDestConnected = false;
     if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; gainNode = null; txGainNode = null; rxAnalyser = null; txAnalyser = null; }
+    txLevelTrack = null;
     stopSessionKeepAlive();
     audioEnabled = false;
     micReady = false;
@@ -12837,7 +12881,7 @@ var _paddleHoldTimer = { dit: null, dah: null };
       var senders = pc.getSenders();
       for (var s = 0; s < senders.length; s++) {
         if (senders[s].track && senders[s].track.kind === 'audio') {
-          senders[s].replaceTrack(ssbOrigTrack).catch(function(e) {
+          senders[s].replaceTrack(ssbOrigTrack).then(applyTxLevelRoute).catch(function(e) {
             console.error('[SSB Macro] restore track failed:', e);
           });
           break;
@@ -14271,7 +14315,7 @@ var _paddleHoldTimer = { dit: null, dah: null };
       try {
         var senders = pc.getSenders();
         var audioSender = senders.find(function (s) { return s.track && s.track.kind === 'audio'; });
-        if (audioSender) audioSender.replaceTrack(smOriginalTrack).catch(function () {});
+        if (audioSender) audioSender.replaceTrack(smOriginalTrack).then(applyTxLevelRoute).catch(function () {});
       } catch (e) {}
     }
     smOriginalTrack = null;
