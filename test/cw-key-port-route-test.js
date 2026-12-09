@@ -138,6 +138,36 @@ test('a rig switch (global = the rig copy) changes nothing', () => {
   assert.strictEqual(Route.syncActiveRigKeyPort(s, { cwKeyPort: 'COM9', activeRigId: 'b' }), false);
 });
 
+// #1206: the box's help said to leave it as "none", so operators typed it.
+// "none" saved as-is took the key-port route on Windows: sidetone, no RF.
+test('"none", "off", blank and spaces mean no key port', () => {
+  for (const v of ['none', 'None', ' NONE ', 'off', 'Off', '', '   ', undefined, null]) {
+    assert.strictEqual(Route.normalizeKeyPort(v), '', String(v));
+    assert.strictEqual(keyPortCanKey({ platform: 'win32', cwKeyPort: v }), false, String(v));
+    assert.strictEqual(keyPortCanKey({ platform: 'linux', cwKeyPort: v }), false, String(v));
+    assert.strictEqual(Route.effectiveKeyPort({ platform: 'win32', cwKeyPort: v, catTarget: SERIAL_COM5 }), '', String(v));
+  }
+  assert.strictEqual(Route.paddleMethodFor({ paddleKey: 'dtr', keyPortOpen: false, keyPortCanKey: keyPortCanKey({ platform: 'win32', cwKeyPort: 'none' }) }), 'main-dtr');
+});
+test('a real port is kept (trimmed), and still keys', () => {
+  assert.strictEqual(Route.normalizeKeyPort(' COM9 '), 'COM9');
+  assert.strictEqual(Route.normalizeKeyPort('/dev/ttyUSB0'), '/dev/ttyUSB0');
+  assert.strictEqual(Route.normalizeKeyPort('nonexistent'), 'nonexistent');
+  assert.strictEqual(keyPortCanKey({ platform: 'win32', cwKeyPort: 'COM9', catTarget: SERIAL_COM5 }), true);
+  assert.strictEqual(Route.effectiveKeyPort({ platform: 'win32', cwKeyPort: ' COM9 ', catTarget: SERIAL_COM5 }), 'COM9');
+});
+test('saved "none" becomes empty in the setting and every rig copy; a rig with no field is left alone', () => {
+  const s = { cwKeyPort: 'none', rigs: [{ id: 'a', cwKeyPort: 'None' }, { id: 'b', cwKeyPort: 'COM9' }, { id: 'c' }, null] };
+  assert.strictEqual(Route.normalizeKeyPortSettings(s), true);
+  assert.strictEqual(s.cwKeyPort, '');
+  assert.strictEqual(s.rigs[0].cwKeyPort, '');
+  assert.strictEqual(s.rigs[1].cwKeyPort, 'COM9');
+  assert.ok(!('cwKeyPort' in s.rigs[2]));
+  assert.strictEqual(Route.normalizeKeyPortSettings(s), false);
+  assert.strictEqual(Route.normalizeKeyPortSettings({ theme: 'x' }), false);
+  assert.strictEqual(Route.normalizeKeyPortSettings(null), false);
+});
+
 // Wiring guards in main.js: the rules above are what the router uses.
 const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
 test('main.js save handler keeps the rig copy in step through the lib rule', () => {
@@ -158,6 +188,23 @@ test('Settings shows a cleared key port as empty, not the last value', () => {
   const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
   assert.doesNotMatch(app, /if \(s\.cwKeyPort\) setCwKeyPort\.value = s\.cwKeyPort;/);
   assert.match(app, /setCwKeyPort\.value = s\.cwKeyPort \|\| '';/);
+});
+test('#1206: main.js keys on the normalised port and stores "none" as empty on save and load', () => {
+  assert.match(main, /function cwKeyPortPath\(note\) \{\s*const kp = CwKeyPortRoute\.normalizeKeyPort\(settings\.cwKeyPort\);/);
+  const save = main.indexOf("ipcMain.handle('save-settings'");
+  assert.ok(save > 0);
+  assert.match(main.slice(save, save + 2000), /CwKeyPortRoute\.normalizeKeyPortSettings\(newSettings\);/);
+  assert.match(main, /if \(CwKeyPortRoute\.normalizeKeyPortSettings\(settings\)\) saveSettings\(settings\);/);
+});
+test('#1206: the CW Key Port list offers None first; the help no longer says to type "none"', () => {
+  const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
+  const at = app.indexOf("cwDl.innerHTML = '';");
+  assert.ok(at > 0);
+  const block = app.slice(at, app.indexOf('for (const p of cwPorts)', at));
+  assert.match(block, /none\.value = 'None';[\s\S]*cwDl\.appendChild\(none\)/);
+  assert.doesNotMatch(html, /Leave as "none"/);
+  assert.match(html, /Leave empty \(None\) unless your radio keys CW on a second COM port\. Never the radio's CAT port\./);
 });
 test('paddle router skips CAT-port DTR when the key port can key', () => {
   assert.match(main, /let paddleMethod = CwKeyPortRoute\.paddleMethodFor\(\{\s*paddleKey: cwCaps\.paddleKey,\s*keyPortOpen: !!\(cwKeyPort && cwKeyPort\.isOpen\),\s*keyPortCanKey: _keyPortKeysPaddle\(\)/);

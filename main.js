@@ -30589,7 +30589,7 @@ const _cwKeyPortIsCatNote = CwKeyPortRoute.keyPortIsCatNotice((msg) => {
   if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message: msg, duration: 12000 });
 });
 function cwKeyPortPath(note) {
-  const kp = settings.cwKeyPort || '';
+  const kp = CwKeyPortRoute.normalizeKeyPort(settings.cwKeyPort); // #1206: "none" is no key port
   if (!kp) return '';
   const memoKey = kp + '\n' + CwKeyPortRoute.catSerialPath(settings.catTarget);
   if (_cwKeyPortCatMemo.key !== memoKey) {
@@ -48102,6 +48102,8 @@ app.whenReady().then(() => {
       saveSettings(settings);
       for (const f of fixes) sendCatLog(`[CAT] ${f.key} "${f.from}" is not a Windows port name; using ${f.to}`);
     }
+    // #1206: a CW Key Port saved as "none" (the box's help said to type it) is no key port.
+    if (CwKeyPortRoute.normalizeKeyPortSettings(settings)) saveSettings(settings);
   }
   // #376: the six ECHOCAT themes. Once, at the first start after the update:
   // the old look maps to its theme, the old values are remembered
@@ -57759,6 +57761,7 @@ function cloudShackNotice(text, kind) {
     delete newSettings.jtcatRxSource;
     stampSstvTemplatesPatch(newSettings);
     setImmediate(() => afterSstvSettingsSaved(newSettings));
+    CwKeyPortRoute.normalizeKeyPortSettings(newSettings); // #1206: a CW Key Port of "none" or "off" is saved as empty
     // The own-power tune answer has one writer too (extAtuRememberOwnPower / -forget).
     if (newSettings) delete newSettings.extAtuOwnPowerOk;
     // #279 Transmit power for SSTV: watts or null; every device and the SSTV window follow.

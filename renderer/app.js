@@ -6271,7 +6271,8 @@ if (setRotorType) setRotorType.addEventListener('change', applyRotorTypeVisibili
 // Chromium filters a datalist by what is already in the box, so a saved
 // "COM9" hid COM10 and every other port, and the arrow seemed dead until the
 // box was emptied (stein_12464, 2026-11-01). On a click, show the whole list;
-// if nothing new is picked, the saved value comes back.
+// if nothing new is picked, the saved value comes back. A port the operator
+// deleted (Backspace, Delete, or typing and erasing) stays deleted (#1206).
 function showWholePortListOnClick(input) {
   if (!input || input.dataset.wholeListWired) return;
   input.dataset.wholeListWired = '1';
@@ -6289,10 +6290,14 @@ function showWholePortListOnClick(input) {
     if (input.dataset.basePlaceholder !== undefined) input.placeholder = input.dataset.basePlaceholder;
     if (!input.value.trim()) input.value = held;
   };
-  input.addEventListener('change', () => {
+  const keepEdit = () => {
+    if (input.dataset.heldValue === undefined) return;
     delete input.dataset.heldValue;
     if (input.dataset.basePlaceholder !== undefined) input.placeholder = input.dataset.basePlaceholder;
-  });
+  };
+  input.addEventListener('change', keepEdit);
+  input.addEventListener('input', keepEdit);
+  input.addEventListener('keydown', (e) => { if (e && (e.key === 'Backspace' || e.key === 'Delete')) keepEdit(); });
   input.addEventListener('blur', restore);
 }
 ['set-cw-key-port', 'set-winkeyer-port', 'set-nocat-ptt-port'].forEach((id) => showWholePortListOnClick(document.getElementById(id)));
@@ -19540,6 +19545,8 @@ async function openSettingsDialog(tab) {
     const pttDl = document.getElementById('nocat-ptt-port-list');
     cwDl.innerHTML = '';
     if (pttDl) pttDl.innerHTML = '';
+    // #1206: "None" first. Main saves it (or "off", or a blank box) as no key port.
+    { const none = document.createElement('option'); none.value = 'None'; none.label = 'None — no separate key port'; cwDl.appendChild(none); }
     for (const p of cwPorts) {
       const opt = document.createElement('option');
       opt.value = p.path;
