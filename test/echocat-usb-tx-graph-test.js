@@ -51,7 +51,7 @@ function makeEnv({ sinkFails = false } = {}) {
   const audioEl = { muted: false, volume: 1, srcObject: null, async setSinkId() {} };
   const notes = [];
   const window = { api: { sendAudioStatus: (m) => notes.push(m), onTxDriveUpdate() {}, onTxEqUpdate() {} } };
-  const sandbox = new Function('window', 'AudioContext', 'audioEl', `
+  const sandbox = new Function('window', 'AudioContext', 'audioEl', 'TxLevel', `
     ${eqSrc}
     const TxEqChain = window.TxEqChain;
     let kiwiTxMuted = false;
@@ -67,7 +67,7 @@ function makeEnv({ sinkFails = false } = {}) {
       state: () => ({ drive: _txDriveGain, gate: _sinkTxGate, delay: _sinkTxDelay, legacy: _txSinkLegacy, ctx: _sinkTxCtx }),
     };
   `);
-  const bridge = sandbox(window, Ctx, audioEl);
+  const bridge = sandbox(window, Ctx, audioEl, require('../lib/tx-level')); // the page loads ../lib/tx-level.js (#1177)
   return { bridge, audioEl, notes, made, Ctx };
 }
 

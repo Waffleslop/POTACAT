@@ -4043,9 +4043,14 @@ if (rigModelSelect) rigModelSelect.addEventListener('change', syncIcomUsbDataMod
   if (reset) reset.addEventListener('click', () => { rigBandsState.touched = false; loadRigBandsForModel(); });
 }
 
+// #1247: the CW Key Port box before the editor opened (null: editor closed).
+// The box is shared with Settings, so closing the editor puts it back.
+let _keyPortBeforeRigEditor = null;
+
 async function openRigEditor(mode, rigId) {
   rigEditorMode = mode;
   editingRigId = rigId || null;
+  if (setCwKeyPort && _keyPortBeforeRigEditor === null) _keyPortBeforeRigEditor = setCwKeyPort.value || '';
   setRigRxLevelField(0); // a new rig starts at unity; edit mode restores the rig's own below
   hamlibFieldsLoaded = false;
   serialcatPortsLoaded = false;
@@ -4076,7 +4081,7 @@ async function openRigEditor(mode, rigId) {
       setRigRxLevelField(rig.rxLevelDb);
       setRigFullPowerField(rig.fullPowerW);
       // Restore per-rig CW key port
-      if (setCwKeyPort && rig.cwKeyPort) setCwKeyPort.value = rig.cwKeyPort;
+      if (setCwKeyPort) setCwKeyPort.value = RigEditorKeyPort.keyPortForEditor('edit', rig); // #1247: never another rig's
       // Restore per-rig CW keying line (DTR/RTS override; default 'auto')
       if (setCwKeyLine) setCwKeyLine.value = rig.cwKeyLine || 'auto';
       if (setRadioNr) setRadioNr.value = String(rig.radioNr || 1);
@@ -4115,6 +4120,7 @@ async function openRigEditor(mode, rigId) {
   } else {
     rigEditorTitle.textContent = 'Add Rig';
     setRigName.value = '';
+    if (setCwKeyPort) setCwKeyPort.value = RigEditorKeyPort.keyPortForEditor('add', null); // #1247
     { const catLabelEl = document.getElementById('set-rig-cat-label'); if (catLabelEl) catLabelEl.value = ''; }
     if (rigModelSelect) { rigModelSelect.value = ''; syncYaesuLanMuteMonitorRow(); }
     { const t = document.getElementById('set-tx-audio-input'); if (t) t.value = ''; syncTxAudioInputRow(); }
@@ -4157,7 +4163,14 @@ async function openRigEditor(mode, rigId) {
 }
 
 let _stationSetupOpenAfterSave = null; // id of a rig just added (renderer/station-setup.js)
-function closeRigEditor() {
+function closeRigEditor(opts) {
+  if (setCwKeyPort) {
+    setCwKeyPort.value = RigEditorKeyPort.keyPortAfterEditor({
+      prior: _keyPortBeforeRigEditor, current: setCwKeyPort.value || '',
+      saved: !!(opts && opts.saved), editedRigId: editingRigId, activeRigId: currentActiveRigId,
+    });
+  }
+  _keyPortBeforeRigEditor = null;
   rigEditorMode = null;
   editingRigId = null;
   rigEditor.classList.add('hidden');
@@ -4432,7 +4445,7 @@ async function saveRigEditor() {
   }
 
   renderRigList(currentRigs, currentActiveRigId);
-  closeRigEditor();
+  closeRigEditor({ saved: true });
   // Persist the rig edit IMMEDIATELY as a partial save. It used to sit in
   // currentRigs until the outer Settings Save — closing Settings without it
   // silently discarded the edit (K3SBP's status labels, 2026-08-16), and
@@ -19581,6 +19594,7 @@ async function openSettingsDialog(tab) {
   hamlibTestResult.textContent = '';
   hamlibTestResult.className = '';
   renderRigList(s.rigs || [], s.activeRigId || null);
+  _keyPortBeforeRigEditor = null; // #1247: the box was just loaded from settings; keep it
   closeRigEditor();
   // Update connection status pills
   updateSettingsConnBar();

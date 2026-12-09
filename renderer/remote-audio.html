@@ -9,6 +9,7 @@
 <script src="../lib/mac-mic-access.js"></script>
 <script src="../lib/audio-input-error.js"></script>
 <script src="../lib/freedv-speech-level.js"></script>
+<script src="../lib/tx-level.js"></script>
 <script>
 // Hidden BrowserWindow — WebRTC audio bridge between radio USB audio and phone
 let pc = null;
@@ -565,8 +566,9 @@ let _txEqState = { enabled: false, preset: 'ragchew' };
 
 // --- Shack-side TX drive ---------------------------------------------------
 // The level of the CLIENT-MIC audio POTACAT feeds the radio. Distinct from the
-// web client's own #rc-tx-gain, which scales that browser's mic before WebRTC
-// and never leaves the browser. Percent, 100 = unity, clamped 0-200.
+// web client's own TX Level (#rc-tx-gain), which scales that browser's mic
+// before WebRTC (#1177: it used to scale only that page's meter). Percent,
+// 100 = unity, clamped 0-200 (lib/tx-level.js).
 //
 // Two mic->rig routes, so two levers:
 //   * DAX-direct (Flex / K4 network): a real GainNode ahead of the EQ chain,
@@ -655,7 +657,9 @@ function tearDownStandIn() {
 let _txDrivePct = 100;
 let _txDriveGain = null;   // GainNode on the DAX path (null on the sink route)
 function _applyTxDrive() {
-  const g = Math.max(0, Math.min(200, Number(_txDrivePct))) / 100;
+  // Same rule as the web TX Level slider (lib/tx-level.js): 0-200 %, and
+  // anything that is not a number is unity, never louder.
+  const g = TxLevel.gain(_txDrivePct);
   if (_txDriveGain) _txDriveGain.gain.value = g;
   // Element fallback: <audio>.volume is 0..1 only.
   if (audioEl) audioEl.volume = _txSinkLegacy ? Math.min(1, g) : 1;
@@ -693,15 +697,28 @@ async function startDaxTxTap(stream, eqConfig, guardMs) {
     _daxTxDelay.delayTime.value = _guardSec;
     _daxTxSource.connect(_daxTxDelay);
   }
-  _daxTxNode = new AudioWorkletNode(_daxTxCtx, 'dax-tx-processor');
+  // gated: the worklet posts only while transmitting (opened and closed on
+  // each PTT edge in onTxState), so the bridge's main thread is not handed
+  // ~188 messages a second while receiving (#1177).
+  _daxTxNode = new AudioWorkletNode(_daxTxCtx, 'dax-tx-processor', { processorOptions: { gated: true, open: !!kiwiTxMuted } });
+  _tapOvers = new Map();
   _daxTxNode.port.onmessage = (ev) => {
+    const d = ev.data;
+    if (d && d.type === 'mark') { _tapMarkReply(d); return; }
     // Only forward the phone mic to the radio's dax_tx WHILE transmitting.
     // kiwiTxMuted tracks the remote-tx-state broadcast (true during any TX).
     // Without this gate the worklet pumps mic audio to dax_tx ~188×/s during
     // RX — needless IPC + radio TX-stream churn that grew memory until the
     // app OOM'd on a long idle ECHOCAT listen. (oom-flex-audio.md, K3SBP
-    // 2026-05-28.) Main also drops non-TX chunks defensively.
-    if (ev.data && kiwiTxMuted) window.api.daxTxChunk(ev.data);
+    // 2026-05-28.) Main also drops non-TX chunks defensively. The worklet's
+    // own gate is the first line; this one stays for anything in flight.
+    if (!d) return;
+    if (kiwiTxMuted) {
+      window.api.daxTxChunk(d);
+      if (_tapOverNow) _tapOverNow.delivered++;
+    } else if (_tapOverEnding) {
+      _tapOverEnding.late++;
+    }
   };
   // Remember the requested EQ state so live updates have something to
   // reconfigure on top of, even when the user later flips enabled off.
@@ -785,6 +802,60 @@ function stopDaxTxTap() {
   if (_daxTxNode) { try { _daxTxNode.disconnect(); } catch {} _daxTxNode = null; }
   if (_daxTxSource) { try { _daxTxSource.disconnect(); } catch {} _daxTxSource = null; }
   if (_daxTxCtx) { _daxTxCtx.close().catch(() => {}); _daxTxCtx = null; }
+  _tapOvers = new Map(); _tapOverNow = null; _tapOverEnding = null;
+}
+
+// --- Per-over count of the TX tap (#1177) ---------------------------------
+// Phone voice over the Icom network reached main at about 63% of real time.
+// For each over the bridge counts what the worklet rendered and posted (asked
+// at each PTT edge with a 'mark') and what reached this window's main thread
+// during the over and after it. Main turns it into one log line naming where
+// the audio went missing (lib/voice-tap-stats.js). Counting only: nothing
+// here changes what is sent.
+let _tapOvers = new Map();   // id -> over
+let _tapOverNow = null;      // the over being transmitted
+let _tapOverEnding = null;   // released, waiting for the worklet's end count
+let _tapOverSeq = 0;
+function _tapMark(over, which) {
+  if (!_daxTxNode) return;
+  const id = over.n + ':' + which;
+  over[which + 'AskedAt'] = performance.now();
+  _tapOvers.set(id, over);
+  try { _daxTxNode.port.postMessage({ type: 'mark', id }); } catch {}
+}
+function _tapMarkReply(d) {
+  const over = _tapOvers.get(d.id);
+  if (!over) return;
+  _tapOvers.delete(d.id);
+  const which = String(d.id).split(':')[1];
+  over[which] = { quanta: Number(d.quanta) || 0, posted: Number(d.posted) || 0, lagMs: performance.now() - over[which + 'AskedAt'] };
+  if (which !== 'end' || !over.start) return;
+  if (_tapOverEnding === over) _tapOverEnding = null;
+  window.api.sendAudioStatus({ txTap: {
+    wallMs: Math.round(over.endAt - over.startAt),
+    sampleRate: over.sampleRate,
+    quantum: 128,
+    rendered: over.end.quanta - over.start.quanta,
+    posted: over.end.posted - over.start.posted,
+    delivered: over.delivered,
+    late: over.late,
+    endLagMs: Math.round(over.end.lagMs),
+  } });
+}
+function _tapTxEdge(transmitting) {
+  if (!_daxTxNode || !_daxTxCtx) return;
+  try { _daxTxNode.port.postMessage({ type: 'gate', open: !!transmitting }); } catch {}
+  if (transmitting) {
+    const over = { n: ++_tapOverSeq, startAt: performance.now(), sampleRate: _daxTxCtx.sampleRate, delivered: 0, late: 0 };
+    _tapOverNow = over;
+    _tapMark(over, 'start');
+  } else if (_tapOverNow) {
+    const over = _tapOverNow;
+    _tapOverNow = null;
+    over.endAt = performance.now();
+    _tapOverEnding = over;
+    _tapMark(over, 'end');
+  }
 }
 
 // Live update — reconfigure the existing chain without rebuilding the
@@ -1102,6 +1173,8 @@ window.api.onKiwiAudioFrame((frame) => {
 window.api.onTxState((state) => {
   const wasMuted = kiwiTxMuted;
   kiwiTxMuted = !!state;
+  // The TX tap's own gate, and its per-over count (#1177), on each edge.
+  if (wasMuted !== kiwiTxMuted) _tapTxEdge(kiwiTxMuted);
   if (kiwiGain) kiwiGain.gain.value = kiwiTxMuted ? 0 : 1;
   // Sink route: the phone's mic plays into the radio only while keyed.
   // 5 ms ramp on the graph's gate so opening it never clicks the audio.
