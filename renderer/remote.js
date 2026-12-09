@@ -8574,7 +8574,9 @@
       bounds.push(ll);
       // Great circle arc from park to contact
       if (data.park && data.park.lat != null) {
-        var arc = greatCircleArc([data.park.lat, data.park.lon], ll, 50);
+        // The marker sits on the world copy nearest the park (wrapLon); run the
+        // arc on into that copy, not across the map at the 180 line (lib/map-arc.js).
+        var arc = MapArc.unwrapPath(greatCircleArc([data.park.lat, data.park.lon], ll, 50));
         L.polyline(arc, { color: '#4fc3f7', weight: 1, opacity: 0.4, dashArray: '4,6' }).addTo(actMap);
       }
     }

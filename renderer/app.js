@@ -30499,7 +30499,10 @@ async function showActivationMap(act) {
 
     // Draw great circle arc from park to contact
     if (parkLat != null && parkLon != null) {
-      const arcPoints = greatCircleArc(parkLat, parkLon, cLat, cLon, 50);
+      // The marker sits on the world copy nearest the park (wrapLon), so run
+      // the arc on into that copy rather than jumping across the map at the
+      // 180 line to the other one (lib/map-arc.js unwrapPath).
+      const arcPoints = MapArc.unwrapPath(greatCircleArc(parkLat, parkLon, cLat, cLon, 50));
       L.polyline(arcPoints, {
         color: '#4fc3f7', weight: 1.5, opacity: 0.5, dashArray: '6,4',
       }).addTo(activationMap);
@@ -31742,7 +31745,8 @@ async function renderShareImage(pastAct) {
 
     // Arc from park to contact
     if (parkLat != null) {
-      const arcPts = greatCircleArc(parkLat, parkLon, cLat, cLon, 50);
+      // Ends on the marker's world copy, not across the map (lib/map-arc.js).
+      const arcPts = MapArc.unwrapPath(greatCircleArc(parkLat, parkLon, cLat, cLon, 50));
       L.polyline(arcPts, { color: '#4fc3f7', weight: 1.5, opacity: 0.5, dashArray: '6,4' }).addTo(shareMap);
     }
   }
