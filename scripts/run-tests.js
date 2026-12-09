@@ -977,6 +977,7 @@ const TESTS = [
   'test/profile-dirs-test.js', // slash-callsign profile directories and the nested-dir migration
   'test/pskreporter-test.js', // PSKReporter: transient 5xx retried quietly, a real failure only after a run of them
   'test/pskreporter-tx-test.js', // PSKReporter IPFIX datagram decodes back to what was sent
+  'test/pskr-report-time-test.js', // #1246: PSKReporter report time = when the signal was on the air
   'test/qso-chunker-test.js', // chunked all-qsos: every chunk under the byte cap, order and every record kept
   'test/remote-client-dial-test.js', // RemoteClient: an unreachable leg never crashes the app; a fingerprint mismatch advances once
   'test/remote-tune-echo-test.js', // a tune is echoed to the client at once, not on the next CAT poll
