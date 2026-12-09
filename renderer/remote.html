@@ -19,6 +19,7 @@
   <!-- cq-target-js -->
   <!-- jtcat-parser-js -->
   <!-- qrz-link-js -->
+  <!-- tx-level-js -->
   <!-- qso-identity-js -->
   <!-- scope-axis-js -->
   <!-- scope-view-js -->
@@ -602,7 +603,7 @@
         <div class="so-row" style="align-items:center;gap:6px;">
           <label class="so-label" style="min-width:50px;">TX Level</label>
           <canvas id="tx-meter" width="120" height="12" style="border-radius:2px;background:#111;flex-shrink:0;"></canvas>
-          <input type="range" id="rc-tx-gain" min="0" max="200" value="100" style="flex:1;min-width:60px;" title="TX Gain %">
+          <input type="range" id="rc-tx-gain" min="0" max="200" value="100" style="flex:1;min-width:60px;" title="TX Level: the level of your microphone audio sent to the radio">
           <span id="rc-tx-gain-val" style="font-size:11px;min-width:30px;text-align:right;">100%</span>
         </div>
 
@@ -1427,6 +1428,10 @@
           <option value="12m" data-freq="24915">12m</option>
           <option value="10m" data-freq="28074">10m</option>
           <option value="6m" data-freq="50313">6m</option>
+          <option value="2m" data-freq="144174">2m</option>
+          <option value="1.25m" data-freq="222065">1.25m</option>
+          <option value="70cm" data-freq="432174">70cm</option>
+          <option value="23cm" data-freq="1296174">23cm</option>
         </select>
         <select id="ft8-mode-select" class="ft8-mode-select">
           <option value="FT8">FT8</option>

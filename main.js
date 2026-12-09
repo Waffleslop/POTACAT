@@ -347,6 +347,7 @@ const { CatClient, RigctldClient, CivClient, listSerialPorts } = require('./lib/
 // New rig abstraction layer
 const { RigController } = require('./lib/rig-controller');
 const { RIG_CONTROLS } = require('./lib/rig-controls');
+const { voiceTapOverSummary } = require('./lib/voice-tap-stats');
 const _rigGainSteps = require('./lib/rig-gain-steps'); // preamp/ATT ladders (KB2UXB)
 const { normalizeMuteRules } = require('./lib/spot-mute-rules'); // per-band region mutes (N7BBQ)
 const { normalizePresets: normalizeSpotFilterPresets } = require('./lib/spot-filter-presets'); // named spot filter sets
@@ -55076,7 +55077,7 @@ function cloudShackNotice(text, kind) {
       case 'set-split': {
         const on = !!data.value;
         if (cat && cat.connected && typeof cat.setSplit === 'function') {
-          // Split off puts back the TX VFO mode Split up changed (#1169; Icom only, nothing saved = nothing sent).
+          // Split off puts back the TX VFO mode Split up changed (#1169 Icom, #1204 TS-480/TS-590; nothing saved = nothing sent).
           if (!on && typeof cat.restoreModeOther === 'function' && cat.restoreModeOther()) sendCatLog('[CAT] TX VFO mode put back');
           cat.setSplit(on);
         }
@@ -55135,7 +55136,7 @@ function cloudShackNotice(text, kind) {
           else sendCatLog('[CAT] The radio did not take the split TX frequency');
         };
         // The TX VFO takes the receive VFO's mode (#1169: B in USB keyed no CW RF on an IC-7300).
-        // Only a codec with the command acts (Icom 26 01); every other link sends nothing new.
+        // Only a codec with the command acts (Icom 26 01; TS-480/TS-590 FR1; MD; FR0; FT1;, #1204); every other link sends nothing new.
         const sendMode = (save) => {
           if (!cat || !cat.connected || !_currentSplit || typeof cat.copyModeToOther !== 'function') return;
           if (cat.copyModeToOther({ save })) sendCatLog('[CAT] TX VFO mode set to the receive mode');
@@ -57390,6 +57391,11 @@ function cloudShackNotice(text, kind) {
     if (status.error) {
       sendCatLog(`[Echo CAT Audio] ERROR: ${status.error}`);
       console.error('[Echo CAT Audio] Error:', status.error);
+    }
+    // #1177: one line per over on the direct routes, the bridge's own count
+    // of what its TX tap rendered and forwarded (lib/voice-tap-stats.js).
+    if (status.txTap && typeof status.txTap === 'object') {
+      sendCatLog(`[Echo CAT Audio] ${voiceTapOverSummary(status.txTap).line}`);
     }
   });
 
