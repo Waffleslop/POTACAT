@@ -31,7 +31,7 @@
     .pp-legend-item { display: flex; align-items: center; gap: 3px; font-size: 10px; color: var(--text-dim); }
     .pp-legend-swatch { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 
-    .pp-map-container { flex: 1; min-height: 100px; }
+    .pp-map-container { flex: 1; min-height: 100px; position: relative; z-index: 0; isolation: isolate; }
     .pp-map { width: 100%; height: 100%; }
 
     .pp-splitter { height: 5px; background: var(--bg-secondary); cursor: row-resize; border-top: 1px solid var(--border-primary); border-bottom: 1px solid var(--border-primary); flex-shrink: 0; }
@@ -52,7 +52,7 @@
     /* Multi-dropdown */
     .pp-dropdown { position: relative; display: inline-block; }
     .pp-dropdown-btn { padding: 2px 8px; border: 1px solid var(--border-primary); background: var(--bg-tertiary); color: var(--text-primary); border-radius: 3px; font-size: 11px; cursor: pointer; white-space: nowrap; }
-    .pp-dropdown-menu { display: none; position: absolute; top: 100%; left: 0; background: var(--bg-secondary); border: 1px solid var(--border-primary); border-radius: 4px; z-index: 100; padding: 4px 0; min-width: 100px; max-height: 300px; overflow-y: auto; }
+    .pp-dropdown-menu { display: none; position: absolute; top: 100%; left: 0; background: var(--bg-secondary); border: 1px solid var(--border-primary); border-radius: 4px; z-index: 10000; padding: 4px 0; min-width: 100px; max-height: 300px; overflow-y: auto; }
     .pp-dropdown.open .pp-dropdown-menu { display: block; }
     .pp-dropdown-item { display: flex; align-items: center; gap: 4px; padding: 3px 10px; font-size: 12px; cursor: pointer; white-space: nowrap; }
     .pp-dropdown-item:hover { background: var(--bg-hover); }

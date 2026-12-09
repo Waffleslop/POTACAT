@@ -323,8 +323,10 @@ function harness(over) {
     'function jtcatHandleRetryStall(', 'async function rearmCq(',
     'function jtcatRunServesCallers(', 'function jtcatRunCallerBlocked(', 'function jtcatRunCallersWindowMs(',
     'function jtcatRunCallersTick(', 'function jtcatRunAnswerWaiting(',
+    // #1243: the advance wrapper passes the RR73-resend setting (off here).
+    'function jtcatResendRr73On(', 'function jtcatResendYieldsToCallers(',
   ].map(fnSrc).join('\n');
-  vm.runInContext(`var popoutJtcatQso = null, remoteJtcatQso = null;
+  vm.runInContext(`var popoutJtcatQso = null, remoteJtcatQso = null, jtcatAutoCqMode = 'off';
 var jtcatFullAutoCq = true, jtcatFullAutoCqOwner = 'popout', jtcatFullAutoCqModifier = '';
 var jtcatFullAutoCqUnanswered = 0, jtcatFullAutoCqPaused = false, jtcatFullAutoCqLastActivity = 0;
 var jtcatAutoCqWorkedSession = new Set();

@@ -185,6 +185,8 @@ function _applyPopoutTheme(payload) {
     if (nferParksToggle) nferParksToggle.classList.toggle('active', nferParks);
     answerCallers = s.jtcatAnswerCallers !== false; // default on
     reflectAnswerCallers();
+    resendRr73 = s.jtcatResendRr73 === true; // default off: an automatic transmission (#1243)
+    reflectResendRr73();
     holdTxFreq = !!s.jtcatHoldTxFreq;
     reflectHoldTx();
     // Seed the TX display with the pinned offset so a popout reopen shows
@@ -519,6 +521,13 @@ function _applyPopoutTheme(payload) {
   var answerCallers = true;
   function reflectAnswerCallers() {
     if (answerCallersToggle) answerCallersToggle.classList.toggle('active', answerCallers);
+  }
+  // Send RR73 again when the station we just finished with repeats its report
+  // (#1243, main.js jtcatRr73Watch*, lib/jtcat-rr73-resend.js). Default off.
+  var resendRr73Toggle = document.getElementById('jp-resend-rr73');
+  var resendRr73 = false;
+  function reflectResendRr73() {
+    if (resendRr73Toggle) resendRr73Toggle.classList.toggle('active', resendRr73);
   }
   var enableTxBtn = document.getElementById('jp-enable-tx');
   // The TX button is a STATE indicator (Casey 2026-07-16): green "TX On" while
@@ -1164,7 +1173,7 @@ function _applyPopoutTheme(payload) {
       var evTitle = evM.status === 'new-slot' ? 'Tracked event — worked, NEW band/mode' : 'Tracked event — NEEDED';
       badges += '<span class="jp-badge jp-badge-event" style="background:' + esc(evM.badgeColor || '#1776cf') + ';color:#fff;" title="' + evTitle + '">' + esc(evM.badge) + '</span>';
     }
-    var entityStr = d.entity ? '<span class="jp-entity">' + esc(d.entity) + '</span>' : '';
+    var entityStr = d.entity ? '<span class="jp-entity" title="' + esc(d.entity).replace(/"/g, '&quot;') + '">' + esc(d.entity) + '</span>' : '';
 
     var row = document.createElement('div');
     // Spot-list highlight — match on the decoded DX call. isNewPark bumps
@@ -3585,6 +3594,13 @@ function _applyPopoutTheme(payload) {
       window.api.saveSettings({ jtcatAnswerCallers: answerCallers });
     });
   }
+  if (resendRr73Toggle) {
+    resendRr73Toggle.addEventListener('click', function() {
+      resendRr73 = !resendRr73;
+      reflectResendRr73();
+      window.api.saveSettings({ jtcatResendRr73: resendRr73 });
+    });
+  }
 
   // Hold TX Freq toggle — WSJT-X "Hold Tx Freq": keep our TX audio frequency
   // fixed instead of following each answered station. Uses the DEDICATED IPC
@@ -3857,6 +3873,7 @@ function _applyPopoutTheme(payload) {
       if (data.key === 'jtcatFakeIt') { fakeIt = !!data.enabled; if (fakeItToggle) fakeItToggle.classList.toggle('active', fakeIt); }
       else if (data.key === 'jtcatHoundMode') { houndMode = !!data.enabled; reflectHound(); }
       else if (data.key === 'jtcatHoldTxFreq') { holdTxFreq = !!data.enabled; reflectHoldTx(); }
+      else if (data.key === 'jtcatResendRr73') { resendRr73 = !!data.enabled; reflectResendRr73(); }
     });
   }
 
