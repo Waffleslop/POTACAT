@@ -55077,7 +55077,7 @@ function cloudShackNotice(text, kind) {
       case 'set-split': {
         const on = !!data.value;
         if (cat && cat.connected && typeof cat.setSplit === 'function') {
-          // Split off puts back the TX VFO mode Split up changed (#1169; Icom only, nothing saved = nothing sent).
+          // Split off puts back the TX VFO mode Split up changed (#1169 Icom, #1204 TS-480/TS-590; nothing saved = nothing sent).
           if (!on && typeof cat.restoreModeOther === 'function' && cat.restoreModeOther()) sendCatLog('[CAT] TX VFO mode put back');
           cat.setSplit(on);
         }
@@ -55136,7 +55136,7 @@ function cloudShackNotice(text, kind) {
           else sendCatLog('[CAT] The radio did not take the split TX frequency');
         };
         // The TX VFO takes the receive VFO's mode (#1169: B in USB keyed no CW RF on an IC-7300).
-        // Only a codec with the command acts (Icom 26 01); every other link sends nothing new.
+        // Only a codec with the command acts (Icom 26 01; TS-480/TS-590 FR1; MD; FR0; FT1;, #1204); every other link sends nothing new.
         const sendMode = (save) => {
           if (!cat || !cat.connected || !_currentSplit || typeof cat.copyModeToOther !== 'function') return;
           if (cat.copyModeToOther({ save })) sendCatLog('[CAT] TX VFO mode set to the receive mode');
