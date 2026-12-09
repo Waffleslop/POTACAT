@@ -24834,8 +24834,11 @@ function renderRbnMarkers() {
       if (s.lat == null || s.lon == null) continue;
       const color = RBN_BAND_COLORS_ACTIVE[s.band] || '#ffffff';
       const arcPoints = greatCircleArc(rbnHomePos.lat, rbnHomePos.lon, s.lat, s.lon, 50);
+      // Cut where the path crosses the 180 line, or a US-VK path is drawn
+      // as a line right across the map (lib/map-arc.js splitPath).
+      const pieces = MapArc.splitPath(arcPoints);
       for (const offset of [-360, 0, 360]) {
-        const offsetPoints = arcPoints.map(([lat, lon]) => [lat, lon + offset]);
+        const offsetPoints = pieces.map((seg) => seg.map(([lat, lon]) => [lat, lon + offset]));
         L.polyline(offsetPoints, {
           color: color,
           weight: lightTheme ? 2 : 1.5,
