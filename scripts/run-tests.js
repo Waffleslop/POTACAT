@@ -126,6 +126,8 @@ const TESTS = [
   'test/jtcat-parser-test.js',
   'test/jtcat-qso-card-test.js',     // QSO logged is a centred card in theme colours
   'test/ft8-engine-rebaseline-test.js',
+  'test/jtcat-latency-log-test.js',
+  'test/logbook-resend-log-test.js',
   'test/guest-pass-test.js',
   'test/pass-code-log-test.js',
   'test/guest-pass-onair-call-test.js', // the pass's station call is the on-air call (K3SBP on W7RTA's pass)
@@ -236,6 +238,7 @@ const TESTS = [
   'test/ptt-client-id-test.js', // #941: a reconnecting ECHOCAT Web page releases PTT its own dead socket holds; another id or none never does
   'test/error-banner-text-test.js', // #806: ECHOCAT Web error banner shows the message on iPhone Safari (stack has no message there)
   'test/freedv-diag-test.js', // #717: FreeDV audio in, sync on/off and capture failures in the session log, rate-limited
+  'test/freedv-lan-feed-test.js', // #1244: SCU-LAN10 audio feeds FreeDV receive at 8 kHz; the sound-card copy yields while it arrives
   'test/freedv-mac-mic-test.js', // #718: FreeDV capture runs the macOS microphone check and a 10 s silence watch, the shared rule
   'test/freedv-stop-during-open-test.js', // #905: a FreeDV stop during the capture open wins: the late stream is stopped and nothing is kept
   'test/freedv-ptt-refusal-test.js', // FDV1: voice PTT refused in FreeDV modes until FreeDV transmit exists; one sentence on every surface
@@ -401,6 +404,9 @@ const TESTS = [
   'test/settings-file-test.js', // settings written via temp+rename with a .bak; a truncated file is restored, never read as a fresh install
   'test/profile-switch-guard-test.js', // #344: no settings save between an operator switch and the restart; the new operator keeps its own callsign, log and Cloud sign-in
   'test/rig-list-lost-test.js', // #314: moving the operator pointer keeps the rig list; a catTarget becomes a rig only from a file with no rig list, and the log says so
+  'test/rig-dedupe-test.js', // #1236: only exact copies of a rig are removed at startup; two rigs on one connection stay
+  'test/qsos-today-test.js', // #1239: QSOs today in the main toolbar, the phone's count rules
+  'test/ft710-atas-tune-test.js', // #1241: FT-710 ATU button tunes an ATAS when TUNER TYPE SELECT says so
   'test/wsjtx-qdatetime-test.js', // QSO Logged dates are valid UTC; an invalid one never goes out as 1899 (ik4idf Logger32); comments capped at 50 UTF-8 bytes for Logger32, cut between characters (#520, #754)
   'test/kg4-us-calls-test.js', // #342 KG4 + two letters is Guantanamo, else US
   'test/dxcc-entity-prefix-test.js', // #522 KL7 is Alaska, KH8 American Samoa, 6W/IK2HKT Senegal with CALL whole; cty.dat's entity beats QRZ's country
@@ -524,6 +530,7 @@ const TESTS = [
   'test/icom-ptt-memory-mode-test.js', // nj7n_nate: no frequency re-send around an Icom PTT mode swap (memory mode)
   'test/ssb-sideband-tune-test.js', // a 60 m SSB spot tunes USB
   'test/ssb-sideband-one-rule-test.js', // #445: band buttons and typed frequencies pick LSB/USB by band in voice SSB; one copy of the rule
+  'test/audio-input-error-test.js', // #1225: a radio input that was found but would not start is not called "not found"
   'test/mac-mic-access-test.js', // #463: a Mac that refuses the microphone is named, logged and in Report a Bug
   'test/rx-direct-source-test.js', // #936: JTCAT/SSTV pop-outs hear Icom network audio, not the local input
   'test/capture-stall-test.js', // kc8zp_ryan: JTCAT capture rebuilt when the OS mutes/suspends it or it stops delivering
@@ -842,6 +849,7 @@ const TESTS = [
   'test/jtcat-own-tx-offset-test.js', // #503: our own TX rows show the offset that slot went out on
   'test/jtcat-chimes-test.js', // optional JTCAT chimes: a station calls me, TX stopped by itself (off by default, one sound engine, sound only)
   'test/jtcat-run-callers-test.js', // Run answers the stations that called during a QSO before calling CQ again (W5XY 2026-11-25)
+  'test/jtcat-rr73-resend-test.js', // #1243: RR73 again when the other station repeats its report (off by default, at most 2, never a second log)
   'test/net-reminder-row-test.js', // a Net Reminders row always names its net (#284)
   'test/freq-dots-test.js', // every frequency an operator reads is written the VFO way, 14.074.00 (Casey 2026-11-11)
   'test/settings-contrast-test.js', // Settings meets the contrast rule in every theme (VARA button in She's On Frequency); rendered: scripts/settings-contrast-audit.js
@@ -1014,6 +1022,7 @@ const SERIAL = new Set([
   'test/pair-request-retry-test.js', // fixed port 17330, sockets killed after 150 ms and 300-400 ms waits
   'test/pairing-server-test.js', // fixed port 17366, a real ECHOCAT server and 300-500 ms waits for the held pair request
   'test/rotorez-test.js', // the brake-delay state machine on real timers (20-450 ms waits)
+  'test/adif-rewrite-retry-test.js', // 650 ms of rename retries plus file I/O under a 1 s budget; failed twice in CI beside the SSTV files on 2026-12-08 (#1242), passes alone
 ]);
 
 // SERIAL files that may be retried once after a failure (timing under load,

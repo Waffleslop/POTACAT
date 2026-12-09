@@ -246,6 +246,9 @@
         </div>
         <button id="vfo-popout-btn" class="view-btn" title="VFO — Frequency dial, keypad, modes, profiles">VFO</button>
       </div>
+      <!-- QSOs today (#1239, lib/qsos-today.js): this UTC day's contacts, as ECHOCAT's header shows them. -->
+      <button type="button" id="qsos-today" class="qsos-today hidden" aria-haspopup="dialog" aria-expanded="false"><span id="qsos-today-n" class="qsos-today-n">0</span><span class="qsos-today-label">TODAY</span></button>
+      <div id="qsos-today-panel" class="qsos-today-panel hidden" role="dialog" aria-label="Today"></div>
     </div>
     <div class="status-bar">
       <span id="utc-clock" class="utc-clock"></span>
@@ -3422,6 +3425,8 @@
       <label class="checkbox-label"><input type="checkbox" id="set-wcag-mode"> High contrast (WCAG AA)</label>
       <label class="checkbox-label"><input type="checkbox" id="set-color-rows" checked> Color table rows by spot source</label>
       <label class="checkbox-label"><input type="checkbox" id="set-show-meter" checked> Show S-Meter / SWR overlay</label>
+      <label class="checkbox-label"><input type="checkbox" id="set-show-qsos-today" checked> QSOs today</label>
+      <span class="help-text" style="margin-left:12px;margin-bottom:6px;display:block;">The number of contacts in your log for this UTC day, beside the VFO button. It starts over at 0000z. Click it for today's bands, modes and latest contacts.</span>
       <span class="help-text" style="margin-left:12px;margin-bottom:6px;display:block;">Floating meter box on the table view showing signal strength and SWR. Draggable.</span>
       <label class="checkbox-label"><input type="checkbox" id="set-enable-band-activity"> Band Activity Heatmap</label>
       <span class="help-text" style="margin-left:12px;margin-bottom:6px;display:block;">A strip under the Spots map: spots in the last hour by band and continent</span>
@@ -5628,6 +5633,7 @@
   <script src="../lib/grid-macros.js"></script>
   <script src="../lib/banner-station-geo.js"></script>
   <script src="../lib/rig-bands.js"></script>
+  <script src="../lib/qsos-today.js"></script>
   <script src="../lib/spot-band-filter.js"></script>
   <script src="../lib/spot-mode-filter.js"></script>
   <script src="../lib/listen-source.js"></script>

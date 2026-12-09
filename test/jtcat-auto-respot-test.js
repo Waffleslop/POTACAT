@@ -181,5 +181,17 @@ test('devices: read at connect, set with jtcat-set-pref (Guest Pass refused in r
   assert.ok(/has\('jtcatAutoRespot'\)\) \{\s+updateRemoteSettings\(\);/.test(main), 'a desktop toggle reaches an open device');
 });
 
+test('the POTA re-spot post writes its outcome to the session log, success and failure (#1219)', () => {
+  const start = main.indexOf('await postPotaRespot({');
+  assert.ok(start > 0, 'saveQsoRecord posts the POTA re-spot');
+  const body = main.slice(start, main.indexOf('// Re-spot on WWFF if requested', start));
+  const okAt = body.indexOf('sendCatLog(`[Re-spot] POTA posted: ${qsoData.callsign} @ ${qsoData.sigInfo}`);');
+  const catchAt = body.indexOf('} catch (respotErr) {');
+  const failAt = body.indexOf('sendCatLog(`[Re-spot] POTA failed: ${qsoData.callsign} @ ${qsoData.sigInfo}: ${String(respotErr.message).slice(0, 120)}`);');
+  assert.ok(okAt > 0 && catchAt > okAt, 'success line after the post, before the catch');
+  assert.ok(failAt > catchAt, 'failure line in the catch, with a short error message only (no full response body)');
+  assert.ok(failAt < body.indexOf('return { success: true, respotError: respotErr.message };'), 'logged before the return');
+});
+
 console.log(`\nJTCAT auto re-spot: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

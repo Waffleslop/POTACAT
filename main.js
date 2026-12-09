@@ -355,6 +355,8 @@ const SpotAge = require('./lib/spot-age'); // Max Spot Age, shared with the tabl
 const SpotHides = require('./lib/spot-hides'); // hidden spots, one list for every surface (K8IKO)
 const LogAs = require('./lib/log-as'); // log a QSO for another operator on this machine (KD9WI)
 const LoggerForward = require('./lib/logger-forward'); // external-logger fan-out: live saves + Cloud-pulled phone QSOs (#267)
+const LogbookResendLog = require('./lib/logbook-resend-log'); // session-log lines for Resend to Logbook (#1232)
+const JtcatLatencyLog = require('./lib/jtcat-latency-log'); // session-log lines for JTCAT audio latency (#1232)
 const WatchlistGroups = require('./lib/watchlist-groups'); // state tokens in the watchlist (N0KAH)
 const { normalizeSerialPath, normalizeSettingsSerialPaths } = require('./lib/serial-path'); // "COM Port 10" -> COM10 (KF0TDB)
 const { TcpTransport, SerialTransport, calloutTwin } = require('./lib/transport');
@@ -626,6 +628,7 @@ const FreedvStatus = require('./lib/freedv-status'); // freedv-status to ECHOCAT
 const FreedvDisplayMode = require('./lib/freedv-display-mode'); // #716: FREEDV-<codec> on every surface while the engine runs
 const DataModePicker = require('./lib/data-mode-picker'); // DIGU / DIGL in a mode picker: which radios have them, the badge
 const { FreedvDiag } = require('./lib/freedv-diag'); // #717: audio in, sync and a 30 s summary in the session log
+const FreedvLanFeed = require('./lib/freedv-lan-feed'); // #1244: FreeDV receive from SCU-LAN10 audio
 const { decideDialFollow, followsKnob } = require('./lib/jtcat-dial-follow');
 const JtcatRxSource = require('./lib/jtcat-rx-source'); // #243: JTCAT can hear a WebSDR instead of the radio
 const { StreamResampler } = require('./lib/stream-resampler');
@@ -1199,6 +1202,7 @@ function _noteSettingsMtime(p) {
 // settings file is written until the restart (lib/profile-switch-guard.js).
 const ProfileSwitchGuard = require('./lib/profile-switch-guard');
 const RigMigration = require('./lib/rig-migration'); // #314: when a catTarget becomes a rig
+const QsosToday = require('./lib/qsos-today'); // #1239: QSOs today in the main toolbar (the phone's count rules)
 const _settingsWriteGate = ProfileSwitchGuard.createSettingsWriteGate({
   log: (line) => { console.log(line); try { sendCatLog(line); } catch { /* log not up */ } },
 });
@@ -9066,9 +9070,9 @@ function ensureRemoteClient() {
     if (bridgeInboundFromShack(msg)) return;
     if (msg.type === 'settings-update' && msg.settings && typeof msg.settings.grid === 'string') remoteShackGrid = ShackGrid.shackGridFrom(msg.settings);
     if (msg.type === 'settings-update' && msg.settings && msg.settings.stationLocation) remoteShackLocation = ShackGrid.shackLocationFrom(msg.settings);
-    // Skip Grid / Hound ride the shack's settings blob, not a JTCAT frame.
+    // Skip Grid / Hound / RR73 resend ride the shack's settings blob, not a JTCAT frame.
     if (msg.type === 'settings-update' && msg.settings && jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) {
-      for (const key of ['jtcatSkipTx1', 'jtcatHoundMode']) {
+      for (const key of ['jtcatSkipTx1', 'jtcatHoundMode', 'jtcatResendRr73']) {
         if (typeof msg.settings[key] === 'boolean') jtcatPopoutWin.webContents.send('jtcat-flag-state', { key, enabled: msg.settings[key] });
       }
     }
@@ -20985,8 +20989,10 @@ async function saveQsoRecord(qsoData, opts) {
         comments: qsoData.respotComment || '',
       });
       trackRespot('pota');
+      sendCatLog(`[Re-spot] POTA posted: ${qsoData.callsign} @ ${qsoData.sigInfo}`);
     } catch (respotErr) {
       console.error('POTA re-spot failed:', respotErr.message);
+      sendCatLog(`[Re-spot] POTA failed: ${qsoData.callsign} @ ${qsoData.sigInfo}: ${String(respotErr.message).slice(0, 120)}`);
       return { success: true, respotError: respotErr.message };
     }
   }
@@ -24333,6 +24339,10 @@ function advanceJtcatQso(q, results, setTxMsg, onDone) {
   // engine + log dependencies injected so the unit tests in
   // test/jtcat-test.js can drive it without spinning the full app.
   const deps = { engine: ft8Engine, log: sendCatLog };
+  // #1243: the courtesy leg may send RR73/73 again when they repeat (off by default).
+  // Run about to answer a station that called during the QSO wins over it.
+  deps.resendRr73 = jtcatResendRr73On() && !(q && q.call && jtcatRunWaitingOther(q.call));
+  deps.answersCallers = jtcatResendYieldsToCallers();
   // Run's waiting-caller pick (jtcatRunCallersTick) already used this cycle.
   if (q && q._skipAdvanceOnce) { q._skipAdvanceOnce = false; return; }
   // Run mode only: don't re-work a station we've already logged on this band
@@ -24477,6 +24487,94 @@ function jtcatSendStashed73(u, eng, setTxMsg) {
   if (typeof eng.tryImmediateTx === 'function') eng.tryImmediateTx();
   return true;
 }
+// #1243: after a QSO closes on our RR73/73, keep watching that station for its
+// next 2 transmissions. If it repeats the message we closed on (it did not copy
+// our RR73), send the RR73 again, at most twice per QSO, never logging again
+// (lib/jtcat-rr73-resend.js). Off unless settings.jtcatResendRr73. One watch
+// per surface; TX off, Halt, a new QSO, another station calling us (when
+// something would answer it), or a band or mode change ends it.
+const JtcatRr73Resend = require('./lib/jtcat-rr73-resend');
+const _jtcatRr73Watch = { popout: null, remote: null };
+function jtcatResendRr73On() { return settings.jtcatResendRr73 === true; }
+// Something answers a new station calling us (Run's callers, or Answer
+// stations that call me with Hunt on): that caller wins over a resend.
+function jtcatResendYieldsToCallers(surface) {
+  if (jtcatRunServesCallers() && (!surface || jtcatFullAutoCqOwner === surface)) return true;
+  return settings.jtcatAnswerCallers !== false && jtcatAutoCqMode !== 'off';
+}
+// Run serves its waiting callers and one other than `call` is waiting.
+function jtcatRunWaitingOther(call) {
+  if (!jtcatRunServesCallers()) return null;
+  const c = String(call || '').toUpperCase();
+  return jtcatRunCallers.waiting(Date.now(), jtcatRunCallersWindowMs())
+    .find((e) => e && e.call && String(e.call).toUpperCase() !== c) || null;
+}
+function jtcatRr73WatchClear(why) {
+  for (const surface of ['popout', 'remote']) {
+    const w = _jtcatRr73Watch[surface];
+    if (!w) continue;
+    _jtcatRr73Watch[surface] = null;
+    if (why) sendCatLog(`[JTCAT] Stopped watching ${w.q.call} for a repeat: ${why}`);
+  }
+}
+// One decode cycle of a surface's watch. Returns true when it reopened the QSO
+// to send the courtesy message again.
+function jtcatRr73WatchTick(surface, results, engine, opts) {
+  const w = _jtcatRr73Watch[surface];
+  if (!w) return false;
+  const eng = engine || ft8Engine;
+  const bm = jtcatCurrentBandMode(ft8Engine);
+  // One transmitter: a QSO running on the other surface counts as a new QSO.
+  const own = surface === 'popout' ? popoutJtcatQso : remoteJtcatQso;
+  const other = surface === 'popout' ? remoteJtcatQso : popoutJtcatQso;
+  const current = own || (other && other.phase !== 'done' ? other : null);
+  const runOwns = !!jtcatFullAutoCq && jtcatFullAutoCqOwner === surface;
+  let step = JtcatRr73Resend.watchStep(w, {
+    results, current, band: bm.band, mode: bm.mode,
+    runShellOk: runOwns,
+    enabled: jtcatResendRr73On(),
+    autoSeq: _autoSeqEnabled(),
+    answersCallers: jtcatResendYieldsToCallers(surface),
+  });
+  if (step.action === 'resend') {
+    // Run is about to answer a station that called during the QSO: it wins.
+    const waiting = (opts && opts.closing && runOwns) ? jtcatRunWaitingOther(w.q.call) : null;
+    if (waiting) step = { action: 'cancel', reason: `Run is answering ${waiting.call}` };
+    else if (_swrTripped) step = { action: 'cancel', reason: 'the SWR guard is holding TX' };
+  }
+  if (step.action === 'wait') return false;
+  _jtcatRr73Watch[surface] = null;
+  if (step.action === 'cancel') {
+    if (step.reason !== 'setting off') sendCatLog(`[JTCAT] Stopped watching ${w.q.call} for a repeat: ${step.reason}`);
+    return false;
+  }
+  if (step.action !== 'resend') return false; // expired: they did not repeat
+  const q = JtcatRr73Resend.reopen(w.q);
+  sendCatLog(JtcatRr73Resend.resendLogLine(q, step.decode));
+  q._skipAdvanceOnce = true; // this cycle's decodes were used here
+  if (surface === 'popout') popoutJtcatQso = q; else remoteJtcatQso = q;
+  if (w.slot === 'even' || w.slot === 'odd') eng.setTxSlot(w.slot);
+  eng._txEnabled = true;
+  const setTx = surface === 'popout' ? popoutJtcatSetTxMsg : remoteJtcatSetTxMsg;
+  Promise.resolve(setTx(q.txMsg))
+    .then(() => { if (typeof eng.tryImmediateTx === 'function') eng.tryImmediateTx(); })
+    .catch((e) => sendCatLog(`[JTCAT] Sending ${q.txMsg} again failed: ${e && e.message}`));
+  return true;
+}
+// A done QSO is leaving its surface: start watching it, and look at this
+// cycle's decodes at once. True = their repeat is here and the QSO was
+// reopened, so the caller keeps it instead of clearing it or calling CQ.
+// results null (multi-slice, a slice that does not transmit): arm only.
+function jtcatRr73WatchOnDone(surface, q, results, engine) {
+  _jtcatRr73Watch[surface] = null;
+  if (!jtcatResendRr73On() || !q) return false;
+  const bm = jtcatCurrentBandMode(ft8Engine);
+  const w = JtcatRr73Resend.armWatch(q, { enabled: true, band: bm.band, mode: bm.mode });
+  if (!w) return false;
+  _jtcatRr73Watch[surface] = w;
+  if (!results) return false;
+  return jtcatRr73WatchTick(surface, results, engine, { closing: true });
+}
 function popoutJtcatOnDone(qso) {
   return async () => {
     await jtcatAutoLog(qso, { fromWindow: true }); // use captured ref, not global (global may be replaced by auto-CQ)
@@ -24503,6 +24601,8 @@ async function jtcatSupersedeQsos(newCall, own) {
     if (surface === 'popout' && popoutJtcatQso === q) { popoutJtcatQso = null; popoutBroadcastQso(); }
     if (surface === 'remote' && remoteJtcatQso === q) { remoteJtcatQso = null; remoteJtcatBroadcastQso(); }
   }
+  // A reply to a station is the operator moving on: no RR73 resend (#1243).
+  jtcatRr73WatchClear(newCall ? `answering ${newCall}` : '');
   // The new station's QSO starts with this click (TIME_ON, lib/jtcat-qso-clock.js).
   if (newCall) _jtcatQsoClock.note(newCall, Date.now());
 }
@@ -24999,6 +25099,7 @@ function startJtcat(mode) {
         typeof ft8Engine.setAudioLatencyMs === 'function') {
       if (settings.jtcatAudioLatencyManual && typeof settings.jtcatAudioLatencyMs === 'number') {
         ft8Engine.setAudioLatencyMs(settings.jtcatAudioLatencyMs);
+        sendCatLog(JtcatLatencyLog.latencyStartLine({ manual: true, ms: settings.jtcatAudioLatencyMs }));
       } else {
         ft8Engine.setAudioLatencyAuto(true);
         // Seed the auto loop from the last persisted value so a restart
@@ -25010,6 +25111,7 @@ function startJtcat(mode) {
             typeof settings.jtcatAudioLatencyMs === 'number') {
           ft8Engine.seedAudioLatencyMs(settings.jtcatAudioLatencyMs);
         }
+        sendCatLog(JtcatLatencyLog.latencyStartLine({ manual: false, ms: settings.jtcatAudioLatencyMs }));
       }
     }
     if (typeof ft8Engine.setHoldTxFreq === 'function') {
@@ -25068,7 +25170,10 @@ function startJtcat(mode) {
   // immediately (before the auto loop has gathered enough samples).
   if (ft8Engine && typeof ft8Engine.on === 'function') {
     ft8Engine.removeAllListeners('audio-latency-changed');
-    ft8Engine.on('audio-latency-changed', ({ ms, auto }) => {
+    ft8Engine.on('audio-latency-changed', (evt) => {
+      const { ms, auto } = evt;
+      // Every automatic change goes to the session log, old and new (#1232).
+      if (auto) sendCatLog(JtcatLatencyLog.latencyChangeLine(evt));
       if (auto && settings.jtcatAudioLatencyMs !== ms) {
         settings.jtcatAudioLatencyMs = ms;
         // Don't flip the manual flag — auto stays on across runs.
@@ -25308,6 +25413,9 @@ function startJtcat(mode) {
     jtcatFullAutoCqWatchdog();
     // Run: remember who is calling us; answer the best of them rather than CQ.
     jtcatRunCallersTick(data.results || []);
+    // #1243: a QSO closed in an earlier cycle; did that station repeat?
+    jtcatRr73WatchTick('popout', data.results || [], ft8Engine);
+    jtcatRr73WatchTick('remote', data.results || [], ft8Engine);
     // Clean up completed QSOs. In Full Auto CQ run mode the owning session
     // re-arms a fresh CQ instead of going idle (work-then-CQ-again loop) —
     // both owners now, since the phone can drive run mode (jtcat-full-auto-cq).
@@ -25318,7 +25426,9 @@ function startJtcat(mode) {
         clearSpotTarget('worked');
       }
       if (remoteJtcatQso.call) jtcatSessionMark(remoteJtcatQso.call);
-      if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'remote') {
+      if (jtcatRr73WatchOnDone('remote', remoteJtcatQso, data.results || [], ft8Engine)) {
+        // Their repeat is in this cycle: the QSO sends its RR73 again (#1243).
+      } else if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'remote') {
         rearmCq('remote');
       } else {
         remoteJtcatQso = null;
@@ -25333,7 +25443,9 @@ function startJtcat(mode) {
         clearSpotTarget('worked');
       }
       if (popoutJtcatQso.call) jtcatSessionMark(popoutJtcatQso.call);
-      if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'popout') {
+      if (jtcatRr73WatchOnDone('popout', popoutJtcatQso, data.results || [], ft8Engine)) {
+        // Their repeat is in this cycle: the QSO sends its RR73 again (#1243).
+      } else if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'popout') {
         rearmCq('popout');
       } else {
         popoutJtcatQso = null;
@@ -26813,6 +26925,7 @@ function stopJtcat() {
   // the phone banner (handoff amendment 5; the popout ipc's own null and the
   // remote handler's missing clear were the two halves of that bug).
   clearSpotTarget('stopped');
+  jtcatRr73WatchClear(); // #1243: no RR73 resend without an engine
   jtcatSessionLimitClear(); // Run and Hunt end with the engine (startJtcat and jtcat-start-multi reset them after this)
   if (smartSdrAudio) { try { smartSdrAudio.cancelTx(); } catch {} }
   if (settings.audioSource === 'icom-network') {
@@ -28591,6 +28704,7 @@ let _yaesuLanAudioFrames = 0;
 let _yaesuLanResamplers = null;
 let _lastYaesuLanFeedMs = 0;     // JTCAT freshness (the renderer capture yields to it)
 let _lastSstvYaesuLanFeedMs = 0; // SSTV freshness for lib/sstv-feed-gate.js
+let _lastFreedvYaesuLanFeedMs = 0; // #1244: FreeDV freshness (the renderer capture yields to it)
 function yaesuLanAudioActive() {
   return settings.audioSource === 'yaesu-lan' && !!(settings.catTarget && settings.catTarget.type === 'yaesu-lan') && !!(cat && cat.connected);
 }
@@ -28602,7 +28716,7 @@ function handleYaesuLanAudioFrame(frame) {
   _yaesuLanAudioFrames++;
   if (!_yaesuLanResamplers || _yaesuLanResamplers.rate !== rate) {
     const { StreamingResampler } = require('./lib/mercury-audio-bridge');
-    _yaesuLanResamplers = { rate, to12k: new StreamingResampler(rate, 12000), to24k: new StreamingResampler(rate, 24000), to48k: new StreamingResampler(rate, 48000) };
+    _yaesuLanResamplers = { rate, to12k: new StreamingResampler(rate, 12000), to24k: new StreamingResampler(rate, 24000), to48k: new StreamingResampler(rate, 48000), to8k: new StreamingResampler(rate, 8000) };
   }
   // 1) ECHOCAT bridge: any sample rate (frame.sampleRate).
   if (remoteAudioWin) audioSafeSend(remoteAudioWin.webContents, 'smartsdr-audio-frame', { pcm, sampleRate: rate });
@@ -28633,6 +28747,17 @@ function handleYaesuLanAudioFrame(frame) {
       if (sstvPopoutWin) audioSafeSend(sstvPopoutWin.webContents, 'sstv-vita49-audio', { pcm: out, sampleRate: 48000 });
       _lastSstvYaesuLanFeedMs = Date.now();
       sstvEngine.feedAudio(out);
+    }
+  }
+  // 5) FreeDV receive: 8 kHz Int16 (#1244). Receive only.
+  if (freedvEngine) {
+    const mono8k = _yaesuLanResamplers.to8k.process(pcm);
+    if (mono8k.length) {
+      const samples = FreedvLanFeed.toInt16(mono8k);
+      const audioLine = _freedvDiag.audio(samples); // before feedRxAudio hands the buffer to the worker
+      if (audioLine) sendCatLog(audioLine);
+      freedvEngine.feedRxAudio(samples);
+      _lastFreedvYaesuLanFeedMs = Date.now();
     }
   }
   if (_yaesuLanAudioFrames === 1 || _yaesuLanAudioFrames % 3000 === 0) {
@@ -29709,6 +29834,9 @@ function updateRemoteSettings() {
     // Re-spot a hunted activator after the contact (#351), off by default.
     // A device sets it with jtcat-set-pref {key:'jtcatAutoRespot'} (Guest Pass refused).
     jtcatAutoRespot: settings.jtcatAutoRespot === true,
+    // Send RR73 again when the other station repeats its report (#1243), off
+    // by default. A device sets it with jtcat-set-pref {key:'jtcatResendRr73'}.
+    jtcatResendRr73: settings.jtcatResendRr73 === true,
     // Plain-USB escape hatch for older Yaesu (FTdx3000 etc.) that clip the
     // digital passband in PKTUSB. Desktop is the source of truth; echo it so
     // the phone doesn't fall back to the default-true on every launch and
@@ -34347,6 +34475,7 @@ function connectRemote() {
 
   remoteServer.on('jtcat-enable-tx', ({ enabled }) => {
     if (enabled) jtcatNoteOperatorAtRadio(); // turning TX on is the operator (transmit watchdog)
+    else jtcatRr73WatchClear('TX turned off'); // #1243
     if (ft8Engine) ft8Engine._txEnabled = enabled;
   });
 
@@ -34411,6 +34540,11 @@ function connectRemote() {
       if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-flag-state', { key, enabled: v === true });
     }
     if (key === 'jtcatAutoRespot') updateRemoteSettings(); // every device shows the new state
+    if (key === 'jtcatResendRr73') {
+      updateRemoteSettings(); // every device shows the new state
+      if (v !== true) jtcatRr73WatchClear('setting turned off');
+      if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-flag-state', { key, enabled: v === true });
+    }
     if (key === 'jtcatCallingTimeMin') updateRemoteSettings(); // every device shows the new calling time
   });
   // Hunt filters from a device (Guest Pass refused in remote-server).
@@ -35049,6 +35183,7 @@ function connectRemote() {
   });
 
   remoteServer.on('jtcat-cancel-qso', () => {
+    jtcatRr73WatchClear('QSO cancelled'); // #1243
     // Operator abandoned the QSO from the phone: a spot target on that call
     // ends too, or the watcher would call them again (#518).
     if (remoteJtcatQso && JtcatSpotTarget.qsoEndClearsTarget(jtcatSpotTarget, remoteJtcatQso.call)) {
@@ -45965,16 +46100,17 @@ function migrateRigSettings(s) {
     setTimeout(() => { try { renamedModels.forEach((line) => sendCatLog(line)); } catch { /* no log yet */ } }, 0);
     saveSettings(s);
   }
-  // Dedup rigs with identical catTarget (could happen from repeated migration)
+  // Drop exact copies of a rig (could happen from repeated migration). Only a
+  // rig equal in everything but its id goes: two rigs on one connection with
+  // different names or models are both kept (#1236), and each removal is logged.
   if (s.rigs.length > 1) {
-    const seen = new Set();
     const before = s.rigs.length;
-    s.rigs = s.rigs.filter(r => {
-      const key = JSON.stringify(r.catTarget);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+    const { rigs: keptRigs, removed } = RigMigration.dedupeRigs(s.rigs);
+    s.rigs = keptRigs;
+    if (removed.length) {
+      const lines = removed.map((r) => RigMigration.dedupeLogLine(r, r && r.name));
+      setTimeout(() => { try { lines.forEach((line) => sendCatLog(line)); } catch { /* no log yet */ } }, 0);
+    }
     if (s.rigs.length < before) {
       if (!s.rigs.find(r => r.id === s.activeRigId)) {
         s.activeRigId = s.rigs[0]?.id || null;
@@ -46255,6 +46391,7 @@ function jtcatHaltTxNow(reason, opts = {}) {
   if (smartSdrAudio) { try { smartSdrAudio.cancelTx(); } catch {} }
   if (popoutJtcatQso) { popoutJtcatQso = null; popoutBroadcastQso(); }
   if (remoteJtcatQso) { remoteJtcatQso = null; remoteJtcatBroadcastQso(); }
+  jtcatRr73WatchClear(why); // no RR73 resend after a Halt (#1243)
   // PTT, on every route. Icom network repeats its release; others get the one
   // dispatcher release plus a direct CAT/API un-key in case the dispatcher's
   // own state says nothing is keyed (the case that strands a radio).
@@ -47678,7 +47815,12 @@ function displayMode() { return sdrHoldsDial() ? (listenSdr.mode || _currentMode
 /** The active radio's receive ranges, or null with no radio to hear through. */
 function rigReachNow() {
   const noCat = !!(settings.catTarget && settings.catTarget.type === 'none');
-  const linked = !!((cat && cat.connected) || (smartSdr && smartSdr.connected) || noCat);
+  const linked = ListenSource.rigLinked({
+    catConnected: !!(cat && cat.connected),
+    smartSdrConnected: !!(smartSdr && smartSdr.connected),
+    tciLinked: tciRigLinked(), // Zeus / Thetis: no CAT client, the TCI link is the radio (#1235)
+    noCat,
+  });
   if (!linked) return null;
   let model = null;
   try { model = getActiveRigModel(); } catch { /* no model */ }
@@ -49636,6 +49778,24 @@ function cloudShackNotice(text, kind) {
       ipcMain.emit('qso-popout-open');
       // Window's renderer needs to load before it can accept the search msg.
       setTimeout(fire, 600);
+    }
+  });
+
+  // Open the Logbook filtered to a date range (#1239: "Open today in the
+  // Logbook" from the QSOs-today panel). from/to are the date inputs' YYYY-MM-DD.
+  ipcMain.on('qso-popout-open-dates', (_e, range) => {
+    const from = String((range && range.from) || '');
+    const to = String((range && range.to) || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return;
+    const fire = () => {
+      if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) qsoPopoutWin.webContents.send('qso-popout-set-dates', { from, to });
+    };
+    if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) {
+      ipcMain.emit('qso-popout-open'); // restores and shows it if it was hidden
+      fire();
+    } else {
+      ipcMain.emit('qso-popout-open');
+      if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) qsoPopoutWin.webContents.once('did-finish-load', fire);
     }
   });
 
@@ -53563,6 +53723,7 @@ function cloudShackNotice(text, kind) {
   });
 
   ipcMain.on('jtcat-popout-cancel-qso', () => {
+    jtcatRr73WatchClear('QSO cancelled'); // #1243
     if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'popout') stopFullAutoCq('cancelled by operator');
     const q = popoutJtcatQso;
     // Operator abandoned a Spot Target QSO — clear the target too, or the
@@ -58269,6 +58430,8 @@ function cloudShackNotice(text, kind) {
         has('jtcatAutoRespot')) {
       updateRemoteSettings();
     }
+    // RR73 again on a repeat (#1243): a connected device shows the desktop's change.
+    if (has('jtcatResendRr73')) updateRemoteSettings();
     // JTCAT's n-fer option (#353): a connected device shows the desktop's change.
     if (has('jtcatNferParks')) updateRemoteSettings();
     // JTCAT calling time (#161): a connected device shows the desktop's change.
@@ -58693,17 +58856,26 @@ function cloudShackNotice(text, kind) {
   ipcMain.handle('resend-qsos-to-logbook', async (_e, rawQsos) => {
     if (!settings.logbookType) return { success: false, error: 'No logbook configured' };
     let sent = 0;
+    const type = settings.logbookType;
+    const total = rawQsos.length;
+    sendCatLog(LogbookResendLog.resendStartLine({ type, total }));
+    let index = 0;
     for (const raw of rawQsos) {
+      index++;
+      const call = raw && (raw.CALL || raw.call);
       try {
         const qsoData = rawQsoToQsoData(raw);
         await forwardToLogbook(qsoData);
         sent++;
+        sendCatLog(LogbookResendLog.resendQsoLine({ type, index, total, call }));
         // Small delay between sends to avoid flooding
         if (rawQsos.length > 1) await new Promise(r => setTimeout(r, 150));
       } catch (err) {
         console.error('Resend QSO failed:', err.message);
+        sendCatLog(LogbookResendLog.resendQsoLine({ type, index, total, call, error: err.message }));
       }
     }
+    sendCatLog(LogbookResendLog.resendDoneLine({ type, sent, total }));
     return { success: true, sent, total: rawQsos.length };
   });
 
@@ -59603,6 +59775,7 @@ function cloudShackNotice(text, kind) {
   });
   ipcMain.on('jtcat-enable-tx', (_e, enabled) => {
     if (enabled) jtcatNoteOperatorAtRadio(); // turning TX on is the operator (transmit watchdog)
+    else jtcatRr73WatchClear('TX turned off'); // #1243
     if (ft8Engine) ft8Engine._txEnabled = enabled;
   });
   ipcMain.on('jtcat-halt-tx', () => { jtcatHaltTxNow('Halt TX (JTCAT window)'); });
@@ -60041,12 +60214,19 @@ function cloudShackNotice(text, kind) {
         jtcatFullAutoCqWatchdog();
         // Run answers only callers heard on the slice it transmits on (ft8Engine).
         if (engine === ft8Engine) jtcatRunCallersTick(data.results || []);
+        // #1243: watch a closed QSO's station on the slice that transmits.
+        if (engine === ft8Engine) {
+          jtcatRr73WatchTick('popout', data.results || [], engine);
+          jtcatRr73WatchTick('remote', data.results || [], engine);
+        }
         if (popoutJtcatQso && popoutJtcatQso.phase === 'done') {
           if (JtcatSpotTarget.qsoEndClearsTarget(jtcatSpotTarget, popoutJtcatQso.call)) {
             clearSpotTarget('worked');
           }
           if (popoutJtcatQso.call) jtcatSessionMark(popoutJtcatQso.call, { band: (s.freqKhz ? freqToBand(s.freqKhz / 1000) : s.band) || '', mode: s.mode || 'FT8' });
-          if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'popout') {
+          if (jtcatRr73WatchOnDone('popout', popoutJtcatQso, engine === ft8Engine ? (data.results || []) : null, engine)) {
+            // Their repeat is in this cycle: the QSO sends its RR73 again (#1243).
+          } else if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'popout') {
             rearmCq('popout');
           } else {
             popoutJtcatQso = null;
@@ -60060,7 +60240,9 @@ function cloudShackNotice(text, kind) {
             clearSpotTarget('worked');
           }
           if (remoteJtcatQso.call) jtcatSessionMark(remoteJtcatQso.call, { band: (s.freqKhz ? freqToBand(s.freqKhz / 1000) : s.band) || '', mode: s.mode || 'FT8' });
-          if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'remote') {
+          if (jtcatRr73WatchOnDone('remote', remoteJtcatQso, engine === ft8Engine ? (data.results || []) : null, engine)) {
+            // Their repeat is in this cycle: the QSO sends its RR73 again (#1243).
+          } else if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'remote') {
             rearmCq('remote');
           } else {
             remoteJtcatQso = null;
@@ -60273,6 +60455,9 @@ function cloudShackNotice(text, kind) {
 
   let _freedvRxCount = 0;
   ipcMain.on('freedv-rx-audio', (_e, buf) => {
+    // #1244: SCU-LAN10 audio feeds FreeDV from main while it arrives; the
+    // sound-card copy would be a second, wrong source.
+    if (FreedvLanFeed.rendererYields({ lanActive: yaesuLanAudioActive(), lastLanFeedMs: _lastFreedvYaesuLanFeedMs, now: Date.now() })) return;
     if (freedvEngine) {
       const samples = buf instanceof Int16Array ? buf : new Int16Array(buf);
       if (++_freedvRxCount <= 3 || _freedvRxCount % 200 === 0) {
@@ -60745,6 +60930,20 @@ function cloudShackNotice(text, kind) {
     } catch {
       return [];
     }
+  });
+
+  // QSOs today (#1239): the Today panel's totals, read from the same log file
+  // the Logbook and the phone's all-qsos read. Read-only.
+  ipcMain.handle('qsos-today-summary', () => {
+    const dateKey = QsosToday.utcDateKey(Date.now());
+    let records = [];
+    try {
+      const logPath = qsoLogPath();
+      if (fs.existsSync(logPath)) records = parseAllRawQsos(logPath);
+    } catch { records = []; }
+    return QsosToday.summarize(QsosToday.todayRecords(records, dateKey), dateKey, {
+      freqToBand, mode: (q) => adifAppMode(q.MODE, q.SUBMODE),
+    });
   });
 
   ipcMain.handle('update-qso', async (event, { idx, fields: edit, identity }) => {

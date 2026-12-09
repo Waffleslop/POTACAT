@@ -2241,6 +2241,7 @@ async function loadPrefs() {
   // already set to its localStorage default before settings.json was
   // even read. (bjh report on v1.5.7 — earlier 5230570 fix only
   // reconciled inside openSettingsDialog, which the user never opened.)
+  setQsosTodayEnabled(settings.showQsosToday !== false); // #1239, on by default
   if (typeof settings.showMeterBox === 'boolean') {
     meterBoxVisible = settings.showMeterBox;
     try { localStorage.setItem('meterBoxVisible', meterBoxVisible); } catch {}
@@ -19275,6 +19276,7 @@ async function openSettingsDialog(tab) {
     syncMeterBoxShown();
   }
   document.getElementById('set-show-meter').checked = meterBoxVisible;
+  document.getElementById('set-show-qsos-today').checked = s.showQsosToday !== false; // #1239
   setEnableBandActivity.checked = s.enableBandActivity === true;
   setShowBearing.checked = s.showBearing === true;
   setEnableSplitView.checked = s.enableSplitView !== false;
@@ -19980,6 +19982,8 @@ settingsSave.addEventListener('click', async () => {
   localStorage.setItem('meterBoxVisible', meterBoxVisible);
   quickShowMeter.checked = meterBoxVisible;
   syncMeterBoxShown();
+  const showQsosTodayVal = document.getElementById('set-show-qsos-today').checked; // #1239
+  setQsosTodayEnabled(showQsosTodayVal);
   const bandActivityEnabled = setEnableBandActivity.checked;
   const showBearingEnabled = setShowBearing.checked;
   const enableSplitViewVal = setEnableSplitView.checked;
@@ -20191,6 +20195,7 @@ settingsSave.addEventListener('click', async () => {
     colorRows: colorRowsEnabled,
     enableSolar: solarEnabled,
     showMeterBox: meterBoxVisible,
+    showQsosToday: showQsosTodayVal,
     enableBandActivity: bandActivityEnabled,
     showBearing: showBearingEnabled,
     enableSplitView: enableSplitViewVal,
@@ -20741,10 +20746,168 @@ window.api.onUpdateDownloaded(() => {
 
 // --- Worked QSOs listener ---
 let workedQsosInitialized = false;
+// --- QSOs today (#1239) ---
+// This UTC day's contacts beside the VFO button, with the phone's rules
+// (lib/qsos-today.js). Counted from the worked list, which main re-sends on
+// every log write, edit, delete, import and sync, so it is always current.
+// Hidden until the log has loaded, and when Settings > Display > QSOs today
+// is off. Read-only: it never touches the log.
+let qsosTodayEnabled = true;
+let qsosTodayLast = null;          // { day, count } last shown, for the flash
+let qsosTodayFlashTimer = null;
+let qsosTodayMidnightTimer = null;
+let qsosTodayPanelSeq = 0;
+
+function setQsosTodayEnabled(on) {
+  qsosTodayEnabled = on !== false;
+  updateQsosToday();
+}
+
+function updateQsosToday() {
+  const btn = document.getElementById('qsos-today');
+  const num = document.getElementById('qsos-today-n');
+  if (!btn || !num || !window.QsosToday) return;
+  const show = qsosTodayEnabled && workedQsosInitialized;
+  btn.classList.toggle('hidden', !show);
+  if (!show) { closeQsosTodayPanel(); return; }
+  const day = QsosToday.utcDateKey(Date.now());
+  const count = QsosToday.countWorked(workedQsos, day);
+  const text = QsosToday.countText(count);
+  num.textContent = text;
+  num.classList.toggle('small', text.length > 3);
+  const label = QsosToday.accessibleLabel(count);
+  btn.setAttribute('aria-label', label);
+  btn.title = label;
+  // Up on the same day: 1.5 s of green. Down, or a new day: no flash.
+  if (qsosTodayLast && qsosTodayLast.day === day && count > qsosTodayLast.count) {
+    btn.classList.add('flash');
+    clearTimeout(qsosTodayFlashTimer);
+    qsosTodayFlashTimer = setTimeout(() => btn.classList.remove('flash'), 1500);
+  }
+  qsosTodayLast = { day, count };
+  const panel = document.getElementById('qsos-today-panel');
+  if (panel && !panel.classList.contains('hidden')) renderQsosTodayPanel();
+  // Start over one second after 0000z.
+  clearTimeout(qsosTodayMidnightTimer);
+  qsosTodayMidnightTimer = setTimeout(updateQsosToday, QsosToday.msUntilUtcMidnight(Date.now()) + 1000);
+}
+
+function qtpEl(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+async function renderQsosTodayPanel() {
+  const panel = document.getElementById('qsos-today-panel');
+  if (!panel) return;
+  const seq = ++qsosTodayPanelSeq;
+  let s = null;
+  try { s = await window.api.qsosTodaySummary(); } catch { s = null; }
+  if (seq !== qsosTodayPanelSeq || panel.classList.contains('hidden') || !s) return;
+  panel.textContent = '';
+  const head = qtpEl('div', 'qtp-head');
+  const left = qtpEl('div');
+  left.appendChild(qtpEl('div', 'qtp-title', 'Today'));
+  left.appendChild(qtpEl('div', 'qtp-date', QsosToday.dateKeyLabel(s.dateKey) + ', UTC'));
+  const right = qtpEl('div', 'qtp-reset');
+  right.appendChild(qtpEl('div', null, 'Starts over at 0000z'));
+  right.appendChild(qtpEl('div', null, 'in ' + QsosToday.rolloverText(Date.now())));
+  head.appendChild(left);
+  head.appendChild(right);
+  panel.appendChild(head);
+  const total = qtpEl('div', 'qtp-total');
+  total.appendChild(qtpEl('span', 'qtp-total-n', String(s.total)));
+  total.appendChild(qtpEl('span', 'qtp-total-word', s.total === 1 ? 'contact' : 'contacts'));
+  panel.appendChild(total);
+  const chips = (title, list) => {
+    if (!list || !list.length) return;
+    panel.appendChild(qtpEl('div', 'qtp-section', title));
+    const row = qtpEl('div', 'qtp-chips');
+    for (const t of list) {
+      const c = qtpEl('span', 'qtp-chip', t.label);
+      c.appendChild(qtpEl('b', null, String(t.count)));
+      row.appendChild(c);
+    }
+    panel.appendChild(row);
+  };
+  chips('BY MODE', s.byMode);
+  chips('BY BAND', s.byBand);
+  if (s.latest && s.latest.length) {
+    panel.appendChild(qtpEl('div', 'qtp-section', 'LATEST'));
+    const list = qtpEl('div', 'qtp-latest');
+    for (const l of s.latest) {
+      const r = qtpEl('div', 'qtp-row');
+      r.appendChild(qtpEl('span', 'qtp-time', l.time));
+      const call = qtpEl('span', 'qtp-call', l.call);
+      if (l.where) call.appendChild(qtpEl('span', 'qtp-where', l.where));
+      r.appendChild(call);
+      r.appendChild(qtpEl('span', 'qtp-bm', l.bandMode));
+      list.appendChild(r);
+    }
+    panel.appendChild(list);
+  } else {
+    panel.appendChild(qtpEl('div', 'qtp-empty', 'No contacts yet today.'));
+  }
+  const open = qtpEl('button', 'qtp-open', 'Open today in the Logbook');
+  open.type = 'button';
+  open.addEventListener('click', () => {
+    const d = QsosToday.dateInputValue(s.dateKey);
+    window.api.qsoPopoutOpenDates(d, d);
+    closeQsosTodayPanel();
+  });
+  panel.appendChild(open);
+}
+
+function openQsosTodayPanel() {
+  const btn = document.getElementById('qsos-today');
+  const panel = document.getElementById('qsos-today-panel');
+  if (!btn || !panel) return;
+  const r = btn.getBoundingClientRect();
+  panel.style.top = Math.round(r.bottom + 6) + 'px';
+  panel.style.left = Math.round(Math.max(8, Math.min(r.left, window.innerWidth - 300 - 8))) + 'px';
+  panel.classList.remove('hidden');
+  btn.setAttribute('aria-expanded', 'true');
+  renderQsosTodayPanel();
+}
+
+function closeQsosTodayPanel() {
+  const btn = document.getElementById('qsos-today');
+  const panel = document.getElementById('qsos-today-panel');
+  if (!panel || panel.classList.contains('hidden')) return;
+  panel.classList.add('hidden');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+(function wireQsosToday() {
+  const btn = document.getElementById('qsos-today');
+  const panel = document.getElementById('qsos-today-panel');
+  if (!btn || !panel) return;
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (panel.classList.contains('hidden')) openQsosTodayPanel();
+    else closeQsosTodayPanel();
+  });
+  document.addEventListener('mousedown', (e) => {
+    if (panel.classList.contains('hidden')) return;
+    if (panel.contains(e.target) || btn.contains(e.target)) return;
+    closeQsosTodayPanel();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !panel.classList.contains('hidden')) {
+      closeQsosTodayPanel();
+      btn.focus();
+    }
+  });
+  window.addEventListener('resize', closeQsosTodayPanel);
+})();
+
 window.api.onWorkedQsos((entries) => {
   workedQsos = new Map(entries);
   workedQsosInitialized = true;
   checkQsoMilestone(); // its first call marks the rungs already passed, silently
+  updateQsosToday(); // #1239: every log write, edit, delete, import and sync arrives here
   render();
 });
 

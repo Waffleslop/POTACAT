@@ -276,7 +276,7 @@ Elecraft radios support Kenwood CAT commands. Serial CAT works well for basic fr
 
 The FT-891 uses 9-digit `FA` commands and `MD0` syntax (with VFO selector). POTACAT auto-detects this on first connection.
 
-**ATU / ATAS-120A:** The FT-891 does not support ATU control via CAT commands. The `AC` (Antenna Tuner Control) command is rejected regardless of format. If you use an ATAS-120A or similar motorized antenna, use the physical TNR button on the radio. POTACAT's auto-tune-on-band-change feature will not work with this radio.
+**ATU / ATAS-120A:** POTACAT's ATU button sends `AC001;` (tuner on) and then `AC002;` (tuning start), the FT-891's Antenna Tuner Control command. The radio tunes the tuner it is set to use: an FC-40/FC-50 or an ATAS-120A. If the radio does not tune from POTACAT, the TNR button on the radio still works.
 
 **Split mode:** The FT-891 does not support the `FT` (Function TX) command for setting split mode via CAT. POTACAT skips this command automatically on Yaesu radios.
 

@@ -11367,3 +11367,93 @@ dialog[open] {
 .cw-macro-row { display: flex; gap: 4px; align-items: center; }
 .cw-macro-key { width: 28px; flex: none; font-size: 11px; font-family: monospace; color: var(--text-dim); text-align: right; }
 .cw-macro-text.cw-macro-unknown { outline: 1px solid var(--accent-red); }
+
+/* QSOs today (#1239): beside the VFO button, the count over TODAY, as the
+   ECHOCAT header. A fixed slot so the toolbar never shifts as it grows. */
+.qsos-today {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  padding: 1px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  line-height: 1;
+  transition: background-color 0.3s, border-color 0.3s, color 0.3s;
+}
+.qsos-today:hover { border-color: var(--border-secondary); }
+.qsos-today:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 1px; }
+.qsos-today.hidden { display: none; }
+.qsos-today-n {
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+}
+.qsos-today-n.small { font-size: 11px; }
+.qsos-today-label {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  color: var(--text-secondary);
+  line-height: 11px;
+}
+/* The count went up: 1.5 s of POTACAT green. */
+.qsos-today.flash {
+  background: var(--tint-green);
+  border-color: var(--accent-green);
+}
+.qsos-today.flash .qsos-today-n { color: var(--accent-green); }
+
+.qsos-today-panel {
+  position: fixed;
+  z-index: 1000;
+  width: 300px;
+  padding: 12px 14px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-secondary);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px var(--shadow-heavy);
+  font-size: 13px;
+}
+.qsos-today-panel.hidden { display: none; }
+.qtp-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.qtp-title { font-size: 15px; font-weight: 700; }
+.qtp-date { color: var(--text-secondary); font-size: 12px; margin-top: 2px; }
+.qtp-reset { text-align: right; color: var(--text-secondary); font-size: 12px; line-height: 1.35; }
+.qtp-total { margin: 10px 0 4px; }
+.qtp-total-n { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.qtp-total-word { margin-left: 6px; color: var(--text-secondary); }
+.qtp-section { margin-top: 10px; font-size: 10px; font-weight: 700; letter-spacing: 0.4px; color: var(--text-secondary); }
+.qtp-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.qtp-chip {
+  padding: 2px 7px;
+  border: 1px solid var(--border-secondary);
+  border-radius: 10px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.qtp-chip b { margin-left: 4px; }
+.qtp-latest { margin-top: 4px; }
+.qtp-row { display: grid; grid-template-columns: 46px 1fr auto; gap: 6px; padding: 2px 0; font-variant-numeric: tabular-nums; }
+.qtp-row .qtp-time { color: var(--text-secondary); }
+.qtp-row .qtp-call { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qtp-row .qtp-where { color: var(--text-secondary); font-weight: 400; margin-left: 4px; }
+.qtp-row .qtp-bm { color: var(--text-secondary); white-space: nowrap; }
+.qtp-open {
+  display: block;
+  margin-top: 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-blue);
+  font-size: 13px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.qtp-empty { color: var(--text-secondary); margin-top: 6px; }
