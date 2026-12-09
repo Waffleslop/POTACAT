@@ -4887,7 +4887,7 @@ function sendCatStatus(s) {
         // device is back, reopen the key port so its open-time DTR/RTS-low
         // un-keys it — the recovery the link-loss de-key couldn't do. Small
         // delay so the re-enumerated port is ready. (N7BBQ 2026-07-23.)
-        if (_cwKeyDropPending && settings.cwKeyPort) {
+        if (_cwKeyDropPending && cwKeyPortPath()) {
           _cwKeyDropPending = false;
           setTimeout(() => {
             disconnectCwKeyPort();
@@ -4916,7 +4916,7 @@ function sendCatStatus(s) {
   // "ever-opened" flag is what lets us skip the auto-open at very first
   // startup (avoids the WD4DAN spurious-dit) while still recovering from
   // a CW operator's mid-session USB-serial unplug.
-  if (s.connected && settings.cwKeyPort && _cwKeyPortEverOpened &&
+  if (s.connected && cwKeyPortPath() && _cwKeyPortEverOpened &&
       !(cwKeyPort && cwKeyPort.isOpen)) {
     connectCwKeyPort();
   }
@@ -9070,9 +9070,9 @@ function ensureRemoteClient() {
     if (bridgeInboundFromShack(msg)) return;
     if (msg.type === 'settings-update' && msg.settings && typeof msg.settings.grid === 'string') remoteShackGrid = ShackGrid.shackGridFrom(msg.settings);
     if (msg.type === 'settings-update' && msg.settings && msg.settings.stationLocation) remoteShackLocation = ShackGrid.shackLocationFrom(msg.settings);
-    // Skip Grid / Hound ride the shack's settings blob, not a JTCAT frame.
+    // Skip Grid / Hound / RR73 resend ride the shack's settings blob, not a JTCAT frame.
     if (msg.type === 'settings-update' && msg.settings && jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) {
-      for (const key of ['jtcatSkipTx1', 'jtcatHoundMode']) {
+      for (const key of ['jtcatSkipTx1', 'jtcatHoundMode', 'jtcatResendRr73']) {
         if (typeof msg.settings[key] === 'boolean') jtcatPopoutWin.webContents.send('jtcat-flag-state', { key, enabled: msg.settings[key] });
       }
     }
@@ -9875,7 +9875,7 @@ async function connectCat() {
       transportType: settings.catTarget && settings.catTarget.type,
       paddleKey: _newRigModel && _newRigModel.cw && _newRigModel.cw.paddleKey,
       protocol: _newRigModel && _newRigModel.protocol,
-      hasKeyPort: !!settings.cwKeyPort,
+      hasKeyPort: !!cwKeyPortPath(),
       taKey: !!(_newRigModel && _newRigModel.cw && _newRigModel.cw.taKey),
     });
     _setCwPaddleAvailability(_pa.available, _pa.reason || 'rig-changed');
@@ -24339,6 +24339,10 @@ function advanceJtcatQso(q, results, setTxMsg, onDone) {
   // engine + log dependencies injected so the unit tests in
   // test/jtcat-test.js can drive it without spinning the full app.
   const deps = { engine: ft8Engine, log: sendCatLog };
+  // #1243: the courtesy leg may send RR73/73 again when they repeat (off by default).
+  // Run about to answer a station that called during the QSO wins over it.
+  deps.resendRr73 = jtcatResendRr73On() && !(q && q.call && jtcatRunWaitingOther(q.call));
+  deps.answersCallers = jtcatResendYieldsToCallers();
   // Run's waiting-caller pick (jtcatRunCallersTick) already used this cycle.
   if (q && q._skipAdvanceOnce) { q._skipAdvanceOnce = false; return; }
   // Run mode only: don't re-work a station we've already logged on this band
@@ -24483,6 +24487,94 @@ function jtcatSendStashed73(u, eng, setTxMsg) {
   if (typeof eng.tryImmediateTx === 'function') eng.tryImmediateTx();
   return true;
 }
+// #1243: after a QSO closes on our RR73/73, keep watching that station for its
+// next 2 transmissions. If it repeats the message we closed on (it did not copy
+// our RR73), send the RR73 again, at most twice per QSO, never logging again
+// (lib/jtcat-rr73-resend.js). Off unless settings.jtcatResendRr73. One watch
+// per surface; TX off, Halt, a new QSO, another station calling us (when
+// something would answer it), or a band or mode change ends it.
+const JtcatRr73Resend = require('./lib/jtcat-rr73-resend');
+const _jtcatRr73Watch = { popout: null, remote: null };
+function jtcatResendRr73On() { return settings.jtcatResendRr73 === true; }
+// Something answers a new station calling us (Run's callers, or Answer
+// stations that call me with Hunt on): that caller wins over a resend.
+function jtcatResendYieldsToCallers(surface) {
+  if (jtcatRunServesCallers() && (!surface || jtcatFullAutoCqOwner === surface)) return true;
+  return settings.jtcatAnswerCallers !== false && jtcatAutoCqMode !== 'off';
+}
+// Run serves its waiting callers and one other than `call` is waiting.
+function jtcatRunWaitingOther(call) {
+  if (!jtcatRunServesCallers()) return null;
+  const c = String(call || '').toUpperCase();
+  return jtcatRunCallers.waiting(Date.now(), jtcatRunCallersWindowMs())
+    .find((e) => e && e.call && String(e.call).toUpperCase() !== c) || null;
+}
+function jtcatRr73WatchClear(why) {
+  for (const surface of ['popout', 'remote']) {
+    const w = _jtcatRr73Watch[surface];
+    if (!w) continue;
+    _jtcatRr73Watch[surface] = null;
+    if (why) sendCatLog(`[JTCAT] Stopped watching ${w.q.call} for a repeat: ${why}`);
+  }
+}
+// One decode cycle of a surface's watch. Returns true when it reopened the QSO
+// to send the courtesy message again.
+function jtcatRr73WatchTick(surface, results, engine, opts) {
+  const w = _jtcatRr73Watch[surface];
+  if (!w) return false;
+  const eng = engine || ft8Engine;
+  const bm = jtcatCurrentBandMode(ft8Engine);
+  // One transmitter: a QSO running on the other surface counts as a new QSO.
+  const own = surface === 'popout' ? popoutJtcatQso : remoteJtcatQso;
+  const other = surface === 'popout' ? remoteJtcatQso : popoutJtcatQso;
+  const current = own || (other && other.phase !== 'done' ? other : null);
+  const runOwns = !!jtcatFullAutoCq && jtcatFullAutoCqOwner === surface;
+  let step = JtcatRr73Resend.watchStep(w, {
+    results, current, band: bm.band, mode: bm.mode,
+    runShellOk: runOwns,
+    enabled: jtcatResendRr73On(),
+    autoSeq: _autoSeqEnabled(),
+    answersCallers: jtcatResendYieldsToCallers(surface),
+  });
+  if (step.action === 'resend') {
+    // Run is about to answer a station that called during the QSO: it wins.
+    const waiting = (opts && opts.closing && runOwns) ? jtcatRunWaitingOther(w.q.call) : null;
+    if (waiting) step = { action: 'cancel', reason: `Run is answering ${waiting.call}` };
+    else if (_swrTripped) step = { action: 'cancel', reason: 'the SWR guard is holding TX' };
+  }
+  if (step.action === 'wait') return false;
+  _jtcatRr73Watch[surface] = null;
+  if (step.action === 'cancel') {
+    if (step.reason !== 'setting off') sendCatLog(`[JTCAT] Stopped watching ${w.q.call} for a repeat: ${step.reason}`);
+    return false;
+  }
+  if (step.action !== 'resend') return false; // expired: they did not repeat
+  const q = JtcatRr73Resend.reopen(w.q);
+  sendCatLog(JtcatRr73Resend.resendLogLine(q, step.decode));
+  q._skipAdvanceOnce = true; // this cycle's decodes were used here
+  if (surface === 'popout') popoutJtcatQso = q; else remoteJtcatQso = q;
+  if (w.slot === 'even' || w.slot === 'odd') eng.setTxSlot(w.slot);
+  eng._txEnabled = true;
+  const setTx = surface === 'popout' ? popoutJtcatSetTxMsg : remoteJtcatSetTxMsg;
+  Promise.resolve(setTx(q.txMsg))
+    .then(() => { if (typeof eng.tryImmediateTx === 'function') eng.tryImmediateTx(); })
+    .catch((e) => sendCatLog(`[JTCAT] Sending ${q.txMsg} again failed: ${e && e.message}`));
+  return true;
+}
+// A done QSO is leaving its surface: start watching it, and look at this
+// cycle's decodes at once. True = their repeat is here and the QSO was
+// reopened, so the caller keeps it instead of clearing it or calling CQ.
+// results null (multi-slice, a slice that does not transmit): arm only.
+function jtcatRr73WatchOnDone(surface, q, results, engine) {
+  _jtcatRr73Watch[surface] = null;
+  if (!jtcatResendRr73On() || !q) return false;
+  const bm = jtcatCurrentBandMode(ft8Engine);
+  const w = JtcatRr73Resend.armWatch(q, { enabled: true, band: bm.band, mode: bm.mode });
+  if (!w) return false;
+  _jtcatRr73Watch[surface] = w;
+  if (!results) return false;
+  return jtcatRr73WatchTick(surface, results, engine, { closing: true });
+}
 function popoutJtcatOnDone(qso) {
   return async () => {
     await jtcatAutoLog(qso, { fromWindow: true }); // use captured ref, not global (global may be replaced by auto-CQ)
@@ -24509,6 +24601,8 @@ async function jtcatSupersedeQsos(newCall, own) {
     if (surface === 'popout' && popoutJtcatQso === q) { popoutJtcatQso = null; popoutBroadcastQso(); }
     if (surface === 'remote' && remoteJtcatQso === q) { remoteJtcatQso = null; remoteJtcatBroadcastQso(); }
   }
+  // A reply to a station is the operator moving on: no RR73 resend (#1243).
+  jtcatRr73WatchClear(newCall ? `answering ${newCall}` : '');
   // The new station's QSO starts with this click (TIME_ON, lib/jtcat-qso-clock.js).
   if (newCall) _jtcatQsoClock.note(newCall, Date.now());
 }
@@ -25319,6 +25413,9 @@ function startJtcat(mode) {
     jtcatFullAutoCqWatchdog();
     // Run: remember who is calling us; answer the best of them rather than CQ.
     jtcatRunCallersTick(data.results || []);
+    // #1243: a QSO closed in an earlier cycle; did that station repeat?
+    jtcatRr73WatchTick('popout', data.results || [], ft8Engine);
+    jtcatRr73WatchTick('remote', data.results || [], ft8Engine);
     // Clean up completed QSOs. In Full Auto CQ run mode the owning session
     // re-arms a fresh CQ instead of going idle (work-then-CQ-again loop) —
     // both owners now, since the phone can drive run mode (jtcat-full-auto-cq).
@@ -25329,7 +25426,9 @@ function startJtcat(mode) {
         clearSpotTarget('worked');
       }
       if (remoteJtcatQso.call) jtcatSessionMark(remoteJtcatQso.call);
-      if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'remote') {
+      if (jtcatRr73WatchOnDone('remote', remoteJtcatQso, data.results || [], ft8Engine)) {
+        // Their repeat is in this cycle: the QSO sends its RR73 again (#1243).
+      } else if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'remote') {
         rearmCq('remote');
       } else {
         remoteJtcatQso = null;
@@ -25344,7 +25443,9 @@ function startJtcat(mode) {
         clearSpotTarget('worked');
       }
       if (popoutJtcatQso.call) jtcatSessionMark(popoutJtcatQso.call);
-      if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'popout') {
+      if (jtcatRr73WatchOnDone('popout', popoutJtcatQso, data.results || [], ft8Engine)) {
+        // Their repeat is in this cycle: the QSO sends its RR73 again (#1243).
+      } else if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'popout') {
         rearmCq('popout');
       } else {
         popoutJtcatQso = null;
@@ -26824,6 +26925,7 @@ function stopJtcat() {
   // the phone banner (handoff amendment 5; the popout ipc's own null and the
   // remote handler's missing clear were the two halves of that bug).
   clearSpotTarget('stopped');
+  jtcatRr73WatchClear(); // #1243: no RR73 resend without an engine
   jtcatSessionLimitClear(); // Run and Hunt end with the engine (startJtcat and jtcat-start-multi reset them after this)
   if (smartSdrAudio) { try { smartSdrAudio.cancelTx(); } catch {} }
   if (settings.audioSource === 'icom-network') {
@@ -29732,6 +29834,9 @@ function updateRemoteSettings() {
     // Re-spot a hunted activator after the contact (#351), off by default.
     // A device sets it with jtcat-set-pref {key:'jtcatAutoRespot'} (Guest Pass refused).
     jtcatAutoRespot: settings.jtcatAutoRespot === true,
+    // Send RR73 again when the other station repeats its report (#1243), off
+    // by default. A device sets it with jtcat-set-pref {key:'jtcatResendRr73'}.
+    jtcatResendRr73: settings.jtcatResendRr73 === true,
     // Plain-USB escape hatch for older Yaesu (FTdx3000 etc.) that clip the
     // digital passband in PKTUSB. Desktop is the source of truth; echo it so
     // the phone doesn't fall back to the default-true on every launch and
@@ -29887,13 +29992,13 @@ function updateRemoteSettings() {
 // the operator is intentionally keying. (WD4DAN report: spurious dit at
 // app launch was the OS asserting DTR at serial open before our drop ran.)
 function ensureCwKeyPortLazyOpen() {
-  if (!settings.cwKeyPort) return;
+  if (!cwKeyPortPath()) return;
   if (cwKeyPort) return; // already open or in-flight; connectCwKeyPort sets this synchronously
   // This port already ENOTTY'd this session: reopening can't ever succeed and
   // the open itself blips DTR high (= a dit of RF per paddle element — the
   // KM4CFT chirp loop). Text-send goes through pyserial; paddle stays
   // disabled until a deliberate reconnect (settings change) re-tests.
-  if (_cwKeyPortIoctlLatched && _cwKeyPortPathForPython === settings.cwKeyPort) return;
+  if (_cwKeyPortIoctlLatched && _cwKeyPortPathForPython === cwKeyPortPath()) return;
   connectCwKeyPort();
 }
 
@@ -29910,7 +30015,13 @@ function connectCwKeyPort() {
   // Yaesu KY command (carrier rises but no Morse). Preserving the
   // path across reconnects of the same device keeps the working path
   // alive.
-  const portPath = settings.cwKeyPort;
+  // cwKeyPortPath() is '' when the key port is the CAT port: POTACAT never
+  // opens the CAT target's port twice. Windows serial ports are exclusive, so
+  // a second handle and rigctld (or the direct serial CAT client) keep
+  // evicting each other, a ~4 s ECONNRESET reconnect storm (AB9AI 2026-04-23,
+  // FTdx3000 on serialPort=COM5 + cwKeyPort=COM5). The paddle then keys on
+  // the CAT line, as with no key port (#1197).
+  const portPath = cwKeyPortPath();
   if (_cwKeyPortPathForPython && _cwKeyPortPathForPython !== portPath) {
     _cwKeyPortPathForPython = null;
   }
@@ -29920,20 +30031,6 @@ function connectCwKeyPort() {
   _cwKeyPortIoctlLatched = false;
   if (!portPath) {
     _cwKeyPortPathForPython = null;
-    return;
-  }
-  // Refuse to open the same serial port as the CAT target. Windows serial
-  // ports are exclusive, so if rigctld already has it (or the direct serial
-  // CAT client does), opening a second handle causes both openers to keep
-  // evicting each other — a ~4 s ECONNRESET reconnect storm that presents as
-  // the CAT/Rig tabs flashing. Reported by AB9AI 2026-04-23 with FTdx3000
-  // configured as serialPort=COM5 + cwKeyPort=COM5.
-  const catTarget = settings.catTarget || {};
-  const catPath = catTarget.serialPort || catTarget.path || '';
-  if (catPath && portPath.toLowerCase() === catPath.toLowerCase()) {
-    sendCatLog(`[CW Key Port] Skipping ${portPath} — same as CAT serial port. ` +
-      `To use dedicated DTR keying you need a second USB-serial adapter on a different COM port; ` +
-      `otherwise leave cwKeyPort blank and POTACAT will key via CI-V / rig protocol.`);
     return;
   }
   const { SerialPort } = require('serialport');
@@ -30432,7 +30529,7 @@ function dropCwKeyLine(reason) {
     // No live handle to drop through. If a key port is configured the line may
     // be stranded high on a device that vanished mid-key — flag it so link
     // restore reopens the port and forces it low.
-    if (settings.cwKeyPort) _cwKeyDropPending = true;
+    if (cwKeyPortPath()) _cwKeyDropPending = true;
     return;
   }
   const drop = () => {
@@ -30476,9 +30573,34 @@ function _cwOwnKeyingNow() { return Date.now() < _cwOwnKeyUntil || !!_cwPythonPr
 // A configured CW Key Port that can key the paddle (lib/cw-key-port-route.js).
 function _keyPortKeysPaddle() {
   return CwKeyPortRoute.keyPortCanKey({
-    platform: process.platform, cwKeyPort: settings.cwKeyPort,
+    platform: process.platform, cwKeyPort: cwKeyPortPath(),
     ioctlLatched: _cwKeyPortIoctlLatched, pythonPath: _cwKeyPortPathForPython,
   });
+}
+// #1197: a CW Key Port that names the CAT port is treated as blank everywhere
+// CW keys (lib/cw-key-port-route.js). Pass `note` from a keying path to say
+// so once a session, in the log and the notice area.
+function _realSerialPath(p) {
+  return process.platform === 'win32' ? p : fs.realpathSync(p);
+}
+let _cwKeyPortCatMemo = { key: null, same: false };
+const _cwKeyPortIsCatNote = CwKeyPortRoute.keyPortIsCatNotice((msg) => {
+  sendCatLog(`[CW] ${msg}`);
+  if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message: msg, duration: 12000 });
+});
+function cwKeyPortPath(note) {
+  const kp = settings.cwKeyPort || '';
+  if (!kp) return '';
+  const memoKey = kp + '\n' + CwKeyPortRoute.catSerialPath(settings.catTarget);
+  if (_cwKeyPortCatMemo.key !== memoKey) {
+    _cwKeyPortCatMemo = {
+      key: memoKey,
+      same: CwKeyPortRoute.keyPortIsCatPort({ platform: process.platform, cwKeyPort: kp, catTarget: settings.catTarget, resolve: _realSerialPath }),
+    };
+  }
+  if (!_cwKeyPortCatMemo.same) return kp;
+  if (note) _cwKeyPortIsCatNote(kp);
+  return '';
 }
 // The ModemManager line, once per session (lib/cw-key-port-route.js).
 let _cwKeyPortBusyHintSaid = false;
@@ -30954,11 +31076,11 @@ function _sendCwTextToRadioImpl(text, opts) {
   // goes the CAT way, the model's keyer memory (FT-710: KM1<text>; KY01;),
   // which DA2PK keyed on the air over the LAN at 50 and 100 W.
   const lanRig = !!(settings.catTarget && settings.catTarget.type === 'yaesu-lan');
-  if (lanRig && (cwCaps.textMethod === 'dtr-key-port' || settings.cwKeyPort) && !_cwLanKeyPortNoted) {
+  if (lanRig && (cwCaps.textMethod === 'dtr-key-port' || cwKeyPortPath()) && !_cwLanKeyPortNoted) {
     _cwLanKeyPortNoted = true;
     sendCatLog('[CW] Yaesu LAN: text goes through the radio\'s keyer memory over CAT; the CW Key Port on this computer cannot reach a radio behind the SCU-LAN10.');
   }
-  if (!lanRig && (cwCaps.textMethod === 'dtr-key-port' || settings.cwKeyPort)) {
+  if (!lanRig && (cwCaps.textMethod === 'dtr-key-port' || cwKeyPortPath(true))) {
     const wpm = (cat && cat._cwWpm) || 20;
     // Honor the per-rig CW-keying-line override (Settings > Radio >
     // CW keying line), exactly like the paddle paths do — raw
@@ -30983,7 +31105,7 @@ function _sendCwTextToRadioImpl(text, opts) {
     // the open lands (a few ms) instead of dropping to CAT KY. KM4CFT
     // 2026-07-21: the first send went out on CAT KY = phone sidetone but no RF.
     // Subsequent sends find _cwKeyPortPathForPython set and key with no delay.
-    if (settings.cwKeyPort) {
+    if (cwKeyPortPath(true)) {
       if (!cwKeyPort && !_cwKeyPortPathForPython) ensureCwKeyPortLazyOpen();
       const via = keyViaKeyPort();
       if (via) { sendCatLog(`[CW] Text via ${via} @ ${wpm} wpm: ${expanded}`); return; }
@@ -31018,7 +31140,7 @@ function _sendCwTextToRadioImpl(text, opts) {
     // "Yaesu" fell through to CAT KY, whose digit-0 P1 form this firmware
     // generation silently rejects (rig keys TX, no morse out). One-shot
     // hint so the log names the misconfiguration instead of looking healthy.
-    if (!_cwTextKyHintLogged && settings.cwKeyPort && cwCaps.textMethod !== 'dtr-key-port' && rigModel?.brand === 'Yaesu') {
+    if (!_cwTextKyHintLogged && cwKeyPortPath() && cwCaps.textMethod !== 'dtr-key-port' && rigModel?.brand === 'Yaesu') {
       _cwTextKyHintLogged = true;
       sendCatLog('[CW] Text is going out via the CAT KY command, not your CW Key Port. If this radio is an FT-891 or FT-710, select that exact model in Settings > Radio — on those rigs KY is unreliable (radio keys TX with no morse) and the correct model routes text through the key port instead.');
     }
@@ -31073,7 +31195,7 @@ function onCwTextUnavailable(info) {
   // first macro arrives here again and gets the sentence.
   if (!text && !(info && info.again)) return;
   const plan = cwTextUnavailablePlan({
-    keyPortPath: settings.cwKeyPort,
+    keyPortPath: cwKeyPortPath(),
     keyPortReady: !!(_cwKeyPortPathForPython || (cwKeyPort && cwKeyPort.isOpen)),
   });
   if (plan.route === 'key-port' && text) {
@@ -31091,7 +31213,7 @@ function onCwTextUnavailable(info) {
   if (now - _cwTextUnavailableSaidAt < 30000) return;
   _cwTextUnavailableSaidAt = now;
   const msg = plan.route === 'key-port'
-    ? cwTextUnavailablePlan({ keyPortPath: settings.cwKeyPort, keyPortReady: false }).message
+    ? cwTextUnavailablePlan({ keyPortPath: cwKeyPortPath(), keyPortReady: false }).message
     : plan.message;
   sendCatLog(`[CW] ${msg}`);
   if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message: msg, warn: true, duration: 12000 });
@@ -31738,6 +31860,7 @@ function buildPaddleKeyRig() {
     // (LZ3AW's TinyMidi paddle: "stops transmitting after a few seconds").
     if (down && cat && typeof cat.noteTransmitting === 'function') cat.noteTransmitting(2000);
     _cwOwnKeyFor(2000); // this keying is POTACAT's: txNoteRadioPtt must not call it unsolicited (#1117)
+    if (down) cwKeyPortPath(true); // #1197: a key port that is the CAT port says so once, then keys as blank
     // FlexRadio via SmartSDR TCP API — only when Flex is the active CAT rig
     if (detectRigType() === 'flex' && smartSdr && smartSdr.connected) {
       if (down) {
@@ -31821,7 +31944,6 @@ function buildPaddleKeyRig() {
       // Route keying based on model's preferred paddle method
       // Icom default: txrx (CI-V PTT 0x1C) — universal, no DTR config needed
       // Models with DTR keying support can override via cw.paddleKey: 'dtr'
-      let paddleMethod = cwCaps.paddleKey || 'txrx';
       // DTR keying without a dedicated CW key port: fall back to toggling DTR on
       // the main CAT serial port. This is what the radio's "USB Keying (CW) = USB(A) DTR"
       // menu actually reads, and it produces real RF rather than silent PTT.
@@ -31830,10 +31952,13 @@ function buildPaddleKeyRig() {
       // A configured CW Key Port that can key wins even when node's handle is
       // not open: on a Linux USB-CDC driver it never stays open, and pyserial
       // keys it below. Keying the CAT port's DTR too failed there and switched
-      // the ECHOCAT paddle off (#1117, QMX+ on Linux).
-      if (paddleMethod === 'dtr' && !(cwKeyPort && cwKeyPort.isOpen) && !_keyPortKeysPaddle()) {
-        paddleMethod = 'main-dtr';
-      }
+      // the ECHOCAT paddle off (#1117, QMX+ on Linux). A key port that is the
+      // CAT port cannot key: it counts as none (#1197).
+      let paddleMethod = CwKeyPortRoute.paddleMethodFor({
+        paddleKey: cwCaps.paddleKey,
+        keyPortOpen: !!(cwKeyPort && cwKeyPort.isOpen),
+        keyPortCanKey: _keyPortKeysPaddle(),
+      });
       if (!_cwKeyLoggedRoute) {
         _cwKeyLoggedRoute = true;
         sendCatLog(`[CW] Keying route: ${paddleMethod}${cwKeyPort && cwKeyPort.isOpen ? ' + dedicated key port' : ''} (model: ${rigModel?.brand || '?'})`);
@@ -31926,7 +32051,7 @@ function buildPaddleKeyRig() {
     // below can't do. First key-edge of a session bootstraps the port open
     // (async ENOTTY sets _cwKeyPortPathForPython) — that one edge is dropped,
     // subsequent edges key. (KM4CFT FT-891 built-in CP2105.)
-    if (process.platform !== 'win32' && settings.cwKeyPort && !(cwKeyPort && cwKeyPort.isOpen)) {
+    if (process.platform !== 'win32' && cwKeyPortPath() && !(cwKeyPort && cwKeyPort.isOpen)) {
       if (_cwKeyPortPathForPython) {
         if (cwPersistentKey(!!down, kpPins)) return;
       } else if (!cwKeyPort) {
@@ -34360,6 +34485,7 @@ function connectRemote() {
 
   remoteServer.on('jtcat-enable-tx', ({ enabled }) => {
     if (enabled) jtcatNoteOperatorAtRadio(); // turning TX on is the operator (transmit watchdog)
+    else jtcatRr73WatchClear('TX turned off'); // #1243
     if (ft8Engine) ft8Engine._txEnabled = enabled;
   });
 
@@ -34424,6 +34550,11 @@ function connectRemote() {
       if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-flag-state', { key, enabled: v === true });
     }
     if (key === 'jtcatAutoRespot') updateRemoteSettings(); // every device shows the new state
+    if (key === 'jtcatResendRr73') {
+      updateRemoteSettings(); // every device shows the new state
+      if (v !== true) jtcatRr73WatchClear('setting turned off');
+      if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-flag-state', { key, enabled: v === true });
+    }
     if (key === 'jtcatCallingTimeMin') updateRemoteSettings(); // every device shows the new calling time
   });
   // Hunt filters from a device (Guest Pass refused in remote-server).
@@ -35062,6 +35193,7 @@ function connectRemote() {
   });
 
   remoteServer.on('jtcat-cancel-qso', () => {
+    jtcatRr73WatchClear('QSO cancelled'); // #1243
     // Operator abandoned the QSO from the phone: a spot target on that call
     // ends too, or the watcher would call them again (#518).
     if (remoteJtcatQso && JtcatSpotTarget.qsoEndClearsTarget(jtcatSpotTarget, remoteJtcatQso.call)) {
@@ -46269,6 +46401,7 @@ function jtcatHaltTxNow(reason, opts = {}) {
   if (smartSdrAudio) { try { smartSdrAudio.cancelTx(); } catch {} }
   if (popoutJtcatQso) { popoutJtcatQso = null; popoutBroadcastQso(); }
   if (remoteJtcatQso) { remoteJtcatQso = null; remoteJtcatBroadcastQso(); }
+  jtcatRr73WatchClear(why); // no RR73 resend after a Halt (#1243)
   // PTT, on every route. Icom network repeats its release; others get the one
   // dispatcher release plus a direct CAT/API un-key in case the dispatcher's
   // own state says nothing is keyed (the case that strands a radio).
@@ -53597,6 +53730,7 @@ function cloudShackNotice(text, kind) {
   });
 
   ipcMain.on('jtcat-popout-cancel-qso', () => {
+    jtcatRr73WatchClear('QSO cancelled'); // #1243
     if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'popout') stopFullAutoCq('cancelled by operator');
     const q = popoutJtcatQso;
     // Operator abandoned a Spot Target QSO — clear the target too, or the
@@ -57986,14 +58120,10 @@ function cloudShackNotice(text, kind) {
     // copies that back over settings.cwKeyPort. A port picked in Settings >
     // ECHOCAT (Remote CW Keyer) saved only the global, so the rig's old port
     // came back ("it has reverted to COM9", stein_12464 2026-11-01). Keep the
-    // active rig's copy in step unless this save carries the rig list itself.
-    if (has('cwKeyPort') && !has('rigs') && Array.isArray(settings.rigs)) {
-      const activeRig = settings.rigs.find((r) => r && r.id === settings.activeRigId);
-      if (activeRig && (activeRig.cwKeyPort || '') !== (settings.cwKeyPort || '')) {
-        activeRig.cwKeyPort = settings.cwKeyPort || '';
-        saveSettings(settings);
-      }
-    }
+    // active rig's copy in step. A full Settings save carries the rig list
+    // too, with the rig's old port in it, and was skipped here, so a cleared
+    // box came back at the next rig switch (#1197). Only rig.cwKeyPort changes.
+    if (CwKeyPortRoute.syncActiveRigKeyPort(settings, newSettings)) saveSettings(settings);
     // Reconnect CW key port if it changed (works for both partial and full saves)
     if (has('cwKeyPort')) connectCwKeyPort();
 
@@ -58303,6 +58433,8 @@ function cloudShackNotice(text, kind) {
         has('jtcatAutoRespot')) {
       updateRemoteSettings();
     }
+    // RR73 again on a repeat (#1243): a connected device shows the desktop's change.
+    if (has('jtcatResendRr73')) updateRemoteSettings();
     // JTCAT's n-fer option (#353): a connected device shows the desktop's change.
     if (has('jtcatNferParks')) updateRemoteSettings();
     // JTCAT calling time (#161): a connected device shows the desktop's change.
@@ -59646,6 +59778,7 @@ function cloudShackNotice(text, kind) {
   });
   ipcMain.on('jtcat-enable-tx', (_e, enabled) => {
     if (enabled) jtcatNoteOperatorAtRadio(); // turning TX on is the operator (transmit watchdog)
+    else jtcatRr73WatchClear('TX turned off'); // #1243
     if (ft8Engine) ft8Engine._txEnabled = enabled;
   });
   ipcMain.on('jtcat-halt-tx', () => { jtcatHaltTxNow('Halt TX (JTCAT window)'); });
@@ -60084,12 +60217,19 @@ function cloudShackNotice(text, kind) {
         jtcatFullAutoCqWatchdog();
         // Run answers only callers heard on the slice it transmits on (ft8Engine).
         if (engine === ft8Engine) jtcatRunCallersTick(data.results || []);
+        // #1243: watch a closed QSO's station on the slice that transmits.
+        if (engine === ft8Engine) {
+          jtcatRr73WatchTick('popout', data.results || [], engine);
+          jtcatRr73WatchTick('remote', data.results || [], engine);
+        }
         if (popoutJtcatQso && popoutJtcatQso.phase === 'done') {
           if (JtcatSpotTarget.qsoEndClearsTarget(jtcatSpotTarget, popoutJtcatQso.call)) {
             clearSpotTarget('worked');
           }
           if (popoutJtcatQso.call) jtcatSessionMark(popoutJtcatQso.call, { band: (s.freqKhz ? freqToBand(s.freqKhz / 1000) : s.band) || '', mode: s.mode || 'FT8' });
-          if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'popout') {
+          if (jtcatRr73WatchOnDone('popout', popoutJtcatQso, engine === ft8Engine ? (data.results || []) : null, engine)) {
+            // Their repeat is in this cycle: the QSO sends its RR73 again (#1243).
+          } else if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'popout') {
             rearmCq('popout');
           } else {
             popoutJtcatQso = null;
@@ -60103,7 +60243,9 @@ function cloudShackNotice(text, kind) {
             clearSpotTarget('worked');
           }
           if (remoteJtcatQso.call) jtcatSessionMark(remoteJtcatQso.call, { band: (s.freqKhz ? freqToBand(s.freqKhz / 1000) : s.band) || '', mode: s.mode || 'FT8' });
-          if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'remote') {
+          if (jtcatRr73WatchOnDone('remote', remoteJtcatQso, engine === ft8Engine ? (data.results || []) : null, engine)) {
+            // Their repeat is in this cycle: the QSO sends its RR73 again (#1243).
+          } else if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'remote') {
             rearmCq('remote');
           } else {
             remoteJtcatQso = null;

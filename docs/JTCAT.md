@@ -33,7 +33,7 @@ lib/ft8_native, renderer/jtcat-popout.* or the ECHOCAT jtcat-* messages.
 ## Operating rules that are settings (names only; semantics in each module's header)
 Per profile: jtcatMaxQsoAttempts, jtcatCallingTimeMin, jtcatSessionLimitOn/Min, jtcatReworkDays, jtcatHuntSpotted, jtcatNferParks, jtcatLogPrompt,
 jtcatRelogCooldownMin, jtcatRunPauseAfter, jtcatModeHop*, jtcatFdMode/jtcatFdExch, jtcatHoundMode,
-jtcatSkipTx1, jtcatApDecode, jtcatLateStartTx, jttyMacroStyle, jttyMacros, pskMacros.
+jtcatSkipTx1, jtcatApDecode, jtcatLateStartTx, jtcatResendRr73, jttyMacroStyle, jttyMacros, pskMacros.
 Machine-wide (GLOBAL_KEY): ultracat, jtcatRxGain, jtcatTxGain (desktop-authoritative, one writer
 `applyJtcatTxGain`), jtcatWaterfallSpeed, jtcatWaterfallFloor, jtcatShowBandScope, jtcatShowWaterfall, jtcatStationsExpiryMin,
 jtcatChimeCall, jtcatChimeStop.
@@ -52,6 +52,22 @@ Rule: a setting that is operating policy is per profile; a setting about this ma
   Anywhere else (no radio picked, CAT None, a no-CAT radio, TCI, the radio in split, multi-band, a remote
   laptop) the tone goes out at the plain audio offset, exactly as with Fake It off. A CAT link that is down
   at the moment of transmit still skips that one transmission (the audio was rendered for the shifted dial).
+
+### RR73 again on a repeat (jtcatResendRr73, per profile, off by default; #1243)
+- Options > Contacts: "Send RR73 again when the other station repeats its report". It transmits by itself, so it
+  is off unless the operator turns it on; a missing key reads off. ECHOCAT can set it with jtcat-set-pref.
+- lib/jtcat-rr73-resend.js (pure). The state machine records the message we closed on (q._closeOn: their R-report
+  or report when we answered RR73, their RR73/RRR when we answered 73; a plain 73 never counts). If the same station
+  sends that exact message again, our RR73/73 goes out again: in the courtesy leg itself (resendInLeg) when the repeat
+  lands in the cycle the leg would close, else from main's watch (jtcatRr73Watch*), armed when the done QSO is
+  cleared and kept for 4 decode cycles (their next 2 transmissions). At most 2 resends per QSO. Same QSO object, so
+  q._logged stops a second log; the re-log guard is the backstop. Same slot the RR73 went out in.
+- Never for Field Day, hound mode, Skip's 73, or a courtesy message that never went out.
+- Ends on: TX off, Halt, cancel, a reply to any station, a new QSO on either surface, a band or mode change, auto-
+  sequence off, the setting off, stopping JTCAT. A new station calling us wins over a resend when something would
+  answer it (Answer stations that call me with Hunt on, or Run serving its callers, including callers waiting from
+  the QSO). A repeat heard in the same cycle as a CQ Hunt would answer goes first; once Hunt has started a new QSO
+  the watch ends. Run's fresh CQ is interrupted by a resend; an operator's own CQ ends the watch.
 
 ### Chimes (jtcatChimeCall, jtcatChimeStop; machine-wide; Casey 2026-11-24)
 - Options > Sounds: "Chime when a station calls me" and "Chime when transmitting stops by itself". Each is a
