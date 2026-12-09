@@ -818,6 +818,7 @@ const TESTS = [
   'test/serial-port-busy-hint-test.js',
   'test/local-paddle-route-test.js',
   'test/bands-everywhere-test.js',
+  'test/jtcat-ft8-rig-bands-test.js',
   'test/remote-tx-audio-diag-test.js',
   'test/welcome-cloud-signin-test.js',
   'test/welcome-pair-text-test.js',
