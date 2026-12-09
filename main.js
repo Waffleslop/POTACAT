@@ -347,6 +347,7 @@ const { CatClient, RigctldClient, CivClient, listSerialPorts } = require('./lib/
 // New rig abstraction layer
 const { RigController } = require('./lib/rig-controller');
 const { RIG_CONTROLS } = require('./lib/rig-controls');
+const { voiceTapOverSummary } = require('./lib/voice-tap-stats');
 const _rigGainSteps = require('./lib/rig-gain-steps'); // preamp/ATT ladders (KB2UXB)
 const { normalizeMuteRules } = require('./lib/spot-mute-rules'); // per-band region mutes (N7BBQ)
 const { normalizePresets: normalizeSpotFilterPresets } = require('./lib/spot-filter-presets'); // named spot filter sets
@@ -412,6 +413,7 @@ const QsoLogSource = require('./lib/qso-log-source'); // APP_POTACAT_LOG_SOURCE:
 const { dxccCodeForEntity } = require('./lib/dxcc-codes'); // cty.dat entity -> ADIF DXCC number (#554)
 const WatchlistEdit = require('./lib/watchlist-edit'); // watchlist add/remove by operation (ECHOCAT sync)
 const wsprnet = require('./lib/wspr/wsprnet');
+const PskrReportTime = require('./lib/pskr-report-time');
 const wsprBands = require('./lib/wspr/bands');
 const wsprlive = require('./lib/wspr/wsprlive');
 const wsprBandhop = require('./lib/wspr/bandhop');
@@ -23366,7 +23368,8 @@ function pskrQueueDecodes(data) {
   const dialHz = _currentFreqHz || 0;
   if (!dialHz) return;
   const myCall = onAirCall();
-  const nowSec = Math.floor(StationClock.now() / 1000);
+  // The slot start, not the moment the decode came back (#1246).
+  const nowSec = PskrReportTime.slotReportTimeSec(data.periodStartMs, StationClock.now());
   for (const r of (data.results || [])) {
     const call = (r.call || '').toUpperCase();
     if (!call || call === myCall) continue;            // skip our own call
@@ -23383,10 +23386,11 @@ function pskrQueueDecodes(data) {
 // WSPR receptions to PSKReporter, alongside the FT8/FT4 path. WSPR spots
 // carry their ABSOLUTE RF frequency (freqMHz from wsprd), so no dial math.
 // Same pskrUpload gate, same pending-map dedup (strongest per call).
-function pskrQueueWsprSpots(spots) {
+// The report time is the start of the 2-minute window, as on wsprnet (#1246).
+function pskrQueueWsprSpots(spots, periodStartMs) {
   if (!settings.pskrUpload) return;
   const myCall = onAirCall();
-  const nowSec = Math.floor(StationClock.now() / 1000);
+  const nowSec = PskrReportTime.wsprReportTimeSec(periodStartMs, StationClock.now());
   for (const s of (spots || [])) {
     const call = (s.call || '').toUpperCase();
     if (!call || call === myCall) continue;
@@ -25730,7 +25734,7 @@ function startJtcat(mode) {
     if (remoteServer && remoteServer.hasClient()) remoteServer.broadcastJtcatWsprSpots(payload);
     // Session accumulation — the idle-results feed (caches with no client).
     wsprSessionAppend(spots);
-    pskrQueueWsprSpots(spots);
+    pskrQueueWsprSpots(spots, data.periodStartMs);
     // "Where am I heard" — refresh the beacon footprint from wspr.live (throttled).
     maybeFetchWsprHeard();
     // Band hopping — QSY to the next band for the upcoming cycle. Fires near
@@ -57387,6 +57391,11 @@ function cloudShackNotice(text, kind) {
     if (status.error) {
       sendCatLog(`[Echo CAT Audio] ERROR: ${status.error}`);
       console.error('[Echo CAT Audio] Error:', status.error);
+    }
+    // #1177: one line per over on the direct routes, the bridge's own count
+    // of what its TX tap rendered and forwarded (lib/voice-tap-stats.js).
+    if (status.txTap && typeof status.txTap === 'object') {
+      sendCatLog(`[Echo CAT Audio] ${voiceTapOverSummary(status.txTap).line}`);
     }
   });
 

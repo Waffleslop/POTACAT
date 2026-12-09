@@ -450,6 +450,7 @@ const TESTS = [
   'test/jtcat-remote-anchor-test.js',
   'test/rsba1-transport.test.js',
   'test/rsba1-voice-fill-log-test.js', // #1177: one line per Icom-network voice over, audio vs silence-fill frames and the incoming chunk rate
+  'test/voice-tx-tap-1177-test.js', // #1177: bridge TX tap gated to transmit + per-over render/delivery count; web TX Level scales the sent audio (lib/tx-level.js)
   'test/activation-log-test.js',
   'test/activation-program-test.js',
   'test/adif-mode-test.js', // #381: MFSK submodes (JS8, JTTY, FT4, FT2) read by name everywhere
@@ -645,6 +646,7 @@ const TESTS = [
   'test/paddle-bounce-test.js',
   'test/web-keyer-late-release-test.js', // #244: a held paddle's late release withdraws an element not yet sounding
   'test/cw-paddle-memory-test.js', // #244: ECHOCAT Web Paddle Memory setting (on/half/quarter/off); CW hold set before 'ptt'
+  'test/cw-paddle-memory-heard-test.js', // #244: Paddle Memory windows counted from when the operator hears the element, not the keyer's choice
   'test/web-keyer-heard-release-test.js', // #244: a late release never takes back an element that has started to sound
   'test/cw-playout-lateness-test.js', // #244 diagnostic: paddle playout edge lateness, one line per over
   'test/cw-sidetone-air-agree-test.js', // #244: ECHOCAT Web's sidetone and the air agree; an element is committed once it sounds
@@ -702,6 +704,7 @@ const TESTS = [
   'test/cloud-billing-ui-test.js',
   'test/cloud-upload-guard-test.js', // #1148: Upload asks first when Cloud has contacts; a record held under any of its ids is not sent again
   'test/rig-delete-confirm-test.js', // #1201: deleting a rig asks first, names the rig, Cancel is the default
+  'test/rig-editor-key-port-test.js', // #1247: the rig editor never carries one rig's CW Key Port into another
   'test/ts590-flow-control-test.js',
   'test/ts2000-smeter-test.js',
   'test/rts-asserted-no-flow-test.js', // #136: RTS line "Asserted, no flow control" (YT-1200 pass-through) + the CTS-low log line
@@ -978,6 +981,7 @@ const TESTS = [
   'test/profile-dirs-test.js', // slash-callsign profile directories and the nested-dir migration
   'test/pskreporter-test.js', // PSKReporter: transient 5xx retried quietly, a real failure only after a run of them
   'test/pskreporter-tx-test.js', // PSKReporter IPFIX datagram decodes back to what was sent
+  'test/pskr-report-time-test.js', // #1246: PSKReporter report time = when the signal was on the air
   'test/qso-chunker-test.js', // chunked all-qsos: every chunk under the byte cap, order and every record kept
   'test/remote-client-dial-test.js', // RemoteClient: an unreachable leg never crashes the app; a fingerprint mismatch advances once
   'test/remote-tune-echo-test.js', // a tune is echoed to the client at once, not on the next CAT poll
