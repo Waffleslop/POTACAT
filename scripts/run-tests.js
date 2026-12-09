@@ -701,6 +701,7 @@ const TESTS = [
   'test/cloud-billing-ui-test.js',
   'test/cloud-upload-guard-test.js', // #1148: Upload asks first when Cloud has contacts; a record held under any of its ids is not sent again
   'test/rig-delete-confirm-test.js', // #1201: deleting a rig asks first, names the rig, Cancel is the default
+  'test/rig-editor-key-port-test.js', // #1247: the rig editor never carries one rig's CW Key Port into another
   'test/ts590-flow-control-test.js',
   'test/ts2000-smeter-test.js',
   'test/rts-asserted-no-flow-test.js', // #136: RTS line "Asserted, no flow control" (YT-1200 pass-through) + the CTS-low log line
