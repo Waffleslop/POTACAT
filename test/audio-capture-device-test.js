@@ -52,10 +52,17 @@ test('a CONFIGURED device that is missing captures NOTHING', () => {
 });
 
 test('the refusal explains itself and says the mic was NOT used', () => {
+  // The text lives in lib/audio-input-error.js (#1225); the bridge must use it
+  // and load it. test/audio-input-error-test.js checks every message.
   const block = captureBlock();
-  assert.ok(/microphone was NOT used/i.test(block),
+  assert.ok(/AudioInputError\.radioInputOpenError\(/.test(block),
+    'the bridge does not build its error from lib/audio-input-error.js');
+  assert.ok(/<script src="\.\.\/lib\/audio-input-error\.js"><\/script>/.test(BRIDGE),
+    'the bridge does not load lib/audio-input-error.js');
+  const LIB = readSrc(P('lib', 'audio-input-error.js'));
+  assert.ok(/microphone was NOT used/i.test(LIB),
     'the error does not reassure the operator about the microphone');
-  assert.ok(/Settings > Radio, Edit the rig, Audio Devices, RX audio in/.test(block),
+  assert.ok(/Settings > Radio, Edit the rig, Audio Devices, RX audio in/.test(LIB),
     'the error does not say where to fix it');
 });
 

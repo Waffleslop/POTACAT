@@ -232,6 +232,18 @@ test('platform notes only on their platform', () => {
   assert.ok(!note(resolve({ model: 'FT-710', radioType: 'serialcat', platform: 'win32' }), 'linux-dialout'));
   assert.ok(note(resolve({ model: 'FT-710', radioType: 'serialcat', platform: 'win32' }), 'windows-named-audio'));
 });
+test('FT-710 on a Mac: the 44,100 Hz note, and nowhere else (#1226)', () => {
+  const mac = note(resolve({ model: 'FT-710', radioType: 'serialcat', platform: 'darwin' }), 'ft710-macos-sample-rate');
+  assert.ok(mac, 'FT-710 macOS sample-rate note missing');
+  assert.strictEqual(mac.feature, 'Audio');
+  assert.ok(mac.steps.some((st) => /Audio MIDI Setup/.test(st)), 'names Audio MIDI Setup');
+  assert.ok(mac.steps.some((st) => /44,100 Hz/.test(st) && /Input/.test(st) && /Output/.test(st)), 'sets both directions to 44,100 Hz');
+  assert.ok(note(resolve({ model: 'FT-710', radioType: 'hamlib', platform: 'darwin' }), 'ft710-macos-sample-rate'));
+  assert.ok(!note(resolve({ model: 'FT-710', radioType: 'serialcat', platform: 'win32' }), 'ft710-macos-sample-rate'), 'not on Windows');
+  assert.ok(!note(resolve({ model: 'FT-710', radioType: 'serialcat', platform: 'linux' }), 'ft710-macos-sample-rate'), 'not on Linux');
+  assert.ok(!note(resolve({ model: 'FT-891', radioType: 'serialcat', platform: 'darwin' }), 'ft710-macos-sample-rate'), 'not on another radio');
+  assert.ok(!note(resolve({ model: 'FT-710', radioType: 'yaesu-lan', platform: 'darwin' }), 'ft710-macos-sample-rate'), 'not over the LAN (no USB sound device)');
+});
 test('pick-exact-model shows only when no model is chosen', () => {
   assert.ok(note(resolve({ model: '', radioType: 'serialcat' }), 'pick-exact-model'));
   assert.ok(!note(resolve({ model: 'FT-891', radioType: 'serialcat' }), 'pick-exact-model'));

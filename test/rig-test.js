@@ -1302,9 +1302,13 @@ test('FT-710 ATU -> single AC003; (no AC001 first), button enabled', () => {
   assert.strictEqual(m.caps.atu, true, 'FT-710 ATU button must be enabled');
   assert.strictEqual(m.atuCmd, 'ac003');
   const { codec } = captureWrites(KenwoodCodec, m);
-  const seq = codec.getAtuStartSequence();
-  assert.strictEqual(seq.length, 1, 'AC003 is a single command, no AC001 first');
-  assert.strictEqual(seq[0].cmd, 'AC003;');
+  const { codec: c2, writes } = captureWrites(KenwoodCodec, m);
+  // The codec asks TUNER TYPE SELECT first, then sends a single AC003; for the
+  // built-in tuner (no AC001 first) or AC023; for an ATAS (#1241).
+  assert.strictEqual(codec.getAtuStartSequence(), null);
+  c2.startTune();
+  c2.onData('EX0301040;');
+  assert.deepStrictEqual(writes.slice(-2), ['EX030104;', 'AC003;']);
   assert.strictEqual(codec.getAtuStopCmd(), 'AC000;');
 });
 

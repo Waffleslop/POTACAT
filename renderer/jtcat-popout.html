@@ -105,7 +105,10 @@
     .jp-row .jp-db { min-width: 36px; text-align: right; color: var(--text-secondary); }
     .jp-row .jp-dt { min-width: 42px; text-align: right; color: var(--text-secondary); font-size: 14px; }
     .jp-row .jp-df { min-width: 48px; text-align: right; color: var(--text-secondary); }
-    .jp-row .jp-msg { flex: 1; }
+    .jp-row .jp-msg { flex: 1 1 auto; }
+    /* Only the message and the country give way when a row is short; the time, numbers and
+       badges keep their width, so every column starts at the same x on every row (#1200). */
+    .jp-row > :not(.jp-msg):not(.jp-entity) { flex-shrink: 0; }
     .jp-row.jp-cq { background: rgba(0, 120, 0, 0.25); }
     .jp-row.jp-cq .jp-msg { color: var(--accent-green, #4ecca3); font-weight: bold; }
     /* Directed at us (someone answered our CQ): red is the ACCENT, not the
@@ -206,7 +209,10 @@
     [data-theme="light"] .jp-wspr-row .w-dist { color: #8a6a00; }
     .jp-wspr-beacon-status { font-size: 11px; margin-left: 6px; color: var(--text-secondary, #9aa); }
     .jp-wspr-beacon-status.tx { color: #e94560; font-weight: 600; }
-    .jp-entity { font-size: 11px; color: var(--text-secondary); margin-left: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
+    /* The country takes the room the message leaves, in full when it fits (#1200: a fixed
+       120 px cut "Republic of the Congo" with half the row empty). It starts at 0 and grows
+       first, up to its own width; the message keeps its whole line and the rest. */
+    .jp-entity { font-size: 11px; color: var(--text-secondary); margin-left: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1000 1 0; min-width: 0; max-width: max-content; }
 
     /* WSPR pane */
     .jp-wspr-pane { flex: 1; display: flex; flex-direction: column; min-width: 0; border-right: 1px solid var(--border-primary); }
@@ -1286,6 +1292,10 @@
     <button id="jp-answer-callers" class="jp-opt-row active">
       <span class="jp-opt-label">Answer stations that call me</span>
       <span class="jp-opt-help">While Hunt is on and idle, reply to anyone calling your callsign directly — e.g. a station you gave up on that finishes its QSO and calls you back. In Run, when a contact ends, answer the best station that called during it before calling CQ again. A station you have worked is skipped for as long as "Call a station again after" says.</span>
+    </button>
+    <button id="jp-resend-rr73" class="jp-opt-row">
+      <span class="jp-opt-label">Send RR73 again when the other station repeats its report</span>
+      <span class="jp-opt-help">If the station you just finished with did not hear your RR73 (or 73) and sends its last message again in the next two cycles, send the RR73 once more, at most twice per contact, as WSJT-X does. The contact is not logged again. A new station calling you comes first, and turning TX off, Halt, answering another station or changing band or mode stops it. Off unless you turn it on: it transmits by itself.</span>
     </button>
     <button id="jp-skip-tx1" class="jp-opt-row">
       <span class="jp-opt-label">Faster contacts: send a report instead of my grid</span>

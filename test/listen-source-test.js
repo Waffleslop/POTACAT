@@ -252,5 +252,20 @@ check('#329: the ECHOCAT tune handler asks routeWithoutRig before refusing', () 
   assert.ok(/'sdr-tune-without-rig'/.test(readSrc(path.join(ROOT, 'lib', 'remote-server.js'))), 'hello capability');
 });
 
+check('#1235: a TCI radio (Zeus / Thetis) counts as linked, so it has a reach and tunes', () => {
+  assert.strictEqual(L.rigLinked({ tciLinked: true }), true, 'TCI link alone');
+  assert.strictEqual(L.rigLinked({ catConnected: true }), true);
+  assert.strictEqual(L.rigLinked({ smartSdrConnected: true }), true);
+  assert.strictEqual(L.rigLinked({ noCat: true }), true);
+  assert.strictEqual(L.rigLinked({}), false, 'nothing linked');
+  assert.strictEqual(L.rigLinked(), false);
+  // With the TCI radio linked and a reach, a spot inside it goes to the rig instead of being refused.
+  assert.deepStrictEqual(L.decide(14074000, [[0, Infinity]], null), { source: 'rig', reason: 'rig' });
+  const main = readSrc(path.join(ROOT, 'main.js'));
+  const fn = main.slice(main.indexOf('function rigReachNow()'), main.indexOf('function unlistedRigBand('));
+  assert.ok(/ListenSource\.rigLinked\(\{/.test(fn), 'rigReachNow asks ListenSource.rigLinked');
+  assert.ok(/tciLinked: tciRigLinked\(\)/.test(fn), 'and passes the TCI link');
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

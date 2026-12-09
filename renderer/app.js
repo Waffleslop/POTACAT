@@ -2241,6 +2241,7 @@ async function loadPrefs() {
   // already set to its localStorage default before settings.json was
   // even read. (bjh report on v1.5.7 — earlier 5230570 fix only
   // reconciled inside openSettingsDialog, which the user never opened.)
+  setQsosTodayEnabled(settings.showQsosToday !== false); // #1239, on by default
   if (typeof settings.showMeterBox === 'boolean') {
     meterBoxVisible = settings.showMeterBox;
     try { localStorage.setItem('meterBoxVisible', meterBoxVisible); } catch {}
@@ -3455,9 +3456,10 @@ function renderRigList(rigs, activeRigId) {
     deleteBtn.textContent = '\u2715';
     deleteBtn.title = 'Delete this rig';
     deleteBtn.setAttribute('aria-label', 'Delete ' + rigLabel);
-    deleteBtn.addEventListener('click', (e) => {
+    deleteBtn.addEventListener('click', async (e) => {
       e.stopPropagation();
-      deleteRig(rig.id);
+      // #1201: ask first, naming the rig; Cancel is the default.
+      if (await askRigDelete(rig, { description: descEl.textContent, isActive })) deleteRig(rig.id);
     });
 
     // Wrap the action buttons so they can be pinned to the right edge of the
@@ -3882,25 +3884,41 @@ if (rigModelSelect) rigModelSelect.addEventListener('change', syncYaesuLanMuteMo
 // Transmit audio input (#594): the Kenwoods whose key-down picks the socket
 // (lib/tx-audio-input.js). The TS-480 has no default: blank = ask on the
 // first transmit; the others are blank = Rear, as before.
-// The FT-891 (#602, lib/ft891-tx-audio-input.js): the same rig field sets the
-// radio's MIC SELECT menus while POTACAT is connected; blank = leave them alone.
+// The FT-891 (#602) and FT-991/991A (lib/yaesu-tx-audio-input.js): the same rig
+// field sets the radio's MIC SELECT / PORT SELECT menus while POTACAT is
+// connected. Only the FT-991/991A offers "Rear USB jack", and there it is the
+// default: a blank rig shows it, and "As set on the radio" is saved as 'radio'.
+// On the FT-891 blank = leave them alone, as before.
 function syncTxAudioInputRow() {
   const row = document.getElementById('rig-tx-audio-input');
   const sel = document.getElementById('set-tx-audio-input');
   if (!row || !sel || !window.TxAudioInput) return;
   const model = rigModelSelect ? rigModelSelect.value : '';
-  const ft891 = !!(window.Ft891TxAudioInput && window.Ft891TxAudioInput.hasChoice(model));
-  const ok = window.TxAudioInput.hasChoice(model) || ft891;
+  const yaesu = (window.YaesuTxAudioInput && window.YaesuTxAudioInput.forModel(model)) || null;
+  const ok = window.TxAudioInput.hasChoice(model) || !!yaesu;
   row.classList.toggle('hidden', !ok);
   const blank = sel.querySelector('option[value=""]');
-  if (blank) blank.textContent = ft891 ? window.Ft891TxAudioInput.BLANK_LABEL
-    : ok && window.TxAudioInput.MODELS[model] == null ? 'Ask on first transmit' : 'Rear (data / ACC2 socket), the default';
-  const labels = ft891 ? window.Ft891TxAudioInput.LABELS : window.TxAudioInput.LABELS;
-  for (const v of ['rear', 'front']) { const o = sel.querySelector('option[value="' + v + '"]'); if (o) o.textContent = labels[v]; }
+  const yaesuDefault = yaesu ? yaesu.DEFAULT_CHOICE : null; // FT-991/991A: blank means the rear USB jack
+  if (blank) {
+    blank.textContent = yaesu ? yaesu.BLANK_LABEL
+      : ok && window.TxAudioInput.MODELS[model] == null ? 'Ask on first transmit' : 'Rear (data / ACC2 socket), the default';
+    blank.hidden = !!yaesuDefault; blank.disabled = !!yaesuDefault;
+  }
+  const labels = Object.assign({}, yaesu ? yaesu.LABELS : window.TxAudioInput.LABELS);
+  if (yaesuDefault) labels.radio = yaesu.BLANK_LABEL;
+  for (const v of ['radio', 'usb', 'rear', 'front']) {
+    const o = sel.querySelector('option[value="' + v + '"]');
+    if (!o) continue;
+    const offered = !!labels[v];
+    o.hidden = !offered; o.disabled = !offered;
+    if (offered) o.textContent = labels[v];
+    else if (sel.value === v) sel.value = '';
+  }
+  if (yaesuDefault && sel.value === '') sel.value = yaesuDefault;
   const help = document.getElementById('tx-audio-input-help');
   if (help) {
     if (help.dataset.kenwood == null) help.dataset.kenwood = help.textContent; // the page's own (Kenwood) text
-    help.textContent = ft891 ? window.Ft891TxAudioInput.HELP : help.dataset.kenwood;
+    help.textContent = yaesu ? yaesu.HELP : help.dataset.kenwood;
   }
 }
 if (rigModelSelect) rigModelSelect.addEventListener('change', syncTxAudioInputRow);
@@ -4043,7 +4061,7 @@ async function openRigEditor(mode, rigId) {
       const catLabelEl = document.getElementById('set-rig-cat-label');
       if (catLabelEl) catLabelEl.value = rig.catLabel || '';
       if (rigModelSelect) { rigModelSelect.value = rig.model || ''; syncYaesuLanMuteMonitorRow(); }
-      { const t = document.getElementById('set-tx-audio-input'); if (t) t.value = rig.txAudioInput === 'front' || rig.txAudioInput === 'rear' ? rig.txAudioInput : ''; syncTxAudioInputRow(); }
+      { const t = document.getElementById('set-tx-audio-input'); if (t) t.value = rig.txAudioInput === 'front' || rig.txAudioInput === 'rear' || rig.txAudioInput === 'usb' || rig.txAudioInput === 'radio' ? rig.txAudioInput : ''; syncTxAudioInputRow(); }
       { const t = document.getElementById('set-tx-channel'); if (t) t.value = rig.txChannel === 'left' ? 'left' : 'both'; } // #654
       { const t = document.getElementById('set-icom-usb-data-mod'); if (t) t.checked = !rig.icomUsbDataModOff; syncIcomUsbDataModRow(); } // sweep 1a: absent = on
       { const t = document.getElementById('set-cw-sideband'); if (t) t.value = window.CwSideband ? CwSideband.settingOf(rig) : 'band'; syncCwSidebandRow(); } // #753: absent = Automatic
@@ -4147,6 +4165,45 @@ function closeRigEditor() {
   hamlibTestResult.textContent = '';
   hamlibTestResult.className = '';
   if (flrigTestResult) { flrigTestResult.textContent = ''; flrigTestResult.className = ''; }
+}
+
+/**
+ * #1201: "Delete the rig ...?" in the app's own dialog (words from
+ * lib/rig-delete-confirm.js). Resolves true only on "Delete rig"; Cancel, Esc
+ * and a closed dialog are all "no". Cancel has the focus.
+ */
+function askRigDelete(rig, opts) {
+  return new Promise((resolve) => {
+    const dlg = document.getElementById('rig-delete-dialog');
+    const go = document.getElementById('rig-delete-go');
+    const cancel = document.getElementById('rig-delete-cancel');
+    if (!dlg || !go || !cancel || !window.RigDeleteConfirm || dlg.open) { resolve(false); return; }
+    const d = window.RigDeleteConfirm.rigDeleteConfirm(rig, opts);
+    document.getElementById('rig-delete-title').textContent = d.title;
+    document.getElementById('rig-delete-line1').textContent = d.lines[0] || '';
+    document.getElementById('rig-delete-line2').textContent = d.lines[1] || '';
+    go.textContent = d.goLabel;
+    cancel.textContent = d.cancelLabel;
+    let done = false;
+    const finish = (yes) => {
+      if (done) return;
+      done = true;
+      go.removeEventListener('click', onGo);
+      cancel.removeEventListener('click', onCancel);
+      dlg.removeEventListener('close', onClose);
+      try { dlg.close(); } catch {}
+      resolve(yes);
+    };
+    const onGo = () => finish(true);
+    const onCancel = () => finish(false);
+    const onClose = () => finish(false); // Esc
+    go.addEventListener('click', onGo);
+    cancel.addEventListener('click', onCancel);
+    dlg.addEventListener('close', onClose);
+    if (typeof dlg.showModal === 'function') dlg.showModal();
+    else dlg.setAttribute('open', '');
+    setTimeout(() => { try { cancel.focus(); } catch {} }, 0);
+  });
 }
 
 async function deleteRig(rigId) {
@@ -4275,9 +4332,8 @@ async function saveRigEditor() {
     return Number.isFinite(n) && n > 0 ? Math.min(2000, Math.round(n * 10) / 10) : 0;
   })();
   const txAudioInputEl = document.getElementById('set-tx-audio-input');
-  const rigTxAudioInput = txAudioInputEl && (txAudioInputEl.value === 'front' || txAudioInputEl.value === 'rear')
-    && ((window.TxAudioInput && window.TxAudioInput.hasChoice(model))
-      || (window.Ft891TxAudioInput && window.Ft891TxAudioInput.hasChoice(model))) ? txAudioInputEl.value : ''; // #594, FT-891 #602
+  const rigTxAudioInput = txAudioInputEl && (((txAudioInputEl.value === 'front' || txAudioInputEl.value === 'rear') && window.TxAudioInput && window.TxAudioInput.hasChoice(model))
+      || (window.YaesuTxAudioInput && window.YaesuTxAudioInput.savedValueOk(model, txAudioInputEl.value))) ? txAudioInputEl.value : ''; // #594, FT-891 / FT-991A #602
   const icomUsbDataModEl = document.getElementById('set-icom-usb-data-mod');
   const rigIcomUsbDataModOff = !!(icomUsbDataModEl && !icomUsbDataModEl.checked); // sweep 1a: stored only when off
   const txChannelEl = document.getElementById('set-tx-channel');
@@ -19220,6 +19276,7 @@ async function openSettingsDialog(tab) {
     syncMeterBoxShown();
   }
   document.getElementById('set-show-meter').checked = meterBoxVisible;
+  document.getElementById('set-show-qsos-today').checked = s.showQsosToday !== false; // #1239
   setEnableBandActivity.checked = s.enableBandActivity === true;
   setShowBearing.checked = s.showBearing === true;
   setEnableSplitView.checked = s.enableSplitView !== false;
@@ -19925,6 +19982,8 @@ settingsSave.addEventListener('click', async () => {
   localStorage.setItem('meterBoxVisible', meterBoxVisible);
   quickShowMeter.checked = meterBoxVisible;
   syncMeterBoxShown();
+  const showQsosTodayVal = document.getElementById('set-show-qsos-today').checked; // #1239
+  setQsosTodayEnabled(showQsosTodayVal);
   const bandActivityEnabled = setEnableBandActivity.checked;
   const showBearingEnabled = setShowBearing.checked;
   const enableSplitViewVal = setEnableSplitView.checked;
@@ -20136,6 +20195,7 @@ settingsSave.addEventListener('click', async () => {
     colorRows: colorRowsEnabled,
     enableSolar: solarEnabled,
     showMeterBox: meterBoxVisible,
+    showQsosToday: showQsosTodayVal,
     enableBandActivity: bandActivityEnabled,
     showBearing: showBearingEnabled,
     enableSplitView: enableSplitViewVal,
@@ -20686,10 +20746,168 @@ window.api.onUpdateDownloaded(() => {
 
 // --- Worked QSOs listener ---
 let workedQsosInitialized = false;
+// --- QSOs today (#1239) ---
+// This UTC day's contacts beside the VFO button, with the phone's rules
+// (lib/qsos-today.js). Counted from the worked list, which main re-sends on
+// every log write, edit, delete, import and sync, so it is always current.
+// Hidden until the log has loaded, and when Settings > Display > QSOs today
+// is off. Read-only: it never touches the log.
+let qsosTodayEnabled = true;
+let qsosTodayLast = null;          // { day, count } last shown, for the flash
+let qsosTodayFlashTimer = null;
+let qsosTodayMidnightTimer = null;
+let qsosTodayPanelSeq = 0;
+
+function setQsosTodayEnabled(on) {
+  qsosTodayEnabled = on !== false;
+  updateQsosToday();
+}
+
+function updateQsosToday() {
+  const btn = document.getElementById('qsos-today');
+  const num = document.getElementById('qsos-today-n');
+  if (!btn || !num || !window.QsosToday) return;
+  const show = qsosTodayEnabled && workedQsosInitialized;
+  btn.classList.toggle('hidden', !show);
+  if (!show) { closeQsosTodayPanel(); return; }
+  const day = QsosToday.utcDateKey(Date.now());
+  const count = QsosToday.countWorked(workedQsos, day);
+  const text = QsosToday.countText(count);
+  num.textContent = text;
+  num.classList.toggle('small', text.length > 3);
+  const label = QsosToday.accessibleLabel(count);
+  btn.setAttribute('aria-label', label);
+  btn.title = label;
+  // Up on the same day: 1.5 s of green. Down, or a new day: no flash.
+  if (qsosTodayLast && qsosTodayLast.day === day && count > qsosTodayLast.count) {
+    btn.classList.add('flash');
+    clearTimeout(qsosTodayFlashTimer);
+    qsosTodayFlashTimer = setTimeout(() => btn.classList.remove('flash'), 1500);
+  }
+  qsosTodayLast = { day, count };
+  const panel = document.getElementById('qsos-today-panel');
+  if (panel && !panel.classList.contains('hidden')) renderQsosTodayPanel();
+  // Start over one second after 0000z.
+  clearTimeout(qsosTodayMidnightTimer);
+  qsosTodayMidnightTimer = setTimeout(updateQsosToday, QsosToday.msUntilUtcMidnight(Date.now()) + 1000);
+}
+
+function qtpEl(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+async function renderQsosTodayPanel() {
+  const panel = document.getElementById('qsos-today-panel');
+  if (!panel) return;
+  const seq = ++qsosTodayPanelSeq;
+  let s = null;
+  try { s = await window.api.qsosTodaySummary(); } catch { s = null; }
+  if (seq !== qsosTodayPanelSeq || panel.classList.contains('hidden') || !s) return;
+  panel.textContent = '';
+  const head = qtpEl('div', 'qtp-head');
+  const left = qtpEl('div');
+  left.appendChild(qtpEl('div', 'qtp-title', 'Today'));
+  left.appendChild(qtpEl('div', 'qtp-date', QsosToday.dateKeyLabel(s.dateKey) + ', UTC'));
+  const right = qtpEl('div', 'qtp-reset');
+  right.appendChild(qtpEl('div', null, 'Starts over at 0000z'));
+  right.appendChild(qtpEl('div', null, 'in ' + QsosToday.rolloverText(Date.now())));
+  head.appendChild(left);
+  head.appendChild(right);
+  panel.appendChild(head);
+  const total = qtpEl('div', 'qtp-total');
+  total.appendChild(qtpEl('span', 'qtp-total-n', String(s.total)));
+  total.appendChild(qtpEl('span', 'qtp-total-word', s.total === 1 ? 'contact' : 'contacts'));
+  panel.appendChild(total);
+  const chips = (title, list) => {
+    if (!list || !list.length) return;
+    panel.appendChild(qtpEl('div', 'qtp-section', title));
+    const row = qtpEl('div', 'qtp-chips');
+    for (const t of list) {
+      const c = qtpEl('span', 'qtp-chip', t.label);
+      c.appendChild(qtpEl('b', null, String(t.count)));
+      row.appendChild(c);
+    }
+    panel.appendChild(row);
+  };
+  chips('BY MODE', s.byMode);
+  chips('BY BAND', s.byBand);
+  if (s.latest && s.latest.length) {
+    panel.appendChild(qtpEl('div', 'qtp-section', 'LATEST'));
+    const list = qtpEl('div', 'qtp-latest');
+    for (const l of s.latest) {
+      const r = qtpEl('div', 'qtp-row');
+      r.appendChild(qtpEl('span', 'qtp-time', l.time));
+      const call = qtpEl('span', 'qtp-call', l.call);
+      if (l.where) call.appendChild(qtpEl('span', 'qtp-where', l.where));
+      r.appendChild(call);
+      r.appendChild(qtpEl('span', 'qtp-bm', l.bandMode));
+      list.appendChild(r);
+    }
+    panel.appendChild(list);
+  } else {
+    panel.appendChild(qtpEl('div', 'qtp-empty', 'No contacts yet today.'));
+  }
+  const open = qtpEl('button', 'qtp-open', 'Open today in the Logbook');
+  open.type = 'button';
+  open.addEventListener('click', () => {
+    const d = QsosToday.dateInputValue(s.dateKey);
+    window.api.qsoPopoutOpenDates(d, d);
+    closeQsosTodayPanel();
+  });
+  panel.appendChild(open);
+}
+
+function openQsosTodayPanel() {
+  const btn = document.getElementById('qsos-today');
+  const panel = document.getElementById('qsos-today-panel');
+  if (!btn || !panel) return;
+  const r = btn.getBoundingClientRect();
+  panel.style.top = Math.round(r.bottom + 6) + 'px';
+  panel.style.left = Math.round(Math.max(8, Math.min(r.left, window.innerWidth - 300 - 8))) + 'px';
+  panel.classList.remove('hidden');
+  btn.setAttribute('aria-expanded', 'true');
+  renderQsosTodayPanel();
+}
+
+function closeQsosTodayPanel() {
+  const btn = document.getElementById('qsos-today');
+  const panel = document.getElementById('qsos-today-panel');
+  if (!panel || panel.classList.contains('hidden')) return;
+  panel.classList.add('hidden');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+(function wireQsosToday() {
+  const btn = document.getElementById('qsos-today');
+  const panel = document.getElementById('qsos-today-panel');
+  if (!btn || !panel) return;
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (panel.classList.contains('hidden')) openQsosTodayPanel();
+    else closeQsosTodayPanel();
+  });
+  document.addEventListener('mousedown', (e) => {
+    if (panel.classList.contains('hidden')) return;
+    if (panel.contains(e.target) || btn.contains(e.target)) return;
+    closeQsosTodayPanel();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !panel.classList.contains('hidden')) {
+      closeQsosTodayPanel();
+      btn.focus();
+    }
+  });
+  window.addEventListener('resize', closeQsosTodayPanel);
+})();
+
 window.api.onWorkedQsos((entries) => {
   workedQsos = new Map(entries);
   workedQsosInitialized = true;
   checkQsoMilestone(); // its first call marks the rungs already passed, silently
+  updateQsosToday(); // #1239: every log write, edit, delete, import and sync arrives here
   render();
 });
 

@@ -246,6 +246,9 @@
         </div>
         <button id="vfo-popout-btn" class="view-btn" title="VFO — Frequency dial, keypad, modes, profiles">VFO</button>
       </div>
+      <!-- QSOs today (#1239, lib/qsos-today.js): this UTC day's contacts, as ECHOCAT's header shows them. -->
+      <button type="button" id="qsos-today" class="qsos-today hidden" aria-haspopup="dialog" aria-expanded="false"><span id="qsos-today-n" class="qsos-today-n">0</span><span class="qsos-today-label">TODAY</span></button>
+      <div id="qsos-today-panel" class="qsos-today-panel hidden" role="dialog" aria-label="Today"></div>
     </div>
     <div class="status-bar">
       <span id="utc-clock" class="utc-clock"></span>
@@ -2463,6 +2466,8 @@
           <label>Transmit audio input:
             <select id="set-tx-audio-input" style="margin-top:2px;">
               <option value="">Ask on first transmit</option>
+              <option value="radio" hidden disabled>As set on the radio</option>
+              <option value="usb" hidden disabled>Rear USB jack</option>
               <option value="rear">Rear (data / ACC2 socket)</option>
               <option value="front">Front (microphone jack)</option>
             </select>
@@ -3420,6 +3425,8 @@
       <label class="checkbox-label"><input type="checkbox" id="set-wcag-mode"> High contrast (WCAG AA)</label>
       <label class="checkbox-label"><input type="checkbox" id="set-color-rows" checked> Color table rows by spot source</label>
       <label class="checkbox-label"><input type="checkbox" id="set-show-meter" checked> Show S-Meter / SWR overlay</label>
+      <label class="checkbox-label"><input type="checkbox" id="set-show-qsos-today" checked> QSOs today</label>
+      <span class="help-text" style="margin-left:12px;margin-bottom:6px;display:block;">The number of contacts in your log for this UTC day, beside the VFO button. It starts over at 0000z. Click it for today's bands, modes and latest contacts.</span>
       <span class="help-text" style="margin-left:12px;margin-bottom:6px;display:block;">Floating meter box on the table view showing signal strength and SWR. Draggable.</span>
       <label class="checkbox-label"><input type="checkbox" id="set-enable-band-activity"> Band Activity Heatmap</label>
       <span class="help-text" style="margin-left:12px;margin-bottom:6px;display:block;">A strip under the Spots map: spots in the last hour by band and continent</span>
@@ -4669,6 +4676,19 @@
     </div>
   </dialog>
 
+  <!-- Delete a rig (#1201): asks first and names the rig. Words: lib/rig-delete-confirm.js;
+       shown by app.js askRigDelete. Outside Settings so showModal() opens it above Settings.
+       Cancel is the default. -->
+  <dialog id="rig-delete-dialog" aria-labelledby="rig-delete-title">
+    <h3 id="rig-delete-title"></h3>
+    <p id="rig-delete-line1" class="rig-delete-text"></p>
+    <p id="rig-delete-line2" class="rig-delete-text"></p>
+    <div class="dialog-buttons">
+      <button type="button" id="rig-delete-go" class="btn btn-danger">Delete rig</button>
+      <button type="button" id="rig-delete-cancel" class="btn btn-primary" autofocus>Cancel</button>
+    </div>
+  </dialog>
+
   <!-- Cloud Tunnel diagnostics dialog -->
   <dialog id="tunnel-diag-dialog">
     <h3 style="display:flex;justify-content:space-between;align-items:baseline;">Cloud Tunnel Diagnostics <span style="font-size:11px;font-weight:normal;color:#666;">ESC to close</span></h3>
@@ -5600,7 +5620,7 @@
   <script src="../lib/tci-target.js"></script>
   <script src="../lib/tx-audio-input.js"></script>
   <script src="../lib/tx-power-control.js"></script>
-  <script src="../lib/ft891-tx-audio-input.js"></script>
+  <script src="../lib/yaesu-tx-audio-input.js"></script>
   <script src="../lib/rig-audio-jack.js"></script>
   <script src="../lib/cw-sideband.js"></script>
   <script src="../lib/icom-usb-data-mod.js"></script>
@@ -5614,6 +5634,7 @@
   <script src="../lib/grid-macros.js"></script>
   <script src="../lib/banner-station-geo.js"></script>
   <script src="../lib/rig-bands.js"></script>
+  <script src="../lib/qsos-today.js"></script>
   <script src="../lib/spot-band-filter.js"></script>
   <script src="../lib/spot-mode-filter.js"></script>
   <script src="../lib/listen-source.js"></script>
@@ -5634,6 +5655,7 @@
   <script src="../lib/wsjtx-mode-notice.js"></script>
   <script src="../lib/cloud-billing-ui.js"></script>
   <script src="../lib/cloud-upload-guard.js"></script>
+  <script src="../lib/rig-delete-confirm.js"></script>
   <script src="../lib/cloud-held.js"></script>
   <script src="../lib/pairing-screen.js"></script>
   <script src="../lib/custom-cat-follow.js"></script>

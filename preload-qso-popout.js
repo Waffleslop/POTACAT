@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('api', {
   onQsoDeleted: (cb) => ipcRenderer.on('qso-popout-deleted', (_e, idx) => cb(idx)),
   onRefresh: (cb) => ipcRenderer.on('qso-popout-refresh', () => cb()),
   onSetSearch: (cb) => ipcRenderer.on('qso-popout-set-search', (_e, q) => cb(q)),
+  onSetDates: (cb) => ipcRenderer.on('qso-popout-set-dates', (_e, r) => cb(r)), // #1239: Open today in the Logbook
   onTheme: (cb) => ipcRenderer.on('qso-popout-theme', (_e, theme) => cb(theme)),
   onColorblindMode: (cb) => ipcRenderer.on('colorblind-mode', (_e, enabled) => cb(enabled)),
   // Rig frequency push — used by "+ New QSO" to auto-fill the Freq field
