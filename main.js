@@ -4887,7 +4887,7 @@ function sendCatStatus(s) {
         // device is back, reopen the key port so its open-time DTR/RTS-low
         // un-keys it — the recovery the link-loss de-key couldn't do. Small
         // delay so the re-enumerated port is ready. (N7BBQ 2026-07-23.)
-        if (_cwKeyDropPending && settings.cwKeyPort) {
+        if (_cwKeyDropPending && cwKeyPortPath()) {
           _cwKeyDropPending = false;
           setTimeout(() => {
             disconnectCwKeyPort();
@@ -4916,7 +4916,7 @@ function sendCatStatus(s) {
   // "ever-opened" flag is what lets us skip the auto-open at very first
   // startup (avoids the WD4DAN spurious-dit) while still recovering from
   // a CW operator's mid-session USB-serial unplug.
-  if (s.connected && settings.cwKeyPort && _cwKeyPortEverOpened &&
+  if (s.connected && cwKeyPortPath() && _cwKeyPortEverOpened &&
       !(cwKeyPort && cwKeyPort.isOpen)) {
     connectCwKeyPort();
   }
@@ -9875,7 +9875,7 @@ async function connectCat() {
       transportType: settings.catTarget && settings.catTarget.type,
       paddleKey: _newRigModel && _newRigModel.cw && _newRigModel.cw.paddleKey,
       protocol: _newRigModel && _newRigModel.protocol,
-      hasKeyPort: !!settings.cwKeyPort,
+      hasKeyPort: !!cwKeyPortPath(),
       taKey: !!(_newRigModel && _newRigModel.cw && _newRigModel.cw.taKey),
     });
     _setCwPaddleAvailability(_pa.available, _pa.reason || 'rig-changed');
@@ -29992,13 +29992,13 @@ function updateRemoteSettings() {
 // the operator is intentionally keying. (WD4DAN report: spurious dit at
 // app launch was the OS asserting DTR at serial open before our drop ran.)
 function ensureCwKeyPortLazyOpen() {
-  if (!settings.cwKeyPort) return;
+  if (!cwKeyPortPath()) return;
   if (cwKeyPort) return; // already open or in-flight; connectCwKeyPort sets this synchronously
   // This port already ENOTTY'd this session: reopening can't ever succeed and
   // the open itself blips DTR high (= a dit of RF per paddle element — the
   // KM4CFT chirp loop). Text-send goes through pyserial; paddle stays
   // disabled until a deliberate reconnect (settings change) re-tests.
-  if (_cwKeyPortIoctlLatched && _cwKeyPortPathForPython === settings.cwKeyPort) return;
+  if (_cwKeyPortIoctlLatched && _cwKeyPortPathForPython === cwKeyPortPath()) return;
   connectCwKeyPort();
 }
 
@@ -30015,7 +30015,13 @@ function connectCwKeyPort() {
   // Yaesu KY command (carrier rises but no Morse). Preserving the
   // path across reconnects of the same device keeps the working path
   // alive.
-  const portPath = settings.cwKeyPort;
+  // cwKeyPortPath() is '' when the key port is the CAT port: POTACAT never
+  // opens the CAT target's port twice. Windows serial ports are exclusive, so
+  // a second handle and rigctld (or the direct serial CAT client) keep
+  // evicting each other, a ~4 s ECONNRESET reconnect storm (AB9AI 2026-04-23,
+  // FTdx3000 on serialPort=COM5 + cwKeyPort=COM5). The paddle then keys on
+  // the CAT line, as with no key port (#1197).
+  const portPath = cwKeyPortPath();
   if (_cwKeyPortPathForPython && _cwKeyPortPathForPython !== portPath) {
     _cwKeyPortPathForPython = null;
   }
@@ -30025,20 +30031,6 @@ function connectCwKeyPort() {
   _cwKeyPortIoctlLatched = false;
   if (!portPath) {
     _cwKeyPortPathForPython = null;
-    return;
-  }
-  // Refuse to open the same serial port as the CAT target. Windows serial
-  // ports are exclusive, so if rigctld already has it (or the direct serial
-  // CAT client does), opening a second handle causes both openers to keep
-  // evicting each other — a ~4 s ECONNRESET reconnect storm that presents as
-  // the CAT/Rig tabs flashing. Reported by AB9AI 2026-04-23 with FTdx3000
-  // configured as serialPort=COM5 + cwKeyPort=COM5.
-  const catTarget = settings.catTarget || {};
-  const catPath = catTarget.serialPort || catTarget.path || '';
-  if (catPath && portPath.toLowerCase() === catPath.toLowerCase()) {
-    sendCatLog(`[CW Key Port] Skipping ${portPath} — same as CAT serial port. ` +
-      `To use dedicated DTR keying you need a second USB-serial adapter on a different COM port; ` +
-      `otherwise leave cwKeyPort blank and POTACAT will key via CI-V / rig protocol.`);
     return;
   }
   const { SerialPort } = require('serialport');
@@ -30537,7 +30529,7 @@ function dropCwKeyLine(reason) {
     // No live handle to drop through. If a key port is configured the line may
     // be stranded high on a device that vanished mid-key — flag it so link
     // restore reopens the port and forces it low.
-    if (settings.cwKeyPort) _cwKeyDropPending = true;
+    if (cwKeyPortPath()) _cwKeyDropPending = true;
     return;
   }
   const drop = () => {
@@ -30581,9 +30573,34 @@ function _cwOwnKeyingNow() { return Date.now() < _cwOwnKeyUntil || !!_cwPythonPr
 // A configured CW Key Port that can key the paddle (lib/cw-key-port-route.js).
 function _keyPortKeysPaddle() {
   return CwKeyPortRoute.keyPortCanKey({
-    platform: process.platform, cwKeyPort: settings.cwKeyPort,
+    platform: process.platform, cwKeyPort: cwKeyPortPath(),
     ioctlLatched: _cwKeyPortIoctlLatched, pythonPath: _cwKeyPortPathForPython,
   });
+}
+// #1197: a CW Key Port that names the CAT port is treated as blank everywhere
+// CW keys (lib/cw-key-port-route.js). Pass `note` from a keying path to say
+// so once a session, in the log and the notice area.
+function _realSerialPath(p) {
+  return process.platform === 'win32' ? p : fs.realpathSync(p);
+}
+let _cwKeyPortCatMemo = { key: null, same: false };
+const _cwKeyPortIsCatNote = CwKeyPortRoute.keyPortIsCatNotice((msg) => {
+  sendCatLog(`[CW] ${msg}`);
+  if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message: msg, duration: 12000 });
+});
+function cwKeyPortPath(note) {
+  const kp = settings.cwKeyPort || '';
+  if (!kp) return '';
+  const memoKey = kp + '\n' + CwKeyPortRoute.catSerialPath(settings.catTarget);
+  if (_cwKeyPortCatMemo.key !== memoKey) {
+    _cwKeyPortCatMemo = {
+      key: memoKey,
+      same: CwKeyPortRoute.keyPortIsCatPort({ platform: process.platform, cwKeyPort: kp, catTarget: settings.catTarget, resolve: _realSerialPath }),
+    };
+  }
+  if (!_cwKeyPortCatMemo.same) return kp;
+  if (note) _cwKeyPortIsCatNote(kp);
+  return '';
 }
 // The ModemManager line, once per session (lib/cw-key-port-route.js).
 let _cwKeyPortBusyHintSaid = false;
@@ -31059,11 +31076,11 @@ function _sendCwTextToRadioImpl(text, opts) {
   // goes the CAT way, the model's keyer memory (FT-710: KM1<text>; KY01;),
   // which DA2PK keyed on the air over the LAN at 50 and 100 W.
   const lanRig = !!(settings.catTarget && settings.catTarget.type === 'yaesu-lan');
-  if (lanRig && (cwCaps.textMethod === 'dtr-key-port' || settings.cwKeyPort) && !_cwLanKeyPortNoted) {
+  if (lanRig && (cwCaps.textMethod === 'dtr-key-port' || cwKeyPortPath()) && !_cwLanKeyPortNoted) {
     _cwLanKeyPortNoted = true;
     sendCatLog('[CW] Yaesu LAN: text goes through the radio\'s keyer memory over CAT; the CW Key Port on this computer cannot reach a radio behind the SCU-LAN10.');
   }
-  if (!lanRig && (cwCaps.textMethod === 'dtr-key-port' || settings.cwKeyPort)) {
+  if (!lanRig && (cwCaps.textMethod === 'dtr-key-port' || cwKeyPortPath(true))) {
     const wpm = (cat && cat._cwWpm) || 20;
     // Honor the per-rig CW-keying-line override (Settings > Radio >
     // CW keying line), exactly like the paddle paths do — raw
@@ -31088,7 +31105,7 @@ function _sendCwTextToRadioImpl(text, opts) {
     // the open lands (a few ms) instead of dropping to CAT KY. KM4CFT
     // 2026-07-21: the first send went out on CAT KY = phone sidetone but no RF.
     // Subsequent sends find _cwKeyPortPathForPython set and key with no delay.
-    if (settings.cwKeyPort) {
+    if (cwKeyPortPath(true)) {
       if (!cwKeyPort && !_cwKeyPortPathForPython) ensureCwKeyPortLazyOpen();
       const via = keyViaKeyPort();
       if (via) { sendCatLog(`[CW] Text via ${via} @ ${wpm} wpm: ${expanded}`); return; }
@@ -31123,7 +31140,7 @@ function _sendCwTextToRadioImpl(text, opts) {
     // "Yaesu" fell through to CAT KY, whose digit-0 P1 form this firmware
     // generation silently rejects (rig keys TX, no morse out). One-shot
     // hint so the log names the misconfiguration instead of looking healthy.
-    if (!_cwTextKyHintLogged && settings.cwKeyPort && cwCaps.textMethod !== 'dtr-key-port' && rigModel?.brand === 'Yaesu') {
+    if (!_cwTextKyHintLogged && cwKeyPortPath() && cwCaps.textMethod !== 'dtr-key-port' && rigModel?.brand === 'Yaesu') {
       _cwTextKyHintLogged = true;
       sendCatLog('[CW] Text is going out via the CAT KY command, not your CW Key Port. If this radio is an FT-891 or FT-710, select that exact model in Settings > Radio — on those rigs KY is unreliable (radio keys TX with no morse) and the correct model routes text through the key port instead.');
     }
@@ -31178,7 +31195,7 @@ function onCwTextUnavailable(info) {
   // first macro arrives here again and gets the sentence.
   if (!text && !(info && info.again)) return;
   const plan = cwTextUnavailablePlan({
-    keyPortPath: settings.cwKeyPort,
+    keyPortPath: cwKeyPortPath(),
     keyPortReady: !!(_cwKeyPortPathForPython || (cwKeyPort && cwKeyPort.isOpen)),
   });
   if (plan.route === 'key-port' && text) {
@@ -31196,7 +31213,7 @@ function onCwTextUnavailable(info) {
   if (now - _cwTextUnavailableSaidAt < 30000) return;
   _cwTextUnavailableSaidAt = now;
   const msg = plan.route === 'key-port'
-    ? cwTextUnavailablePlan({ keyPortPath: settings.cwKeyPort, keyPortReady: false }).message
+    ? cwTextUnavailablePlan({ keyPortPath: cwKeyPortPath(), keyPortReady: false }).message
     : plan.message;
   sendCatLog(`[CW] ${msg}`);
   if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message: msg, warn: true, duration: 12000 });
@@ -31843,6 +31860,7 @@ function buildPaddleKeyRig() {
     // (LZ3AW's TinyMidi paddle: "stops transmitting after a few seconds").
     if (down && cat && typeof cat.noteTransmitting === 'function') cat.noteTransmitting(2000);
     _cwOwnKeyFor(2000); // this keying is POTACAT's: txNoteRadioPtt must not call it unsolicited (#1117)
+    if (down) cwKeyPortPath(true); // #1197: a key port that is the CAT port says so once, then keys as blank
     // FlexRadio via SmartSDR TCP API — only when Flex is the active CAT rig
     if (detectRigType() === 'flex' && smartSdr && smartSdr.connected) {
       if (down) {
@@ -31926,7 +31944,6 @@ function buildPaddleKeyRig() {
       // Route keying based on model's preferred paddle method
       // Icom default: txrx (CI-V PTT 0x1C) — universal, no DTR config needed
       // Models with DTR keying support can override via cw.paddleKey: 'dtr'
-      let paddleMethod = cwCaps.paddleKey || 'txrx';
       // DTR keying without a dedicated CW key port: fall back to toggling DTR on
       // the main CAT serial port. This is what the radio's "USB Keying (CW) = USB(A) DTR"
       // menu actually reads, and it produces real RF rather than silent PTT.
@@ -31935,10 +31952,13 @@ function buildPaddleKeyRig() {
       // A configured CW Key Port that can key wins even when node's handle is
       // not open: on a Linux USB-CDC driver it never stays open, and pyserial
       // keys it below. Keying the CAT port's DTR too failed there and switched
-      // the ECHOCAT paddle off (#1117, QMX+ on Linux).
-      if (paddleMethod === 'dtr' && !(cwKeyPort && cwKeyPort.isOpen) && !_keyPortKeysPaddle()) {
-        paddleMethod = 'main-dtr';
-      }
+      // the ECHOCAT paddle off (#1117, QMX+ on Linux). A key port that is the
+      // CAT port cannot key: it counts as none (#1197).
+      let paddleMethod = CwKeyPortRoute.paddleMethodFor({
+        paddleKey: cwCaps.paddleKey,
+        keyPortOpen: !!(cwKeyPort && cwKeyPort.isOpen),
+        keyPortCanKey: _keyPortKeysPaddle(),
+      });
       if (!_cwKeyLoggedRoute) {
         _cwKeyLoggedRoute = true;
         sendCatLog(`[CW] Keying route: ${paddleMethod}${cwKeyPort && cwKeyPort.isOpen ? ' + dedicated key port' : ''} (model: ${rigModel?.brand || '?'})`);
@@ -32031,7 +32051,7 @@ function buildPaddleKeyRig() {
     // below can't do. First key-edge of a session bootstraps the port open
     // (async ENOTTY sets _cwKeyPortPathForPython) — that one edge is dropped,
     // subsequent edges key. (KM4CFT FT-891 built-in CP2105.)
-    if (process.platform !== 'win32' && settings.cwKeyPort && !(cwKeyPort && cwKeyPort.isOpen)) {
+    if (process.platform !== 'win32' && cwKeyPortPath() && !(cwKeyPort && cwKeyPort.isOpen)) {
       if (_cwKeyPortPathForPython) {
         if (cwPersistentKey(!!down, kpPins)) return;
       } else if (!cwKeyPort) {
@@ -58100,14 +58120,10 @@ function cloudShackNotice(text, kind) {
     // copies that back over settings.cwKeyPort. A port picked in Settings >
     // ECHOCAT (Remote CW Keyer) saved only the global, so the rig's old port
     // came back ("it has reverted to COM9", stein_12464 2026-11-01). Keep the
-    // active rig's copy in step unless this save carries the rig list itself.
-    if (has('cwKeyPort') && !has('rigs') && Array.isArray(settings.rigs)) {
-      const activeRig = settings.rigs.find((r) => r && r.id === settings.activeRigId);
-      if (activeRig && (activeRig.cwKeyPort || '') !== (settings.cwKeyPort || '')) {
-        activeRig.cwKeyPort = settings.cwKeyPort || '';
-        saveSettings(settings);
-      }
-    }
+    // active rig's copy in step. A full Settings save carries the rig list
+    // too, with the rig's old port in it, and was skipped here, so a cleared
+    // box came back at the next rig switch (#1197). Only rig.cwKeyPort changes.
+    if (CwKeyPortRoute.syncActiveRigKeyPort(settings, newSettings)) saveSettings(settings);
     // Reconnect CW key port if it changed (works for both partial and full saves)
     if (has('cwKeyPort')) connectCwKeyPort();
 
