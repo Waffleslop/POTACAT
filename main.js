@@ -412,6 +412,7 @@ const QsoLogSource = require('./lib/qso-log-source'); // APP_POTACAT_LOG_SOURCE:
 const { dxccCodeForEntity } = require('./lib/dxcc-codes'); // cty.dat entity -> ADIF DXCC number (#554)
 const WatchlistEdit = require('./lib/watchlist-edit'); // watchlist add/remove by operation (ECHOCAT sync)
 const wsprnet = require('./lib/wspr/wsprnet');
+const PskrReportTime = require('./lib/pskr-report-time');
 const wsprBands = require('./lib/wspr/bands');
 const wsprlive = require('./lib/wspr/wsprlive');
 const wsprBandhop = require('./lib/wspr/bandhop');
@@ -23383,10 +23384,11 @@ function pskrQueueDecodes(data) {
 // WSPR receptions to PSKReporter, alongside the FT8/FT4 path. WSPR spots
 // carry their ABSOLUTE RF frequency (freqMHz from wsprd), so no dial math.
 // Same pskrUpload gate, same pending-map dedup (strongest per call).
-function pskrQueueWsprSpots(spots) {
+// The report time is the start of the 2-minute window, as on wsprnet (#1246).
+function pskrQueueWsprSpots(spots, periodStartMs) {
   if (!settings.pskrUpload) return;
   const myCall = onAirCall();
-  const nowSec = Math.floor(StationClock.now() / 1000);
+  const nowSec = PskrReportTime.wsprReportTimeSec(periodStartMs, StationClock.now());
   for (const s of (spots || [])) {
     const call = (s.call || '').toUpperCase();
     if (!call || call === myCall) continue;
@@ -25730,7 +25732,7 @@ function startJtcat(mode) {
     if (remoteServer && remoteServer.hasClient()) remoteServer.broadcastJtcatWsprSpots(payload);
     // Session accumulation — the idle-results feed (caches with no client).
     wsprSessionAppend(spots);
-    pskrQueueWsprSpots(spots);
+    pskrQueueWsprSpots(spots, data.periodStartMs);
     // "Where am I heard" — refresh the beacon footprint from wspr.live (throttled).
     maybeFetchWsprHeard();
     // Band hopping — QSY to the next band for the upcoming cycle. Fires near
