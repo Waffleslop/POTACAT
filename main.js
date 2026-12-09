@@ -23367,7 +23367,8 @@ function pskrQueueDecodes(data) {
   const dialHz = _currentFreqHz || 0;
   if (!dialHz) return;
   const myCall = onAirCall();
-  const nowSec = Math.floor(StationClock.now() / 1000);
+  // The slot start, not the moment the decode came back (#1246).
+  const nowSec = PskrReportTime.slotReportTimeSec(data.periodStartMs, StationClock.now());
   for (const r of (data.results || [])) {
     const call = (r.call || '').toUpperCase();
     if (!call || call === myCall) continue;            // skip our own call
