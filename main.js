@@ -341,7 +341,7 @@ if (process.env.POTACAT_NO_PREFETCH !== '1') {
 }
 const { execFile, execFileSync, spawn } = require('child_process');
 const { fetchSpots: fetchPotaSpots, fetchSpotHistory: fetchPotaSpotHistory, parkStatesFromLocation } = require('./lib/pota');
-const { fetchSpots: fetchSotaSpots, fetchSummitCoordsBatch, summitCache, loadAssociations, getAssociationName, SotaUploader, sotaChaseSummits } = require('./lib/sota');
+const { fetchSpots: fetchSotaSpots, latestSpotPerActivator: latestSotaSpotPerActivator, fetchSummitCoordsBatch, summitCache, loadAssociations, getAssociationName, SotaUploader, sotaChaseSummits } = require('./lib/sota');
 const sotaUploader = new SotaUploader();
 const { CatClient, RigctldClient, CivClient, listSerialPorts } = require('./lib/cat');
 // New rig abstraction layer
@@ -412,6 +412,7 @@ const QsoLogSource = require('./lib/qso-log-source'); // APP_POTACAT_LOG_SOURCE:
 const { dxccCodeForEntity } = require('./lib/dxcc-codes'); // cty.dat entity -> ADIF DXCC number (#554)
 const WatchlistEdit = require('./lib/watchlist-edit'); // watchlist add/remove by operation (ECHOCAT sync)
 const wsprnet = require('./lib/wspr/wsprnet');
+const PskrReportTime = require('./lib/pskr-report-time');
 const wsprBands = require('./lib/wspr/bands');
 const wsprlive = require('./lib/wspr/wsprlive');
 const wsprBandhop = require('./lib/wspr/bandhop');
@@ -23366,7 +23367,8 @@ function pskrQueueDecodes(data) {
   const dialHz = _currentFreqHz || 0;
   if (!dialHz) return;
   const myCall = onAirCall();
-  const nowSec = Math.floor(StationClock.now() / 1000);
+  // The slot start, not the moment the decode came back (#1246).
+  const nowSec = PskrReportTime.slotReportTimeSec(data.periodStartMs, StationClock.now());
   for (const r of (data.results || [])) {
     const call = (r.call || '').toUpperCase();
     if (!call || call === myCall) continue;            // skip our own call
@@ -23383,10 +23385,11 @@ function pskrQueueDecodes(data) {
 // WSPR receptions to PSKReporter, alongside the FT8/FT4 path. WSPR spots
 // carry their ABSOLUTE RF frequency (freqMHz from wsprd), so no dial math.
 // Same pskrUpload gate, same pending-map dedup (strongest per call).
-function pskrQueueWsprSpots(spots) {
+// The report time is the start of the 2-minute window, as on wsprnet (#1246).
+function pskrQueueWsprSpots(spots, periodStartMs) {
   if (!settings.pskrUpload) return;
   const myCall = onAirCall();
-  const nowSec = Math.floor(StationClock.now() / 1000);
+  const nowSec = PskrReportTime.wsprReportTimeSec(periodStartMs, StationClock.now());
   for (const s of (spots || [])) {
     const call = (s.call || '').toUpperCase();
     if (!call || call === myCall) continue;
@@ -25730,7 +25733,7 @@ function startJtcat(mode) {
     if (remoteServer && remoteServer.hasClient()) remoteServer.broadcastJtcatWsprSpots(payload);
     // Session accumulation — the idle-results feed (caches with no client).
     wsprSessionAppend(spots);
-    pskrQueueWsprSpots(spots);
+    pskrQueueWsprSpots(spots, data.periodStartMs);
     // "Where am I heard" — refresh the beacon footprint from wspr.live (throttled).
     maybeFetchWsprHeard();
     // Band hopping — QSY to the next band for the upcoming cycle. Fires near
@@ -30589,7 +30592,7 @@ const _cwKeyPortIsCatNote = CwKeyPortRoute.keyPortIsCatNotice((msg) => {
   if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message: msg, duration: 12000 });
 });
 function cwKeyPortPath(note) {
-  const kp = settings.cwKeyPort || '';
+  const kp = CwKeyPortRoute.normalizeKeyPort(settings.cwKeyPort); // #1206: "none" is no key port
   if (!kp) return '';
   const memoKey = kp + '\n' + CwKeyPortRoute.catSerialPath(settings.catTarget);
   if (_cwKeyPortCatMemo.key !== memoKey) {
@@ -33785,9 +33788,11 @@ function connectRemote() {
     try {
       // Look up park coordinates
       let park = null;
+      let parkLocationDesc = '';
       if (parkRef) {
         const p = getParkDb(parksMap, parkRef);
         if (p) park = { ref: parkRef, name: p.name || '', lat: parseFloat(p.latitude) || null, lon: parseFloat(p.longitude) || null };
+        if (p) parkLocationDesc = p.locationDesc || '';
       }
       // What the LOG holds for each contact (state, grid, band — NA4DQ
       // 2026-10-24: a recap read off the phone's thin copies said "0 States").
@@ -33835,7 +33840,15 @@ function connectRemote() {
           placedBy: loc ? (loc.source === 'grid' ? 'grid' : 'call-area') : '',
         });
       }
-      remoteServer.sendActivationMapData({ parkRef, park, resolvedContacts });
+      // The recap's States / Countries tile, by the share image's rule (#1220).
+      const places = ActivationMapData.placesTile({
+        locationDesc: parkLocationDesc, parkRefs: parkRef ? [parkRef] : [],
+        contacts: resolvedContacts.map((c) => {
+          const e = ctyDb && c.callsign ? resolveCallsign(c.callsign, ctyDb) : null;
+          return { state: c.state, country: (e && e.name) || c.entityName };
+        }),
+      });
+      remoteServer.sendActivationMapData({ parkRef, park, resolvedContacts, places });
     } catch (err) {
       console.error('[Echo CAT] Activation map data error:', err.message);
       remoteServer.sendActivationMapData({ parkRef, park: null, resolvedContacts: [] });
@@ -38079,11 +38092,14 @@ async function processSotaSpots(raw) {
     summitCode: s._summitCode,
   })));
 
-  const all = spotsWithSplit.filter((s) => {
-    // Skip spots with no frequency (pre-announced activations with no QRG)
+  // Skip spots with no frequency (pre-announced activations with no QRG),
+  // then keep each activator's newest spot: a QSY to another band replaces
+  // the old row (lib/sota.js latestSpotPerActivator).
+  const withFreq = spotsWithSplit.filter((s) => {
     const f = parseFloat(s.frequency);
     return !isNaN(f) && f > 0;
-  }).map((s) => {
+  });
+  const all = latestSotaSpotPerActivator(withFreq).map((s) => {
     const freqMHz = parseFloat(s.frequency);
     const freqKHz = LogFreqField.exactKhzText(freqMHz * 1000); // SOTA gives MHz: kHz to the hertz, 7.0355 is 7035.5 (#794)
     const ref = s._ref;
@@ -38132,10 +38148,7 @@ async function processSotaSpots(raw) {
       spotter: (s.callsign || '').toUpperCase(),
     };
   });
-  // Dedupe: keep latest spot per callsign+band (allows multi-band activations)
-  const seen = new Map();
-  for (const s of all) { seen.set(s.callsign + '_' + s.band, s); }
-  return [...seen.values()];
+  return all;
 }
 
 function processWwffSpots(raw) {
@@ -48092,6 +48105,8 @@ app.whenReady().then(() => {
       saveSettings(settings);
       for (const f of fixes) sendCatLog(`[CAT] ${f.key} "${f.from}" is not a Windows port name; using ${f.to}`);
     }
+    // #1206: a CW Key Port saved as "none" (the box's help said to type it) is no key port.
+    if (CwKeyPortRoute.normalizeKeyPortSettings(settings)) saveSettings(settings);
   }
   // #376: the six ECHOCAT themes. Once, at the first start after the update:
   // the old look maps to its theme, the old values are remembered
@@ -50345,7 +50360,10 @@ function cloudShackNotice(text, kind) {
     const action = opts && opts.action === 'copy' ? 'copy' : 'save';
     let image;
     try {
-      image = await renderActivationShareImage((opts && opts.share) || {});
+      // The location line and the States / Countries tile (#1220).
+      const share = { ...((opts && opts.share) || {}) };
+      Object.assign(share, ActivationMapData.shareFacts(share, (cs) => { const e = ctyDb && resolveCallsign(cs, ctyDb); return (e && e.name) || ''; }));
+      image = await renderActivationShareImage(share);
     } catch (err) {
       return { ok: false, error: err.message };
     }
@@ -57746,6 +57764,7 @@ function cloudShackNotice(text, kind) {
     delete newSettings.jtcatRxSource;
     stampSstvTemplatesPatch(newSettings);
     setImmediate(() => afterSstvSettingsSaved(newSettings));
+    CwKeyPortRoute.normalizeKeyPortSettings(newSettings); // #1206: a CW Key Port of "none" or "off" is saved as empty
     // The own-power tune answer has one writer too (extAtuRememberOwnPower / -forget).
     if (newSettings) delete newSettings.extAtuOwnPowerOk;
     // #279 Transmit power for SSTV: watts or null; every device and the SSTV window follow.

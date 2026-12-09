@@ -23,6 +23,7 @@ const path = require('path');
 const TESTS = [
   'test/cw-spots-qrz-grid-test.js', // #1061: CW Spots placed by refineClusterSpotWithQrz (cache, low-priority queue, enableQrz); cached calls add no flush
   'test/syntax-check-test.js', // every source file parses (a main.js syntax error passed every other test)
+  'test/sota-latest-spot-test.js', // #1185: a SOTA QSY to another band replaces the old row; the newest spot per activator, not the oldest per band
   'test/icom-civ-address-learn-test.js', // sweep 3c: a USB Icom at another CI-V address is found from its own replies, used and saved
   'test/icom-usb-data-mod-test.js', // sweep 1a: over USB CI-V, DATA MOD to USB for a data session and put back (IC-7300, MK II, IC-7100, IC-7610 DATA1/2/3, IC-9700 #892 with CI-V byte tests)
   'test/icom-network-data-mod-test.js', // #853: over the network the IC-7610's LAN source follows the DATA number in use (DATA1/2/3 MOD 00 92/93/94)
@@ -430,6 +431,7 @@ const TESTS = [
   'test/ft891-tx-audio-input-test.js', // FT-891 transmit audio input per rig: MIC SELECT / DATA IN SELECT set while connected, put back after (#602)
   'test/yaesu-tx-audio-input-test.js', // FT-991/991A transmit audio input per rig (Rear USB for ECHOCAT voice): MIC SELECT / PORT SELECT set while connected, put back after (#602 rule)
   'test/tx-channel-test.js', // transmit on left only or both channels, per rig: modem bridge, FT8, Tune (#654)
+  'test/jtcat-tx-fresh-output-test.js', // a fresh JTCAT transmit output for every over, built while idle (#1196)
   'test/rig-list-a11y-test.js', // #603: every rig-list control names its rig for VoiceOver
   'test/split-first-tune-test.js', // #113 item 2: no split OFF unless POTACAT turned split on
   'test/waterfall-palettes-test.js', // waterfall / band scope palettes = the ECHOCAT app's, wired into every waterfall
@@ -700,6 +702,7 @@ const TESTS = [
   'test/cloud-billing-ui-test.js',
   'test/cloud-upload-guard-test.js', // #1148: Upload asks first when Cloud has contacts; a record held under any of its ids is not sent again
   'test/rig-delete-confirm-test.js', // #1201: deleting a rig asks first, names the rig, Cancel is the default
+  'test/rig-editor-key-port-test.js', // #1247: the rig editor never carries one rig's CW Key Port into another
   'test/ts590-flow-control-test.js',
   'test/ts2000-smeter-test.js',
   'test/rts-asserted-no-flow-test.js', // #136: RTS line "Asserted, no flow control" (YT-1200 pass-through) + the CTS-low log line
@@ -976,6 +979,7 @@ const TESTS = [
   'test/profile-dirs-test.js', // slash-callsign profile directories and the nested-dir migration
   'test/pskreporter-test.js', // PSKReporter: transient 5xx retried quietly, a real failure only after a run of them
   'test/pskreporter-tx-test.js', // PSKReporter IPFIX datagram decodes back to what was sent
+  'test/pskr-report-time-test.js', // #1246: PSKReporter report time = when the signal was on the air
   'test/qso-chunker-test.js', // chunked all-qsos: every chunk under the byte cap, order and every record kept
   'test/remote-client-dial-test.js', // RemoteClient: an unreachable leg never crashes the app; a fingerprint mismatch advances once
   'test/remote-tune-echo-test.js', // a tune is echoed to the client at once, not on the next CAT poll

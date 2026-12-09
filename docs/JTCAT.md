@@ -178,6 +178,12 @@ Departures from WSJT-X (do not "fix"):
   JTCAT TX first (jtcatHaltTxNow) and says "Stopped FT8 so APRS can listen." (lib/aprs-listen.js
   startPlan). Automatic starts and Guest Pass guests never take it. Nothing restarts FT8 afterwards.
 - Wrong-band and out-of-privilege TX guards trust only a LIVE dial reading.
+- Every over and every Tune gets a fresh transmit output (#1196, lib/tx-audio-context.js): when it ends,
+  the AudioContext is closed and the next one is built and given its sink while idle. An AudioContext
+  error, a statechange away from running, or a devicechange rebuilds it while idle; never during an over.
+  Only the first over after start-up builds one on the start path (about 360 ms before audio). The
+  start path's own setSinkId stays and still owns the refusal. Reusing one context let a stream the
+  Linux/PipeWire mixer moved or broke silence every later over (test/jtcat-tx-fresh-output-test.js).
 - The automatic CQ tone (quiet-frequency pick, lib/jtcat-quiet-freq.js) is 500-2400 Hz (#1032): the
   signal stays inside 500-2500 Hz, within every common radio's DATA-mode TX filter (sources in the
   module header). Every path (window open, minimised, phone, Run) reads the one tracker, which bounds

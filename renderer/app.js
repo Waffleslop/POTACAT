@@ -4043,9 +4043,14 @@ if (rigModelSelect) rigModelSelect.addEventListener('change', syncIcomUsbDataMod
   if (reset) reset.addEventListener('click', () => { rigBandsState.touched = false; loadRigBandsForModel(); });
 }
 
+// #1247: the CW Key Port box before the editor opened (null: editor closed).
+// The box is shared with Settings, so closing the editor puts it back.
+let _keyPortBeforeRigEditor = null;
+
 async function openRigEditor(mode, rigId) {
   rigEditorMode = mode;
   editingRigId = rigId || null;
+  if (setCwKeyPort && _keyPortBeforeRigEditor === null) _keyPortBeforeRigEditor = setCwKeyPort.value || '';
   setRigRxLevelField(0); // a new rig starts at unity; edit mode restores the rig's own below
   hamlibFieldsLoaded = false;
   serialcatPortsLoaded = false;
@@ -4076,7 +4081,7 @@ async function openRigEditor(mode, rigId) {
       setRigRxLevelField(rig.rxLevelDb);
       setRigFullPowerField(rig.fullPowerW);
       // Restore per-rig CW key port
-      if (setCwKeyPort && rig.cwKeyPort) setCwKeyPort.value = rig.cwKeyPort;
+      if (setCwKeyPort) setCwKeyPort.value = RigEditorKeyPort.keyPortForEditor('edit', rig); // #1247: never another rig's
       // Restore per-rig CW keying line (DTR/RTS override; default 'auto')
       if (setCwKeyLine) setCwKeyLine.value = rig.cwKeyLine || 'auto';
       if (setRadioNr) setRadioNr.value = String(rig.radioNr || 1);
@@ -4115,6 +4120,7 @@ async function openRigEditor(mode, rigId) {
   } else {
     rigEditorTitle.textContent = 'Add Rig';
     setRigName.value = '';
+    if (setCwKeyPort) setCwKeyPort.value = RigEditorKeyPort.keyPortForEditor('add', null); // #1247
     { const catLabelEl = document.getElementById('set-rig-cat-label'); if (catLabelEl) catLabelEl.value = ''; }
     if (rigModelSelect) { rigModelSelect.value = ''; syncYaesuLanMuteMonitorRow(); }
     { const t = document.getElementById('set-tx-audio-input'); if (t) t.value = ''; syncTxAudioInputRow(); }
@@ -4157,7 +4163,14 @@ async function openRigEditor(mode, rigId) {
 }
 
 let _stationSetupOpenAfterSave = null; // id of a rig just added (renderer/station-setup.js)
-function closeRigEditor() {
+function closeRigEditor(opts) {
+  if (setCwKeyPort) {
+    setCwKeyPort.value = RigEditorKeyPort.keyPortAfterEditor({
+      prior: _keyPortBeforeRigEditor, current: setCwKeyPort.value || '',
+      saved: !!(opts && opts.saved), editedRigId: editingRigId, activeRigId: currentActiveRigId,
+    });
+  }
+  _keyPortBeforeRigEditor = null;
   rigEditorMode = null;
   editingRigId = null;
   rigEditor.classList.add('hidden');
@@ -4432,7 +4445,7 @@ async function saveRigEditor() {
   }
 
   renderRigList(currentRigs, currentActiveRigId);
-  closeRigEditor();
+  closeRigEditor({ saved: true });
   // Persist the rig edit IMMEDIATELY as a partial save. It used to sit in
   // currentRigs until the outer Settings Save — closing Settings without it
   // silently discarded the edit (K3SBP's status labels, 2026-08-16), and
@@ -6271,7 +6284,8 @@ if (setRotorType) setRotorType.addEventListener('change', applyRotorTypeVisibili
 // Chromium filters a datalist by what is already in the box, so a saved
 // "COM9" hid COM10 and every other port, and the arrow seemed dead until the
 // box was emptied (stein_12464, 2026-11-01). On a click, show the whole list;
-// if nothing new is picked, the saved value comes back.
+// if nothing new is picked, the saved value comes back. A port the operator
+// deleted (Backspace, Delete, or typing and erasing) stays deleted (#1206).
 function showWholePortListOnClick(input) {
   if (!input || input.dataset.wholeListWired) return;
   input.dataset.wholeListWired = '1';
@@ -6289,10 +6303,14 @@ function showWholePortListOnClick(input) {
     if (input.dataset.basePlaceholder !== undefined) input.placeholder = input.dataset.basePlaceholder;
     if (!input.value.trim()) input.value = held;
   };
-  input.addEventListener('change', () => {
+  const keepEdit = () => {
+    if (input.dataset.heldValue === undefined) return;
     delete input.dataset.heldValue;
     if (input.dataset.basePlaceholder !== undefined) input.placeholder = input.dataset.basePlaceholder;
-  });
+  };
+  input.addEventListener('change', keepEdit);
+  input.addEventListener('input', keepEdit);
+  input.addEventListener('keydown', (e) => { if (e && (e.key === 'Backspace' || e.key === 'Delete')) keepEdit(); });
   input.addEventListener('blur', restore);
 }
 ['set-cw-key-port', 'set-winkeyer-port', 'set-nocat-ptt-port'].forEach((id) => showWholePortListOnClick(document.getElementById(id)));
@@ -19540,6 +19558,8 @@ async function openSettingsDialog(tab) {
     const pttDl = document.getElementById('nocat-ptt-port-list');
     cwDl.innerHTML = '';
     if (pttDl) pttDl.innerHTML = '';
+    // #1206: "None" first. Main saves it (or "off", or a blank box) as no key port.
+    { const none = document.createElement('option'); none.value = 'None'; none.label = 'None — no separate key port'; cwDl.appendChild(none); }
     for (const p of cwPorts) {
       const opt = document.createElement('option');
       opt.value = p.path;
@@ -19574,6 +19594,7 @@ async function openSettingsDialog(tab) {
   hamlibTestResult.textContent = '';
   hamlibTestResult.className = '';
   renderRigList(s.rigs || [], s.activeRigId || null);
+  _keyPortBeforeRigEditor = null; // #1247: the box was just loaded from settings; keep it
   closeRigEditor();
   // Update connection status pills
   updateSettingsConnBar();
@@ -34492,6 +34513,19 @@ var jtcatTxPlaying = false;
 // The source now playing, so a halt can stop it mid-message (see jtcat-tx-abort).
 var jtcatTxActiveSource = null;
 var jtcatTxAbortFinish = null;
+// A fresh output for every over (#1196, lib/tx-audio-context.js): after each over
+// and each Tune the context is closed and the next one is built with its sink
+// while idle, so a stream the system mixer moved or broke (Linux/PipeWire) never
+// silences later overs, and the transmit start path pays nothing for it.
+var jtcatTxOutput = window.TxAudioContext.create({
+  create: function() { return new AudioContext({ sampleRate: 12000 }); }, // FT8 native rate
+  log: function(line) { window.api.jtcatLog('[JTCAT TX] ' + line); },
+});
+if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+  navigator.mediaDevices.addEventListener('devicechange', function() {
+    jtcatTxOutput.markDirty('saw a devicechange (an audio device was added or removed)');
+  });
+}
 
 // enumerateDevices() is slow on Chromium (often 500–1000 ms on first call,
 // especially when there are many devices). The safety budget between
@@ -34527,10 +34561,9 @@ async function playJtcatTxAudio(data) {
     var s = await window.api.getSettings();
     var outputDeviceId = s.remoteAudioOutput || '';
 
-    // Create or reuse TX audio context at 12kHz (FT8 native sample rate)
-    if (!jtcatTxAudioCtx || jtcatTxAudioCtx.state === 'closed') {
-      jtcatTxAudioCtx = new AudioContext({ sampleRate: 12000 });
-    }
+    // The context built for this over while idle (12 kHz, FT8 native rate);
+    // only the first over after start-up builds one here (#1196).
+    jtcatTxAudioCtx = await jtcatTxOutput.acquire('ft8', outputDeviceId);
     if (jtcatTxAudioCtx.state === 'suspended') {
       await jtcatTxAudioCtx.resume();
     }
@@ -34572,6 +34605,7 @@ async function playJtcatTxAudio(data) {
     // "label unresolved, sink applied" case below).
     if (outputDeviceId && !sinkApplied && sinkError && outputDeviceId.indexOf('alsa:') !== 0) {
       jtcatTxPlaying = false;
+      jtcatTxOutput.release('ft8');
       window.api.jtcatTxAudioFault({
         kind: 'output-unavailable',
         name: sinkErrorName,
@@ -34618,6 +34652,7 @@ async function playJtcatTxAudio(data) {
       jtcatTxPlaying = false;
       if (jtcatTxActiveSource === source) { jtcatTxActiveSource = null; jtcatTxAbortFinish = null; }
       window.api.jtcatTxComplete();
+      jtcatTxOutput.release('ft8'); // after PTT is released: close this output, prebuild the next (#1196)
       console.log('[JTCAT] TX audio playback complete');
     }
     source.onended = finishTx;
@@ -34755,6 +34790,7 @@ async function playJtcatTxAudio(data) {
   } catch (err) {
     jtcatTxPlaying = false;
     window.api.jtcatTxComplete();
+    jtcatTxOutput.release('ft8');
     console.error('[JTCAT] TX audio playback error:', err.message || err);
   }
 }
@@ -34785,7 +34821,8 @@ if (window.api.onJtcatTxAbort) window.api.onJtcatTxAbort(function(reason) {
 
 // --- JTCAT Tune (steady-tone for power/ALC tuning) ---
 // Re-uses the same AudioContext + sinkId as FT8 TX audio so the tone exits
-// through the rig USB CODEC the user already configured for FT8.
+// through the rig USB CODEC the user already configured for FT8. Tune holds the
+// context ('tune') so an over ending never closes it under the tone (#1196).
 var jtcatTuneOsc = null;
 var jtcatTuneGain = null;
 var jtcatTuneGen = 0; // bumped by every stop: a start still awaiting is cancelled (#214)
@@ -34794,9 +34831,8 @@ async function startJtcatTuneAudio() {
   try {
     var s = await window.api.getSettings();
     var outputDeviceId = s.remoteAudioOutput || '';
-    if (!jtcatTxAudioCtx || jtcatTxAudioCtx.state === 'closed') {
-      jtcatTxAudioCtx = new AudioContext({ sampleRate: 12000 });
-    }
+    if (gen !== jtcatTuneGen) return; // stopped while starting: never open the output
+    jtcatTxAudioCtx = await jtcatTxOutput.acquire('tune', outputDeviceId);
     if (jtcatTxAudioCtx.state === 'suspended') await jtcatTxAudioCtx.resume();
     // Same rule as playJtcatTxAudio: a CONFIGURED output that cannot be
     // opened is a refusal, never a fallback to the default device. Main has
@@ -34816,13 +34852,14 @@ async function startJtcatTuneAudio() {
             idPrefix: outputDeviceId.slice(0, 12),
           });
           window.api.jtcatTuneAudioFailed({ reason: (e && e.message) || errName || 'output unavailable' });
+          jtcatTxOutput.release('tune');
           return;
         }
         console.warn('[JTCAT] Tune: could not set the ALSA output, using the default:', e && e.message);
       }
     }
-    if (gen !== jtcatTuneGen) return; // stopped while starting: never start the tone
-    stopJtcatTuneAudio();
+    if (gen !== jtcatTuneGen) { jtcatTxOutput.release('tune'); return; } // stopped while starting: never start the tone
+    stopJtcatTuneNodes();
     jtcatTuneOsc = jtcatTxAudioCtx.createOscillator();
     jtcatTuneOsc.type = 'sine';
     // 1500 Hz matches WSJT-X's tune tone — sits in the middle of an SSB
@@ -34836,12 +34873,17 @@ async function startJtcatTuneAudio() {
     jtcatTuneOsc.start();
   } catch (err) {
     console.error('[JTCAT] Tune audio start failed:', err.message || err);
+    jtcatTxOutput.release('tune');
     // No tone is playing, so do not leave the radio keyed for 90 s.
     window.api.jtcatTuneAudioFailed({ reason: (err && err.message) || String(err) });
   }
 }
 function stopJtcatTuneAudio() {
   jtcatTuneGen++;
+  stopJtcatTuneNodes();
+  jtcatTxOutput.release('tune'); // close this output, prebuild the next (#1196)
+}
+function stopJtcatTuneNodes() {
   if (jtcatTuneOsc) { try { jtcatTuneOsc.stop(); } catch {} try { jtcatTuneOsc.disconnect(); } catch {} jtcatTuneOsc = null; }
   if (jtcatTuneGain) { try { jtcatTuneGain.disconnect(); } catch {} jtcatTuneGain = null; }
 }
