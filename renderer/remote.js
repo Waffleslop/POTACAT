@@ -10910,8 +10910,15 @@
     // press is remembered. 'on' is the standard keyer and the default; the
     // late settings forget a touch early in the element that is let go again
     // before the keyer chooses, for an operator who hears his sidetone late.
+    // "Early" is counted from when he HEARS the element start (the choice +
+    // its sidetone lead + the device's output latency), not from the choice:
+    // at 25 wpm half a dit is over before a phone plays it (1.14.9).
     var memory = 'on';
     var elementStartAt = 0;
+    var elementHeardDelay = 0; // lead + output latency of the element sounding
+    function outputLatency() {
+      return (typeof cwOutputLatencyMs === 'function') ? cwOutputLatencyMs() : 0;
+    }
     function memoryLib() {
       if (typeof window !== 'undefined' && window.CwPaddleMemory) return window.CwPaddleMemory;
       return typeof CwPaddleMemory !== 'undefined' ? CwPaddleMemory : null;
@@ -10919,7 +10926,9 @@
     function memoryTakes() {
       if (memory === 'on') return true;
       var M = memoryLib();
-      return M ? M.remembers(memory, Date.now() - elementStartAt, currentIsDit ? ditMs() : dahMs()) : true;
+      if (!M) return true;
+      var since = M.heardSinceMs ? M.heardSinceMs(Date.now(), elementStartAt, elementHeardDelay, 0) : Date.now() - elementStartAt;
+      return M.remembers(memory, since, currentIsDit ? ditMs() : dahMs());
     }
     function ditMs() { return Math.round(1200 / wpm); }
     function dahMs() { return ditMs() * 3; }
@@ -10934,7 +10943,8 @@
       ditLatch = false; dahLatch = false;
       heldBy = null; undoState = null;
       elementStartAt = Date.now();
-      onKey(true, isDit ? ditMs() : dahMs(), { continued: !!continued, spaceMs: ditMs() });
+      var lead = onKey(true, isDit ? ditMs() : dahMs(), { continued: !!continued, spaceMs: ditMs() });
+      elementHeardDelay = (Number(lead) > 0 ? Number(lead) : 0) + outputLatency();
       clearTimers();
       timerDue = performance.now() + (isDit ? ditMs() : dahMs());
       toneTimer = setTimeout(onToneEnd, isDit ? ditMs() : dahMs());
@@ -11185,6 +11195,13 @@
       cwTiming.clear();
       if (summary && ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(window.CwKeyerTimingDiag.toMessage(summary)));
     } catch (e) { /* a diagnostic never gets in the way */ }
+  }
+  // The sidetone device's own delay, ms (AudioContext base + output latency;
+  // 0 where the browser has none). Read by the keyer's Paddle Memory (#244).
+  function cwOutputLatencyMs() {
+    if (!cwAudioCtx) return 0;
+    var sec = (Number(cwAudioCtx.baseLatency) || 0) + (Number(cwAudioCtx.outputLatency) || 0);
+    return sec > 0 ? sec * 1000 : 0;
   }
   function cancelPaddleTones() {
     if (paddleGain && cwAudioCtx) {
