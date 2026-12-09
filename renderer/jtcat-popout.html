@@ -1293,6 +1293,10 @@
       <span class="jp-opt-label">Answer stations that call me</span>
       <span class="jp-opt-help">While Hunt is on and idle, reply to anyone calling your callsign directly — e.g. a station you gave up on that finishes its QSO and calls you back. In Run, when a contact ends, answer the best station that called during it before calling CQ again. A station you have worked is skipped for as long as "Call a station again after" says.</span>
     </button>
+    <button id="jp-resend-rr73" class="jp-opt-row">
+      <span class="jp-opt-label">Send RR73 again when the other station repeats its report</span>
+      <span class="jp-opt-help">If the station you just finished with did not hear your RR73 (or 73) and sends its last message again in the next two cycles, send the RR73 once more, at most twice per contact, as WSJT-X does. The contact is not logged again. A new station calling you comes first, and turning TX off, Halt, answering another station or changing band or mode stops it. Off unless you turn it on: it transmits by itself.</span>
+    </button>
     <button id="jp-skip-tx1" class="jp-opt-row">
       <span class="jp-opt-label">Faster contacts: send a report instead of my grid</span>
       <span class="jp-opt-help">Answer CQs with a signal report instead of your grid (WSJT-X "skip Tx1"). One full cycle shorter each way.</span>

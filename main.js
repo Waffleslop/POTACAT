@@ -9070,9 +9070,9 @@ function ensureRemoteClient() {
     if (bridgeInboundFromShack(msg)) return;
     if (msg.type === 'settings-update' && msg.settings && typeof msg.settings.grid === 'string') remoteShackGrid = ShackGrid.shackGridFrom(msg.settings);
     if (msg.type === 'settings-update' && msg.settings && msg.settings.stationLocation) remoteShackLocation = ShackGrid.shackLocationFrom(msg.settings);
-    // Skip Grid / Hound ride the shack's settings blob, not a JTCAT frame.
+    // Skip Grid / Hound / RR73 resend ride the shack's settings blob, not a JTCAT frame.
     if (msg.type === 'settings-update' && msg.settings && jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) {
-      for (const key of ['jtcatSkipTx1', 'jtcatHoundMode']) {
+      for (const key of ['jtcatSkipTx1', 'jtcatHoundMode', 'jtcatResendRr73']) {
         if (typeof msg.settings[key] === 'boolean') jtcatPopoutWin.webContents.send('jtcat-flag-state', { key, enabled: msg.settings[key] });
       }
     }
@@ -24339,6 +24339,10 @@ function advanceJtcatQso(q, results, setTxMsg, onDone) {
   // engine + log dependencies injected so the unit tests in
   // test/jtcat-test.js can drive it without spinning the full app.
   const deps = { engine: ft8Engine, log: sendCatLog };
+  // #1243: the courtesy leg may send RR73/73 again when they repeat (off by default).
+  // Run about to answer a station that called during the QSO wins over it.
+  deps.resendRr73 = jtcatResendRr73On() && !(q && q.call && jtcatRunWaitingOther(q.call));
+  deps.answersCallers = jtcatResendYieldsToCallers();
   // Run's waiting-caller pick (jtcatRunCallersTick) already used this cycle.
   if (q && q._skipAdvanceOnce) { q._skipAdvanceOnce = false; return; }
   // Run mode only: don't re-work a station we've already logged on this band
@@ -24483,6 +24487,94 @@ function jtcatSendStashed73(u, eng, setTxMsg) {
   if (typeof eng.tryImmediateTx === 'function') eng.tryImmediateTx();
   return true;
 }
+// #1243: after a QSO closes on our RR73/73, keep watching that station for its
+// next 2 transmissions. If it repeats the message we closed on (it did not copy
+// our RR73), send the RR73 again, at most twice per QSO, never logging again
+// (lib/jtcat-rr73-resend.js). Off unless settings.jtcatResendRr73. One watch
+// per surface; TX off, Halt, a new QSO, another station calling us (when
+// something would answer it), or a band or mode change ends it.
+const JtcatRr73Resend = require('./lib/jtcat-rr73-resend');
+const _jtcatRr73Watch = { popout: null, remote: null };
+function jtcatResendRr73On() { return settings.jtcatResendRr73 === true; }
+// Something answers a new station calling us (Run's callers, or Answer
+// stations that call me with Hunt on): that caller wins over a resend.
+function jtcatResendYieldsToCallers(surface) {
+  if (jtcatRunServesCallers() && (!surface || jtcatFullAutoCqOwner === surface)) return true;
+  return settings.jtcatAnswerCallers !== false && jtcatAutoCqMode !== 'off';
+}
+// Run serves its waiting callers and one other than `call` is waiting.
+function jtcatRunWaitingOther(call) {
+  if (!jtcatRunServesCallers()) return null;
+  const c = String(call || '').toUpperCase();
+  return jtcatRunCallers.waiting(Date.now(), jtcatRunCallersWindowMs())
+    .find((e) => e && e.call && String(e.call).toUpperCase() !== c) || null;
+}
+function jtcatRr73WatchClear(why) {
+  for (const surface of ['popout', 'remote']) {
+    const w = _jtcatRr73Watch[surface];
+    if (!w) continue;
+    _jtcatRr73Watch[surface] = null;
+    if (why) sendCatLog(`[JTCAT] Stopped watching ${w.q.call} for a repeat: ${why}`);
+  }
+}
+// One decode cycle of a surface's watch. Returns true when it reopened the QSO
+// to send the courtesy message again.
+function jtcatRr73WatchTick(surface, results, engine, opts) {
+  const w = _jtcatRr73Watch[surface];
+  if (!w) return false;
+  const eng = engine || ft8Engine;
+  const bm = jtcatCurrentBandMode(ft8Engine);
+  // One transmitter: a QSO running on the other surface counts as a new QSO.
+  const own = surface === 'popout' ? popoutJtcatQso : remoteJtcatQso;
+  const other = surface === 'popout' ? remoteJtcatQso : popoutJtcatQso;
+  const current = own || (other && other.phase !== 'done' ? other : null);
+  const runOwns = !!jtcatFullAutoCq && jtcatFullAutoCqOwner === surface;
+  let step = JtcatRr73Resend.watchStep(w, {
+    results, current, band: bm.band, mode: bm.mode,
+    runShellOk: runOwns,
+    enabled: jtcatResendRr73On(),
+    autoSeq: _autoSeqEnabled(),
+    answersCallers: jtcatResendYieldsToCallers(surface),
+  });
+  if (step.action === 'resend') {
+    // Run is about to answer a station that called during the QSO: it wins.
+    const waiting = (opts && opts.closing && runOwns) ? jtcatRunWaitingOther(w.q.call) : null;
+    if (waiting) step = { action: 'cancel', reason: `Run is answering ${waiting.call}` };
+    else if (_swrTripped) step = { action: 'cancel', reason: 'the SWR guard is holding TX' };
+  }
+  if (step.action === 'wait') return false;
+  _jtcatRr73Watch[surface] = null;
+  if (step.action === 'cancel') {
+    if (step.reason !== 'setting off') sendCatLog(`[JTCAT] Stopped watching ${w.q.call} for a repeat: ${step.reason}`);
+    return false;
+  }
+  if (step.action !== 'resend') return false; // expired: they did not repeat
+  const q = JtcatRr73Resend.reopen(w.q);
+  sendCatLog(JtcatRr73Resend.resendLogLine(q, step.decode));
+  q._skipAdvanceOnce = true; // this cycle's decodes were used here
+  if (surface === 'popout') popoutJtcatQso = q; else remoteJtcatQso = q;
+  if (w.slot === 'even' || w.slot === 'odd') eng.setTxSlot(w.slot);
+  eng._txEnabled = true;
+  const setTx = surface === 'popout' ? popoutJtcatSetTxMsg : remoteJtcatSetTxMsg;
+  Promise.resolve(setTx(q.txMsg))
+    .then(() => { if (typeof eng.tryImmediateTx === 'function') eng.tryImmediateTx(); })
+    .catch((e) => sendCatLog(`[JTCAT] Sending ${q.txMsg} again failed: ${e && e.message}`));
+  return true;
+}
+// A done QSO is leaving its surface: start watching it, and look at this
+// cycle's decodes at once. True = their repeat is here and the QSO was
+// reopened, so the caller keeps it instead of clearing it or calling CQ.
+// results null (multi-slice, a slice that does not transmit): arm only.
+function jtcatRr73WatchOnDone(surface, q, results, engine) {
+  _jtcatRr73Watch[surface] = null;
+  if (!jtcatResendRr73On() || !q) return false;
+  const bm = jtcatCurrentBandMode(ft8Engine);
+  const w = JtcatRr73Resend.armWatch(q, { enabled: true, band: bm.band, mode: bm.mode });
+  if (!w) return false;
+  _jtcatRr73Watch[surface] = w;
+  if (!results) return false;
+  return jtcatRr73WatchTick(surface, results, engine, { closing: true });
+}
 function popoutJtcatOnDone(qso) {
   return async () => {
     await jtcatAutoLog(qso, { fromWindow: true }); // use captured ref, not global (global may be replaced by auto-CQ)
@@ -24509,6 +24601,8 @@ async function jtcatSupersedeQsos(newCall, own) {
     if (surface === 'popout' && popoutJtcatQso === q) { popoutJtcatQso = null; popoutBroadcastQso(); }
     if (surface === 'remote' && remoteJtcatQso === q) { remoteJtcatQso = null; remoteJtcatBroadcastQso(); }
   }
+  // A reply to a station is the operator moving on: no RR73 resend (#1243).
+  jtcatRr73WatchClear(newCall ? `answering ${newCall}` : '');
   // The new station's QSO starts with this click (TIME_ON, lib/jtcat-qso-clock.js).
   if (newCall) _jtcatQsoClock.note(newCall, Date.now());
 }
@@ -25319,6 +25413,9 @@ function startJtcat(mode) {
     jtcatFullAutoCqWatchdog();
     // Run: remember who is calling us; answer the best of them rather than CQ.
     jtcatRunCallersTick(data.results || []);
+    // #1243: a QSO closed in an earlier cycle; did that station repeat?
+    jtcatRr73WatchTick('popout', data.results || [], ft8Engine);
+    jtcatRr73WatchTick('remote', data.results || [], ft8Engine);
     // Clean up completed QSOs. In Full Auto CQ run mode the owning session
     // re-arms a fresh CQ instead of going idle (work-then-CQ-again loop) —
     // both owners now, since the phone can drive run mode (jtcat-full-auto-cq).
@@ -25329,7 +25426,9 @@ function startJtcat(mode) {
         clearSpotTarget('worked');
       }
       if (remoteJtcatQso.call) jtcatSessionMark(remoteJtcatQso.call);
-      if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'remote') {
+      if (jtcatRr73WatchOnDone('remote', remoteJtcatQso, data.results || [], ft8Engine)) {
+        // Their repeat is in this cycle: the QSO sends its RR73 again (#1243).
+      } else if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'remote') {
         rearmCq('remote');
       } else {
         remoteJtcatQso = null;
@@ -25344,7 +25443,9 @@ function startJtcat(mode) {
         clearSpotTarget('worked');
       }
       if (popoutJtcatQso.call) jtcatSessionMark(popoutJtcatQso.call);
-      if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'popout') {
+      if (jtcatRr73WatchOnDone('popout', popoutJtcatQso, data.results || [], ft8Engine)) {
+        // Their repeat is in this cycle: the QSO sends its RR73 again (#1243).
+      } else if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'popout') {
         rearmCq('popout');
       } else {
         popoutJtcatQso = null;
@@ -26824,6 +26925,7 @@ function stopJtcat() {
   // the phone banner (handoff amendment 5; the popout ipc's own null and the
   // remote handler's missing clear were the two halves of that bug).
   clearSpotTarget('stopped');
+  jtcatRr73WatchClear(); // #1243: no RR73 resend without an engine
   jtcatSessionLimitClear(); // Run and Hunt end with the engine (startJtcat and jtcat-start-multi reset them after this)
   if (smartSdrAudio) { try { smartSdrAudio.cancelTx(); } catch {} }
   if (settings.audioSource === 'icom-network') {
@@ -29732,6 +29834,9 @@ function updateRemoteSettings() {
     // Re-spot a hunted activator after the contact (#351), off by default.
     // A device sets it with jtcat-set-pref {key:'jtcatAutoRespot'} (Guest Pass refused).
     jtcatAutoRespot: settings.jtcatAutoRespot === true,
+    // Send RR73 again when the other station repeats its report (#1243), off
+    // by default. A device sets it with jtcat-set-pref {key:'jtcatResendRr73'}.
+    jtcatResendRr73: settings.jtcatResendRr73 === true,
     // Plain-USB escape hatch for older Yaesu (FTdx3000 etc.) that clip the
     // digital passband in PKTUSB. Desktop is the source of truth; echo it so
     // the phone doesn't fall back to the default-true on every launch and
@@ -34360,6 +34465,7 @@ function connectRemote() {
 
   remoteServer.on('jtcat-enable-tx', ({ enabled }) => {
     if (enabled) jtcatNoteOperatorAtRadio(); // turning TX on is the operator (transmit watchdog)
+    else jtcatRr73WatchClear('TX turned off'); // #1243
     if (ft8Engine) ft8Engine._txEnabled = enabled;
   });
 
@@ -34424,6 +34530,11 @@ function connectRemote() {
       if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-flag-state', { key, enabled: v === true });
     }
     if (key === 'jtcatAutoRespot') updateRemoteSettings(); // every device shows the new state
+    if (key === 'jtcatResendRr73') {
+      updateRemoteSettings(); // every device shows the new state
+      if (v !== true) jtcatRr73WatchClear('setting turned off');
+      if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-flag-state', { key, enabled: v === true });
+    }
     if (key === 'jtcatCallingTimeMin') updateRemoteSettings(); // every device shows the new calling time
   });
   // Hunt filters from a device (Guest Pass refused in remote-server).
@@ -35062,6 +35173,7 @@ function connectRemote() {
   });
 
   remoteServer.on('jtcat-cancel-qso', () => {
+    jtcatRr73WatchClear('QSO cancelled'); // #1243
     // Operator abandoned the QSO from the phone: a spot target on that call
     // ends too, or the watcher would call them again (#518).
     if (remoteJtcatQso && JtcatSpotTarget.qsoEndClearsTarget(jtcatSpotTarget, remoteJtcatQso.call)) {
@@ -46269,6 +46381,7 @@ function jtcatHaltTxNow(reason, opts = {}) {
   if (smartSdrAudio) { try { smartSdrAudio.cancelTx(); } catch {} }
   if (popoutJtcatQso) { popoutJtcatQso = null; popoutBroadcastQso(); }
   if (remoteJtcatQso) { remoteJtcatQso = null; remoteJtcatBroadcastQso(); }
+  jtcatRr73WatchClear(why); // no RR73 resend after a Halt (#1243)
   // PTT, on every route. Icom network repeats its release; others get the one
   // dispatcher release plus a direct CAT/API un-key in case the dispatcher's
   // own state says nothing is keyed (the case that strands a radio).
@@ -53597,6 +53710,7 @@ function cloudShackNotice(text, kind) {
   });
 
   ipcMain.on('jtcat-popout-cancel-qso', () => {
+    jtcatRr73WatchClear('QSO cancelled'); // #1243
     if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'popout') stopFullAutoCq('cancelled by operator');
     const q = popoutJtcatQso;
     // Operator abandoned a Spot Target QSO — clear the target too, or the
@@ -58303,6 +58417,8 @@ function cloudShackNotice(text, kind) {
         has('jtcatAutoRespot')) {
       updateRemoteSettings();
     }
+    // RR73 again on a repeat (#1243): a connected device shows the desktop's change.
+    if (has('jtcatResendRr73')) updateRemoteSettings();
     // JTCAT's n-fer option (#353): a connected device shows the desktop's change.
     if (has('jtcatNferParks')) updateRemoteSettings();
     // JTCAT calling time (#161): a connected device shows the desktop's change.
@@ -59646,6 +59762,7 @@ function cloudShackNotice(text, kind) {
   });
   ipcMain.on('jtcat-enable-tx', (_e, enabled) => {
     if (enabled) jtcatNoteOperatorAtRadio(); // turning TX on is the operator (transmit watchdog)
+    else jtcatRr73WatchClear('TX turned off'); // #1243
     if (ft8Engine) ft8Engine._txEnabled = enabled;
   });
   ipcMain.on('jtcat-halt-tx', () => { jtcatHaltTxNow('Halt TX (JTCAT window)'); });
@@ -60084,12 +60201,19 @@ function cloudShackNotice(text, kind) {
         jtcatFullAutoCqWatchdog();
         // Run answers only callers heard on the slice it transmits on (ft8Engine).
         if (engine === ft8Engine) jtcatRunCallersTick(data.results || []);
+        // #1243: watch a closed QSO's station on the slice that transmits.
+        if (engine === ft8Engine) {
+          jtcatRr73WatchTick('popout', data.results || [], engine);
+          jtcatRr73WatchTick('remote', data.results || [], engine);
+        }
         if (popoutJtcatQso && popoutJtcatQso.phase === 'done') {
           if (JtcatSpotTarget.qsoEndClearsTarget(jtcatSpotTarget, popoutJtcatQso.call)) {
             clearSpotTarget('worked');
           }
           if (popoutJtcatQso.call) jtcatSessionMark(popoutJtcatQso.call, { band: (s.freqKhz ? freqToBand(s.freqKhz / 1000) : s.band) || '', mode: s.mode || 'FT8' });
-          if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'popout') {
+          if (jtcatRr73WatchOnDone('popout', popoutJtcatQso, engine === ft8Engine ? (data.results || []) : null, engine)) {
+            // Their repeat is in this cycle: the QSO sends its RR73 again (#1243).
+          } else if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'popout') {
             rearmCq('popout');
           } else {
             popoutJtcatQso = null;
@@ -60103,7 +60227,9 @@ function cloudShackNotice(text, kind) {
             clearSpotTarget('worked');
           }
           if (remoteJtcatQso.call) jtcatSessionMark(remoteJtcatQso.call, { band: (s.freqKhz ? freqToBand(s.freqKhz / 1000) : s.band) || '', mode: s.mode || 'FT8' });
-          if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'remote') {
+          if (jtcatRr73WatchOnDone('remote', remoteJtcatQso, engine === ft8Engine ? (data.results || []) : null, engine)) {
+            // Their repeat is in this cycle: the QSO sends its RR73 again (#1243).
+          } else if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'remote') {
             rearmCq('remote');
           } else {
             remoteJtcatQso = null;
