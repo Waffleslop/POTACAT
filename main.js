@@ -24249,8 +24249,10 @@ async function jtcatWriteLog(qsoData, relogKeyStr) {
     _nferLogged.delete(relogKeyStr);
     // One notice for the JTCAT window, a remote JTCAT window, ECHOCAT Web
     // and the phone (S2C jtcat-qso-logged): an operator away from the shack
-    // must see the parks too.
-    const logged = {
+    // must see the parks too. todayCount: the toolbar's TODAY number, counted
+    // now that logContact has added this record to the worked list, so it
+    // counts this QSO (lib/qsos-today.js withTodayCount).
+    const logged = QsosToday.withTodayCount({
       parksText: NferRefs.parksText(loggedAt),
       parksNote: NferRefs.nferNote(fromComment),
       callsign: String(call).toUpperCase(),
@@ -24259,7 +24261,7 @@ async function jtcatWriteLog(qsoData, relogKeyStr) {
       mode: qsoData.mode,
       rstSent: qsoData.rstSent || '',
       rstRcvd: qsoData.rstRcvd || '',
-    };
+    }, workedQsos, Date.now());
     if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-qso-logged', logged);
     if (remoteServer) remoteServer.broadcastJtcatQsoLogged(logged);
     return res;
