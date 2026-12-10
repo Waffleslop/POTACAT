@@ -175,6 +175,7 @@ function harness() {
     _jtcatQsoClock: new (require('../lib/jtcat-qso-clock').JtcatQsoClock)(),
     _jtcatStateMachine: require('../lib/jtcat-state-machine'),
     NferRefs: require('../lib/nfer-refs'),
+    QsosToday: require('../lib/qsos-today'), workedQsos: new Map(), // the card's today count
     _nferLogged: new Map(),
     HuntedPark: { findHuntedRefs: () => null },
     JtcatAutoRespot: { applyAutoRespot: () => false },
