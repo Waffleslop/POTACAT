@@ -64,8 +64,10 @@ t('a press in CW keys nothing (pttStart returns before pttDown)', () => {
 t('a Logger CAT key-down in CW is refused back to main', () => {
   const i = html.indexOf('window.api.onExternalPtt((d) => {');
   const block = html.slice(i, html.indexOf('pttStart();', i));
-  assert.ok(block.includes('VfoPttRow.isCwMode(currentMode)'));
-  assert.ok(block.includes("window.api.externalPttRefused('the radio is in '"));
+  assert.ok(block.includes('if (externalPttRefusedInCw()) return;'));
+  const fn = fnBody(html, 'function externalPttRefusedInCw() {');
+  assert.ok(fn.includes('VfoPttRow.isCwMode(currentMode)'));
+  assert.ok(fn.includes("window.api.externalPttRefused('the radio is in '"));
 });
 
 t('ECHOCAT Web: a press in CW keys nothing and a held PTT is let go on CW', () => {

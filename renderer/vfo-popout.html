@@ -3859,15 +3859,17 @@ async function pttStart() {
 // A key-down this window would not make is refused back to main before any
 // press: the operator already holding PTT (the program must not take over,
 // or later let go of, the operator's own transmission) or the SWR guard.
+// In CW the window's PTT has no voice to send: a key-down is refused back to
+// main (which logs it), so the program knows at once it is not transmitting.
+function externalPttRefusedInCw() {
+  if (pttDown || !VfoPttRow.isCwMode(currentMode)) return false;
+  if (window.api.externalPttRefused) window.api.externalPttRefused('the radio is in ' + currentMode + ' (PTT is for voice)');
+  return true;
+}
 if (window.api.onExternalPtt) {
   window.api.onExternalPtt((d) => {
     if (!d || !d.on) { pttStop(); return; }
-    // In CW the window's PTT carries no voice: refused back to main (which
-    // logs it), so the program is told at once that it is not transmitting.
-    if (!pttDown && VfoPttRow.isCwMode(currentMode)) {
-      if (window.api.externalPttRefused) window.api.externalPttRefused('the radio is in ' + currentMode + ': the VFO window PTT is for voice');
-      return;
-    }
+    if (externalPttRefusedInCw()) return;
     if (pttDown || _swrBlocked) {
       if (_swrBlocked) showSwrAlertPulse();
       if (window.api.externalPttRefused) {
