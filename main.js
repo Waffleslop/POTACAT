@@ -36554,6 +36554,12 @@ function sendVfoState() {
     apf: _currentApfState,
     mon: _currentMonState,
     rit: _currentRitState,
+    // Flex 8000/Aurora firmware DSP, for the VFO's NRL/NRS/RNN/NRF/WNB buttons.
+    nrl: _currentNrlState,
+    nrs: _currentNrsState,
+    rnn: _currentRnnState,
+    nrf: _currentNrfState,
+    wnb: _currentWnbState,
     breakIn: _currentBreakInState,
     catCaps: vfoCatCaps(),          // which CAT buttons this radio can take (lib/vfo-layout.js)
     customCatStates: customCatReader.states(), // #242: custom toggles' own reads
@@ -36610,7 +36616,7 @@ function vfoCatCaps() {
   try {
     const caps = getRigCapabilities(detectRigType()) || {};
     const out = {};
-    for (const k of ['nb', 'nr', 'anf', 'apf', 'preamp', 'att', 'comp', 'vox', 'mon', 'rit', 'split', 'splitUp', 'atu']) out[k] = !!caps[k];
+    for (const k of ['nb', 'nr', 'anf', 'apf', 'preamp', 'att', 'comp', 'vox', 'mon', 'rit', 'split', 'splitUp', 'atu', 'nrl', 'nrs', 'rnn', 'nrf', 'wnb']) out[k] = !!caps[k];
     return out;
   } catch { return null; }
 }
