@@ -25270,9 +25270,10 @@ setCwWpm.addEventListener('change', () => {
 });
 
 // CW key events from main process -> sidetone
-window.api.onCwKey(({ down }) => {
-  console.log(`[Sidetone] key down=${down} checked=${setCwSidetone.checked} ctx=${!!sidetoneCtx}`);
-  if (setCwSidetone.checked) {
+window.api.onCwKey(({ down, source }) => {
+  console.log(`[Sidetone] key down=${down} source=${source || 'keyer'} checked=${setCwSidetone.checked} ctx=${!!sidetoneCtx}`);
+  // #1263: the shack's late cw-state echo never plays the sidetone.
+  if (window.CwSidetoneSource.edgeAction({ source, sidetoneOn: setCwSidetone.checked }).sidetone) {
     initSidetone();
     sidetoneKey(down);
   }
