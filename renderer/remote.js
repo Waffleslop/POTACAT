@@ -3418,6 +3418,14 @@
                        mUp === 'USB-D' || mUp === 'LSB-D' ||
                        mUp.startsWith('FREEDV'));
       pttBtn.classList.toggle('hidden', !isVoice);
+      // Casey 2026-12-10, "hide ptt in cw": a PTT still held when the radio
+      // goes to CW is let go, never left keyed under a hidden button
+      // (lib/vfo-ptt-row.js isCwMode, the same rule as the VFO window).
+      if (pttDown && VfoPttRow.isCwMode(s.mode)) {
+        var vfHeld = document.getElementById('vf-ptt');
+        if (vfHeld) vfHeld.classList.remove('active');
+        pttStop();
+      }
       // HALT (E-STOP) is a safety stop and is never gated on the mode: a rig
       // whose mode never arrived, or one in CW/RTTY, had no HALT here for as
       // long as that lasted (#190, FT-891 silent for 2.5 min). PTT keeps the
@@ -4836,6 +4844,7 @@
     if (remoteAudio) remoteAudio.muted = mute;
   }
 
+  var pttCwRefusalLogged = false;
   function pttStart() {
     // If SSB macro is playing and user presses PTT manually, cancel macro and go live
     if (typeof ssbPlayingIdx !== 'undefined' && ssbPlayingIdx >= 0) {
@@ -4843,6 +4852,18 @@
       return;
     }
     if (pttDown) return;
+    // In CW a press does nothing (Space, a Bluetooth or speaker-mic button):
+    // the radio stays in CW, so it would key with nothing to send and open
+    // the mic for nothing. Said once per stretch in CW. lib/vfo-ptt-row.js.
+    if (VfoPttRow.isCwMode(currentMode)) {
+      if (!pttCwRefusalLogged) {
+        pttCwRefusalLogged = true;
+        console.log('[PTT] PTT does nothing in ' + currentMode + ' (CW keys with the paddle, key or CW macros)');
+      }
+      if (typeof smMicTrack !== 'undefined' && smMicTrack) smMicTrack.enabled = false;
+      return;
+    }
+    pttCwRefusalLogged = false;
     pttDown = true;
     pttBtn.classList.add('active');
     txBanner.classList.remove('hidden');
