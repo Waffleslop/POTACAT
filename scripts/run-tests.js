@@ -291,6 +291,7 @@ const TESTS = [
   'test/cw-paddle-availability-test.js',
   'test/cw-key-port-route-test.js',
   'test/cw-paddle-hint-test.js', // KX2/KX3: the paddle hint names Elecraft's menus, not Yaesu's
+  'test/cw-sidetone-source-test.js', // #1263: remote-shack sidetone plays only local keyer edges, not the shack echo
   'test/event-banner-pick-test.js',
   'test/event-decode-match-test.js',
   'test/event-geo-test.js',

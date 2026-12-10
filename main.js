@@ -9178,7 +9178,8 @@ function ensureRemoteClient() {
       }
       case 'cw-state': {
         // The shack is keying (text or paddle): this window's keying lamp.
-        if (win && !win.isDestroyed()) win.webContents.send('cw-key', { down: !!msg.keying });
+        // Tagged so the sidetone skips this late echo (#1263, lib/cw-sidetone-source.js).
+        if (win && !win.isDestroyed()) win.webContents.send('cw-key', { down: !!msg.keying, source: 'shack' });
         break;
       }
       case 'voice-macro-sync': {
