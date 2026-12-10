@@ -47,7 +47,8 @@ test('a fresh install writes Idle Mode off; nothing at startup turns it on for a
 });
 
 test('the timer only runs on a saved true (an existing choice is kept either way)', () => {
-  assert.ok(/function startAutoSstvTimer\(\) \{\s*stopAutoSstvTimer\(\);\s*if \(!settings\.enableAutoSstv\) return;/.test(main));
+  // Answering Winlink calls when idle (a rig setting) uses the same countdown.
+  assert.ok(/function startAutoSstvTimer\(\) \{\s*stopAutoSstvTimer\(\);\s*(\/\/[^\n]*\n\s*)?if \(!settings\.enableAutoSstv && !winlinkListenSettings\(\)\.on\) return;/.test(main));
   assert.ok(/getElementById\('set-enable-auto-sstv'\)\.checked = s\.enableAutoSstv === true;/.test(app));
 });
 

@@ -257,6 +257,12 @@
            WSJT-X Mode panel at the top. -->
       <span id="wsjtx-status" class="status wsjtx-mode-chip hidden" role="button" tabindex="0" title="WSJT-X Mode is on: WSJT-X has the radio. Click for details.">WSJT-X Mode</span>
       <span id="cat-status" class="status disconnected">CAT</span>
+      <!-- Answering Winlink calls when idle (Casey 2026-12-08): shown while it runs; amber while it
+           transmits. Off ends it now (the setting stays on for the next idle time). -->
+      <span id="winlink-listen-chip" class="status winlink-listen-chip hidden" title="POTACAT is answering Winlink calls while you are away. Use the radio, or press Off, and it stops.">
+        <span id="winlink-listen-chip-text">Winlink listening</span>
+        <button type="button" id="winlink-listen-off" class="winlink-listen-off" title="Stop answering Winlink calls now">Off</button>
+      </span>
       <!-- Active remote shack indicator (v1.9 desktop-to-desktop).
            Hidden when activeTargetId is null; shown when this desktop
            is acting as a client to a paired shack. Click opens the
@@ -3713,6 +3719,31 @@
           <input type="number" id="set-winlink-cap" min="10" max="60" value="30" style="width:50px;"> minutes
         </label>
         <span class="help-text" style="display:block;">A stuck session also ends after 3 minutes with no progress, and the transmitter is released if it stays keyed for 30 seconds.</span>
+        <!-- Answering calls when idle (Casey 2026-12-08), per radio, off by default. The legal
+             check is lib/winlink-auto-control.js (47 CFR 97.221) and is not a setting. -->
+        <div id="winlink-listen-section" style="margin-top:10px;">
+          <div style="font-weight:600;">Answer Winlink calls when idle</div>
+          <label class="checkbox-label" style="margin-top:4px;"><input type="checkbox" id="set-winlink-listen"> Answer Winlink calls when idle (this radio)</label>
+          <span class="help-text" style="display:block;">When POTACAT has been idle for the Idle Mode time, it tunes this radio to the channel below and answers stations that call your callsign over ARDOP. Their mail arrives in your Winlink inbox, and mail waiting for them goes out. It replaces the other idle modes on this radio. The moment you use the radio, it stops and puts the radio back. Off unless you turn it on.</span>
+          <label style="margin-top:6px;display:block;">Channel (dial frequency):
+            <input type="number" id="set-winlink-listen-dial" min="1800" max="450000" step="0.1" style="width:90px;" placeholder="14105"> kHz
+          </label>
+          <label style="margin-top:6px;display:block;">ARDOP bandwidth:
+            <select id="set-winlink-listen-bw" style="width:80px;"><option value="200">200</option><option value="500" selected>500</option><option value="1000">1000</option><option value="2000">2000</option></select> Hz
+          </label>
+          <span class="help-text" id="winlink-listen-check" style="display:block;margin-top:3px;"></span>
+          <span class="help-text" style="display:block;">The law decides where a station may answer with nobody at the controls (47 CFR 97.221), so POTACAT checks the channel against your licence class and these rules, and you cannot change them here: inside the automatic-control segments any bandwidth whose whole signal fits; elsewhere 500 Hz or less; never 60 m; 6 m and up at any bandwidth.</span>
+          <label style="margin-top:6px;display:block;">Let a call finish after you come back for up to
+            <input type="number" id="set-winlink-listen-finish" min="0" max="10" step="1" value="3" style="width:50px;"> minutes (0 to 10)
+          </label>
+          <label style="margin-top:6px;display:block;">Transmit at most
+            <input type="number" id="set-winlink-listen-duty" min="1" max="30" step="1" value="15" style="width:50px;"> minutes in any hour (1 to 30)
+          </label>
+          <label style="margin-top:6px;display:block;">Transmit power while answering:
+            <input type="number" id="set-winlink-listen-power" min="1" max="200" step="1" value="25" style="width:55px;"> watts
+          </label>
+          <span class="help-text" id="winlink-listen-limits-note" style="display:block;">Pressing PTT, clicking a spot, turning the dial or starting anything else on the radio stops a call at once. Your usual power is put back when it ends. PTT is dropped if Pat or the modem stops answering, and the SWR guard and the stuck-transmit limits still apply.</span>
+        </div>
         <label class="checkbox-label" style="margin-top:6px;"><input type="checkbox" id="set-winlink-record-audio"> Record what the modem hears on the next radio session</label>
         <span class="help-text" style="display:block;">For a bug report: 30 seconds of the radio audio POTACAT gives the modem and 30 seconds of what the modem sends, saved as two sound files beside the modem's log. It switches itself off after that session. ARDOP and packet only.</span>
         <details style="margin-top:6px;">
@@ -5650,6 +5681,7 @@
   <script src="../lib/jtcat-quiet-freq.js"></script>
   <script src="../lib/map-marker-reconcile.js"></script>
   <script src="../lib/privileges.js"></script>
+  <script src="../lib/winlink-auto-control.js"></script>
   <script src="../lib/spot-programs.js"></script>
   <script src="../lib/cm108-ptt.js"></script>
   <script src="../lib/remote-features.js"></script>

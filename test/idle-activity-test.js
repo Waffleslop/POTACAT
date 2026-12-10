@@ -173,7 +173,7 @@ function bodyOf(name) {
 }
 // eslint-disable-next-line no-new-func
 const activityWith = new Function('flags', `
-  let { autoSstvActive, autoIdleJs8Active, autoIdleJtcatActive, autoIdleAprsActive, autoIdleRxLabel, autoSstvCurrentFreq } = flags;
+  let { autoSstvActive, autoIdleJs8Active, autoIdleJtcatActive, autoIdleAprsActive, autoIdleWinlinkActive = false, autoIdleRxLabel, autoSstvCurrentFreq } = flags;
   const _sstvDecode = null, sstvEngine = null, jtcatManager = null, freedvEngine = null, settings = {}, jtcatWsprHopEnabled = false;
   const _wsprSession = null, js8Threads = { totalUnread: 0 };
   const _isEffectivelyTransmitting = () => false;
@@ -187,6 +187,7 @@ test('an idle WSPR/PSK31/JS8/APRS session is never reported as SSTV', () => {
     { autoSstvActive: true, autoIdleJtcatActive: true, autoIdleRxLabel: 'PSK31' },
     { autoSstvActive: true, autoIdleJs8Active: true, autoIdleRxLabel: 'JS8' },
     { autoSstvActive: true, autoIdleAprsActive: true, autoIdleRxLabel: 'APRS' }, // APRS phase 4
+    { autoSstvActive: true, autoIdleWinlinkActive: true, autoIdleRxLabel: 'Winlink' }, // answering Winlink calls when idle
   ]) {
     const r = activityWith(f);
     assert.notStrictEqual(r.state.activity, 'sstv', `${f.autoIdleRxLabel} reported as SSTV`);

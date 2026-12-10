@@ -106,7 +106,7 @@ test('the session summary line records the timeout: what the modem was given, or
 
 test('main.js starts Pat with the setting in its environment, relaunches Pat when it changes, and hands the value in force to the outcome', () => {
   const main = read('main.js');
-  const spawnPat = main.slice(main.indexOf('function spawnPat()'), main.indexOf('proc.stdout.on(\'data\', relay);', main.indexOf('function spawnPat()')));
+  const spawnPat = main.slice(main.indexOf('function spawnPat('), main.indexOf('proc.stdout.on(\'data\', relay);', main.indexOf('function spawnPat(')));
   assert.ok(spawnPat.includes('const patEnv = WinlinkPat.patSpawnEnv(process.env, { arqTimeoutS: settings.winlinkArdopArqTimeout });'));
   assert.ok(/spawn\(bin\.path, args, \{[^}]*\benv: patEnv\b[^}]*\}\)/.test(spawnPat), 'Pat is spawned with that environment');
   assert.ok(spawnPat.includes('_patArqTimeoutAskedS = Number(patEnv[WinlinkPat.ARDOP_ARQ_TIMEOUT.env]);'));

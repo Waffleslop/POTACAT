@@ -599,6 +599,10 @@ contextBridge.exposeInMainWorld('api', {
   onParkCountyChanged: (cb) => ipcRenderer.on('park-county-changed', (_e, d) => cb(d)),
   winlinkRecoveryEmailSet: (email) => ipcRenderer.invoke('winlink-recovery-email-set', email),
   onWinlinkState: (cb) => ipcRenderer.on('winlink-state', (_e, s) => cb(s)),
+  // Answering Winlink calls when idle: the status-bar chip (main.js winlinkListenPush) and its off switch.
+  onWinlinkListenState: (cb) => ipcRenderer.on('winlink-listen-state', (_e, s) => cb(s)),
+  winlinkListenState: () => ipcRenderer.invoke('winlink-listen-state'),
+  winlinkListenOff: () => ipcRenderer.send('winlink-listen-off'),
   jtcatSetUltracat: (on) => ipcRenderer.send('jtcat-set-ultracat', on),
   jtcatPopoutTheme: (theme) => ipcRenderer.send('jtcat-popout-theme', theme),
   onJtcatPopoutStatus: (cb) => ipcRenderer.on('jtcat-popout-status', (_e, open) => cb(open)),
