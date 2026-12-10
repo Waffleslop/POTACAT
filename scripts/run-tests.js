@@ -723,6 +723,7 @@ const TESTS = [
   'test/jtcat-map-popout-arcs-test.js', // TacticalIndex: QSO arcs in the JTCAT map pop-out
   'test/jtcat-map-popout-rr73-test.js', // #1029: RR73 is not a grid in the map pop-out
   'test/ae5je-settings-audio-test.js', // AE5JE: audio devices follow their name; bug report says whether settings saves land
+  'test/remote-shack-audio-names-test.js', // #1264: the remote-shack Speaker and Microphone follow a unique exact name when Windows renumbers devices
   'test/page-script-globals-test.js', // one top-level scope per page: a second const of the same name stops a script (WB3EGD, the dead 1.13.5 audio heal)
   'test/window-min-size-test.js',     // N0KAH: no window shrinks past its own controls
   'test/window-rules-test.js',        // every window opens in the theme and remembers its place

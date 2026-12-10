@@ -9668,15 +9668,35 @@ if (window.api && window.api.onRemoteClientDisplaced) {
       if (muteEl) { muteEl.textContent = p.muted ? '🔇' : '🔊'; muteEl.title = p.muted ? 'Unmute the shack audio' : 'Mute the shack audio'; }
       showAudioElsewhere(_lastShackInfo);
       if (keySel) keySel.value = _pttKey;
-      if (outSel) outSel.dataset.want = p.outputId || '';
-      if (inSel) inSel.dataset.want = p.inputId || '';
+      if (outSel) { outSel.dataset.want = p.outputId || ''; outSel.dataset.wantLabel = p.outputLabel || ''; }
+      if (inSel) { inSel.dataset.want = p.inputId || ''; inSel.dataset.wantLabel = p.inputLabel || ''; }
     };
-    // Device lists by LABEL from this PC; a saved device that is not plugged
-    // in stays listed as "(not found)" rather than silently becoming another.
+    // Device lists from this PC, saved by ID with the device's name beside it.
+    // Windows hands out new IDs when devices come and go: a missing ID follows
+    // the ONE device with exactly the saved name (lib/audio-device-heal.js, the
+    // rig devices' rule, #1264). No name, no match or two of that name: the
+    // saved device stays listed as "(not found)" rather than becoming another.
+    const _shackHealSaid = new Set();
     const fillDevices = async () => {
       if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
       let devs = [];
       try { devs = await navigator.mediaDevices.enumerateDevices(); } catch (e) { return; }
+      if (window.AudioDeviceHeal && window.api.remoteShackAudioSet && outSel && inSel) {
+        const r = AudioDeviceHeal.healRemoteShackAudio({
+          outputId: outSel.dataset.want || '', outputLabel: outSel.dataset.wantLabel || '',
+          inputId: inSel.dataset.want || '', inputLabel: inSel.dataset.wantLabel || '',
+        }, devs);
+        for (const note of r.notes) {
+          if (_shackHealSaid.has(note)) continue;
+          _shackHealSaid.add(note);
+          try { window.api.jtcatLog(note); } catch (e) {}
+        }
+        if (r.changed) {
+          outSel.dataset.want = r.prefs.outputId; outSel.dataset.wantLabel = r.prefs.outputLabel;
+          inSel.dataset.want = r.prefs.inputId; inSel.dataset.wantLabel = r.prefs.inputLabel;
+          window.api.remoteShackAudioSet(r.patch).catch(() => {});
+        }
+      }
       const fill = (sel, kind) => {
         if (!sel) return;
         const want = sel.dataset.want || '';
@@ -9687,6 +9707,7 @@ if (window.api && window.api.onRemoteClientDisplaced) {
           const o = document.createElement('option');
           o.value = d.deviceId;
           o.textContent = d.label || (kind === 'audiooutput' ? 'Speaker' : 'Microphone');
+          o.dataset.label = d.label || '';
           sel.appendChild(o);
           if (d.deviceId === want) found = true;
         }
@@ -9713,8 +9734,10 @@ if (window.api && window.api.onRemoteClientDisplaced) {
         if (r && r.audioElsewhere && window.api.remoteClientAudioReclaim) { window.api.remoteClientAudioReclaim(); return; }
         set({ muted: muteEl.textContent !== '🔇' });
       });
-      if (outSel) outSel.addEventListener('change', () => { outSel.dataset.want = outSel.value; set({ outputId: outSel.value }); });
-      if (inSel) inSel.addEventListener('change', () => { inSel.dataset.want = inSel.value; set({ inputId: inSel.value }); });
+      // The picked device's name is saved with its ID, so it can be followed later.
+      const pickedLabel = (sel) => { const o = sel.selectedOptions && sel.selectedOptions[0]; return (o && o.dataset.label) || ''; };
+      if (outSel) outSel.addEventListener('change', () => { outSel.dataset.want = outSel.value; outSel.dataset.wantLabel = pickedLabel(outSel); set({ outputId: outSel.value, outputLabel: outSel.dataset.wantLabel }); });
+      if (inSel) inSel.addEventListener('change', () => { inSel.dataset.want = inSel.value; inSel.dataset.wantLabel = pickedLabel(inSel); set({ inputId: inSel.value, inputLabel: inSel.dataset.wantLabel }); });
       if (keySel) keySel.addEventListener('change', () => set({ pttKey: keySel.value }));
     }
     let _racOn = false;
