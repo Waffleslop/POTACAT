@@ -9765,9 +9765,17 @@ function _pairScreenShowError(msg) {
   el.style.display = msg ? '' : 'none';
 }
 
-function _pairDeviceOpen() {
+// opts.routeNote: one line on how the phone will reach this computer, set only
+// by the first run's Cloud step (renderer/first-run-cloud.js); cleared otherwise.
+function _pairDeviceOpen(opts) {
   const dlg = document.getElementById('pair-device-dialog');
   if (!dlg) return;
+  const routeNote = document.getElementById('pair-screen-route-note');
+  if (routeNote) {
+    const text = (opts && opts.routeNote) || '';
+    routeNote.textContent = text;
+    routeNote.classList.toggle('hidden', !text);
+  }
   _pairLinkCurrentToken = null;
   _pairLinkCurrentLink = null;
   _pairScreenLast = null;
@@ -28835,6 +28843,7 @@ function welcomeShowStep(step) {
   for (const el of welcomeDialog.querySelectorAll('.welcome-screen')) el.classList.toggle('hidden', el.dataset.step !== step);
   document.getElementById('welcome-step-label').textContent = window.FirstRun.stepLabel(step);
   if (window.FirstRunRadio) window.FirstRunRadio.show(step);
+  if (window.FirstRunCloud) window.FirstRunCloud.show(step);
   if (step === 'where') {
     welcomeShowRemotePanel(false); // opens only on its own choice; Back closes it again
     document.getElementById('welcome-where-here').focus();
@@ -28856,6 +28865,8 @@ window.WelcomeFlow = {
   showStep: (step) => welcomeShowStep(step),
   goTo: (step) => welcomeGoTo(step),
   closeFlow: () => welcomeCloseFlow(),
+  // The phone pairing screen (slice 1), the step after Cloud.
+  openPairing: (opts) => _pairDeviceOpen(opts),
 };
 function welcomeShowRemotePanel(show) {
   document.getElementById('welcome-remote-panel').classList.toggle('hidden', !show);
@@ -28884,7 +28895,8 @@ function welcomeStationFields() {
 // when the statistics box above was left ticked. A blank grid is saved blank.
 async function welcomeStationNext() {
   const s = await window.api.getSettings();
-  const r = window.FirstRun.finishStation(_firstRunState, { ...welcomeStationFields(), appVersion: s.appVersion });
+  // fresh: a new install's own first run, the only flow whose Cloud step is counted.
+  const r = window.FirstRun.finishStation(_firstRunState, { ...welcomeStationFields(), appVersion: s.appVersion, fresh: s.firstRun === true });
   if (r.error) {
     welcomeGridError.textContent = r.error;
     welcomeGridError.classList.remove('hidden');
@@ -28945,6 +28957,8 @@ function welcomeCloseFlow() {
 // while firstRun is still set) shows it again. Esc on a later step closes; that
 // step waits, and the station step's choices are already saved.
 welcomeDialog.addEventListener('cancel', () => {
+  // The Cloud step keeps its email (never the password) the same way.
+  if (_welcomeStep === 'cloud' && window.FirstRunCloud) { window.FirstRunCloud.keepDraft(); return; }
   if (_welcomeStep !== 'station' || !window.FirstRun) return;
   const st = window.FirstRun.keepDraft(_firstRunState, welcomeStationFields());
   _firstRunState = st;

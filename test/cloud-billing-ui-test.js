@@ -198,7 +198,14 @@ section('Where a sign-up started');
   const used = [...app.matchAll(/openCloudSignup\(\{[^}]*entry: '([a-z-]+)'/g)].map((x) => x[1]);
   assert(used.length >= 6, 'the app labels its sign-up doors (' + used.length + ')');
   for (const e of used) assert(known.includes(e), 'entry "' + e + '" is in SIGNUP_ENTRIES');
-  assert(/signup: signupSource\(opts && opts\.entry\)/.test(ipc), 'register sends it');
+  assert(/signup: signupSource\(opts && opts\.entry, appVersion\(\)\)/.test(ipc), 'register sends it, with the app version');
+  const { signupSource } = require('../lib/cloud-ipc');
+  assert(known.includes('welcome'), 'the first run\'s Cloud step is a known entry');
+  assertEq(JSON.stringify(signupSource('welcome', '1.14.10')), JSON.stringify({ client: 'desktop', entry: 'welcome', version: '1.14.10' }), 'entry and version');
+  assertEq(signupSource('nonsense', '1.14.10').entry, 'settings', 'an unknown entry falls back');
+  assert(!('version' in signupSource('settings', '')), 'no version: the key is left out');
+  const mainSrc = readSrc(path.join(__dirname, '../main.js'));
+  assert(/getAppVersion: \(\) => getAppDisplayVersion\(\)/.test(mainSrc), 'main hands cloud-ipc the display version');
   assert(!/signup:[^}]*(email|callsign|localQsos)/.test(ipc), 'nothing about the operator or the log');
 }
 

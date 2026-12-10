@@ -37,7 +37,7 @@ t('F11 opens the station step on any install', () => {
 });
 
 t('Next and Back walk the steps; Back from the first step goes nowhere', () => {
-  assert.deepStrictEqual(FR.STEPS.slice(0, 4), ['station', 'where', 'radio', 'check']);
+  assert.deepStrictEqual(FR.STEPS.slice(0, 5), ['station', 'where', 'radio', 'check', 'cloud']);
   assert.strictEqual(FR.nextStep('station'), 'where');
   assert.strictEqual(FR.backStep('where'), 'station');
   assert.strictEqual(FR.backStep('station'), null);
@@ -131,14 +131,14 @@ t('which radio, then the radio check: saved radio, Back, and how the check ended
   assert.strictEqual(FR.atStep(r.state, 'station').state.step, 'check', 'the station step is reopened only by F11');
   assert.strictEqual(FR.resumeStep({ firstRun: false, firstRunState: r.state }), 'check');
   const p = FR.finishCheck(r.state, 'passed', 1000);
-  assert.strictEqual(p.state.step, 'done');
+  assert.strictEqual(p.state.step, 'cloud', 'the radio is here: the Cloud step is next');
   assert.deepStrictEqual(p.state.radioCheck, { result: 'passed', at: 1000 });
   assert.strictEqual(p.state.milestones.radioCheck, 1000, 'a pass is the radioCheck marker');
   assert.strictEqual(FR.milestoneDone({ firstRunState: p.state }, 'radioCheck'), true);
   assert.strictEqual(FR.radioCheckResult({ firstRunState: p.state }), 'passed');
   for (const res of ['failed', 'skipped']) {
     const q = FR.finishCheck(r.state, res, 2000);
-    assert.strictEqual(q.state.step, 'done');
+    assert.strictEqual(q.state.step, 'cloud', res + ': Cloud is offered whichever way the check ended');
     assert.strictEqual(q.state.radioCheck.result, res, res + ' is kept for the card');
     assert.ok(!q.state.milestones.radioCheck, res + ' is not a pass');
     assert.strictEqual(FR.radioCheckResult({ firstRunState: JSON.parse(JSON.stringify(q.state)) }), res);
@@ -150,7 +150,7 @@ t('which radio, then the radio check: saved radio, Back, and how the check ended
 });
 
 t('damaged or old state reads as a fresh start, keeping only good markers', () => {
-  const fresh = { step: 'station', where: null, draft: null, milestones: {}, rigId: null, radioCheck: null };
+  const fresh = { step: 'station', where: null, draft: null, milestones: {}, rigId: null, radioCheck: null, cloud: null, cloudDraft: null, fresh: false };
   assert.deepStrictEqual(FR.normalize(null), fresh);
   assert.deepStrictEqual(FR.normalize('x'), fresh);
   const n = FR.normalize({ step: 'later', where: 'moon', milestones: { firstQso: 5, cloudOn: 'no', other: 9 }, rigId: 7, radioCheck: { result: 'great' } });

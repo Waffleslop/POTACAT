@@ -536,6 +536,8 @@
     if (r.error) return;
     flow().setState(r.state);
     await window.api.saveSettings(r.patch);
+    // Passed, failed or skipped: the Cloud step is next (renderer/first-run-cloud.js).
+    if (r.state.step === 'cloud') { flow().showStep('cloud'); return; }
     flow().closeFlow();
   }
   $('wfc-done').addEventListener('click', () => endCheck(RC.outcome(payload)));

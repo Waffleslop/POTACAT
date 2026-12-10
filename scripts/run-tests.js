@@ -610,6 +610,8 @@ const TESTS = [
   'test/station-setup-after-welcome-test.js',
   'test/launch-ping-test.js',
   'test/first-run-test.js', // a shorter first run: steps, resume, Esc keeps entries, firstRun turns false at the station step, local markers
+  'test/first-run-cloud-test.js', // the first run's Cloud step: after the check, form, errors, price from billing, password never kept, pairing next, #314 rig list
+  'test/onboarding-events-test.js', // anonymous onboarding events: telemetry gate, once per install, four-key body, one URL, 5 s fire-and-forget
   'test/rig-record-test.js', // a shorter first run, part 2: a radio saved in the first run has the Settings editor's record and connection-target shape
   'test/rig-quick-setup-test.js', // which radio: model search, connection/baud/CI-V from the model, the port offered from names only, saved as the radio in use
   'test/radio-check-test.js', // radio check: Station Setup's control and hearing steps inline, read-and-listen actions only, the sound input offered
