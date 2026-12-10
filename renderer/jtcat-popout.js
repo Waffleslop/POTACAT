@@ -1955,6 +1955,16 @@ function _applyPopoutTheme(payload) {
     if (data.rstRcvd) sub.push('rcvd ' + data.rstRcvd);
     sub.push(data.grid);
     document.getElementById('jp-qso-card-sub').textContent = sub.filter(Boolean).join(' · ');
+    // Today's count, the toolbar's TODAY number with this QSO in it (main.js
+    // jtcatWriteLog, lib/qsos-today.js). None from an older shack: no band.
+    var countN = window.QsosToday ? QsosToday.cardCount(data) : null;
+    var countBand = document.getElementById('jp-qso-card-count');
+    countBand.hidden = countN === null;
+    if (countN !== null) {
+      document.getElementById('jp-qso-card-count-n').textContent = QsosToday.countText(countN);
+      document.getElementById('jp-qso-card-count-l').textContent = QsosToday.cardLabel(countN);
+      countBand.setAttribute('aria-label', QsosToday.cardText(countN) + ', UTC'); // one phrase for a screen reader
+    }
     void qsoCard.offsetWidth; // restart the countdown bar for a QSO that replaces one on screen
     qsoCard.classList.add('visible');
     qsoCardTimer = setTimeout(hideQsoCard, 6000);
