@@ -37104,14 +37104,19 @@ function _racSend(channel, payload) {
 
 // The shack's audio on this desktop: where it plays, which mic keys into it,
 // how loud, and the optional hold-a-key PTT. Saved as settings.remoteShackAudio
-// (machine devices, so the one PC's choice). Spec A5.
+// (machine devices, so the one PC's choice). Spec A5. Each device is saved by
+// ID with its name beside it (outputLabel / inputLabel): Windows hands out new
+// IDs when devices come and go, and the Settings pickers follow a unique exact
+// name back (lib/audio-device-heal.js healRemoteShackAudio, #1264).
 const REMOTE_SHACK_PTT_KEYS = ['', 'Space', 'Backquote', 'F12'];
 function remoteShackAudioPrefs() {
   const a = (settings && settings.remoteShackAudio) || {};
   const vol = Number(a.volume);
   return {
     outputId: typeof a.outputId === 'string' ? a.outputId : '',
+    outputLabel: typeof a.outputLabel === 'string' ? a.outputLabel : '',
     inputId: typeof a.inputId === 'string' ? a.inputId : '',
+    inputLabel: typeof a.inputLabel === 'string' ? a.inputLabel : '',
     volume: Number.isFinite(vol) ? Math.max(0, Math.min(1, vol)) : 1,
     muted: !!a.muted,
     pttKey: REMOTE_SHACK_PTT_KEYS.includes(a.pttKey) ? a.pttKey : '',
@@ -37119,7 +37124,7 @@ function remoteShackAudioPrefs() {
 }
 function pushRemoteShackAudioConfig() {
   const p = remoteShackAudioPrefs();
-  _racSend('rac-config', { outputId: p.outputId, inputId: p.inputId, volume: p.volume, muted: p.muted });
+  _racSend('rac-config', { outputId: p.outputId, outputLabel: p.outputLabel, inputId: p.inputId, inputLabel: p.inputLabel, volume: p.volume, muted: p.muted });
   if (win && !win.isDestroyed()) win.webContents.send('remote-shack-audio', p);
 }
 ipcMain.handle('remote-shack-audio-get', () => remoteShackAudioPrefs());
@@ -37127,8 +37132,13 @@ ipcMain.handle('remote-shack-audio-set', (_e, patch) => {
   const before = remoteShackAudioPrefs();
   const next = { ...before };
   if (patch && typeof patch === 'object') {
+    // A new ID without a name drops the old name: it belonged to the old device.
     if (typeof patch.outputId === 'string') next.outputId = patch.outputId.slice(0, 256);
+    if (typeof patch.outputLabel === 'string') next.outputLabel = patch.outputLabel.slice(0, 256);
+    else if (next.outputId !== before.outputId) next.outputLabel = '';
     if (typeof patch.inputId === 'string') next.inputId = patch.inputId.slice(0, 256);
+    if (typeof patch.inputLabel === 'string') next.inputLabel = patch.inputLabel.slice(0, 256);
+    else if (next.inputId !== before.inputId) next.inputLabel = '';
     if (patch.volume !== undefined && Number.isFinite(Number(patch.volume))) next.volume = Math.max(0, Math.min(1, Number(patch.volume)));
     if (patch.muted !== undefined) next.muted = !!patch.muted;
     if (patch.pttKey !== undefined && REMOTE_SHACK_PTT_KEYS.includes(patch.pttKey)) next.pttKey = patch.pttKey;
@@ -37174,7 +37184,7 @@ async function startRemoteClientAudio() {
     if (!remoteAudioClientWin || remoteAudioClientWin.isDestroyed()) return;
     // Device + level first, so the mic opened at start is the chosen one.
     const p = remoteShackAudioPrefs();
-    remoteAudioClientWin.webContents.send('rac-config', { outputId: p.outputId, inputId: p.inputId, volume: p.volume, muted: p.muted });
+    remoteAudioClientWin.webContents.send('rac-config', { outputId: p.outputId, outputLabel: p.outputLabel, inputId: p.inputId, inputLabel: p.inputLabel, volume: p.volume, muted: p.muted });
     remoteAudioClientWin.webContents.send('rac-start');
     // Window is live — flush any rac-* that raced ahead of the load.
     _racReady = true;
