@@ -27620,7 +27620,7 @@ function startSmartSdrAudio() {
     // VFO popout: local "Radio audio monitor" playback for SmartSDR Direct —
     // the Windows DAX RX device the monitor would otherwise capture is silent
     // (no DAX program is running), so the popout plays these frames instead.
-    if (vfoPopoutWin) {
+    if (vfoPopoutWin && vfoMonitorTakesRadioAudio()) {
       audioSafeSend(vfoPopoutWin.webContents, 'smartsdr-audio-frame', { pcm, sampleRate });
     }
     // When the user picked "SmartSDR Direct" as the audio source, FT8/JTCAT
@@ -28232,7 +28232,7 @@ function handleIcomNetworkPacedRxFrame(pcm, sampleRate, meta = {}) {
   if (remoteAudioWin) {
     audioSafeSend(remoteAudioWin.webContents, 'smartsdr-audio-frame', { pcm, sampleRate });
   }
-  if (vfoPopoutWin) {
+  if (vfoPopoutWin && vfoMonitorTakesRadioAudio()) {
     audioSafeSend(vfoPopoutWin.webContents, 'smartsdr-audio-frame', { pcm, sampleRate });
   }
 
@@ -28727,7 +28727,8 @@ function handleYaesuLanAudioFrame(frame) {
   if (remoteAudioWin) audioSafeSend(remoteAudioWin.webContents, 'smartsdr-audio-frame', { pcm, sampleRate: rate });
   // 1b) The VFO window's speaker plays the frames directly (onSmartSdrAudio
   //     honours sampleRate), as on Icom Network.
-  if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) audioSafeSend(vfoPopoutWin.webContents, 'smartsdr-audio-frame', { pcm, sampleRate: rate });
+  //     Not while FreeDV runs (#1274).
+  if (vfoPopoutWin && !vfoPopoutWin.isDestroyed() && vfoMonitorTakesRadioAudio()) audioSafeSend(vfoPopoutWin.webContents, 'smartsdr-audio-frame', { pcm, sampleRate: rate });
   // 2) The JTCAT windows' waterfalls: 24 kHz frames, the SmartSDR Direct
   //    shape (the windows treat 'yaesu-lan' like 'smartsdr'). Not to a
   //    minimized main window (Chromium throttles it; see the VITA-49 path).
@@ -29374,7 +29375,7 @@ function tciRigPtt(state) {
  */
 function tciRigAudio(pcm) {
   const frame = { pcm, sampleRate: TciRig.AUDIO_RATE };
-  if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) audioSafeSend(vfoPopoutWin.webContents, 'smartsdr-audio-frame', frame);
+  if (vfoPopoutWin && !vfoPopoutWin.isDestroyed() && vfoMonitorTakesRadioAudio()) audioSafeSend(vfoPopoutWin.webContents, 'smartsdr-audio-frame', frame); // not while FreeDV runs (#1274)
   if (remoteAudioWin && !remoteAudioWin.isDestroyed()) audioSafeSend(remoteAudioWin.webContents, 'smartsdr-audio-frame', frame);
   if (_mobileWantsSpectrum) rxSpecRing.push(pcm, TciRig.AUDIO_RATE); // the phone's VFO waterfall
   if (jtcatRxFromWebSdr()) return;
@@ -36659,6 +36660,14 @@ function vfoPowerOnAvailable() {
 }
 function vfoPowerOffAvailable() {
   try { const c = getRigCapabilities(detectRigType()); return !!c.power && c.powerOff !== false; } catch { return false; }
+}
+
+// The VFO window's radio monitor takes main's radio audio frames (SCU-LAN10,
+// Flex Direct, Icom network, TCI). While FreeDV runs, those frames are the raw
+// FreeDV signal, a hiss over the decoded voice the main window plays, so the
+// monitor gets none until FreeDV stops, as ECHOCAT's audio does (#1274).
+function vfoMonitorTakesRadioAudio() {
+  return !_freedvAudioMuted;
 }
 
 function applyFreedvAudioMute() {
