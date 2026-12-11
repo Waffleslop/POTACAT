@@ -1347,6 +1347,9 @@ const parksStatsNewNow = document.getElementById('parks-stats-new-now');
 const parksStatsToggleBtn = document.getElementById('parks-stats-toggle');
 const parksStatsCloseBtn = document.getElementById('parks-stats-close');
 let parksStatsOpen = false;
+const parksStatsScopeSel = document.getElementById('parks-stats-scope');
+const parksStatsNote = document.getElementById('parks-stats-note');
+let potaStatsScope = 'filters'; // #1268: 'filters' = follow the band and mode filters, 'all' = every contact
 const setEnableDxcc = document.getElementById('set-enable-dxcc');
 const setEnableFreedv = document.getElementById('set-enable-freedv');
 const setSotaUpload = document.getElementById('set-sota-upload');
@@ -2349,6 +2352,8 @@ async function loadPrefs() {
   hideWorked = settings.hideWorked === true;
   dxOnly = settings.dxOnly === true;
   hideWorkedParks = settings.hideWorkedParks === true;
+  potaStatsScope = PotaStats.normScope(settings.potaStatsScope);
+  if (parksStatsScopeSel) parksStatsScopeSel.value = potaStatsScope;
   hideWorkedCallRef = settings.hideWorkedCallRef === true;
   prioritizeNewParks = settings.prioritizeNewParks === true;
   strictAtno = settings.strictAtno === true;
@@ -23619,34 +23624,35 @@ function updateParksStatsOverlay() {
   parksStatsOverlay.classList.remove('hidden');
   parksStatsToggleBtn.classList.add('active');
 
-  // Total parks
-  parksStatsTotal.textContent = workedParksData.size.toLocaleString();
+  // #1268: the counts follow the band and mode filters unless the panel says
+  // "All contacts" (or no band or mode filter is set). lib/pota-stats.js.
+  const bands = getDropdownValues(bandFilterEl);
+  const modes = getDropdownValues(modeFilterEl);
+  const follow = PotaStats.followsFilters(potaStatsScope, bands, modes);
+  const st = follow
+    ? PotaStats.filteredStats({ workedQsos, isPark: (r) => workedParksSet.has(r), workedParksData, bands, modes, modeMatches })
+    : PotaStats.allStats(workedParksData);
+  parksStatsTotal.textContent = st.parks.toLocaleString();
+  parksStatsQsos.textContent = st.qsos.toLocaleString();
+  parksStatsLocations.textContent = st.locations.toLocaleString();
+  if (parksStatsNote) parksStatsNote.classList.toggle('hidden', !follow);
 
-  // Total QSOs
-  let totalQsos = 0;
-  const locations = new Set();
-  for (const [, data] of workedParksData) {
-    totalQsos += data.qsoCount || 0;
-    if (data.location) locations.add(data.location);
-  }
-  parksStatsQsos.textContent = totalQsos.toLocaleString();
-  parksStatsLocations.textContent = locations.size.toLocaleString();
-
-  // New parks on air right now — POTA spots flagged ATNO by the same rule
-  // the table uses (respects strictAtno setting).
-  let newOnAir = 0;
-  const seenRefs = new Set();
-  for (const s of allSpots) {
-    if (s.source === 'pota' && s.reference && !seenRefs.has(s.reference)) {
-      seenRefs.add(s.reference);
-      if (isAtnoRef(s.reference)) newOnAir++;
-    }
-  }
-  parksStatsNewNow.textContent = newOnAir;
+  // New parks on air right now: POTA spots flagged ATNO by the same rule
+  // the table uses (respects strictAtno setting), on the filtered bands and
+  // modes when the counts follow the filters.
+  parksStatsNewNow.textContent = PotaStats.newOnAir(allSpots, {
+    isAtno: isAtnoRef, bands: follow ? bands : null, modes: follow ? modes : null, modeMatches,
+  });
 }
 
 parksStatsToggleBtn.addEventListener('click', () => {
   parksStatsOpen = !parksStatsOpen;
+  updateParksStatsOverlay();
+});
+
+if (parksStatsScopeSel) parksStatsScopeSel.addEventListener('change', () => {
+  potaStatsScope = PotaStats.normScope(parksStatsScopeSel.value);
+  window.api.saveSettings({ potaStatsScope });
   updateParksStatsOverlay();
 });
 

@@ -1018,9 +1018,17 @@
         <span>POTA Stats</span>
         <button id="parks-stats-close" title="Close">&times;</button>
       </div>
+      <div class="parks-stats-scope">
+        <label for="parks-stats-scope">Count</label>
+        <select id="parks-stats-scope" title="Band and mode filters: count only the QSOs and spots on the bands and modes the filters show. All contacts: count every park you have worked.">
+          <option value="filters">Band and mode filters</option>
+          <option value="all">All contacts</option>
+        </select>
+      </div>
       <div class="parks-stat"><span>Unique Parks</span><strong id="parks-stats-total">0</strong></div>
       <div class="parks-stat"><span>Park QSOs</span><strong id="parks-stats-qsos">0</strong></div>
       <div class="parks-stat"><span>Locations</span><strong id="parks-stats-locations">0</strong></div>
+      <div class="parks-stats-note hidden" id="parks-stats-note">Counted from your log on the bands and modes the filters show.</div>
       <div class="parks-stats-divider"></div>
       <div class="parks-stat"><span>New on Air Now</span><strong id="parks-stats-new-now" class="stat-highlight">0</strong></div>
     </div>
@@ -5639,6 +5647,7 @@
   <script src="../lib/qsos-today.js"></script>
   <script src="../lib/spot-band-filter.js"></script>
   <script src="../lib/spot-mode-filter.js"></script>
+  <script src="../lib/pota-stats.js"></script>
   <script src="../lib/listen-source.js"></script>
   <script src="../lib/channels.js"></script>
   <script src="../lib/favorites.js"></script>

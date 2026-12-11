@@ -7044,6 +7044,34 @@ a.settings-echocat-badge-link:hover {
   margin: 2px 12px;
 }
 
+/* #1268: what the counts cover. */
+.parks-stats-scope {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px 2px;
+}
+.parks-stats-scope label {
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+.parks-stats-scope select {
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-secondary);
+  border-radius: 4px;
+  font-size: 12px;
+  padding: 2px 4px;
+}
+.parks-stats-note {
+  padding: 0 12px 6px;
+  font-size: 11px;
+  color: var(--text-tertiary);
+  white-space: normal;
+  max-width: 220px;
+}
+
 /* Desktop-to-desktop: a feature that needs the radio on this PC (remote mode) */
 .remote-unavailable { opacity: 0.45; cursor: not-allowed; }
 
