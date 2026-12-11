@@ -32327,6 +32327,10 @@ function connectRemote() {
     if (_tuned && _tuned.refused) {
       // Said on the device that asked, not a silent snap-back (#1202).
       remoteServer.sendToAsker({ type: 'tune-blocked', reason: _tuned.refused });
+    } else if (mode && win && !win.isDestroyed()) {
+      // A spot pick (a typed frequency carries no mode): the desktop table's
+      // outline follows it, as a click there does (#1273). Display only.
+      win.webContents.send('remote-tuned-spot', { frequency: freqKhz, mode });
     }
     // The wrong-band TX guard exists for a DESKTOP spots-table click moving the
     // radio under a JTCAT window (KF0U). A tune from the ECHOCAT device is the

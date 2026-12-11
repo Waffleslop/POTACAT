@@ -623,6 +623,8 @@ contextBridge.exposeInMainWorld('api', {
   // popout so it mirrors what Table View is showing.
   bandspreadPopoutPush: (payload) => ipcRenderer.send('bandspread-popout-push', payload),
   onBandspreadTunedSpot: (cb) => ipcRenderer.on('bandspread-tuned-spot', (_e, payload) => cb(payload)),
+  // A spot picked on ECHOCAT (frequency + mode): the table's outline follows it (#1273).
+  onRemoteTunedSpot: (cb) => ipcRenderer.on('remote-tuned-spot', (_e, payload) => cb(payload)),
   // CW Keyer
   cwPaddleDit: (pressed) => ipcRenderer.send('cw-paddle-dit', pressed),
   cwPaddleDah: (pressed) => ipcRenderer.send('cw-paddle-dah', pressed),

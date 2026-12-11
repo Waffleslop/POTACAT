@@ -412,6 +412,7 @@ const TESTS = [
   'test/qsos-today-test.js', // #1239: QSOs today in the main toolbar, the phone's count rules
   'test/cw-sidetone-stop-test.js', // #1270: the CW copy sent to the phone stops on every CW stop
   'test/pota-stats-test.js', // #1268: POTA Stats follows the band and mode filters, with an All contacts choice
+  'test/remote-tune-pick-test.js', // #1273: a spot picked on ECHOCAT moves the desktop table's outline, only when certain
   'test/ft710-atas-tune-test.js', // #1241: FT-710 ATU button tunes an ATAS when TUNER TYPE SELECT says so
   'test/wsjtx-qdatetime-test.js', // QSO Logged dates are valid UTC; an invalid one never goes out as 1899 (ik4idf Logger32); comments capped at 50 UTF-8 bytes for Logger32, cut between characters (#520, #754)
   'test/kg4-us-calls-test.js', // #342 KG4 + two letters is Guantanamo, else US
