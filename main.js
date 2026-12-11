@@ -31232,6 +31232,16 @@ let _cwLanKeyPortNoted = false; // said once per session (sendCwTextToRadio)
 // desktop ESC handler covered WinKeyer / paddle keyer / SmartSDR but not
 // pyserial / DTR-timer / CAT, so users on those rigs had no way to stop
 // a mis-clicked macro. Idempotent: safe to call when nothing is keying.
+// The desktop-made CW audio copy sent to the phone (cw-sidetone-play above) is
+// scheduled whole when a macro starts. Every CW stop silences it too, or the
+// phone hears the rest of the message after the radio has stopped (#1270).
+// Audio only; keying is stopped by the callers as before.
+function stopCwSidetoneCopy() {
+  if (remoteAudioWin && !remoteAudioWin.isDestroyed()) {
+    try { remoteAudioWin.webContents.send('cw-sidetone-stop'); } catch {}
+  }
+}
+
 function cancelAllCwSends() {
   // Clear the duplicate-send guard so a deliberate resend of the same text
   // right after Stop isn't swallowed as a "duplicate while sending".
@@ -32760,6 +32770,13 @@ function connectRemote() {
   // text via the same backend-agnostic path the desktop ESC button uses.
   remoteServer.on('cw-cancel-text', () => {
     cancelAllCwSends();
+    stopCwSidetoneCopy();
+  });
+
+  // The phone's emergency stop: PTT is released by the server; the CW copy
+  // sent to the phone stops as well (#1270).
+  remoteServer.on('estop', () => {
+    stopCwSidetoneCopy();
   });
 
   remoteServer.on('cw-text', ({ text, wpm, live }) => {
@@ -61230,6 +61247,7 @@ function cloudShackNotice(text, kind) {
     applyCwWpm(wpm, fromVfo ? 'vfo' : 'main');
   });
   ipcMain.on('cw-stop', () => {
+    stopCwSidetoneCopy();
     if (isRemoteMode() && isRemoteLinked()) remoteClient.sendRaw({ type: 'cw-stop' });
     if (keyer) keyer.stop();
     if (winKeyer && winKeyer.connected) winKeyer.cancelText();
@@ -61406,6 +61424,7 @@ function cloudShackNotice(text, kind) {
   // Desktop CW cancel / abort — fires from the ESC button in the main
   // window's CW macro bar and from the VFO popout's cancel button.
   ipcMain.on('cw-cancel', () => {
+    stopCwSidetoneCopy();
     if (isRemoteMode()) { if (isRemoteLinked()) remoteClient.sendRaw({ type: 'cw-stop' }); return; }
     cancelAllCwSends();
   });
