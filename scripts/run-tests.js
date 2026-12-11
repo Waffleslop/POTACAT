@@ -409,6 +409,7 @@ const TESTS = [
   'test/rig-list-lost-test.js', // #314: moving the operator pointer keeps the rig list; a catTarget becomes a rig only from a file with no rig list, and the log says so
   'test/rig-dedupe-test.js', // #1236: only exact copies of a rig are removed at startup; two rigs on one connection stay
   'test/qsos-today-test.js', // #1239: QSOs today in the main toolbar, the phone's count rules
+  'test/pota-stats-test.js', // #1268: POTA Stats follows the band and mode filters, with an All contacts choice
   'test/ft710-atas-tune-test.js', // #1241: FT-710 ATU button tunes an ATAS when TUNER TYPE SELECT says so
   'test/wsjtx-qdatetime-test.js', // QSO Logged dates are valid UTC; an invalid one never goes out as 1899 (ik4idf Logger32); comments capped at 50 UTF-8 bytes for Logger32, cut between characters (#520, #754)
   'test/kg4-us-calls-test.js', // #342 KG4 + two letters is Guantanamo, else US
