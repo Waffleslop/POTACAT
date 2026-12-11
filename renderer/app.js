@@ -14591,6 +14591,29 @@ if (window.api.onBandspreadTunedSpot) {
   });
 }
 
+// A spot picked on ECHOCAT moves the table's outline to it, as a click here or
+// in the bandspread does (#1273, hoogskev: K1GTX stayed selected). The tune
+// carries frequency and mode only, so the row is pinned only when exactly one
+// live spot matches (lib/remote-tune-pick.js); otherwise the table keeps its
+// quiet "on frequency" marks.
+if (window.api.onRemoteTunedSpot) {
+  window.api.onRemoteTunedSpot((payload) => {
+    if (!payload) return;
+    const ageOpts = { maxAgeMin, sotaMaxAgeMin, dxcMaxAgeMin, potaAgeLimit };
+    const nowMs = Date.now();
+    const match = RemoteTunePick.pickSpot(allSpots, payload.frequency, payload.mode,
+      (s) => SpotAge.spotWithinAge(s, ageOpts, nowMs));
+    if (!match || match === lastTunedSpot) return;
+    lastTunedSpot = match;
+    notifyVfoTunedSpot(match);
+    n3fjpPick(match);
+    if (typeof prefillDxCommand === 'function') prefillDxCommand(match);
+    render();
+    const onFreqRow = tbody && tbody.querySelector('.tuned-spot');
+    if (onFreqRow) onFreqRow.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  });
+}
+
 // --- JTCAT Pop-out ---
 window.api.onJtcatPopoutStatus((open) => {
   jtcatPopoutOpen = open;
