@@ -10,6 +10,7 @@
 <script src="../lib/audio-input-error.js"></script>
 <script src="../lib/freedv-speech-level.js"></script>
 <script src="../lib/tx-level.js"></script>
+<script src="../lib/cw-sidetone-voices.js"></script>
 <script>
 // Hidden BrowserWindow — WebRTC audio bridge between radio USB audio and phone
 let pc = null;
@@ -1438,6 +1439,9 @@ function ensureSidetoneNode() {
   return sidetoneGain;
 }
 
+// The scheduled tones of the CW copy, so a Stop can silence them (#1270).
+const _cwSidetoneVoices = CwSidetoneVoices.create();
+
 window.api.onCwSidetonePlay((payload) => {
   if (!payload || !payload.text) return;
   const sg = ensureSidetoneNode();
@@ -1489,10 +1493,19 @@ window.api.onCwSidetonePlay((payload) => {
       env.connect(sg);
       osc.start(t);
       osc.stop(t + dur + 0.005); // small slack so the ramp completes
+      _cwSidetoneVoices.add(osc, env, t + dur + 0.005, ctx.currentTime);
       t += dur + intraGap;
     }
     t += interCharGap;
   }
+});
+
+// CW Stop (the phone's, the desktop's Stop or ESC) or the phone's emergency
+// stop: the radio stops keying, so the copy stops too instead of playing the
+// rest of the message (#1270). Audio only.
+window.api.onCwSidetoneStop(() => {
+  const n = _cwSidetoneVoices.stopAll();
+  if (n) console.log('[CW sidetone] stopped: ' + n + ' tones cancelled');
 });
 </script>
 </body>
