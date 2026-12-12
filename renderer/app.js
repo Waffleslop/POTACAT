@@ -23654,7 +23654,7 @@ function updateParksStatsOverlay() {
   const follow = PotaStats.followsFilters(potaStatsScope, bands, modes);
   const st = follow
     ? PotaStats.filteredStats({ workedQsos, isPark: (r) => workedParksSet.has(r), workedParksData, bands, modes, modeMatches })
-    : PotaStats.allStats(workedParksData);
+    : PotaStats.allStats(workedParksData, { workedQsos, isPark: (r) => workedParksSet.has(r) });
   parksStatsTotal.textContent = st.parks.toLocaleString();
   parksStatsQsos.textContent = st.qsos.toLocaleString();
   parksStatsLocations.textContent = st.locations.toLocaleString();
