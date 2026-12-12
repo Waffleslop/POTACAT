@@ -631,6 +631,7 @@ const FreedvDisplayMode = require('./lib/freedv-display-mode'); // #716: FREEDV-
 const DataModePicker = require('./lib/data-mode-picker'); // DIGU / DIGL in a mode picker: which radios have them, the badge
 const { FreedvDiag } = require('./lib/freedv-diag'); // #717: audio in, sync and a 30 s summary in the session log
 const FreedvLanFeed = require('./lib/freedv-lan-feed'); // #1244: FreeDV receive from SCU-LAN10 audio
+const K4OpusPcm = require('./lib/k4-opus-pcm'); // #1279: K4 network RX audio, Opus decode bytes -> Int16 samples
 const { decideDialFollow, followsKnob } = require('./lib/jtcat-dial-follow');
 const JtcatRxSource = require('./lib/jtcat-rx-source'); // #243: JTCAT can hear a WebSDR instead of the radio
 const { StreamResampler } = require('./lib/stream-resampler');
@@ -28789,7 +28790,8 @@ function handleK4AudioFrame(frame) {
   if (!decoder) return;
   let stereoInt16;
   try {
-    stereoInt16 = decoder.decode(frame.data); // Int16 stereo interleaved at 12 kHz
+    // decode() returns a Buffer of bytes; view it as Int16 samples (#1279).
+    stereoInt16 = K4OpusPcm.opusBytesToInt16(decoder.decode(frame.data)); // Int16 stereo interleaved at 12 kHz
   } catch (err) {
     if (_k4AudioFrameCount < 5) sendCatLog('[K4-Audio] decode error: ' + err.message);
     return;
