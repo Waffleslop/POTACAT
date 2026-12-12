@@ -40,6 +40,31 @@ test('All contacts: the park list and the CSV counts, as before', () => {
   assert.deepStrictEqual(S.allStats(parksData), { parks: 4, qsos: 8, locations: 2 });
 });
 
+test('#1277 All contacts: parks the CSV does not cover count their QSOs from the log', () => {
+  // CSV covers US-0001..3 (8 QSOs); CA-0001 is log-only: its one log QSO is added.
+  assert.deepStrictEqual(S.allStats(parksData, { workedQsos: worked, isPark }), { parks: 4, qsos: 9, locations: 2 });
+});
+
+test('#1277 no CSV loaded: Park QSOs comes from the log, not 0', () => {
+  const logOnly = new Map([['US-0001', { reference: 'US-0001' }], ['US-0002', { reference: 'US-0002' }], ['US-0003', { reference: 'US-0003' }], ['CA-0001', { reference: 'CA-0001' }]]);
+  const isP = (r) => logOnly.has(r);
+  assert.deepStrictEqual(S.allStats(logOnly), { parks: 4, qsos: 0, locations: 0 }, 'without the log, as before');
+  // K1ABC 2, the W2DEF two-fer once, VE3GHI 1; N4JKL has no park.
+  assert.deepStrictEqual(S.allStats(logOnly, { workedQsos: worked, isPark: isP }), { parks: 4, qsos: 4, locations: 0 });
+});
+
+test('#1277 a two-fer with one CSV park and one log-only park counts once', () => {
+  const mixed = new Map([['US-0002', { qsoCount: 3, location: 'US-PA' }], ['US-0003', { reference: 'US-0003' }]]);
+  const w = new Map([['W2DEF', [{ ref: 'US-0002,US-0003', band: '20M', mode: 'CW' }]], ['K1ABC', [{ ref: 'US-0002', band: '40M', mode: 'CW' }]]]);
+  assert.deepStrictEqual(S.allStats(mixed, { workedQsos: w, isPark: (r) => mixed.has(r) }), { parks: 2, qsos: 4, locations: 1 },
+    'CSV 3, plus the two-fer once; the US-0002-only QSO is already in the CSV count');
+});
+
+test('the renderer hands the log to allStats', () => {
+  const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
+  assert.ok(/PotaStats\.allStats\(workedParksData,\s*\{\s*workedQsos/.test(app));
+});
+
 test('a band filter counts the log QSOs and parks on that band', () => {
   const st = S.filteredStats({ workedQsos: worked, isPark, workedParksData: parksData, bands: new Set(['20m']), modes: null, modeMatches });
   assert.deepStrictEqual(st, { parks: 4, qsos: 3, locations: 2 }, 'US-0001 SSB, the two-fer (one QSO, two parks), CA-0001 FT8');
