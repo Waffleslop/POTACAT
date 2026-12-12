@@ -631,6 +631,7 @@ const FreedvDisplayMode = require('./lib/freedv-display-mode'); // #716: FREEDV-
 const DataModePicker = require('./lib/data-mode-picker'); // DIGU / DIGL in a mode picker: which radios have them, the badge
 const { FreedvDiag } = require('./lib/freedv-diag'); // #717: audio in, sync and a 30 s summary in the session log
 const FreedvLanFeed = require('./lib/freedv-lan-feed'); // #1244: FreeDV receive from SCU-LAN10 audio
+const OpusLoader = require('./lib/opus-loader'); // #1281: @discordjs/opus under Electron, N-API prebuild fallback
 const { decideDialFollow, followsKnob } = require('./lib/jtcat-dial-follow');
 const JtcatRxSource = require('./lib/jtcat-rx-source'); // #243: JTCAT can hear a WebSDR instead of the radio
 const { StreamResampler } = require('./lib/stream-resampler');
@@ -28675,10 +28676,17 @@ function handleIcomNetworkAudioFrame(frame) {
 let _k4OpusDecoderStereo = null; // for incoming RX (stereo)
 let _k4OpusEncoderMono   = null; // for outgoing TX (mono mic)
 let _k4AudioFrameCount   = 0;
+// #1281: lib/opus-loader.js falls back to the package's N-API prebuild when
+// node-pre-gyp finds no Electron-named one (the Linux build).
+function loadK4Opus() {
+  const { opus, fallback } = OpusLoader.loadOpus();
+  if (fallback) sendCatLog('[K4-Audio] @discordjs/opus loaded from its N-API prebuild ' + fallback);
+  return opus;
+}
 function _getK4OpusDecoder() {
   if (_k4OpusDecoderStereo) return _k4OpusDecoderStereo;
   try {
-    const { OpusEncoder } = require('@discordjs/opus');
+    const { OpusEncoder } = loadK4Opus();
     _k4OpusDecoderStereo = new OpusEncoder(12000, 2);
     sendCatLog('[K4-Audio] Opus decoder (12 kHz stereo) ready');
   } catch (err) {
@@ -28689,7 +28697,7 @@ function _getK4OpusDecoder() {
 function _getK4OpusEncoder() {
   if (_k4OpusEncoderMono) return _k4OpusEncoderMono;
   try {
-    const { OpusEncoder } = require('@discordjs/opus');
+    const { OpusEncoder } = loadK4Opus();
     _k4OpusEncoderMono = new OpusEncoder(12000, 1);
     sendCatLog('[K4-Audio] Opus encoder (12 kHz mono) ready');
   } catch (err) {
