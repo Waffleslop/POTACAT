@@ -631,6 +631,7 @@ const FreedvDisplayMode = require('./lib/freedv-display-mode'); // #716: FREEDV-
 const DataModePicker = require('./lib/data-mode-picker'); // DIGU / DIGL in a mode picker: which radios have them, the badge
 const { FreedvDiag } = require('./lib/freedv-diag'); // #717: audio in, sync and a 30 s summary in the session log
 const FreedvLanFeed = require('./lib/freedv-lan-feed'); // #1244: FreeDV receive from SCU-LAN10 audio
+const K4JtcatTx = require('./lib/k4-jtcat-tx'); // #1283: JTCAT TX over a K4 network link, Opus frames at real-time pace
 const { decideDialFollow, followsKnob } = require('./lib/jtcat-dial-follow');
 const JtcatRxSource = require('./lib/jtcat-rx-source'); // #243: JTCAT can hear a WebSDR instead of the radio
 const { StreamResampler } = require('./lib/stream-resampler');
@@ -25995,7 +25996,7 @@ function startJtcat(mode) {
       return;
     }
     if (!tciDirectTx) handleRemotePtt(true, { audio: true, emission: 'DATA', txKind: jtcatTxKind(), lanOwner: yaesuLanDirectTxOk ? 'jtcat' : undefined });
-    armJtcatTxFailsafe(tciDirectTx ? 'TCI' : settings.audioSource === 'icom-network' ? 'Icom Network RS-BA1' : settings.audioSource === 'smartsdr' ? 'SmartSDR Direct' : yaesuLanDirectTxOk ? 'Yaesu LAN (SCU-LAN10)' : 'local audio', data.samples, 12000, data.offsetMs || 0, networkStartDelayMs);
+    armJtcatTxFailsafe(tciDirectTx ? 'TCI' : settings.audioSource === 'icom-network' ? 'Icom Network RS-BA1' : settings.audioSource === 'smartsdr' ? 'SmartSDR Direct' : yaesuLanDirectTxOk ? 'Yaesu LAN (SCU-LAN10)' : k4JtcatTxTarget() ? 'K4 network' : 'local audio', data.samples, 12000, data.offsetMs || 0, networkStartDelayMs);
     if (win && !win.isDestroyed()) {
       // Carry the mode so the main-window TX badge reads the actual mode
       // ("JS8 TX" / "PSK31 TX") instead of always "JTCAT TX" (Casey 2026-08-09).
@@ -26127,6 +26128,9 @@ function startJtcat(mode) {
           if (ft8Engine && ft8Engine._txActive) ft8Engine.txComplete();
           else endYaesuLanTx('jtcat', 'JTCAT TX failed');
         });
+    } else if (k4JtcatTxTarget()) {
+      // K4 network link (#1283): the over goes to the radio as Opus frames.
+      k4JtcatTx(data, modeForTx);
     } else {
       setTimeout(() => {
         if (win && !win.isDestroyed() && ft8Engine && ft8Engine._txActive) {
@@ -28871,6 +28875,64 @@ let _k4TxBuf = new Float32Array(_K4_TX_FRAME_SAMPLES);
 let _k4TxBufPos = 0;
 let _k4TxFrameCount = 0;
 let _k4TxLastVoiceLogMs = 0;
+// #1283: JTCAT (FT8/FT4) over a K4 network link. Before this the over fell to
+// the renderer route (the PC's default output) while TX; keyed the radio, so
+// the K4 transmitted no audio. Frames: lib/k4-jtcat-tx.js. Only when no TX
+// audio output device is chosen; a K4 on a USB sound card keeps the renderer.
+let _k4JtcatTxPump = null;
+function k4JtcatTxTarget() {
+  return !!(settings.catTarget && settings.catTarget.type === 'k4-network' && !settings.remoteAudioOutput);
+}
+function k4JtcatTxCancel(why) {
+  const p = _k4JtcatTxPump;
+  _k4JtcatTxPump = null;
+  if (p) p.cancel(why);
+}
+function k4JtcatTx(data, mode) {
+  const eng = ft8Engine;
+  const refuse = (why) => {
+    sendCatLog(`[K4-Audio] JTCAT TX refused: ${why}; PTT off, nothing sent`);
+    if (eng && eng._txActive) jtcatRefuseTx(why);
+    else handleRemotePtt(false);
+  };
+  k4JtcatTxCancel('superseded');
+  if (!cat || !cat.connected || typeof cat.sendK4Audio !== 'function') return refuse('the K4 is not connected');
+  const enc = _getK4OpusEncoder();
+  if (!enc) return refuse('the Opus encoder did not load');
+  const txAudio = conditionDirectTxAudio(data.samples, _jtcatDirectTxGainLevel, 1.0);
+  if (!(txAudio.outputPeak >= 0.01)) return refuse(`the TX audio is silent (peak ${txAudio.outputPeak.toFixed(4)})`);
+  const R = K4JtcatTx.RATE;
+  const leadSamples = Math.max(0, Math.round((jtcatNetworkTxStartDelayMs(mode) - (data.offsetMs || 0)) / 1000 * R));
+  let frames;
+  try {
+    frames = K4JtcatTx.buildK4TxFrames(txAudio.samples, { leadSamples, tailSamples: Math.round(0.2 * R), encode: (b) => enc.encode(b) });
+  } catch (err) {
+    return refuse('Opus encode failed: ' + err.message);
+  }
+  if (typeof cat.resetK4TxSeq === 'function') cat.resetK4TxSeq();
+  sendCatLog(`[K4-Audio] JTCAT TX over the K4 network link: ${mode}, ${frames.length} x ${K4JtcatTx.FRAME_MS} ms Opus frames, lead ${Math.round(leadSamples / R * 1000)} ms, tail 200 ms; ${formatDirectTxAudioStats(txAudio)}. Set power on the radio; keep ALC low.`);
+  let pump = null;
+  let ended = false; // the pump can stop inside startK4TxPump, before `pump` is set
+  pump = K4JtcatTx.startK4TxPump(frames, {
+    send: (frame, n) => cat.sendK4Audio(frame, n),
+    keepGoing: () => (!eng || !eng._txActive) ? 'PTT released' : (!cat || !cat.connected) ? 'the K4 disconnected' : null,
+    onStop: (why, sent, total) => {
+      ended = true;
+      if (_k4JtcatTxPump === pump) _k4JtcatTxPump = null;
+      sendCatLog(`[K4-Audio] JTCAT TX stopped (${why}) after ${sent}/${total} frames`);
+      if (why !== 'PTT released' && why !== 'superseded' && eng && eng._txActive) jtcatRefuseTx(why);
+    },
+    onDone: (sent, total, ms) => {
+      ended = true;
+      if (_k4JtcatTxPump === pump) _k4JtcatTxPump = null;
+      sendCatLog(`[K4-Audio] JTCAT TX audio sent: ${sent} frames in ${(ms / 1000).toFixed(1)} s`);
+      // The last frames were sent ahead of real time: let them play out, then release PTT.
+      setTimeout(() => { if (!_k4JtcatTxPump && eng && eng._txActive) eng.txComplete(); }, K4JtcatTx.PACE_LEAD_MS + 150);
+    },
+  });
+  if (!ended) _k4JtcatTxPump = pump;
+}
+
 function _pushK4TxSamples(samples24) {
   const enc = _getK4OpusEncoder();
   if (!enc) return;
