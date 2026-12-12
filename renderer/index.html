@@ -4975,6 +4975,9 @@
     </h3>
 
     <p class="pair-screen-headline">Point your phone's camera here</p>
+    <!-- Set only when the first run's Cloud step opens this screen
+         (renderer/first-run-cloud.js): how the phone will reach this computer. -->
+    <p id="pair-screen-route-note" class="pair-screen-route-note hidden"></p>
 
     <div class="pair-device-qr-card">
       <div id="pair-device-qr-svg" class="pair-device-qr" style="display:none;"></div>
@@ -5614,6 +5617,44 @@
         <button type="button" id="wfc-done" class="log-save-btn">Done</button>
       </div>
     </section>
+
+    <!-- POTACAT Cloud (renderer/first-run-cloud.js, lib/first-run.js): offered
+         once, after the radio check. Email and password only; the callsign is
+         already known. Both ways on lead to the phone pairing screen. The
+         price line comes from lib/cloud-billing-ui.js PLANS. -->
+    <section class="welcome-screen hidden" id="welcome-screen-cloud" data-step="cloud">
+      <h3 id="wcl-title">Use your radio away from home too?</h3>
+      <p class="welcome-text wcl-lead">At home, your phone reaches this radio over your Wi-Fi, free. POTACAT Cloud lets it reach the radio from anywhere else, with no router settings to change.</p>
+
+      <div class="wcl-form">
+        <p class="wcl-account" id="wcl-account" aria-live="polite"></p>
+        <label class="welcome-field wcl-field hidden" id="wcl-callsign-row">Your callsign
+          <input type="text" id="wcl-callsign" maxlength="12" autocomplete="off" spellcheck="false" style="text-transform:uppercase;">
+        </label>
+        <label class="welcome-field wcl-field"><span id="wcl-email-label">Email</span>
+          <input type="text" id="wcl-email" maxlength="254" placeholder="name@example.com" autocomplete="username" autocapitalize="off" spellcheck="false">
+        </label>
+        <label class="welcome-field wcl-field"><span id="wcl-password-label">Choose a password (8 characters or more)</span>
+          <input type="password" id="wcl-password" maxlength="200" autocomplete="new-password">
+        </label>
+        <span class="welcome-error hidden" id="wcl-error" role="alert"></span>
+        <div class="wcl-error-actions hidden" id="wcl-error-actions">
+          <button type="button" class="welcome-back-btn" id="wcl-error-action"></button>
+        </div>
+        <span class="help-text wcl-status hidden" id="wcl-status" role="status" aria-live="polite"></span>
+      </div>
+
+      <div class="wcl-choices">
+        <button type="button" id="wcl-start" class="wcl-choice wcl-primary">Start 30 days free</button>
+        <button type="button" id="wcl-home" class="wcl-choice wcl-home">Home network only</button>
+      </div>
+      <p class="help-text wcl-price" id="wcl-price"></p>
+      <button type="button" class="wfr-link wcl-mode" id="wcl-mode">I already have a POTACAT Cloud account</button>
+
+      <div class="dialog-buttons welcome-nav">
+        <button type="button" id="wcl-back" class="welcome-back-btn">Back</button>
+      </div>
+    </section>
   </dialog>
 
   <script src="../node_modules/leaflet/dist/leaflet.js"></script>
@@ -5717,6 +5758,7 @@
   <script src="app.js"></script>
   <script src="station-setup.js"></script>
   <script src="first-run-radio.js"></script>
+  <script src="first-run-cloud.js"></script>
   <script src="echocat-review.js"></script>
   <script src="../lib/cloud-shacks.js"></script>
   <script src="cloud-ui.js"></script>

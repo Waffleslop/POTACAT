@@ -85,6 +85,8 @@ contextBridge.exposeInMainWorld('api', {
   // Simpler pairing: the Pair my device screen (main.js pairing-screen-open).
   pairingScreenOpen: () => ipcRenderer.invoke('pairing-screen-open'),
   pairingScreenClose: () => ipcRenderer.send('pairing-screen-close'),
+  // The first run's Cloud step: an anonymous onboarding event (main decides whether it is sent).
+  onboardingEvent: (event) => ipcRenderer.send('onboarding-event', event),
   onPairingScreenUpdate: (cb) => {
     const handler = (_e, payload) => cb(payload);
     ipcRenderer.on('pairing-screen-update', handler);
