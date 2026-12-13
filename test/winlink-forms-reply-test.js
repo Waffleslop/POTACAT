@@ -78,7 +78,7 @@ test('main: Reply with form asks the gate, reads the reply form from Pat\'s copy
   assert.ok(/const kind = o\.kind === 'view' \|\| o\.kind === 'reply' \? o\.kind : 'new';/.test(open));
   assert.ok(/if \(!info\.reply\) return \{ ok: false/.test(open), 'a form without a reply form is said, not opened');
   assert.ok(/url = WinlinkForms\.viewUrl\(origin, box, mid, file, WinlinkForms\.inReplyToRef\(box, mid\)\);/.test(open));
-  assert.ok(/await openWinlinkFormWindow\(\{ url, origin, id, submit: kind !== 'view', title \}\);/.test(open), 'a reply posts; a view never does');
+  assert.ok(/await openWinlinkFormWindow\(\{ url, origin, id, submit: kind !== 'view', title, fixAction \}\);/.test(open), 'a reply posts; a view never does');
   assert.ok(/WinlinkMailActions\.replySubject\(/.test(open), 'Re: <subject>, the same words as Reply');
   const sub = fnBody('winlinkFormSubmitted');
   assert.ok(/if \(f\.reply && !c\.to\) c\.to = f\.reply\.to;/.test(sub) && /if \(f\.reply && !c\.subject\) c\.subject = f\.reply\.subject;/.test(sub), 'only fills what the reply form left empty');
