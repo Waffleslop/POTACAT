@@ -53044,6 +53044,7 @@ function cloudShackNotice(text, kind) {
       connected: !!(smartSdr && smartSdr.connected), mode: smartSdr ? smartSdr.mode : null,
       atu: smartSdr ? smartSdr.atuState || null : null,
       licenseClass: settings.licenseClass || 'none', callsign: settings.myCallsign || '',
+      licenseClassLabel: Privileges.CLASS_LABELS[settings.licenseClass] || '',
       bands: bands.length ? bands : AtuWizard.BANDS, allBands: AtuWizard.BANDS,
       antennaPort: (_flexSliceKv && _flexSliceKv.txant) || '',
       defaults: AtuWizard.DEFAULTS, swrGuardMax: swrGuardMax(),

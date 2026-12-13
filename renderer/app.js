@@ -947,6 +947,16 @@ const setNotifyPopup = document.getElementById('set-notify-popup');
 const setNotifySound = document.getElementById('set-notify-sound');
 const setNotifyTimeout = document.getElementById('set-notify-timeout');
 const setLicenseClass = document.getElementById('set-license-class');
+// The line under License Class: power limits (information only) and, for a
+// class not yet checked by a licensee there (the UK, #250), that it only hides spots.
+const setLicenseClassNote = document.getElementById('set-license-class-note');
+function updateLicenseClassNote() {
+  if (!setLicenseClassNote) return;
+  const note = Privileges.classNote(setLicenseClass.value);
+  setLicenseClassNote.textContent = note;
+  setLicenseClassNote.hidden = !note;
+}
+setLicenseClass.addEventListener('change', updateLicenseClassNote);
 const setHideOutOfBand = document.getElementById('set-hide-out-of-band');
 const setHideWorked = document.getElementById('set-hide-worked');
 const setTuneClick = document.getElementById('set-tune-click');
@@ -19131,6 +19141,7 @@ async function openSettingsDialog(tab) {
   setNotifySound.checked = s.notifySound !== false;
   setNotifyTimeout.value = s.notifyTimeout || 10;
   setLicenseClass.value = s.licenseClass || 'none';
+  updateLicenseClassNote();
   setHideOutOfBand.checked = s.hideOutOfBand === true;
   setHideWorked.checked = s.hideWorked === true;
   setTuneClick.checked = s.tuneClick === true;
