@@ -336,7 +336,7 @@ test('#227: a radio that may be left keyed is said: log, app notice, VFO window 
 
 test('#227: CW text on a LAN rig skips the local CW Key Port and uses the keyer memory over CAT', () => {
   const b = bodyOf(main, "const lanRig = !!(settings.catTarget && settings.catTarget.type === 'yaesu-lan');", '// Serial CAT (Kenwood/Yaesu/Icom)');
-  assert.ok(/if \(!lanRig && \(cwCaps\.textMethod === 'dtr-key-port' \|\| settings\.cwKeyPort\)\) \{/.test(b), 'the key-port branch is skipped');
+  assert.ok(/if \(!lanRig && \(cwCaps\.textMethod === 'dtr-key-port' \|\| cwKeyPortPath\(true\)\)\) \{/.test(b), 'the key-port branch is skipped');
   const { getModel } = require('../lib/rig-models');
   const cw = getModel('FT-710').cw;
   assert.strictEqual(cw.kyMode, 'km');

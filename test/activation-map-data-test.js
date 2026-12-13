@@ -54,5 +54,62 @@ test('wiring: the reply places by a logged grid first and never takes a state fr
   assert.ok(!/state: (entity|loc|area)/.test(h), 'no state from the call area');
 });
 
+// #1220: an Australian activation with contacts in Japan, China, Australia and
+// New Zealand showed "3 STATES" and "AU-ACT,AU-NSW". States are a US/Canada
+// stat; anywhere else the tile counts DXCC entities.
+const { placesTile, describeLocation } = require('../lib/activation-map-data');
+
+test('#1220 a US activation still counts states (unchanged)', () => {
+  const t = placesTile({ locationDesc: 'US-ME', parkRefs: ['US-0001'], contacts: [
+    { state: 'ct', country: 'United States' }, { state: 'MA', country: 'United States' },
+    { state: 'CT', country: 'United States' }, { state: '', country: 'Japan' },
+  ] });
+  assert.deepStrictEqual(t, { kind: 'states', count: 2, label: 'States' });
+  assert.strictEqual(placesTile({ locationDesc: 'US-ME', contacts: [{ state: 'CT' }] }).count, 0, 'one state is not shown');
+  assert.strictEqual(placesTile({ parkRefs: ['K-0001'], contacts: [{ state: 'CT' }, { state: 'NY' }] }).kind, 'states', 'old US refs');
+  assert.strictEqual(placesTile({ locationDesc: 'CA-ON', contacts: [{ state: 'ON' }, { state: 'QC' }] }).kind, 'states', 'Canada');
+  assert.strictEqual(placesTile({ contacts: [{ state: 'CT' }, { state: 'NY' }] }).kind, 'states', 'no park known: as before');
+});
+
+test('#1220 a non-US activation counts countries (DXCC entities), not states', () => {
+  const contacts = [
+    { state: 'NSW', country: 'Australia' }, { state: 'VIC', country: 'Australia' },
+    { state: 'QLD', country: 'Australia' }, { country: 'Japan' }, { country: 'JAPAN' },
+    { country: 'China' }, { country: 'New Zealand' }, { country: '' },
+  ];
+  assert.deepStrictEqual(placesTile({ locationDesc: 'AU-ACT,AU-NSW', parkRefs: ['AU-0001'], contacts }),
+    { kind: 'countries', count: 4, label: 'Countries' });
+  // Without a location the reference's program decides; a Sicily name counts as Italy (one DXCC).
+  assert.deepStrictEqual(placesTile({ parkRefs: ['IT-0001'], contacts: [{ country: 'Italy' }, { country: 'Sicily' }] }),
+    { kind: 'countries', count: 0, label: 'Country' });
+  assert.strictEqual(placesTile({ locationDesc: 'VE-A', contacts: [{ country: 'Venezuela' }, { country: 'Colombia' }] }).kind,
+    'countries', 'VE- as a location is Venezuela');
+});
+
+test('#1220 the location line names the place, not the raw POTA code', () => {
+  assert.strictEqual(describeLocation('US-ME'), 'Maine, USA');
+  assert.strictEqual(describeLocation('US-ME,US-NH'), 'Maine & New Hampshire, USA');
+  assert.strictEqual(describeLocation('CA-ON'), 'Ontario, Canada');
+  assert.strictEqual(describeLocation('AU-ACT,AU-NSW'), 'Australia');
+  assert.strictEqual(describeLocation('GB-ENG,GB-WLS'), 'England & Wales');
+  assert.strictEqual(describeLocation('JP-TK'), 'Japan');
+  assert.strictEqual(describeLocation('XX-ZZZ'), 'XX-ZZZ', 'unknown: the code as before');
+  assert.strictEqual(describeLocation(''), '');
+});
+
+test('#1220 wiring: the share image and the phone recap use the same rule', () => {
+  const root = path.join(__dirname, '..');
+  const main = readSrc(path.join(root, 'main.js')).replace(/\r\n/g, '\n');
+  const at = main.indexOf("remoteServer.on('get-activation-map-data'");
+  const h = main.slice(at, main.indexOf("remoteServer.on('get-all-qsos'", at));
+  assert.ok(/ActivationMapData\.placesTile\(/.test(h) && /sendActivationMapData\(\{ parkRef, park, resolvedContacts, places \}\)/.test(h), 'phone recap');
+  const img = main.slice(main.indexOf("ipcMain.handle('actmap-save-image'"));
+  assert.ok(/ActivationMapData\.shareFacts\(/.test(img.slice(0, 1500)), 'share image');
+  const shareJs = readSrc(path.join(root, 'renderer', 'actmap-share.js'));
+  assert.ok(!/data\.states/.test(shareJs) && /data\.places/.test(shareJs), 'the image draws the tile it is given');
+  const pop = readSrc(path.join(root, 'renderer', 'actmap-popout.js'));
+  assert.ok(!/states: states/.test(pop), 'the window no longer counts states itself');
+});
+
 console.log(`\nActivation map data: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

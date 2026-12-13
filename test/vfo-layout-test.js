@@ -102,6 +102,31 @@ test('CAT buttons: only what the radio takes, custom ones while they exist; unkn
   assert.deepStrictEqual(L.catOffer(caps, [{ name: 'Tuner', command: 'x' }]).map(o => o.key), ['set-nb', 'atu-tune', 'custom:Tuner']);
 });
 
+test('Flex 8000/Aurora DSP (NRL NRS RNN NRF WNB): offered where the radio has them, nowhere else; main sends caps and state', () => {
+  const { RIG_MODELS } = require('../lib/rig-models');
+  const dsp = ['set-nrl', 'set-nrs', 'set-rnn', 'set-nrf', 'set-wnb'];
+  const flex = RIG_MODELS['FLEX-8400/8600'];
+  const offered = L.catOffer(flex.caps, []).map(o => o.key);
+  for (const k of dsp) assert.ok(offered.includes(k), k + ' offered on the FLEX-8400/8600');
+  assert.deepStrictEqual(L.catButtons(['set-nrf'], flex.caps, null).map(b => [b.label, b.action, b.state]), [['NRF', 'set-nrf', 'nrf']]);
+  const others = Object.entries(RIG_MODELS).filter(([, m]) => m && m.caps && !m.caps.nrf && !m.caps.nrl && !m.caps.wnb && !m.caps.nrs && !m.caps.rnn);
+  assert.ok(others.length > 5, 'Icom / Yaesu / Kenwood models to check against');
+  for (const name of ['IC-7300', 'FT-710']) assert.ok(others.some(([n]) => n === name), name + ' is among them');
+  for (const [name, m] of others) {
+    const keys = L.catOffer(m.caps, []).map(o => o.key);
+    for (const k of dsp) assert.ok(!keys.includes(k), k + ' not offered on ' + name);
+  }
+  assert.deepStrictEqual(L.CAT_DEFAULT_SMALL, ['set-nr', 'set-nb', 'atu-tune'], 'defaults unchanged');
+  const i = main.indexOf('function vfoCatCaps()');
+  const caps = main.slice(i, i + 600);
+  const j = main.indexOf('function sendVfoState()');
+  const state = main.slice(j, j + 4000);
+  for (const c of L.CAT_CHOICES) {
+    assert.ok(new RegExp("'" + c.caps + "'").test(caps), 'vfoCatCaps sends ' + c.caps);
+    assert.ok(new RegExp('\\b' + c.state + ':').test(state), 'vfo-radio-state carries ' + c.state);
+  }
+});
+
 test('the page: one line in the title bar, real controls moved in and home, never wrapped', () => {
   assert.ok(/<div class="mini-strip" id="mini-strip"><\/div>/.test(vfo));
   assert.ok(/el\._miniHome = document\.createComment\(/.test(vfo) && /function miniSendHome\(\)/.test(vfo));

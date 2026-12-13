@@ -85,6 +85,8 @@ contextBridge.exposeInMainWorld('api', {
   // Simpler pairing: the Pair my device screen (main.js pairing-screen-open).
   pairingScreenOpen: () => ipcRenderer.invoke('pairing-screen-open'),
   pairingScreenClose: () => ipcRenderer.send('pairing-screen-close'),
+  // The first run's Cloud step: an anonymous onboarding event (main decides whether it is sent).
+  onboardingEvent: (event) => ipcRenderer.send('onboarding-event', event),
   onPairingScreenUpdate: (cb) => {
     const handler = (_e, payload) => cb(payload);
     ipcRenderer.on('pairing-screen-update', handler);
@@ -627,6 +629,8 @@ contextBridge.exposeInMainWorld('api', {
   // popout so it mirrors what Table View is showing.
   bandspreadPopoutPush: (payload) => ipcRenderer.send('bandspread-popout-push', payload),
   onBandspreadTunedSpot: (cb) => ipcRenderer.on('bandspread-tuned-spot', (_e, payload) => cb(payload)),
+  // A spot picked on ECHOCAT (frequency + mode): the table's outline follows it (#1273).
+  onRemoteTunedSpot: (cb) => ipcRenderer.on('remote-tuned-spot', (_e, payload) => cb(payload)),
   // CW Keyer
   cwPaddleDit: (pressed) => ipcRenderer.send('cw-paddle-dit', pressed),
   cwPaddleDah: (pressed) => ipcRenderer.send('cw-paddle-dah', pressed),

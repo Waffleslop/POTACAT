@@ -1347,6 +1347,9 @@ const parksStatsNewNow = document.getElementById('parks-stats-new-now');
 const parksStatsToggleBtn = document.getElementById('parks-stats-toggle');
 const parksStatsCloseBtn = document.getElementById('parks-stats-close');
 let parksStatsOpen = false;
+const parksStatsScopeSel = document.getElementById('parks-stats-scope');
+const parksStatsNote = document.getElementById('parks-stats-note');
+let potaStatsScope = 'filters'; // #1268: 'filters' = follow the band and mode filters, 'all' = every contact
 const setEnableDxcc = document.getElementById('set-enable-dxcc');
 const setEnableFreedv = document.getElementById('set-enable-freedv');
 const setSotaUpload = document.getElementById('set-sota-upload');
@@ -2371,6 +2374,8 @@ async function loadPrefs() {
   hideWorked = settings.hideWorked === true;
   dxOnly = settings.dxOnly === true;
   hideWorkedParks = settings.hideWorkedParks === true;
+  potaStatsScope = PotaStats.normScope(settings.potaStatsScope);
+  if (parksStatsScopeSel) parksStatsScopeSel.value = potaStatsScope;
   hideWorkedCallRef = settings.hideWorkedCallRef === true;
   prioritizeNewParks = settings.prioritizeNewParks === true;
   strictAtno = settings.strictAtno === true;
@@ -4068,9 +4073,14 @@ if (rigModelSelect) rigModelSelect.addEventListener('change', syncIcomUsbDataMod
   if (reset) reset.addEventListener('click', () => { rigBandsState.touched = false; loadRigBandsForModel(); });
 }
 
+// #1247: the CW Key Port box before the editor opened (null: editor closed).
+// The box is shared with Settings, so closing the editor puts it back.
+let _keyPortBeforeRigEditor = null;
+
 async function openRigEditor(mode, rigId) {
   rigEditorMode = mode;
   editingRigId = rigId || null;
+  if (setCwKeyPort && _keyPortBeforeRigEditor === null) _keyPortBeforeRigEditor = setCwKeyPort.value || '';
   setRigRxLevelField(0); // a new rig starts at unity; edit mode restores the rig's own below
   hamlibFieldsLoaded = false;
   serialcatPortsLoaded = false;
@@ -4101,7 +4111,7 @@ async function openRigEditor(mode, rigId) {
       setRigRxLevelField(rig.rxLevelDb);
       setRigFullPowerField(rig.fullPowerW);
       // Restore per-rig CW key port
-      if (setCwKeyPort && rig.cwKeyPort) setCwKeyPort.value = rig.cwKeyPort;
+      if (setCwKeyPort) setCwKeyPort.value = RigEditorKeyPort.keyPortForEditor('edit', rig); // #1247: never another rig's
       // Restore per-rig CW keying line (DTR/RTS override; default 'auto')
       if (setCwKeyLine) setCwKeyLine.value = rig.cwKeyLine || 'auto';
       if (setRadioNr) setRadioNr.value = String(rig.radioNr || 1);
@@ -4140,6 +4150,7 @@ async function openRigEditor(mode, rigId) {
   } else {
     rigEditorTitle.textContent = 'Add Rig';
     setRigName.value = '';
+    if (setCwKeyPort) setCwKeyPort.value = RigEditorKeyPort.keyPortForEditor('add', null); // #1247
     { const catLabelEl = document.getElementById('set-rig-cat-label'); if (catLabelEl) catLabelEl.value = ''; }
     if (rigModelSelect) { rigModelSelect.value = ''; syncYaesuLanMuteMonitorRow(); }
     { const t = document.getElementById('set-tx-audio-input'); if (t) t.value = ''; syncTxAudioInputRow(); }
@@ -4182,7 +4193,14 @@ async function openRigEditor(mode, rigId) {
 }
 
 let _stationSetupOpenAfterSave = null; // id of a rig just added (renderer/station-setup.js)
-function closeRigEditor() {
+function closeRigEditor(opts) {
+  if (setCwKeyPort) {
+    setCwKeyPort.value = RigEditorKeyPort.keyPortAfterEditor({
+      prior: _keyPortBeforeRigEditor, current: setCwKeyPort.value || '',
+      saved: !!(opts && opts.saved), editedRigId: editingRigId, activeRigId: currentActiveRigId,
+    });
+  }
+  _keyPortBeforeRigEditor = null;
   rigEditorMode = null;
   editingRigId = null;
   rigEditor.classList.add('hidden');
@@ -4457,7 +4475,7 @@ async function saveRigEditor() {
   }
 
   renderRigList(currentRigs, currentActiveRigId);
-  closeRigEditor();
+  closeRigEditor({ saved: true });
   // Persist the rig edit IMMEDIATELY as a partial save. It used to sit in
   // currentRigs until the outer Settings Save — closing Settings without it
   // silently discarded the edit (K3SBP's status labels, 2026-08-16), and
@@ -4613,7 +4631,7 @@ const BAND_QSY_FREQS = {
   // CW calling frequencies
   cw: { '2200m': 136, '630m': 474, '160m': 1820, '80m': 3530, '60m': 5332, '40m': 7030, '30m': 10110, '20m': 14030, '17m': 18080, '15m': 21030, '12m': 24900, '10m': 28030, '6m': 50090, '4m': 70100, '2m': 144050, '70cm': 432050, '1.25m': 222100, '33cm': 903100, '23cm': 1296100, '13cm': 2304100, '9cm': 3400100, '6cm': 5760100, '3cm': 10368100, '1.25cm': 24048100 },
   // Digital/FT8 frequencies (above 2m: WSJT-X defaults; 33cm has none, so the weak-signal calling frequency)
-  digi: { '2200m': 136, '630m': 474.2, '160m': 1840, '80m': 3573, '60m': 5357, '40m': 7074, '30m': 10136, '20m': 14074, '17m': 18100, '15m': 21074, '12m': 24915, '10m': 28074, '6m': 50313, '4m': 70154, '2m': 144174, '70cm': 432065, '1.25m': 222065, '33cm': 903100, '23cm': 1296174, '13cm': 2304100, '9cm': 3400100, '6cm': 5760100, '3cm': 10368100, '1.25cm': 24048100 },
+  digi: { '2200m': 136, '630m': 474.2, '160m': 1840, '80m': 3573, '60m': 5357, '40m': 7074, '30m': 10136, '20m': 14074, '17m': 18100, '15m': 21074, '12m': 24915, '10m': 28074, '6m': 50313, '4m': 70154, '2m': 144174, '70cm': 432174, '1.25m': 222065, '33cm': 903100, '23cm': 1296174, '13cm': 2304100, '9cm': 3400100, '6cm': 5760100, '3cm': 10368100, '1.25cm': 24048100 },
 };
 const BAND_QSY_ORDER = ['2200m', '630m', '160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m', '4m', '2m', '70cm', '1.25m', '33cm', '23cm', '13cm', '9cm', '6cm', '3cm', '1.25cm'];
 const BAND_QSY_LABELS = { '2200m': '2200', '630m': '630', '160m': '160', '80m': '80', '60m': '60', '40m': '40', '30m': '30', '20m': '20', '17m': '17', '15m': '15', '12m': '12', '10m': '10', '6m': '6', '4m': '4', '2m': '2', '70cm': '70cm', '1.25m': '222', '33cm': '33cm', '23cm': '23cm', '13cm': '13cm', '9cm': '9cm', '6cm': '6cm', '3cm': '3cm', '1.25cm': '24G' };
@@ -6296,7 +6314,8 @@ if (setRotorType) setRotorType.addEventListener('change', applyRotorTypeVisibili
 // Chromium filters a datalist by what is already in the box, so a saved
 // "COM9" hid COM10 and every other port, and the arrow seemed dead until the
 // box was emptied (stein_12464, 2026-11-01). On a click, show the whole list;
-// if nothing new is picked, the saved value comes back.
+// if nothing new is picked, the saved value comes back. A port the operator
+// deleted (Backspace, Delete, or typing and erasing) stays deleted (#1206).
 function showWholePortListOnClick(input) {
   if (!input || input.dataset.wholeListWired) return;
   input.dataset.wholeListWired = '1';
@@ -6314,10 +6333,14 @@ function showWholePortListOnClick(input) {
     if (input.dataset.basePlaceholder !== undefined) input.placeholder = input.dataset.basePlaceholder;
     if (!input.value.trim()) input.value = held;
   };
-  input.addEventListener('change', () => {
+  const keepEdit = () => {
+    if (input.dataset.heldValue === undefined) return;
     delete input.dataset.heldValue;
     if (input.dataset.basePlaceholder !== undefined) input.placeholder = input.dataset.basePlaceholder;
-  });
+  };
+  input.addEventListener('change', keepEdit);
+  input.addEventListener('input', keepEdit);
+  input.addEventListener('keydown', (e) => { if (e && (e.key === 'Backspace' || e.key === 'Delete')) keepEdit(); });
   input.addEventListener('blur', restore);
 }
 ['set-cw-key-port', 'set-winkeyer-port', 'set-nocat-ptt-port'].forEach((id) => showWholePortListOnClick(document.getElementById(id)));
@@ -9753,15 +9776,35 @@ if (window.api && window.api.onRemoteClientDisplaced) {
       if (muteEl) { muteEl.textContent = p.muted ? '🔇' : '🔊'; muteEl.title = p.muted ? 'Unmute the shack audio' : 'Mute the shack audio'; }
       showAudioElsewhere(_lastShackInfo);
       if (keySel) keySel.value = _pttKey;
-      if (outSel) outSel.dataset.want = p.outputId || '';
-      if (inSel) inSel.dataset.want = p.inputId || '';
+      if (outSel) { outSel.dataset.want = p.outputId || ''; outSel.dataset.wantLabel = p.outputLabel || ''; }
+      if (inSel) { inSel.dataset.want = p.inputId || ''; inSel.dataset.wantLabel = p.inputLabel || ''; }
     };
-    // Device lists by LABEL from this PC; a saved device that is not plugged
-    // in stays listed as "(not found)" rather than silently becoming another.
+    // Device lists from this PC, saved by ID with the device's name beside it.
+    // Windows hands out new IDs when devices come and go: a missing ID follows
+    // the ONE device with exactly the saved name (lib/audio-device-heal.js, the
+    // rig devices' rule, #1264). No name, no match or two of that name: the
+    // saved device stays listed as "(not found)" rather than becoming another.
+    const _shackHealSaid = new Set();
     const fillDevices = async () => {
       if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
       let devs = [];
       try { devs = await navigator.mediaDevices.enumerateDevices(); } catch (e) { return; }
+      if (window.AudioDeviceHeal && window.api.remoteShackAudioSet && outSel && inSel) {
+        const r = AudioDeviceHeal.healRemoteShackAudio({
+          outputId: outSel.dataset.want || '', outputLabel: outSel.dataset.wantLabel || '',
+          inputId: inSel.dataset.want || '', inputLabel: inSel.dataset.wantLabel || '',
+        }, devs);
+        for (const note of r.notes) {
+          if (_shackHealSaid.has(note)) continue;
+          _shackHealSaid.add(note);
+          try { window.api.jtcatLog(note); } catch (e) {}
+        }
+        if (r.changed) {
+          outSel.dataset.want = r.prefs.outputId; outSel.dataset.wantLabel = r.prefs.outputLabel;
+          inSel.dataset.want = r.prefs.inputId; inSel.dataset.wantLabel = r.prefs.inputLabel;
+          window.api.remoteShackAudioSet(r.patch).catch(() => {});
+        }
+      }
       const fill = (sel, kind) => {
         if (!sel) return;
         const want = sel.dataset.want || '';
@@ -9772,6 +9815,7 @@ if (window.api && window.api.onRemoteClientDisplaced) {
           const o = document.createElement('option');
           o.value = d.deviceId;
           o.textContent = d.label || (kind === 'audiooutput' ? 'Speaker' : 'Microphone');
+          o.dataset.label = d.label || '';
           sel.appendChild(o);
           if (d.deviceId === want) found = true;
         }
@@ -9798,8 +9842,10 @@ if (window.api && window.api.onRemoteClientDisplaced) {
         if (r && r.audioElsewhere && window.api.remoteClientAudioReclaim) { window.api.remoteClientAudioReclaim(); return; }
         set({ muted: muteEl.textContent !== '🔇' });
       });
-      if (outSel) outSel.addEventListener('change', () => { outSel.dataset.want = outSel.value; set({ outputId: outSel.value }); });
-      if (inSel) inSel.addEventListener('change', () => { inSel.dataset.want = inSel.value; set({ inputId: inSel.value }); });
+      // The picked device's name is saved with its ID, so it can be followed later.
+      const pickedLabel = (sel) => { const o = sel.selectedOptions && sel.selectedOptions[0]; return (o && o.dataset.label) || ''; };
+      if (outSel) outSel.addEventListener('change', () => { outSel.dataset.want = outSel.value; outSel.dataset.wantLabel = pickedLabel(outSel); set({ outputId: outSel.value, outputLabel: outSel.dataset.wantLabel }); });
+      if (inSel) inSel.addEventListener('change', () => { inSel.dataset.want = inSel.value; inSel.dataset.wantLabel = pickedLabel(inSel); set({ inputId: inSel.value, inputLabel: inSel.dataset.wantLabel }); });
       if (keySel) keySel.addEventListener('change', () => set({ pttKey: keySel.value }));
     }
     let _racOn = false;
@@ -9850,9 +9896,17 @@ function _pairScreenShowError(msg) {
   el.style.display = msg ? '' : 'none';
 }
 
-function _pairDeviceOpen() {
+// opts.routeNote: one line on how the phone will reach this computer, set only
+// by the first run's Cloud step (renderer/first-run-cloud.js); cleared otherwise.
+function _pairDeviceOpen(opts) {
   const dlg = document.getElementById('pair-device-dialog');
   if (!dlg) return;
+  const routeNote = document.getElementById('pair-screen-route-note');
+  if (routeNote) {
+    const text = (opts && opts.routeNote) || '';
+    routeNote.textContent = text;
+    routeNote.classList.toggle('hidden', !text);
+  }
   _pairLinkCurrentToken = null;
   _pairLinkCurrentLink = null;
   _pairScreenLast = null;
@@ -14644,6 +14698,29 @@ if (window.api.onBandspreadTunedSpot) {
     if (typeof prefillDxCommand === 'function') prefillDxCommand(match);
     render();
     const onFreqRow = tbody && (tbody.querySelector('.tuned-spot') || tbody.querySelector('.on-freq'));
+    if (onFreqRow) onFreqRow.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  });
+}
+
+// A spot picked on ECHOCAT moves the table's outline to it, as a click here or
+// in the bandspread does (#1273, hoogskev: K1GTX stayed selected). The tune
+// carries frequency and mode only, so the row is pinned only when exactly one
+// live spot matches (lib/remote-tune-pick.js); otherwise the table keeps its
+// quiet "on frequency" marks.
+if (window.api.onRemoteTunedSpot) {
+  window.api.onRemoteTunedSpot((payload) => {
+    if (!payload) return;
+    const ageOpts = { maxAgeMin, sotaMaxAgeMin, dxcMaxAgeMin, potaAgeLimit };
+    const nowMs = Date.now();
+    const match = RemoteTunePick.pickSpot(allSpots, payload.frequency, payload.mode,
+      (s) => SpotAge.spotWithinAge(s, ageOpts, nowMs));
+    if (!match || match === lastTunedSpot) return;
+    lastTunedSpot = match;
+    notifyVfoTunedSpot(match);
+    n3fjpPick(match);
+    if (typeof prefillDxCommand === 'function') prefillDxCommand(match);
+    render();
+    const onFreqRow = tbody && tbody.querySelector('.tuned-spot');
     if (onFreqRow) onFreqRow.scrollIntoView({ block: 'center', behavior: 'smooth' });
   });
 }
@@ -19643,6 +19720,8 @@ async function openSettingsDialog(tab) {
     const pttDl = document.getElementById('nocat-ptt-port-list');
     cwDl.innerHTML = '';
     if (pttDl) pttDl.innerHTML = '';
+    // #1206: "None" first. Main saves it (or "off", or a blank box) as no key port.
+    { const none = document.createElement('option'); none.value = 'None'; none.label = 'None — no separate key port'; cwDl.appendChild(none); }
     for (const p of cwPorts) {
       const opt = document.createElement('option');
       opt.value = p.path;
@@ -19650,7 +19729,7 @@ async function openSettingsDialog(tab) {
       cwDl.appendChild(opt);
       if (pttDl) pttDl.appendChild(opt.cloneNode(true));
     }
-    if (s.cwKeyPort) setCwKeyPort.value = s.cwKeyPort;
+    setCwKeyPort.value = s.cwKeyPort || '';
   } catch { /* ports unavailable */ }
   updateRemoteAudioSummary(s.remoteAudioInput, s.remoteAudioOutput);
   // Remote Launcher
@@ -19677,6 +19756,7 @@ async function openSettingsDialog(tab) {
   hamlibTestResult.textContent = '';
   hamlibTestResult.className = '';
   renderRigList(s.rigs || [], s.activeRigId || null);
+  _keyPortBeforeRigEditor = null; // #1247: the box was just loaded from settings; keep it
   closeRigEditor();
   // Update connection status pills
   updateSettingsConnBar();
@@ -23678,34 +23758,35 @@ function updateParksStatsOverlay() {
   parksStatsOverlay.classList.remove('hidden');
   parksStatsToggleBtn.classList.add('active');
 
-  // Total parks
-  parksStatsTotal.textContent = workedParksData.size.toLocaleString();
+  // #1268: the counts follow the band and mode filters unless the panel says
+  // "All contacts" (or no band or mode filter is set). lib/pota-stats.js.
+  const bands = getDropdownValues(bandFilterEl);
+  const modes = getDropdownValues(modeFilterEl);
+  const follow = PotaStats.followsFilters(potaStatsScope, bands, modes);
+  const st = follow
+    ? PotaStats.filteredStats({ workedQsos, isPark: (r) => workedParksSet.has(r), workedParksData, bands, modes, modeMatches })
+    : PotaStats.allStats(workedParksData, { workedQsos, isPark: (r) => workedParksSet.has(r) });
+  parksStatsTotal.textContent = st.parks.toLocaleString();
+  parksStatsQsos.textContent = st.qsos.toLocaleString();
+  parksStatsLocations.textContent = st.locations.toLocaleString();
+  if (parksStatsNote) parksStatsNote.classList.toggle('hidden', !follow);
 
-  // Total QSOs
-  let totalQsos = 0;
-  const locations = new Set();
-  for (const [, data] of workedParksData) {
-    totalQsos += data.qsoCount || 0;
-    if (data.location) locations.add(data.location);
-  }
-  parksStatsQsos.textContent = totalQsos.toLocaleString();
-  parksStatsLocations.textContent = locations.size.toLocaleString();
-
-  // New parks on air right now — POTA spots flagged ATNO by the same rule
-  // the table uses (respects strictAtno setting).
-  let newOnAir = 0;
-  const seenRefs = new Set();
-  for (const s of allSpots) {
-    if (s.source === 'pota' && s.reference && !seenRefs.has(s.reference)) {
-      seenRefs.add(s.reference);
-      if (isAtnoRef(s.reference)) newOnAir++;
-    }
-  }
-  parksStatsNewNow.textContent = newOnAir;
+  // New parks on air right now: POTA spots flagged ATNO by the same rule
+  // the table uses (respects strictAtno setting), on the filtered bands and
+  // modes when the counts follow the filters.
+  parksStatsNewNow.textContent = PotaStats.newOnAir(allSpots, {
+    isAtno: isAtnoRef, bands: follow ? bands : null, modes: follow ? modes : null, modeMatches,
+  });
 }
 
 parksStatsToggleBtn.addEventListener('click', () => {
   parksStatsOpen = !parksStatsOpen;
+  updateParksStatsOverlay();
+});
+
+if (parksStatsScopeSel) parksStatsScopeSel.addEventListener('change', () => {
+  potaStatsScope = PotaStats.normScope(parksStatsScopeSel.value);
+  window.api.saveSettings({ potaStatsScope });
   updateParksStatsOverlay();
 });
 
@@ -24916,8 +24997,11 @@ function renderRbnMarkers() {
       if (s.lat == null || s.lon == null) continue;
       const color = RBN_BAND_COLORS_ACTIVE[s.band] || '#ffffff';
       const arcPoints = greatCircleArc(rbnHomePos.lat, rbnHomePos.lon, s.lat, s.lon, 50);
+      // Cut where the path crosses the 180 line, or a US-VK path is drawn
+      // as a line right across the map (lib/map-arc.js splitPath).
+      const pieces = MapArc.splitPath(arcPoints);
       for (const offset of [-360, 0, 360]) {
-        const offsetPoints = arcPoints.map(([lat, lon]) => [lat, lon + offset]);
+        const offsetPoints = pieces.map((seg) => seg.map(([lat, lon]) => [lat, lon + offset]));
         L.polyline(offsetPoints, {
           color: color,
           weight: lightTheme ? 2 : 1.5,
@@ -25349,9 +25433,10 @@ setCwWpm.addEventListener('change', () => {
 });
 
 // CW key events from main process -> sidetone
-window.api.onCwKey(({ down }) => {
-  console.log(`[Sidetone] key down=${down} checked=${setCwSidetone.checked} ctx=${!!sidetoneCtx}`);
-  if (setCwSidetone.checked) {
+window.api.onCwKey(({ down, source }) => {
+  console.log(`[Sidetone] key down=${down} source=${source || 'keyer'} checked=${setCwSidetone.checked} ctx=${!!sidetoneCtx}`);
+  // #1263: the shack's late cw-state echo never plays the sidetone.
+  if (window.CwSidetoneSource.edgeAction({ source, sidetoneOn: setCwSidetone.checked }).sidetone) {
     initSidetone();
     sidetoneKey(down);
   }
@@ -28914,6 +28999,7 @@ function welcomeShowStep(step) {
   for (const el of welcomeDialog.querySelectorAll('.welcome-screen')) el.classList.toggle('hidden', el.dataset.step !== step);
   document.getElementById('welcome-step-label').textContent = window.FirstRun.stepLabel(step);
   if (window.FirstRunRadio) window.FirstRunRadio.show(step);
+  if (window.FirstRunCloud) window.FirstRunCloud.show(step);
   if (step === 'where') {
     welcomeShowRemotePanel(false); // opens only on its own choice; Back closes it again
     document.getElementById('welcome-where-here').focus();
@@ -28935,6 +29021,8 @@ window.WelcomeFlow = {
   showStep: (step) => welcomeShowStep(step),
   goTo: (step) => welcomeGoTo(step),
   closeFlow: () => welcomeCloseFlow(),
+  // The phone pairing screen (slice 1), the step after Cloud.
+  openPairing: (opts) => _pairDeviceOpen(opts),
 };
 function welcomeShowRemotePanel(show) {
   document.getElementById('welcome-remote-panel').classList.toggle('hidden', !show);
@@ -28963,7 +29051,8 @@ function welcomeStationFields() {
 // when the statistics box above was left ticked. A blank grid is saved blank.
 async function welcomeStationNext() {
   const s = await window.api.getSettings();
-  const r = window.FirstRun.finishStation(_firstRunState, { ...welcomeStationFields(), appVersion: s.appVersion });
+  // fresh: a new install's own first run, the only flow whose Cloud step is counted.
+  const r = window.FirstRun.finishStation(_firstRunState, { ...welcomeStationFields(), appVersion: s.appVersion, fresh: s.firstRun === true });
   if (r.error) {
     welcomeGridError.textContent = r.error;
     welcomeGridError.classList.remove('hidden');
@@ -29024,6 +29113,8 @@ function welcomeCloseFlow() {
 // while firstRun is still set) shows it again. Esc on a later step closes; that
 // step waits, and the station step's choices are already saved.
 welcomeDialog.addEventListener('cancel', () => {
+  // The Cloud step keeps its email (never the password) the same way.
+  if (_welcomeStep === 'cloud' && window.FirstRunCloud) { window.FirstRunCloud.keepDraft(); return; }
   if (_welcomeStep !== 'station' || !window.FirstRun) return;
   const st = window.FirstRun.keepDraft(_firstRunState, welcomeStationFields());
   _firstRunState = st;
@@ -30578,7 +30669,10 @@ async function showActivationMap(act) {
 
     // Draw great circle arc from park to contact
     if (parkLat != null && parkLon != null) {
-      const arcPoints = greatCircleArc(parkLat, parkLon, cLat, cLon, 50);
+      // The marker sits on the world copy nearest the park (wrapLon), so run
+      // the arc on into that copy rather than jumping across the map at the
+      // 180 line to the other one (lib/map-arc.js unwrapPath).
+      const arcPoints = MapArc.unwrapPath(greatCircleArc(parkLat, parkLon, cLat, cLon, 50));
       L.polyline(arcPoints, {
         color: '#4fc3f7', weight: 1.5, opacity: 0.5, dashArray: '6,4',
       }).addTo(activationMap);
@@ -31821,7 +31915,8 @@ async function renderShareImage(pastAct) {
 
     // Arc from park to contact
     if (parkLat != null) {
-      const arcPts = greatCircleArc(parkLat, parkLon, cLat, cLon, 50);
+      // Ends on the marker's world copy, not across the map (lib/map-arc.js).
+      const arcPts = MapArc.unwrapPath(greatCircleArc(parkLat, parkLon, cLat, cLon, 50));
       L.polyline(arcPts, { color: '#4fc3f7', weight: 1.5, opacity: 0.5, dashArray: '6,4' }).addTo(shareMap);
     }
   }
@@ -34595,6 +34690,19 @@ var jtcatTxPlaying = false;
 // The source now playing, so a halt can stop it mid-message (see jtcat-tx-abort).
 var jtcatTxActiveSource = null;
 var jtcatTxAbortFinish = null;
+// A fresh output for every over (#1196, lib/tx-audio-context.js): after each over
+// and each Tune the context is closed and the next one is built with its sink
+// while idle, so a stream the system mixer moved or broke (Linux/PipeWire) never
+// silences later overs, and the transmit start path pays nothing for it.
+var jtcatTxOutput = window.TxAudioContext.create({
+  create: function() { return new AudioContext({ sampleRate: 12000 }); }, // FT8 native rate
+  log: function(line) { window.api.jtcatLog('[JTCAT TX] ' + line); },
+});
+if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+  navigator.mediaDevices.addEventListener('devicechange', function() {
+    jtcatTxOutput.markDirty('saw a devicechange (an audio device was added or removed)');
+  });
+}
 
 // enumerateDevices() is slow on Chromium (often 500–1000 ms on first call,
 // especially when there are many devices). The safety budget between
@@ -34630,10 +34738,9 @@ async function playJtcatTxAudio(data) {
     var s = await window.api.getSettings();
     var outputDeviceId = s.remoteAudioOutput || '';
 
-    // Create or reuse TX audio context at 12kHz (FT8 native sample rate)
-    if (!jtcatTxAudioCtx || jtcatTxAudioCtx.state === 'closed') {
-      jtcatTxAudioCtx = new AudioContext({ sampleRate: 12000 });
-    }
+    // The context built for this over while idle (12 kHz, FT8 native rate);
+    // only the first over after start-up builds one here (#1196).
+    jtcatTxAudioCtx = await jtcatTxOutput.acquire('ft8', outputDeviceId);
     if (jtcatTxAudioCtx.state === 'suspended') {
       await jtcatTxAudioCtx.resume();
     }
@@ -34675,6 +34782,7 @@ async function playJtcatTxAudio(data) {
     // "label unresolved, sink applied" case below).
     if (outputDeviceId && !sinkApplied && sinkError && outputDeviceId.indexOf('alsa:') !== 0) {
       jtcatTxPlaying = false;
+      jtcatTxOutput.release('ft8');
       window.api.jtcatTxAudioFault({
         kind: 'output-unavailable',
         name: sinkErrorName,
@@ -34721,6 +34829,7 @@ async function playJtcatTxAudio(data) {
       jtcatTxPlaying = false;
       if (jtcatTxActiveSource === source) { jtcatTxActiveSource = null; jtcatTxAbortFinish = null; }
       window.api.jtcatTxComplete();
+      jtcatTxOutput.release('ft8'); // after PTT is released: close this output, prebuild the next (#1196)
       console.log('[JTCAT] TX audio playback complete');
     }
     source.onended = finishTx;
@@ -34858,6 +34967,7 @@ async function playJtcatTxAudio(data) {
   } catch (err) {
     jtcatTxPlaying = false;
     window.api.jtcatTxComplete();
+    jtcatTxOutput.release('ft8');
     console.error('[JTCAT] TX audio playback error:', err.message || err);
   }
 }
@@ -34888,7 +34998,8 @@ if (window.api.onJtcatTxAbort) window.api.onJtcatTxAbort(function(reason) {
 
 // --- JTCAT Tune (steady-tone for power/ALC tuning) ---
 // Re-uses the same AudioContext + sinkId as FT8 TX audio so the tone exits
-// through the rig USB CODEC the user already configured for FT8.
+// through the rig USB CODEC the user already configured for FT8. Tune holds the
+// context ('tune') so an over ending never closes it under the tone (#1196).
 var jtcatTuneOsc = null;
 var jtcatTuneGain = null;
 var jtcatTuneGen = 0; // bumped by every stop: a start still awaiting is cancelled (#214)
@@ -34897,9 +35008,8 @@ async function startJtcatTuneAudio() {
   try {
     var s = await window.api.getSettings();
     var outputDeviceId = s.remoteAudioOutput || '';
-    if (!jtcatTxAudioCtx || jtcatTxAudioCtx.state === 'closed') {
-      jtcatTxAudioCtx = new AudioContext({ sampleRate: 12000 });
-    }
+    if (gen !== jtcatTuneGen) return; // stopped while starting: never open the output
+    jtcatTxAudioCtx = await jtcatTxOutput.acquire('tune', outputDeviceId);
     if (jtcatTxAudioCtx.state === 'suspended') await jtcatTxAudioCtx.resume();
     // Same rule as playJtcatTxAudio: a CONFIGURED output that cannot be
     // opened is a refusal, never a fallback to the default device. Main has
@@ -34919,13 +35029,14 @@ async function startJtcatTuneAudio() {
             idPrefix: outputDeviceId.slice(0, 12),
           });
           window.api.jtcatTuneAudioFailed({ reason: (e && e.message) || errName || 'output unavailable' });
+          jtcatTxOutput.release('tune');
           return;
         }
         console.warn('[JTCAT] Tune: could not set the ALSA output, using the default:', e && e.message);
       }
     }
-    if (gen !== jtcatTuneGen) return; // stopped while starting: never start the tone
-    stopJtcatTuneAudio();
+    if (gen !== jtcatTuneGen) { jtcatTxOutput.release('tune'); return; } // stopped while starting: never start the tone
+    stopJtcatTuneNodes();
     jtcatTuneOsc = jtcatTxAudioCtx.createOscillator();
     jtcatTuneOsc.type = 'sine';
     // 1500 Hz matches WSJT-X's tune tone — sits in the middle of an SSB
@@ -34939,12 +35050,17 @@ async function startJtcatTuneAudio() {
     jtcatTuneOsc.start();
   } catch (err) {
     console.error('[JTCAT] Tune audio start failed:', err.message || err);
+    jtcatTxOutput.release('tune');
     // No tone is playing, so do not leave the radio keyed for 90 s.
     window.api.jtcatTuneAudioFailed({ reason: (err && err.message) || String(err) });
   }
 }
 function stopJtcatTuneAudio() {
   jtcatTuneGen++;
+  stopJtcatTuneNodes();
+  jtcatTxOutput.release('tune'); // close this output, prebuild the next (#1196)
+}
+function stopJtcatTuneNodes() {
   if (jtcatTuneOsc) { try { jtcatTuneOsc.stop(); } catch {} try { jtcatTuneOsc.disconnect(); } catch {} jtcatTuneOsc = null; }
   if (jtcatTuneGain) { try { jtcatTuneGain.disconnect(); } catch {} jtcatTuneGain = null; }
 }

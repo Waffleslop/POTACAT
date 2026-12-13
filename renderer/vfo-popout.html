@@ -1712,7 +1712,7 @@ function buildRigToggles() {
       btn.dataset.state = c.state || '';
       if (CAT_GAIN_NAME[c.action]) { btn.dataset.gain = CAT_GAIN_NAME[c.action]; btn.dataset.base = c.label; }
       const ch = VfoLayout.CAT_CHOICES.find(x => x.key === c.action);
-      btn.title = c.momentary ? 'Start an ATU tune cycle' : (ch ? ch.label + ': on or off' : c.label);
+      btn.title = c.momentary ? 'Start an ATU tune cycle' : (ch ? (ch.help ? ch.label + ', ' + ch.help : ch.label) + ': on or off' : c.label);
       btn.addEventListener('click', () => {
         // Momentary: atu-tune runs a tune cycle on every press (not a toggle;
         // see the rig-controls registry). Its light is the radio's ATU state.

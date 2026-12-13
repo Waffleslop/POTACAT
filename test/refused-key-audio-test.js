@@ -189,9 +189,12 @@ test('renderer: a Tune stop during the tone start-up leaves nothing playing', as
     jtcatTxAudioCtx: null,
     jtcatTxGainLevel: 0.5,
   };
+  // The shared transmit output (#1196): Tune holds it while the tone plays.
+  ctx.jtcatTxOutput = require('../lib/tx-audio-context').create({ create: () => new FakeCtx() });
   vm.createContext(ctx);
   const decl = APP.slice(APP.indexOf('var jtcatTuneOsc = null;'), APP.indexOf('async function startJtcatTuneAudio('));
   vm.runInContext(decl + fnBody(APP, 'async function startJtcatTuneAudio(') + '\n' + fnBody(APP, 'function stopJtcatTuneAudio(') +
+    '\n' + fnBody(APP, 'function stopJtcatTuneNodes(') +
     '\nthis.start = startJtcatTuneAudio; this.stop = stopJtcatTuneAudio;', ctx);
   const p = ctx.start();
   ctx.stop();          // the refusal's stop arrives before the settings do

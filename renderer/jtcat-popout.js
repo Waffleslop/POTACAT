@@ -185,6 +185,8 @@ function _applyPopoutTheme(payload) {
     if (nferParksToggle) nferParksToggle.classList.toggle('active', nferParks);
     answerCallers = s.jtcatAnswerCallers !== false; // default on
     reflectAnswerCallers();
+    resendRr73 = s.jtcatResendRr73 === true; // default off: an automatic transmission (#1243)
+    reflectResendRr73();
     holdTxFreq = !!s.jtcatHoldTxFreq;
     reflectHoldTx();
     // Seed the TX display with the pinned offset so a popout reopen shows
@@ -519,6 +521,13 @@ function _applyPopoutTheme(payload) {
   var answerCallers = true;
   function reflectAnswerCallers() {
     if (answerCallersToggle) answerCallersToggle.classList.toggle('active', answerCallers);
+  }
+  // Send RR73 again when the station we just finished with repeats its report
+  // (#1243, main.js jtcatRr73Watch*, lib/jtcat-rr73-resend.js). Default off.
+  var resendRr73Toggle = document.getElementById('jp-resend-rr73');
+  var resendRr73 = false;
+  function reflectResendRr73() {
+    if (resendRr73Toggle) resendRr73Toggle.classList.toggle('active', resendRr73);
   }
   var enableTxBtn = document.getElementById('jp-enable-tx');
   // The TX button is a STATE indicator (Casey 2026-07-16): green "TX On" while
@@ -2169,7 +2178,7 @@ function _applyPopoutTheme(payload) {
   var FT8_BAND_FREQS = {
     '160m': 1840, '80m': 3573, '60m': 5357, '40m': 7074, '30m': 10136,
     '20m': 14074, '17m': 18100, '15m': 21074, '12m': 24915, '10m': 28074,
-    '6m': 50313, '2m': 144174, '1.25m': 222065, '23cm': 1296174,
+    '6m': 50313, '2m': 144174, '1.25m': 222065, '70cm': 432174, '23cm': 1296174,
   };
   // WSPR USB dial frequencies (kHz) — the radio tunes here; signals sit
   // 1400–1600 Hz above. Matches lib/wspr/bands.js.
@@ -2457,7 +2466,7 @@ function _applyPopoutTheme(payload) {
     '30m': '#00cccc', '20m': '#4488ff', '17m': '#8844ff', '15m': '#cc44ff',
     '12m': '#ff44cc', '10m': '#ff4488', '6m': '#e0e0e0', '2m': '#88ff88',
   };
-  var BAND_FREQS = { '160m': 1840, '80m': 3573, '60m': 5357, '40m': 7074, '30m': 10136, '20m': 14074, '17m': 18100, '15m': 21074, '12m': 24915, '10m': 28074, '6m': 50313, '2m': 144174, '1.25m': 222065, '23cm': 1296174 };
+  var BAND_FREQS = { '160m': 1840, '80m': 3573, '60m': 5357, '40m': 7074, '30m': 10136, '20m': 14074, '17m': 18100, '15m': 21074, '12m': 24915, '10m': 28074, '6m': 50313, '2m': 144174, '1.25m': 222065, '70cm': 432174, '23cm': 1296174 };
   var SLICE_NAMES = { 5002: 'A', 5003: 'B', 5004: 'C', 5005: 'D' };
 
   if (multiBtn) multiBtn.addEventListener('click', function() {
@@ -3585,6 +3594,13 @@ function _applyPopoutTheme(payload) {
       window.api.saveSettings({ jtcatAnswerCallers: answerCallers });
     });
   }
+  if (resendRr73Toggle) {
+    resendRr73Toggle.addEventListener('click', function() {
+      resendRr73 = !resendRr73;
+      reflectResendRr73();
+      window.api.saveSettings({ jtcatResendRr73: resendRr73 });
+    });
+  }
 
   // Hold TX Freq toggle — WSJT-X "Hold Tx Freq": keep our TX audio frequency
   // fixed instead of following each answered station. Uses the DEDICATED IPC
@@ -3857,6 +3873,7 @@ function _applyPopoutTheme(payload) {
       if (data.key === 'jtcatFakeIt') { fakeIt = !!data.enabled; if (fakeItToggle) fakeItToggle.classList.toggle('active', fakeIt); }
       else if (data.key === 'jtcatHoundMode') { houndMode = !!data.enabled; reflectHound(); }
       else if (data.key === 'jtcatHoldTxFreq') { holdTxFreq = !!data.enabled; reflectHoldTx(); }
+      else if (data.key === 'jtcatResendRr73') { resendRr73 = !!data.enabled; reflectResendRr73(); }
     });
   }
 

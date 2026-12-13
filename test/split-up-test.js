@@ -133,14 +133,18 @@ test('main: Split off (set-split false) puts the saved TX VFO mode back before s
   assert.ok(r < body.indexOf('cat.setSplit(on)'), 'before 0F 00');
 });
 
-test('other families send nothing new: no mode-copy method on Kenwood/Yaesu or rigctld, and the controller declines', () => {
+test('other families send nothing new: Yaesu, Kenwood models without splitModeOther, and rigctld decline (#1204: TS-480/TS-590 act, test/kenwood-split-mode-other-test.js)', () => {
   const { RigController } = require('../lib/rig-controller');
-  for (const [C, model] of [[KenwoodCodec, RIG_MODELS['TS-590S/SG']], [KenwoodCodec, RIG_MODELS['FT-991/991A']],
+  for (const [C, model] of [[KenwoodCodec, RIG_MODELS['TS-2000']], [KenwoodCodec, RIG_MODELS['FT-991/991A']],
     [RigctldCodec, { brand: 'Hamlib', protocol: 'rigctld', caps: {}, maxPower: 100 }]]) {
     const writes = [];
     const codec = new C(model, (d) => writes.push(d));
-    assert.strictEqual(typeof codec.copyModeToOther, 'undefined', model.brand);
-    assert.strictEqual(typeof codec.restoreModeOther, 'undefined', model.brand);
+    if (C === RigctldCodec) {
+      assert.strictEqual(typeof codec.copyModeToOther, 'undefined', model.brand);
+      assert.strictEqual(typeof codec.restoreModeOther, 'undefined', model.brand);
+    } else {
+      codec._lastRawMd = 3; codec._splitOn = true; // in split, with a mode: still nothing on these models
+    }
     const ctl = Object.create(RigController.prototype);
     ctl._codec = codec;
     Object.defineProperty(ctl, 'connected', { value: true });

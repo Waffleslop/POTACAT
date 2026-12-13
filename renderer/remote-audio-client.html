@@ -8,10 +8,23 @@
      IPC <-> module wiring + the <audio> sink. See main.js startRemoteClientAudio. -->
 <audio id="rig-audio" autoplay></audio>
 <script src="remote-audio-answerer.js"></script>
+<script src="../lib/audio-device-heal.js"></script>
 <script>
 'use strict';
 let answerer = null;
-let cfg = { outputId: '', inputId: '', volume: 1, muted: false };
+let cfg = { outputId: '', outputLabel: '', inputId: '', inputLabel: '', volume: 1, muted: false };
+
+// A saved speaker or mic whose ID changed (Windows renumbers devices when one
+// is added or removed) is followed by its unique exact name, the same rule as
+// the Settings pickers (lib/audio-device-heal.js, #1264). Here it only picks
+// what to open; the main window saves the new ID.
+async function followDevicesByName() {
+  if (!window.AudioDeviceHeal || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+  try {
+    const r = window.AudioDeviceHeal.healRemoteShackAudio(cfg, await navigator.mediaDevices.enumerateDevices());
+    if (r.changed) cfg = { ...cfg, outputId: r.prefs.outputId, inputId: r.prefs.inputId };
+  } catch (e) { /* enumerateDevices refused: open what was saved */ }
+}
 // True while this computer keys the shack: the receive audio is silenced so
 // the speakers cannot feed the mic (see playbackVolume in the answerer).
 let transmitting = false;
@@ -78,8 +91,8 @@ function ensureAnswerer() {
 
 // stun-config can arrive before or after start; ensureAnswerer() handles both.
 window.api.onStunConfig((cfg) => { ensureAnswerer().setIceConfig(cfg); });
-window.api.onStart(() => { const a = ensureAnswerer(); a.setMicDeviceId(cfg.inputId); a.start(); });
-window.api.onConfig((c) => { cfg = { ...cfg, ...(c || {}) }; if (answerer) answerer.setMicDeviceId(cfg.inputId); applyOutput(); });
+window.api.onStart(async () => { await followDevicesByName(); const a = ensureAnswerer(); a.setMicDeviceId(cfg.inputId); a.start(); });
+window.api.onConfig(async (c) => { cfg = { ...cfg, ...(c || {}) }; await followDevicesByName(); if (answerer) answerer.setMicDeviceId(cfg.inputId); applyOutput(); });
 window.api.onSignal((data) => { ensureAnswerer().handleSignal(data); });
 window.api.onPtt((on) => {
   transmitting = !!on;

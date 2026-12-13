@@ -36,11 +36,17 @@ test('the VFO window plays LAN audio itself, and main sends it the frames', () =
     audioSafeSend: (wc, ch, d) => sent.push([wc, ch, d.sampleRate]),
     SstvFeedGate: { streamAudioDecision: () => ({ accept: false }) },
     sendCatLog: () => {}, peakFloat32: () => 0,
+    _freedvOn: false, vfoMonitorTakesRadioAudio: () => !ctx._freedvOn,
   };
   vm.createContext(ctx);
   vm.runInContext(fn + '\nthis.f = handleYaesuLanAudioFrame;', ctx);
   ctx.f({ pcm: new Float32Array(320), sampleRate: 16000 });
   assert.deepStrictEqual(sent, [['vfo', 'smartsdr-audio-frame', 16000]]);
+  // While FreeDV runs the monitor gets none (#1274).
+  sent.length = 0;
+  ctx._freedvOn = true;
+  ctx.f({ pcm: new Float32Array(320), sampleRate: 16000 });
+  assert.deepStrictEqual(sent, []);
 });
 
 test('a port that opened again is no longer "still closing" from POTACAT\'s side', () => {

@@ -59,6 +59,7 @@ function harness() {
     const sendCatLog = (l) => env.logs.push(l);
     const killCwPersistentKeyer = () => {};
     const _setCwPaddleAvailability = () => {};
+    const cwKeyPortPath = () => settings.cwKeyPort || ''; // #1197: the effective key port (blank when it is the CAT port)
     const require = (m) => m === 'serialport' ? { SerialPort: FakeSerialPort } : {};
     ${bodyOf('connectCwKeyPort')}
     ${bodyOf('disconnectCwKeyPort')}
@@ -119,7 +120,8 @@ test('a normal open still opens, drops the key line and logs it', () => {
   assert.ok(h.logs.some((l) => /Opened COM10 \(lazy\)/.test(l)));
 });
 test('Settings > ECHOCAT key port also updates the active rig\'s own copy (no revert to the old port)', () => {
-  assert.ok(/if \(has\('cwKeyPort'\) && !has\('rigs'\) && Array\.isArray\(settings\.rigs\)\) \{[\s\S]{0,300}activeRig\.cwKeyPort = settings\.cwKeyPort \|\| '';/.test(MAIN));
+  // #1197: a full Settings save (it carries the rig list too) keeps it in step as well.
+  assert.ok(/if \(CwKeyPortRoute\.syncActiveRigKeyPort\(settings, newSettings\)\) saveSettings\(settings\);/.test(MAIN));
 });
 
 console.log(`\nCW key port race: ${pass} passed, ${fail} failed`);

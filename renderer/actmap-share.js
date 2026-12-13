@@ -2,25 +2,8 @@
    from the data main sends, then reports ready once the map tiles are in. */
 'use strict';
 
-const US_STATES = { AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado', CT: 'Connecticut', DE: 'Delaware', DC: 'District of Columbia', FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois', IN: 'Indiana', IA: 'Iowa', KS: 'Kansas', KY: 'Kentucky', LA: 'Louisiana', ME: 'Maine', MD: 'Maryland', MA: 'Massachusetts', MI: 'Michigan', MN: 'Minnesota', MS: 'Mississippi', MO: 'Missouri', MT: 'Montana', NE: 'Nebraska', NV: 'Nevada', NH: 'New Hampshire', NJ: 'New Jersey', NM: 'New Mexico', NY: 'New York', NC: 'North Carolina', ND: 'North Dakota', OH: 'Ohio', OK: 'Oklahoma', OR: 'Oregon', PA: 'Pennsylvania', RI: 'Rhode Island', SC: 'South Carolina', SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas', UT: 'Utah', VT: 'Vermont', VA: 'Virginia', WA: 'Washington', WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming', PR: 'Puerto Rico', GU: 'Guam', VI: 'U.S. Virgin Islands', AS: 'American Samoa', MP: 'Northern Mariana Islands' };
-const CA_PROVINCES = { AB: 'Alberta', BC: 'British Columbia', MB: 'Manitoba', NB: 'New Brunswick', NL: 'Newfoundland and Labrador', NS: 'Nova Scotia', NT: 'Northwest Territories', NU: 'Nunavut', ON: 'Ontario', PE: 'Prince Edward Island', QC: 'Quebec', SK: 'Saskatchewan', YT: 'Yukon' };
-
-/** "US-ME" → "Maine, USA"; "US-ME,US-NH" → "Maine & New Hampshire, USA"; else as given. */
-function describeLocation(desc) {
-  const parts = String(desc || '').split(/[,\s]+/).filter(Boolean);
-  if (!parts.length) return '';
-  const names = [];
-  let country = '';
-  for (const p of parts) {
-    const m = p.toUpperCase().match(/^([A-Z0-9]{1,3})-([A-Z0-9]{1,3})$/);
-    if (!m) return String(desc);
-    if (m[1] === 'US' && US_STATES[m[2]]) { names.push(US_STATES[m[2]]); country = country || 'USA'; }
-    else if (m[1] === 'CA' && CA_PROVINCES[m[2]]) { names.push(CA_PROVINCES[m[2]]); country = country || 'Canada'; }
-    else return String(desc);
-  }
-  const list = names.length <= 2 ? names.join(' & ') : names.slice(0, -1).join(', ') + ' & ' + names[names.length - 1];
-  return country ? `${list}, ${country}` : list;
-}
+// The location line and the places tile arrive worked out by main
+// (lib/activation-map-data.js shareFacts, #1220).
 
 function formatDate(iso) {
   const d = new Date(iso + 'T12:00:00Z');
@@ -65,7 +48,7 @@ function render(data) {
   ref.textContent = (data.parkRefs || []).join(' · ');
   park.appendChild(ref);
   if (data.parkName) park.appendChild(document.createTextNode('  ' + data.parkName));
-  text('where', describeLocation(data.locationDesc));
+  text('where', data.where != null ? data.where : data.locationDesc);
 
   const stats = el('stats');
   stats.innerHTML = '';
@@ -79,7 +62,7 @@ function render(data) {
   };
   addStat(data.qsos || 0, data.qsos === 1 ? 'QSO' : 'QSOs');
   if (data.p2p) addStat(data.p2p, 'Park to park', true);
-  if (data.states) addStat(data.states, data.states === 1 ? 'State' : 'States', true);
+  if (data.places && data.places.count) addStat(data.places.count, data.places.label, true);
 
   const meta = el('meta');
   meta.textContent = '';

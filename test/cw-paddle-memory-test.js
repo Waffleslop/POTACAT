@@ -186,8 +186,11 @@ test('the late window is the setting\'s: let go at up to 71 ms (half) or 107 ms 
   }
 });
 
-test('a touch after the window opens is remembered as before: at 110 ms in the dah, "half" and "quarter" send "-.", "off" sends "-"', () => {
-  const steps = [[0, 'dah', true], [110, 'dit', true], [130, 'dit', false], [150, 'dah', false]];
+// The window counts from when the dah is HEARD (2026-12-08,
+// test/cw-paddle-memory-heard-test.js): here the 20 ms lead, no output
+// latency, so the last quarter opens 128 ms after the keyer chose the dah.
+test('a touch after the window opens is remembered as before: at 130 ms after the dah was chosen, "half" and "quarter" send "-.", "off" sends "-"', () => {
+  const steps = [[0, 'dah', true], [130, 'dit', true], [150, 'dit', false], [150, 'dah', false]];
   assert.strictEqual(rig({ memory: 'half' }).play(steps), '-.');
   assert.strictEqual(rig({ memory: 'quarter' }).play(steps), '-.');
   assert.strictEqual(rig({ memory: 'on' }).play(steps), '-.');

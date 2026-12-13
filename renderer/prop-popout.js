@@ -328,8 +328,10 @@ function _applyPopoutTheme(payload) {
         if (s.lat == null || s.lon == null) return;
         var color = BAND_COLORS[s.band] || '#ffffff';
         var arcPoints = greatCircleArc(homePos.lat, homePos.lon, s.lat, s.lon, 50);
+        // Cut where the path crosses the 180 line (lib/map-arc.js splitPath).
+        var pieces = MapArc.splitPath(arcPoints);
         [-360, 0, 360].forEach(function(offset) {
-          L.polyline(arcPoints.map(function(p) { return [p[0], p[1] + offset]; }), {
+          L.polyline(pieces.map(function(seg) { return seg.map(function(p) { return [p[0], p[1] + offset]; }); }), {
             color: color, weight: 1.5, opacity: 0.45, interactive: false,
           }).addTo(markerLayer);
         });

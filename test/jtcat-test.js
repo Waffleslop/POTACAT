@@ -1371,6 +1371,35 @@ section('Own-TX echo guard — addressed-to-us matching (N3VD)');
   }
 }
 
+section('RR73 again when they repeat their R-report (#1243, off by default)');
+{
+  // We called CQ, sent RR73 to their R-05, it went out; they repeat R-05.
+  const atRr73 = () => {
+    const eng = makeEngine();
+    eng._txEnabled = true;
+    const q = { mode: 'cq', phase: 'cq-report', call: 'W1ABC', grid: 'FN42', txMsg: 'W1ABC K3SBP -08',
+      report: null, sentReport: '-08', myCall: 'K3SBP', myGrid: 'FN20', txRetries: 0 };
+    drive(q, [decode('K3SBP W1ABC R-05')], eng);
+    q._logged = true;
+    q._txSentMsg = q.txMsg;
+    return { q, eng };
+  };
+  {
+    const { q, eng } = atRr73();
+    const r = drive(q, [decode('K3SBP W1ABC R-05')], eng);
+    assertEq(r.q.phase, 'done', 'setting off (no deps.resendRr73): closes as before, WSJT-X departure kept off by default');
+    assertEq(r.lastTx, null, 'setting off: nothing sent again');
+  }
+  {
+    const { q, eng } = atRr73();
+    const r = drive(q, [decode('K3SBP W1ABC R-05')], eng, { resendRr73: true });
+    assertEq(r.q.phase, 'cq-rr73', 'setting on: their repeat keeps the courtesy leg open');
+    assertEq(r.lastTx, 'W1ABC K3SBP RR73', 'setting on: RR73 again (WSJT-X parity)');
+    assertEq(r.doneCount, 0, 'setting on: never logged again');
+    assert(!sm.txLogsQso(r.q, 'W1ABC K3SBP RR73'), 'the resent RR73 going out does not log a second time');
+  }
+}
+
 section('Own-TX echo guard — engine drops echo decodes (REAL lib/ft8-engine.js)');
 {
   const Module = require('module');

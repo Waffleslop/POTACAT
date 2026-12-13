@@ -74,25 +74,15 @@ function wrapLon(refLon, lon) {
 }
 
 function drawArc(map, lat1, lon1, lat2, lon2) {
-  const arcPoints = greatCircleArc(lat1, lon1, lat2, lon2, 50);
-  // Split at antimeridian discontinuities
-  const segments = [[arcPoints[0]]];
-  for (let i = 1; i < arcPoints.length; i++) {
-    if (Math.abs(arcPoints[i][1] - arcPoints[i - 1][1]) > 180) {
-      segments.push([]);
-    }
-    segments[segments.length - 1].push(arcPoints[i]);
-  }
-  const layers = [];
-  for (const seg of segments) {
-    if (seg.length < 2) continue;
-    layers.push(
-      L.polyline(seg, {
-        color: '#4fc3f7', weight: 1.5, opacity: 0.5, dashArray: '6,4', interactive: false,
-      }).addTo(map)
-    );
-  }
-  return layers;
+  // The marker sits on the world copy nearest the park (wrapLon), so run the
+  // arc on into that copy. Cutting it at the 180 line left the far half on
+  // the other side of the map, away from the marker (lib/map-arc.js).
+  const arcPoints = MapArc.unwrapPath(greatCircleArc(lat1, lon1, lat2, lon2, 50));
+  return [
+    L.polyline(arcPoints, {
+      color: '#4fc3f7', weight: 1.5, opacity: 0.5, dashArray: '6,4', interactive: false,
+    }).addTo(map),
+  ];
 }
 
 function gridToLatLon(grid) {
@@ -271,7 +261,6 @@ function shareData() {
   const bands = [...new Set(contacts.map((c) => c.band).filter(Boolean))].sort((x, y) => bandOrder(x) - bandOrder(y));
   const modes = [...new Set(contacts.map((c) => String(c.mode || '').toUpperCase()).filter(Boolean))];
   const p2p = contacts.filter((c) => Array.isArray(c.theirParks) && c.theirParks.length).length;
-  const states = new Set(contacts.map((c) => String(c.state || '').toUpperCase()).filter(Boolean)).size;
   return {
     format: formatSel ? formatSel.value : 'post',
     callsign: myCallsign,
@@ -282,7 +271,8 @@ function shareData() {
     date: utcDate,
     qsos: contacts.length,
     p2p,
-    states: states >= 2 ? states : 0,
+    // Main counts States (US/Canada park) or Countries from these (#1220).
+    contactPlaces: contacts.map((c) => ({ callsign: c.callsign || '', state: c.state || '' })),
     bands,
     modes,
     park: parkLat != null ? { lat: parkLat, lon: parkLon } : null,
