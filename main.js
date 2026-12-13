@@ -1921,7 +1921,7 @@ function audioSafeSend(wc, channel, payload) {
     info = _audioBp.createConsumer(now, AUDIO_BP_OPTS);
     _audioBus.set(key, info);
   }
-  const verdict = _audioBp.offerFrame(info, now, AUDIO_BP_OPTS);
+  const verdict = _audioBp.offerFrame(info, now, AUDIO_BP_OPTS, _audioBp.frameDurationMs(payload));
   if (verdict.resynced && (info.resyncs === 1 || info.resyncs % 20 === 0)) {
     try {
       sendCatLog(`[Audio] Resyncing ${channel} (wc#${wc.id}) after ${Math.round((now - info.lastAckMs) / 1000)}s with no ack — resuming flow (resync #${info.resyncs}).`);
@@ -1933,12 +1933,16 @@ function audioSafeSend(wc, channel, payload) {
         // Single CAT log line every 10 s when a consumer is sustaining
         // a backlog — enough signal to diagnose, no flood. Name the
         // renderer (wcId) so we can tell WHICH consumer is behind.
-        sendCatLog(`[Audio] Backpressure on ${channel} (wc#${wc.id}): ${info.dropped} frames dropped, backlog=${_audioBp.backlog(info)} (renderer not keeping up)`);
+        const target = (win && !win.isDestroyed() && wc === win.webContents) ? `main window, wc#${wc.id}`
+          : (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed() && wc === jtcatPopoutWin.webContents) ? `FT8 window, wc#${wc.id}`
+          : `wc#${wc.id}`;
+        sendCatLog(_audioBp.describeDrop({ channel, target, dropped: info.dropped, droppedMs: info.droppedMs, backlog: _audioBp.backlog(info) }));
         if (channel === 'jtcat-vita49-audio' || channel === 'sstv-vita49-audio' || channel === 'smartsdr-audio-frame') {
           appendDiagnosticLog('rsba1-rx-diagnostics.log', `BACKPRESSURE channel=${channel} wc=${wc.id} dropped=${info.dropped} backlog=${_audioBp.backlog(info)}`);
         }
       } catch {}
       info.dropped = 0;
+      info.droppedMs = 0;
     }
     return;
   }
