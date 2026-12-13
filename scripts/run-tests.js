@@ -107,6 +107,7 @@ const TESTS = [
   'test/tci-tx-safety-test.js', // #195 #185: TCI transmit rules against a fake Zeus and Thetis (release, stall, cap, DIGU, Thetis RX-only)
   'test/tci-tx-wiring-test.js', // #195: JTCAT and ECHOCAT voice reach TCI transmit only through the existing guards
   'test/rigctld-attribution-test.js',
+  'test/rigctld-poll-pacing-test.js', // #1285: one rigctld poll in flight at a time; a slow radio builds no queue, a tune is not stuck behind polls, a lost answer times out
   'test/flrig-codec-test.js',
   'test/cw-text-unsupported-link-test.js',
   'test/cw-text-fallback-test.js',
@@ -1027,6 +1028,7 @@ const EXCEPTIONS = {
 // only when other files ran beside it (fixed ports, shared temp files, timing).
 // A file goes here with the reason; better to fix the test and take it out.
 const SERIAL = new Set([
+  'test/rigctld-poll-pacing-test.js', // a fake slow radio on real timers (60-150 ms per command, a 2 s reply wait)
   'test/atu-wizard-test.js', // runs the wizard on a 40x clock over real timers; under load a point times out (K3SBP run 1 case)
   'test/tci-audio-test.js', // 2 s budgets for a loopback TCI server to answer; missed in 2 of 9 parallel runs on a loaded machine, never alone
   'test/paddle-bounce-test.js', // web keyer element timing in real milliseconds; a dash was cut short once under load
