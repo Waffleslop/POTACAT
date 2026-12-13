@@ -456,6 +456,7 @@ const { txrxPttOnlyHint } = require('./lib/cw-paddle-hint');
 const { resolveCwKeyPins, resolveKeyPortPins, keyLineLabel } = require('./lib/cw-key-line');
 const { buildPersistentKeyerScript } = require('./lib/cw-keyer-script');
 const { cwTextUnavailablePlan } = require('./lib/cw-text-fallback');
+const { shouldMuteFlexSidetoneForCwx, shouldMuteFlexSidetoneForWinKeyer } = require('./lib/cwx-sidetone-mute');
 const { sanitizeKiwiSdrList, reconcileSdrSettings } = require('./lib/sdr-list-sync');
 const { stripSigTag, appendTag, ensureSigTag } = require('./lib/log-comment');
 const { buildWrlContactInfo } = require('./lib/wrl-packet');
@@ -30337,9 +30338,8 @@ function disconnectCwKeyPort() {
  * muted via the rig-popover stays muted across keying sessions.
  */
 function _maybeMuteFlexCwSidetoneForWinKeyer(wkActive) {
-  if (!settings.muteFlexCwSidetoneOnWinKeyer) return;
-  const flexUp = detectRigType() === 'flex' && smartSdr && smartSdr.connected;
-  if (!flexUp) return;
+  const flexUp = !!(detectRigType() === 'flex' && smartSdr && smartSdr.connected);
+  if (!shouldMuteFlexSidetoneForWinKeyer({ settingOn: settings.muteFlexCwSidetoneOnWinKeyer, flexUp })) return;
   if (wkActive) {
     if (_flexCwSidetoneMutedByWk) return;
     _flexCwSidetonePreWkState = _currentCwSidetoneState;
@@ -30359,29 +30359,19 @@ function _maybeMuteFlexCwSidetoneForWinKeyer(wkActive) {
 }
 
 /**
- * Mute the Flex CW sidetone for the duration of a CWX text macro,
- * then restore the prior state. Gated on the same setting as the
- * WinKeyer mute so users who keep the Flex sidetone audible during
- * paddle work also keep it audible during macros (and users who
- * mute paddle keying get the same behavior during macros — the
- * common case for ECHOCAT remote operators who otherwise hear an
- * echo on iOS from the desktop's DAX RX bridge of their own
- * sidetone). Idempotent across overlapping macros: a second call
- * before the restore timer fires extends the timer instead of
- * double-saving the pre-state. Casey K3SBP 2026-05-31.
+ * Mute the Flex CW sidetone for the duration of a CWX text send that came
+ * from an ECHOCAT client, then restore the prior state. The rule is in
+ * lib/cwx-sidetone-mute.js: text sent on this computer always keeps the
+ * sidetone (with Flex Direct it is the operator's only monitor). Idempotent
+ * across overlapping sends: a second call before the restore timer fires
+ * extends the timer instead of double-saving the pre-state.
  *
  * @param {number} durationMs — how long to keep the sidetone muted.
+ * @param {boolean} fromRemote — the text came from an ECHOCAT client.
  */
-function _muteFlexCwSidetoneForCwx(durationMs) {
-  if (!settings.muteFlexCwSidetoneOnWinKeyer) return;
-  // This mute exists ONLY to stop the Flex sidetone (carried over DAX RX) from
-  // echoing against an ECHOCAT phone's own locally-generated sidetone. With no
-  // remote client connected, the Flex sidetone via DAX is the desktop op's only
-  // CW monitor, so muting it just leaves silence (K3SBP 2026-06-29). Gate it on
-  // an actually-connected client.
-  if (!(remoteServer && remoteServer.hasClient && remoteServer.hasClient())) return;
-  const flexUp = detectRigType() === 'flex' && smartSdr && smartSdr.connected;
-  if (!flexUp) return;
+function _muteFlexCwSidetoneForCwx(durationMs, fromRemote) {
+  const flexUp = !!(detectRigType() === 'flex' && smartSdr && smartSdr.connected);
+  if (!shouldMuteFlexSidetoneForCwx({ fromRemote, flexUp })) return;
   if (!_flexCwSidetoneMutedByCwx) {
     _flexCwSidetonePreCwxState = _currentCwSidetoneState;
     try { smartSdr.setCwSidetone(false); } catch { return; }
@@ -31044,11 +31034,11 @@ function _sendCwTextToRadioImpl(text, opts) {
     const sliceIndex = (settings.catTarget.port || 5002) - 5002;
     smartSdr.setActiveSlice(sliceIndex);
     smartSdr.setTxSlice(sliceIndex);
-    // Mute the Flex hardware sidetone for the macro's duration so
-    // it doesn't bleed through DAX RX into ECHOCAT mobile and
-    // echo with the phone's own local sidetone. K3SBP 2026-05-31.
+    // Text from an ECHOCAT client: mute the Flex sidetone for its length so
+    // it does not echo the client's own sidetone. Desktop sends keep it.
     _muteFlexCwSidetoneForCwx(
       Math.ceil((expanded.length * 12000) / Math.max(5, cwLockoutWpm)) + 1500,
+      !!(opts && opts.fromRemote),
     );
     smartSdr.sendCwText(expanded);
     return;
@@ -31065,6 +31055,7 @@ function _sendCwTextToRadioImpl(text, opts) {
     smartSdr.setTxSlice(sliceIndex);
     _muteFlexCwSidetoneForCwx(
       Math.ceil((expanded.length * 12000) / Math.max(5, cwLockoutWpm)) + 1500,
+      !!(opts && opts.fromRemote),
     );
     smartSdr.sendCwText(expanded);
   }
@@ -61461,7 +61452,8 @@ function cloudShackNotice(text, kind) {
   ipcMain.on('send-cw-text', (_e, text, opts) => {
     if (isRemoteMode()) { sendRemoteCwText(text, opts); return; }
     noteOwnerActivity('cw');
-    sendCwTextToRadio(text, opts);
+    // Sent on this computer: never marked as from an ECHOCAT client.
+    sendCwTextToRadio(text, Object.assign({}, opts, { fromRemote: false }));
   });
   // Desktop CW cancel / abort — fires from the ESC button in the main
   // window's CW macro bar and from the VFO popout's cancel button.
