@@ -2029,11 +2029,12 @@
             <span class="help-text" style="display:block;">0 = no limit. Capping reduces audio dropouts on a Flex 6500.</span>
           </div>
           <!-- Per-band antenna selection. Sent to the radio via SmartSDR
-               `slice set <N> rxant=ANTx txant=ANTy` immediately before
-               every tune. Skipped for bands left blank. Casey 2026-06-09. -->
+               `slice set <N> rxant=X txant=Y` immediately before every tune.
+               Blank RX follows TX (lib/flex-band-antenna.js). Casey 2026-06-09,
+               2026-12-13. -->
           <details id="flex-antenna-map" style="margin-top:10px;">
             <summary>Per-band antennas</summary>
-            <span class="help-text" style="display:block;margin-bottom:6px;">Select which antenna the Flex should use on each band. Sent automatically on every tune. Leave blank for bands where you want the radio's current selection unchanged. RX and TX are independent &mdash; useful for split antenna setups.</span>
+            <span class="help-text" style="display:block;margin-bottom:6px;">Pick the antenna the Flex uses on each band. POTACAT sets it every time it tunes. RX can be a receive-only input such as RX_A or RX_B, for example a receive loop on 80 and 40 metres. "Same as TX" receives on the band's transmit antenna; if TX is "No change" too, it receives on the antenna the radio is transmitting on. Leave every band blank and POTACAT never changes the antennas. Once the radio is connected, the lists show its own ports.</span>
             <div id="flex-band-antenna-map" style="display:grid;grid-template-columns:50px 1fr 1fr;gap:2px 8px;align-items:center;font-size:12px;">
               <!-- Header row -->
               <span></span>
@@ -5710,6 +5711,7 @@
   <script src="../lib/rig-delete-confirm.js"></script>
   <script src="../lib/map-arc.js"></script>
   <script src="../lib/rig-editor-key-port.js"></script>
+  <script src="../lib/flex-band-antenna.js"></script>
   <script src="../lib/cloud-held.js"></script>
   <script src="../lib/pairing-screen.js"></script>
   <script src="../lib/custom-cat-follow.js"></script>

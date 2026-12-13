@@ -447,6 +447,7 @@ const TESTS = [
   'test/scope-view-test.js', // the scope's shared ticks + trace painter (every surface), the synced tuning step
   'test/scope-overlay-test.js', // the scope's passband, split TX marker and band plan (Phase 3)
   'test/flex-readback-test.js', // a Flex's controls read back from the radio's own status (real 8600 capture)
+  'test/flex-band-antenna-test.js', // per-band Flex antennas: blank RX follows TX; the radio's ant_list / tx_ant_list (Casey 2026-12-13)
   'test/scope-pan-device-test.js', // FT-710 zoom + CENTER over CAT, band scope frames sized and paced per device
   'test/remote-scope-bins-test.js', // #772: the desktop remote asks the shack for 850-point scope frames, the only size its scope window draws
   'test/gpu-status-test.js', // #773: the GPU / WebGL2 state in the session log at startup, and the scope window's no-WebGL2 line

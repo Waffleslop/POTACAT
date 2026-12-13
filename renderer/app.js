@@ -6333,14 +6333,21 @@ setEnableTgxl.addEventListener('change', () => {
 
 // Flex per-band antenna map UI (lives inside the rig editor — per-rig
 // scope, not global, since each rig has its own antennas). Casey
-// 2026-06-09. The map is `{ '20m': { rx: 'ANT1', tx: 'ANT2' }, ... }`
+// 2026-06-09. The map is `{ '20m': { rx: 'RX_A', tx: 'ANT1' }, ... }`
 // stored on the rig profile as `rig.flexBandAntennaMap`. main.js's
-// getFlexBandAntenna(band) reads it on every Flex tuneSlice.
-const FLEX_BANDS = ['160m','80m','60m','40m','30m','20m','17m','15m','12m','10m','6m','4m','2m','70cm'];
-const FLEX_ANTENNAS = ['ANT1', 'ANT2', 'XVTR_A', 'XVTR_B'];
-function buildFlexBandAntennaMap(bandMap) {
+// getFlexBandAntenna(band) reads it on every Flex tune; the rule (blank RX
+// follows TX, Casey 2026-12-13) and the port lists are lib/flex-band-antenna.js.
+// The choices are the connected radio's own ports (slice ant_list /
+// tx_ant_list) once it has reported them, else a short fixed list.
+const FLEX_BANDS = FlexBandAntenna.BANDS;
+let _flexAntBuildSeq = 0;
+function buildFlexBandAntennaMap(bandMap, lists) {
   const grid = document.getElementById('flex-band-antenna-map');
   if (!grid) return;
+  const seq = ++_flexAntBuildSeq;
+  const map = FlexBandAntenna.cleanMap(bandMap);
+  const choices = FlexBandAntenna.antennaChoices({ rxList: lists && lists.rx, txList: lists && lists.tx, map });
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   // Clear everything below the static header row (first 3 children).
   // The header (`""`, `RX`, `TX` spans) is preserved.
   while (grid.children.length > 3) grid.removeChild(grid.lastChild);
@@ -6354,13 +6361,22 @@ function buildFlexBandAntennaMap(bandMap) {
       const sel = document.createElement('select');
       sel.id = `flex-band-${band}-${dir}`;
       sel.style.width = '100%';
-      sel.style.fontSize = '11px';
-      sel.innerHTML = '<option value="">—</option>' +
-        FLEX_ANTENNAS.map(a => `<option value="${a}">${a}</option>`).join('');
-      const saved = bandMap && bandMap[band] && bandMap[band][dir];
-      if (saved) sel.value = saved;
+      sel.style.fontSize = '12px';
+      const blank = dir === 'rx' ? 'Same as TX' : 'No change';
+      sel.innerHTML = `<option value="">${blank}</option>` +
+        choices[dir].map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('');
+      const saved = map[band] && map[band][dir];
+      if (saved) sel.value = FlexBandAntenna.matchToList(saved, choices[dir]);
       grid.appendChild(sel);
     }
+  }
+  // Once: ask main for the connected radio's ports and rebuild with them,
+  // keeping whatever the editor holds by then.
+  if (!lists && window.api && window.api.getFlexAntennaLists) {
+    window.api.getFlexAntennaLists().then((l) => {
+      if (seq !== _flexAntBuildSeq || !l || (!(l.rx && l.rx.length) && !(l.tx && l.tx.length))) return;
+      buildFlexBandAntennaMap(getFlexBandAntennaMap(), l);
+    }).catch(() => {});
   }
 }
 function getFlexBandAntennaMap() {
