@@ -31,6 +31,9 @@ function test(name, fn) {
 
 // ---- The grid ----------------------------------------------------------------
 const CLASS_KEYS = Object.keys(BEFORE.PRIVILEGE_MAP);
+// Master's classes only: the step-1 invariants are about them. A class added later (UK, #250)
+// has its own test (test/uk-licence-classes-test.js).
+const masterOnly = (obj) => Object.fromEntries(CLASS_KEYS.map((k) => [k, obj[k]]));
 const CLASSES_TO_PROBE = [...CLASS_KEYS, 'none', '', undefined, null, 'bogus_class'];
 const freqSet = new Set([0, -5, 100, 1799.5, 30000, 60000, 70200, 2000000, NaN]);
 for (const ranges of Object.values(BEFORE.PRIVILEGE_MAP)) {
@@ -65,9 +68,10 @@ test(`grid is large enough to mean something (${FREQS_KHZ.length} freqs x ${MODE
 });
 
 test('the tables are unchanged: PRIVILEGE_MAP and CLASS_LABELS equal master', () => {
-  assert.deepStrictEqual(P.PRIVILEGE_MAP, BEFORE.PRIVILEGE_MAP);
-  assert.deepStrictEqual(P.CLASS_LABELS, BEFORE.CLASS_LABELS);
-  assert.deepStrictEqual(Object.keys(P.PRIVILEGE_MAP), Object.keys(BEFORE.PRIVILEGE_MAP), 'same order');
+  // Classes added since (UK, #250) come after master's, which are untouched.
+  assert.deepStrictEqual(masterOnly(P.PRIVILEGE_MAP), BEFORE.PRIVILEGE_MAP);
+  assert.deepStrictEqual(masterOnly(P.CLASS_LABELS), BEFORE.CLASS_LABELS);
+  assert.deepStrictEqual(Object.keys(P.PRIVILEGE_MAP).slice(0, CLASS_KEYS.length), Object.keys(BEFORE.PRIVILEGE_MAP), 'same order');
   assert.deepStrictEqual([...P.CW_DIGI_MODES], [...BEFORE.CW_DIGI_MODES]);
   assert.deepStrictEqual([...P.PHONE_MODES], [...BEFORE.PHONE_MODES]);
 });
@@ -103,7 +107,7 @@ test('emissionOf: every mode equals master', () => {
 });
 
 test('bandspread overlay: the shared table equals the pop-out\'s old copy', () => {
-  assert.deepStrictEqual(P.PRIVILEGE_MAP, BEFORE_BANDSPREAD.PRIVILEGE_MAP);
+  assert.deepStrictEqual(masterOnly(P.PRIVILEGE_MAP), BEFORE_BANDSPREAD.PRIVILEGE_MAP);
 });
 
 // The spot filter in renderer/app.js had drifted from lib: its mode lists were
@@ -112,7 +116,7 @@ test('bandspread overlay: the shared table equals the pop-out\'s old copy', () =
 // module, the only cells that change are those: old "out", now "in".
 // Everything else is identical.
 test('renderer spot filter: identical to its old copy except modes the copy lacked, which now only ever show MORE spots', () => {
-  assert.deepStrictEqual(BEFORE_FILTER.PRIVILEGE_RANGES, P.PRIVILEGE_MAP, 'same tables');
+  assert.deepStrictEqual(BEFORE_FILTER.PRIVILEGE_RANGES, masterOnly(P.PRIVILEGE_MAP), 'same tables');
   const lacked = new Set([...P.CW_DIGI_MODES].filter((m) => !BEFORE_FILTER.CW_DIGI_MODES.has(m)));
   let changed = 0;
   for (const c of CLASSES_TO_PROBE) for (const f of FREQS_KHZ) for (const m of MODES) {
@@ -146,7 +150,10 @@ test('every existing US and CA class is verified, citing FCC or ISED', () => {
   }
   for (const k of ['us_extra', 'us_advanced', 'us_general', 'us_technician']) assert.strictEqual(P.CLASSES[k].source, 'FCC Part 97.301/97.305');
   for (const k of ['ca_basic', 'ca_honours']) assert.strictEqual(P.CLASSES[k].source, 'ISED RBR-4');
-  assert.deepStrictEqual(Object.keys(P.CLASSES), CLASS_KEYS, 'no class added in step 1');
+  assert.deepStrictEqual(Object.keys(P.CLASSES).slice(0, CLASS_KEYS.length), CLASS_KEYS, 'the master classes first, in order');
+  for (const k of Object.keys(P.CLASSES).slice(CLASS_KEYS.length)) {
+    assert.strictEqual(P.CLASSES[k].verified, false, k + ': a class added after step 1 starts filter-only (Casey, 2026-11-08)');
+  }
   assert.strictEqual(P.isVerified('none'), false);
   assert.strictEqual(P.isVerified('toString'), false);
 });
@@ -195,7 +202,7 @@ test('lib/privileges.js runs as a page script and sets window.Privileges with th
   vm.runInNewContext(readSrc(LIB), win, { filename: LIB });
   assert.ok(win.Privileges, 'window.Privileges set');
   assert.ok(!win.module, 'no module object leaked');
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(win.Privileges.PRIVILEGE_MAP)), BEFORE.PRIVILEGE_MAP);
+  assert.deepStrictEqual(masterOnly(JSON.parse(JSON.stringify(win.Privileges.PRIVILEGE_MAP))), BEFORE.PRIVILEGE_MAP);
   assert.strictEqual(win.Privileges.isOutOfPrivilege(14074, 'FT8', 'us_technician'), true);
   assert.strictEqual(typeof win.Privileges.txPrivilegeRefusal, 'function');
 });
@@ -256,7 +263,8 @@ for (const id of ['set-license-class']) {
   test(`#${id} is unchanged, and every option is a class in the shared module with the same label`, () => {
     const m = INDEX.match(new RegExp(`<select id="${id}">([\\s\\S]*?)</select>`));
     assert.ok(m, 'select found');
-    assert.strictEqual(m[1], SELECT_ON_MASTER);
+    // Master's options are unchanged and first; later groups (UK, #250) follow.
+    assert.ok(m[1].startsWith(SELECT_ON_MASTER.trimEnd()), 'the master options unchanged, first');
     for (const [, v, label] of m[1].matchAll(/<option value="([^"]+)">([^<]+)<\/option>/g)) {
       if (v === 'none') continue;
       assert.ok(P.CLASSES[v], v + ' is a class');

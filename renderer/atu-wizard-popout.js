@@ -89,7 +89,7 @@ async function refreshInfo() {
   reason.classList.toggle('bad', !info.available);
   reason.textContent = info.available ? '' : info.reason;
   $('pf-call').textContent = info.callsign ? `The run transmits short unmodulated carriers under ${info.callsign}. POTACAT shows your callsign here so you can identify when the rules ask you to.` : 'Set your callsign in Settings before transmitting.';
-  $('s-class').value = classLabel(info.licenseClass);
+  $('s-class').value = classLabel(info.licenseClass, info.licenseClassLabel);
   if (!$('s-power').value) {
     $('s-power').value = info.defaults.tunePowerW; $('s-swr').value = info.defaults.swrThreshold; $('s-density').value = info.defaults.density;
     $('s-dwell').value = Math.round(info.defaults.dwellMs / 1000); $('s-pause').value = Math.round(info.defaults.pauseMs / 1000); $('s-busy').value = info.defaults.busyAction;
@@ -99,7 +99,9 @@ async function refreshInfo() {
   if (info.state && !state) applyState(info.state);
   renderFooter();
 }
-function classLabel(c) { return { us_extra: 'US Extra', us_general: 'US General', us_technician: 'US Technician', ca_basic: 'Canada Basic', ca_honours: 'Canada Basic with Honours' }[c] || 'Not set (full band edges)'; }
+// `fromMain` is the shared module's label (lib/privileges.js), for the classes
+// this short list does not name (UK, #250).
+function classLabel(c, fromMain) { return { us_extra: 'US Extra', us_general: 'US General', us_technician: 'US Technician', ca_basic: 'Canada Basic', ca_honours: 'Canada Basic with Honours' }[c] || fromMain || 'Not set (full band edges)'; }
 $('pf-antenna').onchange = renderFooter;
 $('pf-amp').onchange = renderFooter;
 
@@ -174,7 +176,7 @@ async function buildReview() {
   }
   const d = $('rv-dropped');
   d.classList.toggle('show', plan.dropped.length > 0);
-  d.textContent = plan.dropped.length ? `Left out under ${classLabel(info.licenseClass)}: ` + plan.dropped.map(x => `${fmtMhz(x.freqKhz)} ${MODE_LABEL[x.mode]} (${x.reason})`).join('; ') : '';
+  d.textContent = plan.dropped.length ? `Left out under ${classLabel(info.licenseClass, info.licenseClassLabel)}: ` + plan.dropped.map(x => `${fmtMhz(x.freqKhz)} ${MODE_LABEL[x.mode]} (${x.reason})`).join('; ') : '';
   renderReviewSummary();
 }
 function selectedPoints() { return plan.points.filter(p => !unticked.has(p.id)); }
