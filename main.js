@@ -17603,7 +17603,9 @@ async function winlinkFormOpen(o = {}) {
   const id = WinlinkForms.newFormInstanceId(require('crypto').randomBytes);
   if (kind !== 'view') _winlinkFormIds.set(id, { name, path: String(o.path || ''), readOnly, body: '', reply });
   const title = kind === 'new' ? `Winlink form: ${name}` : kind === 'reply' ? `Reply with form: ${name}` : `Received form: ${name}`;
-  await openWinlinkFormWindow({ url, origin, id, submit: kind !== 'view', title });
+  // #1286: a form whose Submit Pat left at http://localhost:{FormPort} is pointed where Pat would have.
+  const fixAction = kind === 'new' ? WinlinkForms.formActionFixScript(WinlinkForms.formSubmitUrl(origin, String(o.path || '')), origin) : '';
+  await openWinlinkFormWindow({ url, origin, id, submit: kind !== 'view', title, fixAction });
   winlinkLog(`forms: opened ${kind === 'new' ? `"${name}" to fill in` : kind === 'reply' ? `the reply form "${name}"` : `the received form "${name}"`}`);
   return { ok: true };
 }
@@ -17656,7 +17658,7 @@ async function winlinkFormAskExternal(parent, url) {
  * form instance cookie is added to its requests to Pat here, so the page
  * never needs to set it (Pat v1.0.1 serves form pages with a null origin).
  */
-async function openWinlinkFormWindow({ url, origin, id, title, submit }) {
+async function openWinlinkFormWindow({ url, origin, id, title, submit, fixAction }) {
   const { session } = require('electron');
   const partition = `winlink-form-${id}`;
   const ses = session.fromPartition(partition, { cache: false });
@@ -17713,6 +17715,7 @@ async function openWinlinkFormWindow({ url, origin, id, title, submit }) {
   wc.on('dom-ready', () => {
     wc.insertCSS('html { background-color: #ffffff; color-scheme: light; }', { cssOrigin: 'user' }).catch(() => {});
     wc.executeJavaScript(WinlinkForms.PROMPT_SHIM).catch(() => {});
+    if (fixAction) wc.executeJavaScript(fixAction).catch(() => {});
   });
   if (geo) {
     try {
