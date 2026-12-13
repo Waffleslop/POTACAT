@@ -5756,6 +5756,34 @@ a.settings-echocat-badge-link:hover {
 .wfc-actions .wfc-primary { border-color: var(--accent-blue); color: var(--accent-blue); font-weight: 700; }
 .wfc-later { display: block; font-size: 14px; line-height: 1.4; }
 
+/* The Cloud step (renderer/first-run-cloud.js). Its two ways on are the same
+   size and weight side by side: "Home network only" is a choice, not a hidden
+   link. Colours are the theme's own variables (the primary is the Save
+   button's green on the theme's background colour), so every theme reads. */
+.wcl-lead { line-height: 1.45; }
+.wcl-form { margin: 4px 0 10px; }
+.wcl-account { font-size: 15px; color: var(--text-primary); margin: 0 0 8px; }
+.wcl-account.hidden, .wcl-field.hidden, .wcl-status.hidden, .wcl-price.hidden, .wcl-error-actions.hidden { display: none; }
+.wcl-field { font-size: 15px; color: var(--text-primary); }
+.wcl-field input { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; font-size: 16px; padding: 7px 9px; }
+.wcl-error-actions { margin: 4px 0 6px; }
+.wcl-status { display: block; font-size: 14px; line-height: 1.4; margin: 6px 0; color: var(--text-primary); }
+.wcl-choices { display: flex; gap: 10px; flex-wrap: wrap; margin: 6px 0 8px; }
+.wcl-choice {
+  flex: 1 1 180px; font: inherit; font-size: 16px; font-weight: 700; padding: 12px 14px;
+  border-radius: 6px; cursor: pointer; border: 2px solid var(--border-primary);
+}
+.wcl-primary { background: var(--accent-green); border-color: var(--accent-green); color: var(--bg-primary); }
+.wcl-primary:hover { filter: brightness(1.08); }
+.wcl-home { background: var(--bg-tertiary); color: var(--text-primary); }
+.wcl-home:hover { background: var(--bg-hover); border-color: var(--accent-blue); }
+.wcl-choice:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
+.wcl-choice:disabled { opacity: 0.55; cursor: wait; }
+.wcl-price { display: block; font-size: 14px; line-height: 1.45; margin: 0 0 6px; color: var(--text-secondary); }
+.wcl-mode { font-size: 15px; }
+.pair-screen-route-note { font-size: 15px; line-height: 1.4; text-align: center; color: var(--text-primary); margin: 0 0 10px; }
+.pair-screen-route-note.hidden { display: none; }
+
 #welcome-dialog kbd {
   display: inline-block;
   padding: 1px 5px;
