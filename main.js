@@ -445,6 +445,7 @@ const CallZones = require('./lib/call-zones'); // CQ/ITU zones for spots + logbo
 const DxRule = require('./lib/dx-rule'); // what counts as DX: another entity, or the operator's distance (G4BFG)
 const ParkEntity = require('./lib/park-entity'); // a POTA park's DXCC entity, for a home call signed abroad (#662)
 const { createLaunchPing } = require('./lib/launch-ping'); // launch statistics ping held until Welcome is done (#1073)
+const OnboardingEvents = require('./lib/onboarding-events'); // anonymous first-run / Cloud step events
 const InstallDefaults = require('./lib/install-defaults'); // always-on features + the one-time defaults (Casey 2026-10-27)
 const ClusterNodeChoice = require('./lib/cluster-node-choice'); // turn saved cluster nodes on/off from the Source menu (LZ3AW item 1)
 const { parseAdifFile, parseWorkedQsos, parseAllQsos, parseAllRawQsos, parseAdifStream, parseSqliteFile, parseSqliteConfirmed, isSqliteFile, parseRecord: parseAdifRecord, normalizeMode: normalizeLogMode } = require('./lib/adif');
@@ -632,6 +633,8 @@ const DataModePicker = require('./lib/data-mode-picker'); // DIGU / DIGL in a mo
 const { FreedvDiag } = require('./lib/freedv-diag'); // #717: audio in, sync and a 30 s summary in the session log
 const FreedvLanFeed = require('./lib/freedv-lan-feed'); // #1244: FreeDV receive from SCU-LAN10 audio
 const K4JtcatTx = require('./lib/k4-jtcat-tx'); // #1283: JTCAT TX over a K4 network link, Opus frames at real-time pace
+const K4OpusPcm = require('./lib/k4-opus-pcm'); // #1279: K4 network RX audio, Opus decode bytes -> Int16 samples
+const OpusLoader = require('./lib/opus-loader'); // #1281: @discordjs/opus under Electron, N-API prebuild fallback
 const { decideDialFollow, followsKnob } = require('./lib/jtcat-dial-follow');
 const JtcatRxSource = require('./lib/jtcat-rx-source'); // #243: JTCAT can hear a WebSDR instead of the radio
 const { StreamResampler } = require('./lib/stream-resampler');
@@ -973,6 +976,7 @@ const GLOBAL_KEYS = new Set([
   'echocatMultiClient', // this shack lets the owner's devices connect together (server property)
   'firstRun',          // first-time-launch flag: true until the first-run station step is finished
   'firstRunState',     // lib/first-run.js: the step reached, the radio answer, a kept draft, local milestone markers
+  'onboardingEventsSent', // lib/onboarding-events.js: which anonymous onboarding events this install has sent (once each)
   'yaesuScopeFps',     // band-scope helper frame rate — a display/machine property
   'tuneStepHz',        // VFO knob/wheel + band scope tuning step, one synced value (applyTuneStep)
   'yaesuScopeHelperPath', // explicit yaesu-scope binary on THIS machine
@@ -17601,7 +17605,9 @@ async function winlinkFormOpen(o = {}) {
   const id = WinlinkForms.newFormInstanceId(require('crypto').randomBytes);
   if (kind !== 'view') _winlinkFormIds.set(id, { name, path: String(o.path || ''), readOnly, body: '', reply });
   const title = kind === 'new' ? `Winlink form: ${name}` : kind === 'reply' ? `Reply with form: ${name}` : `Received form: ${name}`;
-  await openWinlinkFormWindow({ url, origin, id, submit: kind !== 'view', title });
+  // #1286: a form whose Submit Pat left at http://localhost:{FormPort} is pointed where Pat would have.
+  const fixAction = kind === 'new' ? WinlinkForms.formActionFixScript(WinlinkForms.formSubmitUrl(origin, String(o.path || '')), origin) : '';
+  await openWinlinkFormWindow({ url, origin, id, submit: kind !== 'view', title, fixAction });
   winlinkLog(`forms: opened ${kind === 'new' ? `"${name}" to fill in` : kind === 'reply' ? `the reply form "${name}"` : `the received form "${name}"`}`);
   return { ok: true };
 }
@@ -17654,7 +17660,7 @@ async function winlinkFormAskExternal(parent, url) {
  * form instance cookie is added to its requests to Pat here, so the page
  * never needs to set it (Pat v1.0.1 serves form pages with a null origin).
  */
-async function openWinlinkFormWindow({ url, origin, id, title, submit }) {
+async function openWinlinkFormWindow({ url, origin, id, title, submit, fixAction }) {
   const { session } = require('electron');
   const partition = `winlink-form-${id}`;
   const ses = session.fromPartition(partition, { cache: false });
@@ -17711,6 +17717,7 @@ async function openWinlinkFormWindow({ url, origin, id, title, submit }) {
   wc.on('dom-ready', () => {
     wc.insertCSS('html { background-color: #ffffff; color-scheme: light; }', { cssOrigin: 'user' }).catch(() => {});
     wc.executeJavaScript(WinlinkForms.PROMPT_SHIM).catch(() => {});
+    if (fixAction) wc.executeJavaScript(fixAction).catch(() => {});
   });
   if (geo) {
     try {
@@ -28679,10 +28686,17 @@ function handleIcomNetworkAudioFrame(frame) {
 let _k4OpusDecoderStereo = null; // for incoming RX (stereo)
 let _k4OpusEncoderMono   = null; // for outgoing TX (mono mic)
 let _k4AudioFrameCount   = 0;
+// #1281: lib/opus-loader.js falls back to the package's N-API prebuild when
+// node-pre-gyp finds no Electron-named one (the Linux build).
+function loadK4Opus() {
+  const { opus, fallback } = OpusLoader.loadOpus();
+  if (fallback) sendCatLog('[K4-Audio] @discordjs/opus loaded from its N-API prebuild ' + fallback);
+  return opus;
+}
 function _getK4OpusDecoder() {
   if (_k4OpusDecoderStereo) return _k4OpusDecoderStereo;
   try {
-    const { OpusEncoder } = require('@discordjs/opus');
+    const { OpusEncoder } = loadK4Opus();
     _k4OpusDecoderStereo = new OpusEncoder(12000, 2);
     sendCatLog('[K4-Audio] Opus decoder (12 kHz stereo) ready');
   } catch (err) {
@@ -28693,7 +28707,7 @@ function _getK4OpusDecoder() {
 function _getK4OpusEncoder() {
   if (_k4OpusEncoderMono) return _k4OpusEncoderMono;
   try {
-    const { OpusEncoder } = require('@discordjs/opus');
+    const { OpusEncoder } = loadK4Opus();
     _k4OpusEncoderMono = new OpusEncoder(12000, 1);
     sendCatLog('[K4-Audio] Opus encoder (12 kHz mono) ready');
   } catch (err) {
@@ -28793,7 +28807,8 @@ function handleK4AudioFrame(frame) {
   if (!decoder) return;
   let stereoInt16;
   try {
-    stereoInt16 = decoder.decode(frame.data); // Int16 stereo interleaved at 12 kHz
+    // decode() returns a Buffer of bytes; view it as Int16 samples (#1279).
+    stereoInt16 = K4OpusPcm.opusBytesToInt16(decoder.decode(frame.data)); // Int16 stereo interleaved at 12 kHz
   } catch (err) {
     if (_k4AudioFrameCount < 5) sendCatLog('[K4-Audio] decode error: ' + err.message);
     return;
@@ -46181,6 +46196,23 @@ function trackTelemetryEvent(endpoint, source) {
   req.end();
 }
 
+// Anonymous onboarding events (lib/onboarding-events.js): first run, and the
+// first run's Cloud step shown / skipped / accepted / signed in. Same gate as
+// the usage ping; each at most once per install (settings.onboardingEventsSent,
+// machine-scoped); fire-and-forget, never retried.
+const onboardingEvents = OnboardingEvents.createOnboardingEvents({
+  allowed: telemetryAllowed,
+  getSent: () => settings.onboardingEventsSent,
+  setSent: (v) => { settings.onboardingEventsSent = v; saveSettings(settings); },
+  getId: () => {
+    if (!settings.telemetryId) { settings.telemetryId = generateTelemetryId(); saveSettings(settings); }
+    return settings.telemetryId;
+  },
+  version: () => getAppDisplayVersion(),
+  os: process.platform,
+  post: (url, body) => OnboardingEvents.postJson({ https: require('https'), url, body }),
+});
+
 function trackQso(source) { trackTelemetryEvent('/qso', source); }
 function trackRespot(source) { trackTelemetryEvent('/respot', source); }
 
@@ -48488,6 +48520,8 @@ app.whenReady().then(() => {
       // journal is kept per profile; each profile's account is read from
       // its own settings file.
       getActiveProfile: () => settings.activeProfile || '',
+      // The release a sign-up came from (signup.version, every desktop sign-up).
+      getAppVersion: () => getAppDisplayVersion(),
       // GitHub #267: this station's QSOs that a paired phone logged off-grid
       // reach the external loggers when the pull brings them in (#838: from
       // any device, and a refused send is tried again).
@@ -56310,6 +56344,12 @@ function cloudShackNotice(text, kind) {
 
   ipcMain.on('pairing-screen-close', () => _pairScreenClose('closed'));
 
+  // The first run's Cloud step reports what happened on it (lib/onboarding-events.js).
+  // Only the Cloud step's four events; first-run is main's own (save-settings).
+  ipcMain.on('onboarding-event', (_e, event) => {
+    if (OnboardingEvents.RENDERER_EVENTS.includes(event)) onboardingEvents.track(event);
+  });
+
   onRemoteServer((rs) => {
     rs.on('pairing-token-redeemed', ({ token, deviceId, name }) => {
       const ps = _pairScreen;
@@ -57899,6 +57939,7 @@ function cloudShackNotice(text, kind) {
     for (const k of InstallDefaults.ALWAYS_ON) if (k in newSettings) newSettings[k] = true;
     const _rigsBeforeSave = JSON.stringify(settings.rigs || []);
     const _activeRigBeforeSave = settings.activeRigId;
+    const _wasFirstRun = !!settings.firstRun; // the first-run onboarding event, after the save
     // A remote shack's JTCAT window: its per-profile prefs reach the shack too.
     if (isRemoteLinked() && jtcatPopoutWin && !jtcatPopoutWin.isDestroyed() && _e.sender === jtcatPopoutWin.webContents) {
       for (const m of RemoteBridge.prefMessages(newSettings)) remoteClient.sendRaw(m);
@@ -58200,6 +58241,7 @@ function cloudShackNotice(text, kind) {
     healRigAudioMirror(settings);
     saveSettings(settings);
     launchPing.onSettingsSaved(); // #1073: the Welcome choice is saved; send the held launch ping if allowed
+    if (_wasFirstRun && !settings.firstRun) onboardingEvents.track('first-run'); // lib/onboarding-events.js, only if allowed
     // Automatic retry turned off while one waits: it is cancelled now (#425).
     if (settings.winlinkAutoRetry === false) winlinkRetryCancel('setting-off');
 

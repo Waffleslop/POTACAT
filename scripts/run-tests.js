@@ -241,6 +241,8 @@ const TESTS = [
   'test/freedv-diag-test.js', // #717: FreeDV audio in, sync on/off and capture failures in the session log, rate-limited
   'test/freedv-lan-feed-test.js', // #1244: SCU-LAN10 audio feeds FreeDV receive at 8 kHz; the sound-card copy yields while it arrives
   'test/k4-jtcat-tx-test.js', // #1283: JTCAT over a K4 network link: Opus frames (lead/tail, clip), real-time pace, PTT release and send failure stop it, dispatcher branch
+  'test/k4-opus-pcm-test.js', // #1279: K4 network RX audio: Opus decode() bytes are viewed as Int16 samples (aligned and odd offsets, real round trip)
+  'test/opus-loader-test.js', // #1281: @discordjs/opus under Electron falls back to its N-API v3 prebuild for this platform/arch; the normal require still wins
   'test/freedv-mac-mic-test.js', // #718: FreeDV capture runs the macOS microphone check and a 10 s silence watch, the shared rule
   'test/freedv-stop-during-open-test.js', // #905: a FreeDV stop during the capture open wins: the late stream is stopped and nothing is kept
   'test/freedv-ptt-refusal-test.js', // FDV1: voice PTT refused in FreeDV modes until FreeDV transmit exists; one sentence on every surface
@@ -507,6 +509,7 @@ const TESTS = [
   'test/winlink-forms-gate-test.js', // #346 phase 0: forms only on Pat 1.0.1 or newer (v1.0.0 serves form pages same-origin with its unauthenticated API); bundled Pat and Go pins
   'test/winlink-forms-test.js', // #346 phase 1: Pat's form catalog, a filled form to compose and the Outbox with Pat's forminstance cookie, View form; the form window locked down (requests, navigation, permissions, geolocation from the grid); a real offline Pat when present
   'test/winlink-gpsd-test.js', // #346: forms' position is the Settings grid's centre, from a GPSd stand-in on 127.0.0.1 (Pat reads GPSd only); no grid, no fix; a real offline Pat when present
+  'test/winlink-form-action-test.js', // #1286: a form whose Submit Pat left at http://localhost:{FormPort} is pointed at Pat's own /api/form?template=...; a real offline Pat when present
   'test/winlink-forms-reply-test.js', // #346 phase 2: Reply with form: the reply form named in the received form's XML, opened pre-linked (Pat's in-reply-to, path-checked in 1.0.1), its own XML on the reply; a real offline Pat when present
   'test/winlink-catalog-test.js', // Winlink catalog requests: the starter list, reading Winlink's LIST reply (hand-written fixture and hostile variants), search, grouping, the request messages (at most 10 IDs each), size advice, picks, every sentence
   'test/winlink-catalog-glue-test.js', // Winlink catalog: main.js's catalog functions lifted out and RUN with stand-ins for Pat, settings and the file write (which Outbox message is ours, no second LIST, an old catalog while pending, a stale Sent list, a failed save, an offer arriving during Use it, over 200 through the bridge)
@@ -616,6 +619,8 @@ const TESTS = [
   'test/station-setup-after-welcome-test.js',
   'test/launch-ping-test.js',
   'test/first-run-test.js', // a shorter first run: steps, resume, Esc keeps entries, firstRun turns false at the station step, local markers
+  'test/first-run-cloud-test.js', // the first run's Cloud step: after the check, form, errors, price from billing, password never kept, pairing next, #314 rig list
+  'test/onboarding-events-test.js', // anonymous onboarding events: telemetry gate, once per install, four-key body, one URL, 5 s fire-and-forget
   'test/rig-record-test.js', // a shorter first run, part 2: a radio saved in the first run has the Settings editor's record and connection-target shape
   'test/rig-quick-setup-test.js', // which radio: model search, connection/baud/CI-V from the model, the port offered from names only, saved as the radio in use
   'test/radio-check-test.js', // radio check: Station Setup's control and hearing steps inline, read-and-listen actions only, the sound input offered
