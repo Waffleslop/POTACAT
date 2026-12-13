@@ -49,7 +49,8 @@ test('on idle, APRS starts the window\'s listen path (2 m, else 30 m) without th
 });
 
 test('any radio use ends it at once and the radio goes back, as the other idle modes', () => {
-  assert.ok(/if \(autoSstvActive && !\(opts && opts\.selfDriven\)\) cancelAutoSstv\(\{ operatorTook: opts && opts\.operatorTook \}\);/.test(fnBody(main, 'markUserActive')));
+  // Answering Winlink calls when idle routes through its own rules first (a call may finish); every other idle mode is cancelled.
+  assert.ok(/if \(autoSstvActive && !\(opts && opts\.selfDriven\)\) \{\s*(\/\/[^\n]*\n\s*)?if \(autoIdleWinlinkActive && _wlListen\) winlinkListenOperator\([^;]*\);\s*else cancelAutoSstv\(\{ operatorTook: opts && opts\.operatorTook \}\);/.test(fnBody(main, 'markUserActive')));
   const c = fnBody(main, 'cancelAutoSstv');
   const i = c.indexOf('if (autoIdleAprsActive)');
   assert.ok(i > 0, 'an APRS teardown');
