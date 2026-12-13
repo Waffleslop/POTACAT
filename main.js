@@ -51445,7 +51445,7 @@ function cloudShackNotice(text, kind) {
     aprsSend('aprs-status', { state: 'stopped' });
   });
   ipcMain.handle('flex-gps-get', () => flexGpsPayload()); // the radio's GPS for Settings and the APRS window (read only)
-  ipcMain.handle('flex-antenna-lists', () => (smartSdr && typeof smartSdr.antennaLists === 'function' ? smartSdr.antennaLists() : { rx: [], tx: [] })); // the radio's ports for Settings > Per-band antennas
+  ipcMain.handle('flex-antenna-lists', () => (smartSdr && typeof smartSdr.antennaLists === 'function' ? smartSdr.antennaLists() : { rx: [], tx: [] })); // the radio's ports for the rig editor's Per-band antennas
   ipcMain.on('aprs-set-range', (_e, km) => {
     const Feed = require('./lib/aprs-is-feed');
     settings.aprsRangeKm = Feed.clampRangeKm(km);
