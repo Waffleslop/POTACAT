@@ -241,6 +241,7 @@ const TESTS = [
   'test/freedv-diag-test.js', // #717: FreeDV audio in, sync on/off and capture failures in the session log, rate-limited
   'test/freedv-lan-feed-test.js', // #1244: SCU-LAN10 audio feeds FreeDV receive at 8 kHz; the sound-card copy yields while it arrives
   'test/k4-opus-pcm-test.js', // #1279: K4 network RX audio: Opus decode() bytes are viewed as Int16 samples (aligned and odd offsets, real round trip)
+  'test/opus-loader-test.js', // #1281: @discordjs/opus under Electron falls back to its N-API v3 prebuild for this platform/arch; the normal require still wins
   'test/freedv-mac-mic-test.js', // #718: FreeDV capture runs the macOS microphone check and a 10 s silence watch, the shared rule
   'test/freedv-stop-during-open-test.js', // #905: a FreeDV stop during the capture open wins: the late stream is stopped and nothing is kept
   'test/freedv-ptt-refusal-test.js', // FDV1: voice PTT refused in FreeDV modes until FreeDV transmit exists; one sentence on every surface
@@ -616,6 +617,8 @@ const TESTS = [
   'test/station-setup-after-welcome-test.js',
   'test/launch-ping-test.js',
   'test/first-run-test.js', // a shorter first run: steps, resume, Esc keeps entries, firstRun turns false at the station step, local markers
+  'test/first-run-cloud-test.js', // the first run's Cloud step: after the check, form, errors, price from billing, password never kept, pairing next, #314 rig list
+  'test/onboarding-events-test.js', // anonymous onboarding events: telemetry gate, once per install, four-key body, one URL, 5 s fire-and-forget
   'test/rig-record-test.js', // a shorter first run, part 2: a radio saved in the first run has the Settings editor's record and connection-target shape
   'test/rig-quick-setup-test.js', // which radio: model search, connection/baud/CI-V from the model, the port offered from names only, saved as the radio in use
   'test/radio-check-test.js', // radio check: Station Setup's control and hearing steps inline, read-and-listen actions only, the sound input offered
