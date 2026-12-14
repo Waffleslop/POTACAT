@@ -1,0 +1,66 @@
+{
+  "about": "Paddle timelines and the elements each keyer mode must send. Shared by every keyer copy: lib/keyer.js (test/keyer-modes-test.js), ECHOCAT Web's keyer in renderer/remote.js, and the ECHOCAT phone keyers (handoff 2026-12-14 ULTIMATIC). Times are ms from the first press at 20 wpm: dit 60, dah 180, space 60. A step is [ms, paddle, pressed] with paddle 'dit' or 'dah', or [ms, 'mode', 'other']: switch to another mode (ultimatic -> iambicB, any other -> ultimatic). Steps at the same ms happen in the order listed. Expected: '.' a dit, '-' a dah, in the order keyed.",
+  "wpm": 20,
+  "cases": [
+    {
+      "name": "a dit tap",
+      "steps": [[0, "dit", true], [30, "dit", false]],
+      "expect": { "iambicA": ".", "iambicB": ".", "ultimatic": "." }
+    },
+    {
+      "name": "dit paddle held for three dits",
+      "steps": [[0, "dit", true], [290, "dit", false]],
+      "expect": { "iambicA": "...", "iambicB": "...", "ultimatic": "..." }
+    },
+    {
+      "name": "dah paddle held for two dahs",
+      "steps": [[0, "dah", true], [400, "dah", false]],
+      "expect": { "iambicA": "--", "iambicB": "--", "ultimatic": "--" }
+    },
+    {
+      "name": "squeeze, dit first, both let go during the dah: Iambic B adds a dit, Ultimatic adds nothing",
+      "steps": [[0, "dit", true], [20, "dah", true], [250, "dit", false], [250, "dah", false]],
+      "expect": { "iambicA": ".-", "iambicB": ".-.", "ultimatic": ".-" }
+    },
+    {
+      "name": "squeeze held, dit first: iambic alternates, Ultimatic repeats the dah (closed last)",
+      "steps": [[0, "dit", true], [20, "dah", true], [700, "dit", false], [700, "dah", false]],
+      "expect": { "iambicA": ".-.-", "iambicB": ".-.-.", "ultimatic": ".---" }
+    },
+    {
+      "name": "squeeze held, dah first: Ultimatic repeats the dit (closed last)",
+      "steps": [[0, "dah", true], [30, "dit", true], [500, "dah", false], [500, "dit", false]],
+      "expect": { "iambicA": "-.-", "iambicB": "-.-.", "ultimatic": "-..." }
+    },
+    {
+      "name": "P in Ultimatic: hold dit, add dah, let go of dah, the held dit takes over",
+      "steps": [[0, "dit", true], [20, "dah", true], [400, "dah", false], [650, "dit", false]],
+      "expect": { "iambicA": ".-...", "iambicB": ".-...", "ultimatic": ".--." }
+    },
+    {
+      "name": "X in Ultimatic: hold dah, add dit, let go of dit",
+      "steps": [[0, "dah", true], [200, "dit", true], [380, "dit", false], [640, "dah", false]],
+      "expect": { "iambicA": "-.--", "iambicB": "-.--", "ultimatic": "-..-" }
+    },
+    {
+      "name": "a tap of the other paddle while one is held is remembered and sent next",
+      "steps": [[0, "dit", true], [70, "dah", true], [100, "dah", false], [400, "dit", false]],
+      "expect": { "iambicA": ".-.", "iambicB": ".-.", "ultimatic": ".-." }
+    },
+    {
+      "name": "both close in the same ms, dit reported first: dah counts as last",
+      "steps": [[0, "dit", true], [0, "dah", true], [500, "dit", false], [500, "dah", false]],
+      "expect": { "iambicA": ".-.-", "iambicB": ".-.-.", "ultimatic": ".--" }
+    },
+    {
+      "name": "both close in the same ms, dah reported first: dah counts as last",
+      "steps": [[0, "dah", true], [0, "dit", true], [500, "dah", false], [500, "dit", false]],
+      "expect": { "iambicA": "-.-", "iambicB": "-.-.", "ultimatic": "---" }
+    },
+    {
+      "name": "a mode change mid-squeeze ends the over and keys nothing by itself",
+      "steps": [[0, "dit", true], [20, "dah", true], [330, "mode", "other"], [700, "dit", false], [700, "dah", false]],
+      "expect": { "iambicA": ".-", "iambicB": ".-", "ultimatic": ".-" }
+    }
+  ]
+}
