@@ -21367,8 +21367,11 @@ function updateEventBanner() {
   const isRegions = board === 'regions';
 
   if (activeEvent.optedIn) {
-    const worked = Object.keys(activeEvent.progress || {}).length;
-    const total = activeEvent.tracking ? activeEvent.tracking.total : 0;
+    // Checklist boards score through the shared rule so the banner and the
+    // board agree once bonus stations exist (#1298: "7/12 +1 bonus").
+    const _score = board === 'checklist' ? window.EventChecklistScore.score(activeEvent, activeEvent.progress) : null;
+    const worked = _score ? _score.worked : Object.keys(activeEvent.progress || {}).length;
+    const total = _score ? _score.total : (activeEvent.tracking ? activeEvent.tracking.total : 0);
     if (isUpcoming) {
       if (isRegions) {
         message.textContent = `${subject}${subjectCallText} starts ${startStr}`;
@@ -21382,7 +21385,10 @@ function updateEventBanner() {
         message.textContent = `${activeEvent.name} active through ${endStr}`;
       }
     }
-    if (total > 0) {
+    if (_score && (_score.bonusTotal > 0 || _score.awards.length)) {
+      const best = _score.best ? ` — ${_score.best.label}` : '';
+      progressCount.textContent = `${window.EventChecklistScore.countText(_score)} ${trackingLabel}${best}`;
+    } else if (total > 0) {
       progressCount.textContent = `${worked}/${total} ${trackingLabel}`;
     } else {
       progressCount.textContent = `${worked} ${trackingLabel}`;
@@ -21603,8 +21609,12 @@ async function renderEventLifecycleStrip(event) {
 
   if (ended) {
     const progress = event.progress || {};
-    const worked = Object.keys(progress).length;
-    const total = (event.tracking && (event.tracking.total || (event.tracking.items || []).length)) || 0;
+    const _isChecklist = (event.board || (event.tracking && event.tracking.type)) === 'checklist';
+    const _score = _isChecklist ? window.EventChecklistScore.score(event, progress) : null;
+    const worked = _score ? _score.worked : Object.keys(progress).length;
+    const total = _score ? _score.total : ((event.tracking && (event.tracking.total || (event.tracking.items || []).length)) || 0);
+    const _bonusTxt = _score && _score.bonusWorked ? ` and ${_score.bonusWorked} bonus` : '';
+    const _awardTxt = _score && _score.best ? `: ${_score.best.label}` : '';
     const modes = {};
     for (const k of Object.keys(progress)) {
       const m = (progress[k].mode || '').toUpperCase();
@@ -21616,7 +21626,7 @@ async function renderEventLifecycleStrip(event) {
     // click: Route 66 is a mail-in application, 13 Colonies a web form.
     const cert = event.links && typeof event.links.results === 'string' && /^https?:\/\//i.test(event.links.results)
       ? ` or <a data-external href="${esc(event.links.results)}">apply for the certificate</a>` : '';
-    span.innerHTML = `<b>Finished</b> — worked ${worked}${total ? ' of ' + total : ''}${modeStr ? ' (' + esc(modeStr) + ')' : ''}. Use Export for your award/QSL submission${cert}.`;
+    span.innerHTML = `<b>Finished</b> — worked ${worked}${total ? ' of ' + total : ''}${esc(_bonusTxt)}${esc(_awardTxt)}${modeStr ? ' (' + esc(modeStr) + ')' : ''}. Use Export for your award/QSL submission${cert}.`;
     strip.appendChild(span);
   }
 
@@ -21738,11 +21748,37 @@ function renderChecklistBoard(event) {
   labelEl.textContent = `${trackingLabel} Worked`;
   const progress = event.progress || {};
   const items = (event.tracking && event.tracking.items) || [];
-  const worked = items.filter(it => progress[it.id]).length;
-  const total = event.tracking ? event.tracking.total : items.length;
-  countEl.textContent = `${worked} / ${total}`;
+  // Bonus stations count apart, and award tiers (Clean Sweep) come from the
+  // definition (#1298, lib/event-checklist-score.js). Without either, this is
+  // the old "worked of all items".
+  const score = window.EventChecklistScore.score(event, progress);
+  countEl.textContent = `${score.worked} / ${score.total}`;
 
   content.innerHTML = '';
+
+  if (score.bonusTotal > 0 || score.awards.length) {
+    const standing = document.createElement('div');
+    standing.className = 'event-checklist-standing';
+    if (score.bonusTotal > 0) {
+      const b = document.createElement('span');
+      b.textContent = `Bonus ${score.bonusWorked} / ${score.bonusTotal}`;
+      standing.appendChild(b);
+    }
+    for (const a of score.awards) {
+      const chip = document.createElement('span');
+      chip.className = 'event-award' + (a.earned ? ' earned' : '');
+      chip.textContent = (a.earned ? '✓ ' : '') + a.label;
+      chip.title = a.earned ? `${a.label}: earned` : `${a.label}: ${window.EventChecklistScore.toGoText(a, trackingLabel)} to go`;
+      standing.appendChild(chip);
+    }
+    if (score.next) {
+      const next = document.createElement('span');
+      next.className = 'event-award-next';
+      next.textContent = `${score.next.label}: ${window.EventChecklistScore.toGoText(score.next, trackingLabel)} to go`;
+      standing.appendChild(next);
+    }
+    content.appendChild(standing);
+  }
 
   // Hint: rows are clickable to mark stations worked when you logged them
   // elsewhere (paper, another logger). Auto-detected QSOs from your POTACAT log

@@ -1462,6 +1462,32 @@ button.event-badge-inline:focus-visible { outline: 2px solid var(--accent-blue);
   color: var(--text-tertiary);
 }
 
+/* Checklist standing (#1298): bonus count and award tiers, such as the
+   12 Days of Christmas' Clean Sweep. Earned tiers use the worked colour. */
+.event-checklist-standing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 2px 12px 6px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.event-award {
+  padding: 1px 6px;
+  border: 1px solid var(--border-primary);
+  border-radius: 3px;
+  color: var(--text-tertiary);
+}
+.event-award.earned {
+  border-color: var(--accent-green);
+  color: var(--accent-green);
+  font-weight: 600;
+}
+.event-award-next {
+  color: var(--text-tertiary);
+}
+
 /* Rules / certificate / stations links under the board tabs. */
 .event-links-row {
   display: flex;
