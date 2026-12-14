@@ -614,6 +614,7 @@ const StateBackfill = require('./lib/state-backfill'); // "Fill missing states f
 const GridState = require('./lib/grid-state'); // a decode's US state / province from its grid (certain or straddling), QRZ second
 const { describeJtcatTxAudioFault } = require('./lib/jtcat-tx-audio-fault'); // renderer TX route refused: configured output device unavailable
 const EventRegistry = require('./lib/event-registry'); // unified Events/Contests registry (roadmap #1 Phase A)
+const EventChecklistScore = require('./lib/event-checklist-score'); // #1298: bonus stations + award tiers
 const { SstvManager } = require('./lib/sstv-manager');
 const sstvPost = require('./lib/sstv-post');
 const { FreedvReporterClient } = require('./lib/freedv-reporter');
@@ -44318,6 +44319,54 @@ const BUILTIN_EVENTS = {
         ],
       },
     },
+    // --- 12 Days of Christmas (December, #1298) ---
+    // Calls, bonus stations and award rules from the organiser's own page
+    // (K2RYD's QRZ biography, read 2026-12-14; run in 2026 by KB2FMH). The
+    // page ties no call to a date and its operators are spread around the
+    // country, so items carry the verse, not a day or a place. Clean Sweep =
+    // the 12; Clean Sweep Plus = the 12 and 1 bonus (`bonus` + `awards`,
+    // lib/event-checklist-score.js). Must stay identical to
+    // events/active.json on the website: scripts/validate-events.js --compare.
+    {
+      id: '12days-2026',
+      name: '12 Days of Christmas',
+      type: 'special-event',
+      board: 'checklist',
+      url: 'https://www.qrz.com/db/K2RYD',
+      badge: '12D',
+      badgeColor: '#2e8b57',
+      links: {
+        rules: 'https://www.qrz.com/db/K2RYD',
+      },
+      callsignPatterns: ['W2P', 'W2T', 'W2F', 'W2C', 'W2R', 'W2G', 'W2S', 'W2M', 'W2L', 'K2L', 'K2P', 'W2D', 'VA2XMS', 'GB12XMAS'],
+      schedule: [
+        { region: 'ALL', regionName: '12 Days of Christmas', start: '2026-12-14T00:00:00Z', end: '2026-12-25T23:59:59Z' },
+      ],
+      tracking: {
+        type: 'checklist', total: 14, label: 'Stations',
+        items: [
+          { id: 'W2P', name: 'Partridge in a Pear Tree' },
+          { id: 'W2T', name: '2 Turtle Doves' },
+          { id: 'W2F', name: '3 French Hens' },
+          { id: 'W2C', name: '4 Calling Birds' },
+          { id: 'W2R', name: '5 Golden Rings' },
+          { id: 'W2G', name: '6 Geese A-Laying' },
+          { id: 'W2S', name: '7 Swans A-Swimming' },
+          { id: 'W2M', name: '8 Maids A-Milking' },
+          { id: 'W2L', name: '9 Ladies Dancing' },
+          { id: 'K2L', name: '10 Lords A-Leaping' },
+          { id: 'K2P', name: '11 Pipers Piping' },
+          { id: 'W2D', name: '12 Drummers Drumming' },
+          { id: 'VA2XMS', name: 'Canada', group: 'Bonus', bonus: true },
+          { id: 'GB12XMAS', name: 'England', group: 'Bonus', bonus: true },
+        ],
+        awards: [
+          { label: 'Certificate', main: 1 },
+          { label: 'Clean Sweep', main: 'all' },
+          { label: 'Clean Sweep Plus', main: 'all', bonus: 1 },
+        ],
+      },
+    },
   ],
 };
 
@@ -44426,6 +44475,21 @@ function eventUrlAllowed(url) {
     const links = ev.links && typeof ev.links === 'object' ? ev.links : null;
     return !!links && Object.values(links).some((v) => v === url);
   });
+}
+
+// A contest row's "worked N of M" for a tracked event. Checklist events with
+// bonus stations count only the main ones here, as the board does (#1298).
+function eventRowCounts(ev, st) {
+  const progress = st ? mergedEventProgress(st) : {};
+  const board = ev && (ev.board || (ev.tracking && ev.tracking.type));
+  if (board === 'checklist' && ev.tracking && Array.isArray(ev.tracking.items)) {
+    const sc = EventChecklistScore.score(ev, progress);
+    return { eventProgress: sc.worked, eventTotal: sc.total };
+  }
+  return {
+    eventProgress: Object.keys(progress).length,
+    eventTotal: (ev && ev.tracking && (ev.tracking.total || (ev.tracking.items || []).length)) || 0,
+  };
 }
 
 function pushEventsToRenderer() {
@@ -56161,8 +56225,7 @@ function cloudShackNotice(text, kind) {
         const st = eventStates[evId];
         out.supersededBy = evId;
         out.eventTracked = !!(st && st.optedIn);
-        out.eventProgress = st ? Object.keys(mergedEventProgress(st)).length : 0;
-        out.eventTotal = (ev && ev.tracking && (ev.tracking.total || (ev.tracking.items || []).length)) || 0;
+        Object.assign(out, eventRowCounts(ev, st));
       }
       return out;
     });
@@ -56177,8 +56240,7 @@ function cloudShackNotice(text, kind) {
       const st = eventStates[ev.id];
       synth.supersededBy = ev.id;
       synth.eventTracked = !!(st && st.optedIn);
-      synth.eventProgress = st ? Object.keys(mergedEventProgress(st)).length : 0;
-      synth.eventTotal = (ev.tracking && (ev.tracking.total || (ev.tracking.items || []).length)) || 0;
+      Object.assign(synth, eventRowCounts(ev, st));
       rows.push(synth);
     }
     return { now: now.toISOString(), contests: rows };
