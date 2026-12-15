@@ -36,6 +36,13 @@ function _applyPopoutTheme(payload) {
 
   // --- State ---
   var decodeLog = [];
+  // MSK144 (#685): pings by period (lib/msk144-pings.js) and main's
+  // jtcat-msk144-state. trSec / region are the EFFECTIVE values; the
+  // *Setting fields are what the operator picked ('auto' or a value).
+  var mskPings = window.Msk144Pings ? Msk144Pings.create() : null;
+  var mskSt = { trSec: 15, trSetting: 'auto', region: '', regionSetting: 'auto', sh: false, shOffered: false,
+    txUntil73: false, depth: 3, ntol: 200, decoder: '', band: '' };
+  function isMskMode() { return !!modeSelect && modeSelect.value === 'MSK144'; }
   var cqFilter = false;
   // The Wanted view filter cycles: '' off, 'wanted' (any new DXCC, grid,
   // call or state, as before), 'dxcc' (new DXCC only), 'grid' (new grid only)
@@ -1011,6 +1018,9 @@ function _applyPopoutTheme(payload) {
 
   function onDecodeRowClick(d) {
     var action = inferReplyStep(d, myCallsign);
+    // MSK144 (#685): a ping's DF is where it was heard, not a place to move
+    // to; the transmitter stays at 1500 Hz. A click on a non-reply does nothing.
+    if (isMskMode() && !action) return;
     if (!action) {
       // Not a CQ, not addressed to us — just retune. Station-follow is an
       // AUTO move: with Hold TX Freq on the engine will reject it, so don't
@@ -1025,11 +1035,15 @@ function _applyPopoutTheme(payload) {
       return;
     }
 
-    if (!holdTxFreq) {
-      jpTxFreqHz = d.df || 1500;
-      txFreqLabel.textContent = txFreqText(jpTxFreqHz);
+    if (isMskMode()) {
+      jpTxFreqHz = jpRxFreqHz = 1500;
+    } else {
+      if (!holdTxFreq) {
+        jpTxFreqHz = d.df || 1500;
+        txFreqLabel.textContent = txFreqText(jpTxFreqHz);
+      }
+      jpRxFreqHz = d.df || 1500; // RX always tracks the station, hold or not
     }
-    jpRxFreqHz = d.df || 1500; // RX always tracks the station, hold or not
 
     console.log('[JTCAT popout]', action.step, '→', action.call, 'df:', d.df, 'slot:', d.slot, 'theirReport:', action.theirReport, 'theirGrid:', action.theirGrid);
     if (action.step === 'reply-cq') addToMyActivity(d);
@@ -1064,7 +1078,7 @@ function _applyPopoutTheme(payload) {
   // WSJT-X-style period start. K3SBP 2026-06-15.
   function cycleBoundaryUtc() {
     var mode = modeSelect ? modeSelect.value : 'FT8';
-    var cycleMs = (mode === 'FT2' ? 3800 : mode === 'FT4' ? 7500 : 15000);
+    var cycleMs = (mode === 'MSK144' ? mskSt.trSec * 1000 : mode === 'FT2' ? 3800 : mode === 'FT4' ? 7500 : 15000);
     var d = new Date(Math.floor(Date.now() / cycleMs) * cycleMs);
     return String(d.getUTCHours()).padStart(2, '0') + ':' +
            String(d.getUTCMinutes()).padStart(2, '0') + ':' +
@@ -1079,7 +1093,8 @@ function _applyPopoutTheme(payload) {
     row.className = 'jp-row jp-cq';
     // Cells and number formats: lib/decode-row.js (the audio offset here was
     // printed unrounded; the shared builder rounds every number).
-    row.innerHTML = DecodeRow.popoutRowInner(d, { time: cycleBoundaryUtc(), text: d.text || '' });
+    var myTime = d.periodStartMs && DecodeRow.isMsk(d) && window.Msk144Pings ? Msk144Pings.utcLabel(d.periodStartMs) : cycleBoundaryUtc();
+    row.innerHTML = DecodeRow.popoutRowInner(d, { time: myTime, text: d.text || '' });
     // No AP badge, deliberately (K3SBP 2026-08-05). How the decoder recovered
     // a call — plain pass or a-priori — is decoder internals; the operator
     // wants the spot. d.ap still rides along on the decode for the engine and
@@ -1209,6 +1224,15 @@ function _applyPopoutTheme(payload) {
       wlClass = ' jp-event-needed';
     }
     row.className = 'jp-row' + (c.isCq ? ' jp-cq' : '') + (c.isDirected ? ' jp-directed' : '') + (c.isWanted ? ' jp-wanted' : '') + (d.newDxcc ? ' jp-new-dxcc' : '') + (d.chaseMatch ? ' jp-chase' : '') + (d.watched ? ' jp-watched' : '') + spotClass + wlClass;
+    // MSK144 (#685): a ping that just arrived glows briefly and settles (a
+    // colour fade, no movement). Redrawn mid-fade, it carries on where it was.
+    if (d._arrivedAt) {
+      var age = Date.now() - d._arrivedAt;
+      if (age >= 0 && age < MSK_FRESH_MS) {
+        row.classList.add('jp-ping-new');
+        row.style.animationDelay = '-' + age + 'ms';
+      }
+    }
     if (spotMatch && spotMatch.reference) row.title = 'Spotted at ' + spotMatch.reference + (spotMatch.isNewPark ? ' (new park)' : '');
     // Band badge for multi-slice decodes
     var bandBadge = '';
@@ -1230,7 +1254,11 @@ function _applyPopoutTheme(payload) {
   // + sort. Pure DOM build off the supplied results — no My Activity, no map
   // plot, no decodeLog mutation — so the rebuild path can replay it safely.
   // Returns the number of rows actually shown (0 = fully filtered out).
-  function appendBandCycle(time, results) {
+  // MSK144 (#685): periodKey tags the separator and rows with their period
+  // (data-period), so a period can be redrawn in place as its pings arrive;
+  // target is where they go (Band Activity, or a fragment for that redraw).
+  function appendBandCycle(time, results, periodKey, target) {
+    var into = target || bandActivity;
     var rows = [];
     sortDecodes(results).forEach(function(d) {
       var c = classifyDecode(d);
@@ -1243,8 +1271,12 @@ function _applyPopoutTheme(payload) {
     var sep = document.createElement('div');
     sep.className = 'jp-cycle-sep';
     sep.textContent = time + ' UTC';
-    bandActivity.appendChild(sep);
-    rows.forEach(function(r) { bandActivity.appendChild(r); });
+    if (periodKey != null) {
+      sep.dataset.period = String(periodKey);
+      rows.forEach(function(r) { r.dataset.period = String(periodKey); });
+    }
+    into.appendChild(sep);
+    rows.forEach(function(r) { into.appendChild(r); });
     return rows.length;
   }
 
@@ -1260,7 +1292,7 @@ function _applyPopoutTheme(payload) {
     bandActivity.innerHTML = '';
     var shown = 0;
     for (var i = 0; i < decodeLog.length; i++) {
-      shown += appendBandCycle(decodeLog[i].time, decodeLog[i].results);
+      shown += appendBandCycle(decodeLog[i].time, decodeLog[i].results, decodeLog[i].periodStartMs);
     }
     if (decodeLog.length === 0) {
       bandActivity.innerHTML = '<div class="jp-empty">Waiting for decodes...</div>';
@@ -1331,6 +1363,7 @@ function _applyPopoutTheme(payload) {
 
   // Band Activity was emptied (Clear, a band or mode change, Stop): so is the list.
   function jpStationsClear() {
+    if (mskPings) Msk144Pings.clear(mskPings); // MSK144 pings go with the decodes they belong to
     if (!jpStations) return;
     JtcatStations.clear(jpStations);
     renderStations();
@@ -1511,6 +1544,8 @@ function _applyPopoutTheme(payload) {
     // (the original "reply to my CQ → grid instead of report" trigger).
     // During a Guest Pass this is the pass's station call (main onAirCall).
     if (data && data.myCall) { myCallsign = data.myCall.toUpperCase(); jttyMyCall = myCallsign; updateCqPreview(); }
+    // MSK144 (#685): the period's batch updates the pings already on screen.
+    if (data && data.mode === 'MSK144') { mskOnBatch(data); return; }
     renderDecodes(data);
     // NOTE: do NOT set "Sync: OK" here. Decodes arriving says nothing about
     // the PC clock — the real sync status comes from the NTP monitor via
@@ -1556,6 +1591,7 @@ function _applyPopoutTheme(payload) {
   }
 
   window.api.onJtcatCycle(function(data) {
+    if (data.mode === 'MSK144') { mskOnCycle(data); return; }
     if (data.mode === 'FT2') {
       cycleEl.textContent = 'FT2';
       cycleEl.className = 'jtcat-cycle';
@@ -1800,6 +1836,7 @@ function _applyPopoutTheme(payload) {
       window.api.jtcatSetRxFreq(data.txFreq);
     }
     transmitting = data.state === 'tx';
+    if (isMskMode()) mskRenderStatus();
     rxTxEl.textContent = transmitting ? 'TX' : 'RX';
     rxTxEl.style.color = transmitting ? '#e94560' : '';
     // Highlight the TX waterfall pane in multi-slice mode
@@ -1832,7 +1869,8 @@ function _applyPopoutTheme(payload) {
       var txTime = cycleBoundaryUtc();
       // df = the offset THIS slot went out on (txFreq is stamped at key-down),
       // not the slider now: a late reply after a move still lines up (#503).
-      var txRowHtml = DecodeRow.txRowInner(data.message, 'jp', data.txFreq, '--');
+      // MSK144 (#685): T, dB, DF cells; it always sends at 1500 Hz.
+      var txRowHtml = isMskMode() ? DecodeRow.mskTxRowInner(data.message, 'jp') : DecodeRow.txRowInner(data.message, 'jp', data.txFreq, '--');
       var baEmpty = bandActivity.querySelector('.jp-empty');
       if (baEmpty) baEmpty.remove();
       var baSep = document.createElement('div');
@@ -2158,7 +2196,7 @@ function _applyPopoutTheme(payload) {
       }
       return;
     }
-    var cycleSec = mode === 'WSPR' ? 120 : mode === 'FT2' ? 3.8 : mode === 'FT4' ? 7.5 : 15; // JS8 Normal shares FT8's 15
+    var cycleSec = mode === 'MSK144' ? mskSt.trSec : mode === 'WSPR' ? 120 : mode === 'FT2' ? 3.8 : mode === 'FT4' ? 7.5 : 15; // JS8 Normal shares FT8's 15
 
     var cycleMs = cycleSec * 1000;
     var msInto = Date.now() % cycleMs;
@@ -2171,6 +2209,7 @@ function _applyPopoutTheme(payload) {
       cycleFillEl.classList.toggle('tx', !!transmitting);
     }
     if (mode === 'WSPR') updateWsprNext(msInto, remaining);
+    if (mode === 'MSK144') mskTickCount(Date.now() - msInto);
   }, 200);
 
   // FT2 dial frequencies (kHz) per band — from IU8LMC published table
@@ -2244,6 +2283,7 @@ function _applyPopoutTheme(payload) {
   // The dial table for a mode: band -> kHz. A band missing from it has no dial
   // in that mode (6m has no FT2 frequency), which the picker shows greyed.
   function bandTableFor(m) {
+    if (m === 'MSK144') return mskBandTable();
     return m === 'WSPR' ? WSPR_BAND_FREQS : m === 'PSK31' ? PSK_BAND_FREQS : m === 'JTTY' ? JTTY_BAND_FREQS : m === 'JS8' ? JS8_BAND_FREQS : m === 'FT2' ? FT2_BAND_FREQS : m === 'FT4' ? FT4_BAND_FREQS : FT8_BAND_FREQS;
   }
   function updateBandFreqs() {
@@ -2279,6 +2319,7 @@ function _applyPopoutTheme(payload) {
     applyWsprMode(modeSelect.value === 'WSPR');
     applyPskMode(modeSelect.value === 'PSK31');
     applyJttyMode(modeSelect.value === 'JTTY');
+    applyMskMode(modeSelect.value === 'MSK144');
     window.api.jtcatSetMode(modeSelect.value);
     // IPC is ordered: this lands after the family-switch rebuild above.
     if (modeSelect.value === 'PSK31') pskSyncFreq();
@@ -2289,6 +2330,8 @@ function _applyPopoutTheme(payload) {
     window.api.saveSettings({ jtcatLastMode: modeSelect.value });
     // Retune to the active band's new frequency for the selected mode
     var activeBtn = document.querySelector('.jp-band-opt.active');
+    // MSK144 has dials on 6 m and up only: from 20 m it goes to the first band it has.
+    if (activeBtn && modeSelect.value === 'MSK144' && !(parseFloat(activeBtn.dataset.freq) > 0)) activeBtn = mskFirstBand() || activeBtn;
     if (activeBtn) selectBand(activeBtn, true);
   });
 
@@ -3384,6 +3427,7 @@ function _applyPopoutTheme(payload) {
     var dw = bsState && bsState.decodeWindow;
     var dialNow = bsDialHz || (bsState && bsState.centerHz) || 0;
     if (dw && dialNow) {
+      if (isMskMode()) { mskFixedFreqNotice(); return; }
       var abs = window.ScopeAxis.binToHz(ax, Math.max(0, Math.min(1, frac)) * 849);
       var audio = Math.abs(abs - dialNow);
       audio = Math.round(Math.max(100, Math.min(3000, audio)) / 10) * 10;
@@ -3979,7 +4023,7 @@ function _applyPopoutTheme(payload) {
   var pkBandsEl = document.getElementById('jp-pk-bands');
   var pkApplyBtn = document.getElementById('jp-pk-apply');
   var pkHintEl = document.getElementById('jp-pk-hint');
-  var PK_MODE_LABEL = { FT8: 'FT8', FT4: 'FT4', FT2: 'FT2', WSPR: 'WSPR', PSK31: 'PSK', JTTY: 'JTTY' };
+  var PK_MODE_LABEL = { FT8: 'FT8', FT4: 'FT4', FT2: 'FT2', WSPR: 'WSPR', PSK31: 'PSK', JTTY: 'JTTY', MSK144: 'MSK144' };
   var pk = { mode: '', band: '', dxp: '' };
   // #1033 DXpeditions on the air (main's list, lib/dxpedition-dials.js) and
   // the one the radio was last tuned to from here (null after any band pick).
@@ -4119,6 +4163,14 @@ function _applyPopoutTheme(payload) {
       b.setAttribute('aria-checked', String(o.value === pk.mode));
       b.dataset.mode = o.value;
       b.textContent = pkModeLabel(o.value);
+      // A Beta mode says so under its name (MSK144, #685), in the chip itself.
+      if (o.dataset && o.dataset.beta) {
+        var betaEl = document.createElement('span');
+        betaEl.className = 'jp-pk-beta';
+        betaEl.textContent = 'Beta';
+        b.appendChild(betaEl);
+        b.setAttribute('aria-label', pkModeLabel(o.value) + ', Beta');
+      }
       if (o.title) b.title = o.title;
       b.addEventListener('click', function() {
         pk.mode = o.value;
@@ -4140,6 +4192,8 @@ function _applyPopoutTheme(payload) {
       var band = bo.dataset.band;
       if (bo.hidden && band !== curBand) return; // rig-bands: not a band this radio uses
       var khz = table[band];
+      // MSK144 (#685): only the bands the region's table lists, not greyed boxes.
+      if (!khz && (pk.mode === 'MSK144' || band === '4m')) return; // 4 m has a dial in MSK144 only
       var b = document.createElement('button');
       b.type = 'button';
       var bandOn = band === pk.band && !pk.dxp;
@@ -5907,7 +5961,7 @@ function _applyPopoutTheme(payload) {
   window.api.getSettings().then(function(s) {
     // Restore the last mode FIRST so the band buttons carry the correct
     // (FT4/FT2) sub-band frequencies before we match/select a band below.
-    if (s.jtcatLastMode === 'FT4' || s.jtcatLastMode === 'FT2' || s.jtcatLastMode === 'WSPR' || s.jtcatLastMode === 'PSK31' || s.jtcatLastMode === 'JTTY') {
+    if (s.jtcatLastMode === 'FT4' || s.jtcatLastMode === 'FT2' || s.jtcatLastMode === 'WSPR' || s.jtcatLastMode === 'PSK31' || s.jtcatLastMode === 'JTTY' || s.jtcatLastMode === 'MSK144') {
       modeSelect.value = s.jtcatLastMode;
       updateBandFreqs();
     }
@@ -5918,6 +5972,7 @@ function _applyPopoutTheme(payload) {
     applyWsprMode(modeSelect.value === 'WSPR');
     applyPskMode(modeSelect.value === 'PSK31');
     applyJttyMode(modeSelect.value === 'JTTY');
+    applyMskMode(modeSelect.value === 'MSK144');
     var lastFreq = s.jtcatLastBandFreq || 14074;
     var bandBtn = document.querySelector('.jp-band-opt[data-freq="' + lastFreq + '"]');
     // If no exact match, find the band button closest to the requested frequency
@@ -7269,6 +7324,7 @@ function _applyPopoutTheme(payload) {
 
   // Click TX freq label to manually enter frequency
   txFreqLabel.addEventListener('click', function() {
+    if (isMskMode()) { mskFixedFreqNotice(); return; }
     var input = document.createElement('input');
     input.type = 'number'; input.min = '100'; input.max = '3000'; input.step = '10';
     input.value = Math.round(jpTxFreqHz);
@@ -7290,6 +7346,8 @@ function _applyPopoutTheme(payload) {
   });
 
   jpWaterfall.addEventListener('click', function(e) {
+    // MSK144 (#685) listens and sends at 1500 Hz, always: a click moves nothing.
+    if (isMskMode()) { mskFixedFreqNotice(); return; }
     var rect = jpWaterfall.getBoundingClientRect();
     var x = e.clientX - rect.left;
     var hz = Math.round(x / rect.width * 3000 / 10) * 10;
@@ -7452,6 +7510,292 @@ function _applyPopoutTheme(payload) {
     clearTimeout(t._timer);
     t._timer = setTimeout(() => { t.style.opacity = '0'; }, 2000);
   });
+
+  // ================== MSK144 (#685, meteor scatter) ==================
+  // Pings appear the moment they decode (jtcat-msk144-ping) and the period's
+  // batch (jtcat-decode, mode MSK144) fills them in; lib/msk144-pings.js keeps
+  // one list per period so a ping is never shown twice. Rows come from
+  // lib/decode-row.js like every decode (T, dB, DF, message, marks). Dials
+  // are lib/msk144-dials.js for the region main says is in force.
+  var MSK_FRESH_MS = 2500; // how long a new ping row glows
+  var mskStripEl = document.getElementById('jp-msk');
+  var mskStatusEl = document.getElementById('jp-msk-status');
+  var mskCountEl = document.getElementById('jp-msk-count');
+  var mskRegionSel = document.getElementById('jp-msk-region');
+  var mskTrAutoBtn = document.getElementById('jp-msk-tr-auto');
+  var mskShBtn = document.getElementById('jp-msk-sh');
+  var mskTx73Btn = document.getElementById('jp-msk-tx73');
+  var mskDecBtn = document.getElementById('jp-msk-decoder-btn');
+  var mskDecEl = document.getElementById('jp-msk-decoder');
+  var mskDecKindEl = document.getElementById('jp-msk-decoder-kind');
+  var mskNoteEl = document.getElementById('jp-msk-note');
+  var mskNoteOk = document.getElementById('jp-msk-note-ok');
+  var MSK_NOTE_KEY = 'jtcat-msk144-note-seen';
+  var MSK_REGION_NAME = { R1: 'Region 1', R2: 'Region 2', R3: 'Region 3' };
+  var mskHintTimer = null;
+  var mskCountPeriod = -1;
+
+  function mskRegion() { return mskSt.region || (window.Msk144Dials ? Msk144Dials.normRegion(mskSt.regionSetting) : '') || 'R2'; }
+  // band -> kHz for the dial table the band picker and the tune use.
+  function mskBandTable() {
+    var out = {};
+    if (!window.Msk144Dials) return out;
+    var t = Msk144Dials.dialsFor(mskRegion());
+    Object.keys(t).forEach(function(b) { out[b] = Math.round(t[b] * 10000) / 10; });
+    return out;
+  }
+  // The first MSK144 band this radio uses (6 m before 2 m before 70 cm), for a switch from a band MSK144 has no dial on.
+  function mskFirstBand() {
+    var t = mskBandTable(), pick = null, any = null;
+    (window.Msk144Dials ? Msk144Dials.BANDS : []).forEach(function(b) {
+      if (!t[b]) return;
+      var o = document.querySelector('.jp-band-opt[data-band="' + b + '"]');
+      if (!o) return;
+      if (!any) any = o;
+      if (!pick && !o.hidden) pick = o;
+    });
+    return pick || any;
+  }
+  function mskActiveBand() {
+    var a = document.querySelector('.jp-band-opt.active');
+    return a ? a.dataset.band : (mskSt.band || '');
+  }
+
+  function applyMskMode(on) {
+    document.body.classList.toggle('jp-msk144', !!on);
+    if (mskStripEl) mskStripEl.hidden = !on;
+    if (jpWaterfallEl()) jpWaterfallEl().title = on ? 'MSK144 listens and sends at 1500 Hz; the waterfall shows the band, a click does not move the frequency' : '';
+    if (on) {
+      jpTxFreqHz = jpRxFreqHz = 1500;
+      if (txFreqLabel) {
+        txFreqLabel.textContent = txFreqText(1500);
+        txFreqLabel.title = 'MSK144 always sends at 1500 Hz';
+      }
+      if (cycleEl) mskRenderCycle();
+      mskRenderControls();
+      mskRenderStatus();
+      mskMaybeShowNote();
+    } else {
+      if (txFreqLabel) txFreqLabel.title = 'Click to set TX frequency';
+      if (cycleEl && / s$/.test(cycleEl.textContent)) { cycleEl.textContent = '--'; cycleEl.title = ''; } // the next cycle fills it in
+      if (mskDecEl) { mskDecEl.hidden = true; if (mskDecBtn) mskDecBtn.setAttribute('aria-expanded', 'false'); }
+    }
+  }
+  function jpWaterfallEl() { return document.getElementById('jp-waterfall'); }
+
+  // One short note, once per session: what MSK144 asks of the station.
+  function mskMaybeShowNote() {
+    if (!mskNoteEl) return;
+    var seen = false;
+    try { seen = sessionStorage.getItem(MSK_NOTE_KEY) === '1'; sessionStorage.setItem(MSK_NOTE_KEY, '1'); } catch (e) {}
+    if (!seen) mskNoteEl.hidden = false;
+  }
+  if (mskNoteOk) mskNoteOk.addEventListener('click', function() { mskNoteEl.hidden = true; });
+
+  function mskSetPressed(btn, on) {
+    if (!btn) return;
+    btn.classList.toggle('on', !!on);
+    btn.setAttribute('aria-pressed', String(!!on));
+  }
+  function mskSetSeg(groupId, attr, value) {
+    var g = document.getElementById(groupId);
+    if (!g) return;
+    g.querySelectorAll('button[' + attr + ']').forEach(function(b) {
+      var on = String(b.getAttribute(attr)) === String(value);
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-checked', String(on));
+    });
+  }
+  function mskRenderControls() {
+    var trAuto = mskSt.trSetting !== 15 && mskSt.trSetting !== 30 && mskSt.trSetting !== '15' && mskSt.trSetting !== '30';
+    mskSetSeg('jp-msk-tr', 'data-tr', mskSt.trSec);
+    mskSetPressed(mskTrAutoBtn, trAuto);
+    if (mskTrAutoBtn) mskTrAutoBtn.title = trAuto
+      ? 'Auto is on: ' + mskSt.trSec + ' s, the usual period on ' + (Msk144Pings.bandLabel(mskActiveBand()) || 'this band') + ' (15 s on 6 m and 4 m, 30 s on 2 m and up). Pick 15 s or 30 s to set your own.'
+      : 'Go back to the usual period for the band: 15 s on 6 m and 4 m, 30 s on 2 m and up';
+    if (mskRegionSel) {
+      var eff = mskRegion();
+      mskRegionSel.options[0].textContent = 'Auto (' + (MSK_REGION_NAME[eff] || eff) + ')';
+      mskRegionSel.value = (mskSt.regionSetting === 'R1' || mskSt.regionSetting === 'R2' || mskSt.regionSetting === 'R3') ? mskSt.regionSetting : 'auto';
+    }
+    if (mskShBtn) { mskShBtn.hidden = !mskSt.shOffered; mskSetPressed(mskShBtn, mskSt.sh); }
+    mskSetPressed(mskTx73Btn, mskSt.txUntil73);
+    mskSetSeg('jp-msk-depth', 'data-depth', mskSt.depth);
+    mskSetSeg('jp-msk-ntol', 'data-ntol', mskSt.ntol);
+    if (mskDecKindEl) {
+      mskDecKindEl.textContent = mskSt.decoder === 'native' ? 'Native decoder'
+        : mskSt.decoder === 'wasm' ? 'Built-in decoder (slower; Deep steps down to Normal if it falls behind)' : '';
+    }
+  }
+  function mskSend(opts) {
+    Object.keys(opts).forEach(function(k) {
+      if (k === 'trSec') mskSt.trSetting = opts.trSec;
+      else if (k === 'region') mskSt.regionSetting = opts.region;
+      else mskSt[k] = opts[k];
+    });
+    if (opts.trSec !== undefined && window.Msk144Dials) { mskSt.trSec = Msk144Dials.trSecFor(opts.trSec, mskActiveBand()); mskRenderCycle(); }
+    mskRenderControls();
+    mskRenderStatus();
+    if (window.api.jtcatMsk144Options) window.api.jtcatMsk144Options(opts);
+  }
+  (function wireMskControls() {
+    var tr = document.getElementById('jp-msk-tr');
+    if (tr) tr.addEventListener('click', function(e) {
+      var b = e.target.closest('button[data-tr]');
+      if (b) mskSend({ trSec: Number(b.getAttribute('data-tr')) });
+    });
+    if (mskTrAutoBtn) mskTrAutoBtn.addEventListener('click', function() { mskSend({ trSec: 'auto' }); });
+    if (mskRegionSel) mskRegionSel.addEventListener('change', function() { mskSend({ region: mskRegionSel.value }); });
+    if (mskShBtn) mskShBtn.addEventListener('click', function() { mskSend({ sh: !mskSt.sh }); });
+    if (mskTx73Btn) mskTx73Btn.addEventListener('click', function() { mskSend({ txUntil73: !mskSt.txUntil73 }); });
+    var depth = document.getElementById('jp-msk-depth');
+    if (depth) depth.addEventListener('click', function(e) {
+      var b = e.target.closest('button[data-depth]');
+      if (b) mskSend({ depth: Number(b.getAttribute('data-depth')) });
+    });
+    var ntol = document.getElementById('jp-msk-ntol');
+    if (ntol) ntol.addEventListener('click', function(e) {
+      var b = e.target.closest('button[data-ntol]');
+      if (b) mskSend({ ntol: Number(b.getAttribute('data-ntol')) });
+    });
+    if (mskDecBtn) mskDecBtn.addEventListener('click', function() {
+      var open = mskDecEl.hidden;
+      mskDecEl.hidden = !open;
+      mskDecBtn.setAttribute('aria-expanded', String(open));
+    });
+  })();
+
+  // Main's state: effective period and region, Sh offered, decoder in use.
+  // A region change moves the dials; the radio follows to the new one.
+  function mskOnState(st) {
+    if (!st) return;
+    var before = JSON.stringify(mskBandTable());
+    Object.keys(st).forEach(function(k) { if (st[k] !== undefined) mskSt[k] = st[k]; });
+    if (isMskMode()) {
+      var after = JSON.stringify(mskBandTable());
+      if (after !== before) {
+        updateBandFreqs();
+        var act = document.querySelector('.jp-band-opt.active');
+        if (act && !(parseFloat(act.dataset.freq) > 0)) act = mskFirstBand();
+        if (act && !engineStopped) selectBand(act, true);
+        syncBandMode();
+      }
+      mskRenderControls();
+      mskRenderStatus();
+      mskRenderCycle();
+      if (pkIsOpen()) pkRender();
+    }
+  }
+  if (window.api.onJtcatMsk144State) window.api.onJtcatMsk144State(mskOnState);
+
+  function mskRenderStatus() {
+    if (!mskStatusEl || mskHintTimer) return;
+    mskStatusEl.textContent = Msk144Pings.statusText({ band: mskActiveBand(), trSec: mskSt.trSec, transmitting: transmitting, stopped: engineStopped });
+    mskStatusEl.classList.toggle('tx', !!transmitting);
+    mskStatusEl.classList.remove('hint');
+  }
+  function mskRenderCount(periodStart) {
+    if (!mskCountEl || !mskPings) return;
+    var p = periodStart != null ? periodStart : mskCountPeriod;
+    mskCountEl.textContent = transmitting ? '' : Msk144Pings.countText(Msk144Pings.countIn(mskPings, p));
+  }
+  // Every 200 ms from the countdown: a new period starts the count again.
+  function mskTickCount(periodStart) {
+    if (periodStart === mskCountPeriod) return;
+    mskCountPeriod = periodStart;
+    mskRenderCount(periodStart);
+    mskRenderStatus();
+  }
+  function mskFixedFreqNotice() {
+    if (!mskStatusEl) return;
+    if (mskHintTimer) clearTimeout(mskHintTimer);
+    mskStatusEl.textContent = 'MSK144 always listens and sends at 1500 Hz';
+    mskStatusEl.classList.add('hint');
+    mskHintTimer = setTimeout(function() { mskHintTimer = null; mskRenderStatus(); }, 4000);
+  }
+
+  var mskLastSlot = null;
+  function mskOnCycle(data) {
+    if (data && Number(data.trSec) > 0) mskSt.trSec = Number(data.trSec);
+    mskLastSlot = data && data.slot;
+    mskRenderCycle();
+  }
+  // The cycle chip: the half (E / O) and the period, "O 15 s".
+  function mskRenderCycle() {
+    var slot = mskLastSlot;
+    cycleEl.textContent = (slot === 'even' ? 'E ' : slot === 'odd' ? 'O ' : '') + mskSt.trSec + ' s';
+    cycleEl.className = 'jtcat-cycle' + (slot === 'even' ? ' jtcat-slot-even' : slot === 'odd' ? ' jtcat-slot-odd' : '');
+    cycleEl.title = 'MSK144 period: ' + mskSt.trSec + ' s' + (slot ? ', ' + (slot === 'even' ? 'first' : 'second') + ' half' : '');
+    mskRenderStatus();
+  }
+
+  function mskOnPing(msg) {
+    if (!isMskMode() || !mskPings || !msg || !msg.ping) return;
+    if (Number(msg.trSec) > 0) mskSt.trSec = Number(msg.trSec);
+    var r = Msk144Pings.addPing(mskPings, msg);
+    if (r.period) mskShowPeriod(r.period, r.added);
+  }
+  function mskOnBatch(data) {
+    if (!isMskMode() || !mskPings) return;
+    var r = Msk144Pings.applyBatch(mskPings, data);
+    if (r.period) mskShowPeriod(r.period, r.added);
+  }
+  if (window.api.onJtcatMsk144Ping) window.api.onJtcatMsk144Ping(mskOnPing);
+
+  // Draw (or redraw in place) one period's rows; `added` are the pings seen
+  // for the first time, which go to My Activity, the map and Stations once.
+  function mskShowPeriod(period, added) {
+    var key = period.periodStartMs;
+    var time = Msk144Pings.utcLabel(key);
+    var entry = null, idx = decodeLog.length;
+    for (var i = 0; i < decodeLog.length; i++) {
+      if (decodeLog[i].periodStartMs === key) { entry = decodeLog[i]; break; }
+      if (decodeLog[i].periodStartMs > key && idx === decodeLog.length) idx = i;
+    }
+    if (!entry) {
+      entry = { time: time, results: period.pings, periodStartMs: key };
+      decodeLog.splice(idx, 0, entry);
+      if (decodeLog.length > 50) decodeLog.shift();
+    }
+    entry.results = period.pings;
+    var wasAtBottom = bandActivity.scrollTop + bandActivity.clientHeight >= bandActivity.scrollHeight - 40;
+    var empty = bandActivity.querySelector('.jp-empty');
+    if (empty) empty.remove();
+    var old = bandActivity.querySelectorAll('[data-period="' + key + '"]');
+    if (old.length) {
+      var frag = document.createDocumentFragment();
+      appendBandCycle(time, entry.results, key, frag);
+      old[0].parentNode.insertBefore(frag, old[0]);
+      Array.prototype.forEach.call(old, function(n) { n.remove(); });
+    } else if (decodeLog[decodeLog.length - 1] === entry) {
+      appendBandCycle(time, entry.results, key);
+    } else {
+      rebuildBandActivity();
+    }
+    updateHiddenNote();
+    (added || []).forEach(function(d) {
+      var c = classifyDecode(d);
+      if (!decodeVisible(c)) return;
+      if (c.isDirected) {
+        var mEmpty = myActivity.querySelector('.jp-empty');
+        if (mEmpty) mEmpty.remove();
+        var myRow = buildBandRow(c);
+        myRow.className = 'jp-row jp-directed'; // as the FT8 path: My Activity rows carry no other tint
+        myRow.insertAdjacentHTML('afterbegin', '<span class="jp-time">' + time + '</span>');
+        myActivity.appendChild(myRow);
+        myActivity.scrollTop = myActivity.scrollHeight;
+      }
+      plotDecode(d);
+    });
+    if (added && added.length) {
+      JtcatStations.addDecodes(jpStations, added, jpStationsContext());
+      renderStations();
+    }
+    clearOld();
+    if (wasAtBottom) bandActivity.scrollTop = bandActivity.scrollHeight;
+    mskRenderCount();
+  }
+  // ================== end MSK144 ==================
 
   // --- Init map ---
   initMap();

@@ -296,5 +296,62 @@ test('nothing in the feature transmits or changes the radio', () => {
   assert.ok(!/window\.api\.(?!soundTxState|onRemoteTxState|getSettings|saveSettings|jtcatLog)\w+/.test(sounds), 'sounds.js uses only the TX state, the settings and the log');
 });
 
+console.log('#1297: Flex, DAX and an idle rig profile');
+
+const SPDIF = out('spdif1', 'Digital Audio (S/PDIF) (High Definition Audio Device)', 'g-hda');
+const HDMI = out('hdmi1', 'PA248QV (NVIDIA High Definition Audio)', 'g-nv');
+const DAX_TX = out('daxtx1', 'DAX Audio TX (FlexRadio Systems DAX TX)', 'g-dax-tx');
+const DAX_RES = out('daxres1', 'DAX RESERVED AUDIO TX (FlexRadio Systems DAX TX)', 'g-dax-res');
+const DAX_RX = out('daxrx1', 'DAX Audio RX 1 (FlexRadio Systems DAX Audio)', 'g-dax-rx1');
+
+// main.js soundTxDevices, run against a settings object.
+function txDevicesFor(settings) {
+  const vm = require('vm');
+  const i = main.indexOf('function soundTxDevices()');
+  const src = main.slice(i, main.indexOf('\n}\n', i) + 2);
+  const ctx = { settings, SoundGuard: G };
+  vm.createContext(ctx);
+  vm.runInContext(src + '\nthis.f = soundTxDevices;', ctx);
+  return Array.from(ctx.f());
+}
+
+test('Flex Direct, no Windows TX device, an idle QMX profile saved as "default": plays on the default', () => {
+  const tx = txDevicesFor({ remoteAudioOutput: '', rigs: [{ name: 'FLEX-8600', remoteAudioOutput: '' }, { name: 'QMX', remoteAudioOutput: 'default' }] });
+  assert.deepStrictEqual(tx, [], 'an idle rig\'s role id is not a radio output');
+  const r = G.resolveOutput({ chosenId: '', devices: [defaultIs(SPDIF), SPDIF, HDMI], txDevices: tx });
+  assert.deepStrictEqual({ sinkId: r.sinkId, why: r.why }, { sinkId: '', why: 'default' }, 'not moved to the monitor');
+});
+
+test('the active rig\'s "default" still marks the default as the radio\'s; an idle rig\'s real device still counts', () => {
+  const tx = txDevicesFor({ remoteAudioOutput: 'default', rigs: [{ remoteAudioOutput: 'default' }, { remoteAudioOutput: 'communications' }, { remoteAudioOutput: 'cdc1' }] });
+  assert.deepStrictEqual(tx.sort(), ['cdc1', 'default']);
+  const r = G.resolveOutput({ chosenId: '', devices: [defaultIs(SPDIF), SPDIF, HDMI], txDevices: tx });
+  assert.deepStrictEqual({ sinkId: r.sinkId, why: r.why }, { sinkId: 'hdmi1', why: 'moved' });
+  assert.strictEqual(G.isRoleId('default'), true);
+  assert.strictEqual(G.isRoleId('communications'), true);
+  assert.strictEqual(G.isRoleId('cdc1'), false);
+});
+
+test('a DAX TX output is always the radio\'s, saved or not: never offered, never used as the default or as a choice', () => {
+  const devices = [defaultIs(DAX_TX), DAX_TX, DAX_RES, DAX_RX, SPEAKERS];
+  const listed = G.listOutputs(devices, []).map((d) => d.deviceId);
+  assert.ok(!listed.includes('daxtx1') && !listed.includes('daxres1'), 'DAX TX outputs are not offered');
+  assert.ok(listed.includes('daxrx1') && listed.includes('spk1'), 'DAX RX and the speakers are');
+  const r = G.resolveOutput({ chosenId: '', devices, txDevices: [] });
+  assert.notStrictEqual(r.sinkId, '', 'the default (DAX TX) is not used');
+  assert.ok(!/DAX Audio TX|RESERVED/.test(r.label), r.label);
+  assert.strictEqual(r.why, 'moved');
+  const chosen = G.resolveOutput({ chosenId: 'daxres1', devices, txDevices: [] });
+  assert.ok(!/TX/.test(chosen.label), 'a chosen DAX TX output is refused: ' + chosen.label);
+  assert.strictEqual(G.chosenState({ chosenId: 'daxtx1', devices, txDevices: [] }), 'radio');
+});
+
+test('sounds.js writes one session-log line each time the output changes', () => {
+  assert.ok(/function noteOutput\(d\)/.test(sounds));
+  assert.ok(sounds.includes("window.api.jtcatLog('[Sounds] playing on ' + d.label + ' (' + d.why + ')')"));
+  const i = sounds.indexOf('noteOutput(d);');
+  assert.ok(i > 0 && i < sounds.indexOf('if (!(await openOn(d.sinkId)))'), 'logged before the output opens');
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

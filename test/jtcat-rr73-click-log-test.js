@@ -157,7 +157,12 @@ function harness() {
     _mode: 'FT8', _txEnabled: false, msg: '', immediate: true,
     async setTxMessage(m) { this.msg = m; },
     // The 73 starts going out: main's tx-start dispatch.
-    tryImmediateTx() { if (this.immediate && this.msg) ctx.jtcatNoteTxSent(this.msg, ctx.jtcatCurrentBandMode(this)); return true; },
+    // The 73 starts going out: main's tx-start dispatch, then its audio route
+    // releases the held log (#1218).
+    tryImmediateTx() {
+      if (this.immediate && this.msg) { ctx.jtcatNoteTxSent(this.msg, ctx.jtcatCurrentBandMode(this)); ctx._jtcatTxLogGate.release('test route'); }
+      return true;
+    },
   };
   const ctx = {
     console: { log() {}, warn() {}, error() {} },
@@ -188,6 +193,8 @@ function harness() {
     async remoteJtcatSetTxMsg(m) { await engine.setTxMessage(m); },
     jtcatDirectedMsg: (to, from, p) => `${to} ${from} ${p}`,
     _jtcatSliceExchangeBand: new Map(),
+    JtcatTxLogGate: require('../lib/jtcat-tx-log-gate'),
+    _jtcatTxLogGate: require('../lib/jtcat-tx-log-gate').createTxLogGate({ defer: (fn) => fn() }),
   };
   if (Exchange) {
     ctx.JtcatExchange = Exchange;

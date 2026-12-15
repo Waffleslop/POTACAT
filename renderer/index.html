@@ -257,6 +257,12 @@
            WSJT-X Mode panel at the top. -->
       <span id="wsjtx-status" class="status wsjtx-mode-chip hidden" role="button" tabindex="0" title="WSJT-X Mode is on: WSJT-X has the radio. Click for details.">WSJT-X Mode</span>
       <span id="cat-status" class="status disconnected">CAT</span>
+      <!-- Answering Winlink calls when idle (Casey 2026-12-08): shown while it runs; amber while it
+           transmits. Off ends it now (the setting stays on for the next idle time). -->
+      <span id="winlink-listen-chip" class="status winlink-listen-chip hidden" title="POTACAT is answering Winlink calls while you are away. Use the radio, or press Off, and it stops.">
+        <span id="winlink-listen-chip-text">Winlink listening</span>
+        <button type="button" id="winlink-listen-off" class="winlink-listen-off" title="Stop answering Winlink calls now">Off</button>
+      </span>
       <!-- Active remote shack indicator (v1.9 desktop-to-desktop).
            Hidden when activeTargetId is null; shown when this desktop
            is acting as a client to a paired shack. Click opens the
@@ -1018,9 +1024,17 @@
         <span>POTA Stats</span>
         <button id="parks-stats-close" title="Close">&times;</button>
       </div>
+      <div class="parks-stats-scope">
+        <label for="parks-stats-scope">Count</label>
+        <select id="parks-stats-scope" title="Band and mode filters: count only the QSOs and spots on the bands and modes the filters show. All contacts: count every park you have worked.">
+          <option value="filters">Band and mode filters</option>
+          <option value="all">All contacts</option>
+        </select>
+      </div>
       <div class="parks-stat"><span>Unique Parks</span><strong id="parks-stats-total">0</strong></div>
       <div class="parks-stat"><span>Park QSOs</span><strong id="parks-stats-qsos">0</strong></div>
       <div class="parks-stat"><span>Locations</span><strong id="parks-stats-locations">0</strong></div>
+      <div class="parks-stats-note hidden" id="parks-stats-note">Counted from your log on the bands and modes the filters show.</div>
       <div class="parks-stats-divider"></div>
       <div class="parks-stat"><span>New on Air Now</span><strong id="parks-stats-new-now" class="stat-highlight">0</strong></div>
     </div>
@@ -1800,8 +1814,14 @@
             <option value="ca_honours">CA Advanced / Basic with Honours</option>
             <option value="ca_basic">CA Basic</option>
           </optgroup>
+          <optgroup label="United Kingdom">
+            <option value="uk_full">UK Full</option>
+            <option value="uk_intermediate">UK Intermediate</option>
+            <option value="uk_foundation">UK Foundation</option>
+          </optgroup>
         </select>
       </label>
+      <span id="set-license-class-note" class="help-text" style="margin-left:12px;display:block;" hidden></span>
       <label class="checkbox-label"><input type="checkbox" id="set-enable-freedv"> FreeDV Digital Voice</label>
       <span class="help-text" style="margin-left:12px;display:block;">Receives FreeDV digital voice: click a FreeDV spot to decode it. Transmit is coming in a later update; until then PTT is off in FreeDV modes.</span>
       <label class="checkbox-label" style="margin-left:12px;"><input type="checkbox" id="set-freedv-use-data-mode" checked> Switch radio to DATA mode (DIGU/DIGL) for FreeDV</label>
@@ -3713,6 +3733,31 @@
           <input type="number" id="set-winlink-cap" min="10" max="60" value="30" style="width:50px;"> minutes
         </label>
         <span class="help-text" style="display:block;">A stuck session also ends after 3 minutes with no progress, and the transmitter is released if it stays keyed for 30 seconds.</span>
+        <!-- Answering calls when idle (Casey 2026-12-08), per radio, off by default. The legal
+             check is lib/winlink-auto-control.js (47 CFR 97.221) and is not a setting. -->
+        <div id="winlink-listen-section" style="margin-top:10px;">
+          <div style="font-weight:600;">Answer Winlink calls when idle</div>
+          <label class="checkbox-label" style="margin-top:4px;"><input type="checkbox" id="set-winlink-listen"> Answer Winlink calls when idle (this radio)</label>
+          <span class="help-text" style="display:block;">When POTACAT has been idle for the Idle Mode time, it tunes this radio to the channel below and answers stations that call your callsign over ARDOP. Their mail arrives in your Winlink inbox, and mail waiting for them goes out. It replaces the other idle modes on this radio. The moment you use the radio, it stops and puts the radio back. Off unless you turn it on.</span>
+          <label style="margin-top:6px;display:block;">Channel (dial frequency):
+            <input type="number" id="set-winlink-listen-dial" min="1800" max="450000" step="0.1" style="width:90px;" placeholder="14105"> kHz
+          </label>
+          <label style="margin-top:6px;display:block;">ARDOP bandwidth:
+            <select id="set-winlink-listen-bw" style="width:80px;"><option value="200">200</option><option value="500" selected>500</option><option value="1000">1000</option><option value="2000">2000</option></select> Hz
+          </label>
+          <span class="help-text" id="winlink-listen-check" style="display:block;margin-top:3px;"></span>
+          <span class="help-text" style="display:block;">The law decides where a station may answer with nobody at the controls (47 CFR 97.221), so POTACAT checks the channel against your licence class and these rules, and you cannot change them here: inside the automatic-control segments any bandwidth whose whole signal fits; elsewhere 500 Hz or less; never 60 m; 6 m and up at any bandwidth.</span>
+          <label style="margin-top:6px;display:block;">Let a call finish after you come back for up to
+            <input type="number" id="set-winlink-listen-finish" min="0" max="10" step="1" value="3" style="width:50px;"> minutes (0 to 10)
+          </label>
+          <label style="margin-top:6px;display:block;">Transmit at most
+            <input type="number" id="set-winlink-listen-duty" min="1" max="30" step="1" value="15" style="width:50px;"> minutes in any hour (1 to 30)
+          </label>
+          <label style="margin-top:6px;display:block;">Transmit power while answering:
+            <input type="number" id="set-winlink-listen-power" min="1" max="200" step="1" value="25" style="width:55px;"> watts
+          </label>
+          <span class="help-text" id="winlink-listen-limits-note" style="display:block;">Pressing PTT, clicking a spot, turning the dial or starting anything else on the radio stops a call at once. Your usual power is put back when it ends. PTT is dropped if Pat or the modem stops answering, and the SWR guard and the stuck-transmit limits still apply.</span>
+        </div>
         <label class="checkbox-label" style="margin-top:6px;"><input type="checkbox" id="set-winlink-record-audio"> Record what the modem hears on the next radio session</label>
         <span class="help-text" style="display:block;">For a bug report: 30 seconds of the radio audio POTACAT gives the modem and 30 seconds of what the modem sends, saved as two sound files beside the modem's log. It switches itself off after that session. ARDOP and packet only.</span>
         <details style="margin-top:6px;">
@@ -3776,9 +3821,11 @@
             <select id="set-cw-keyer-mode" style="width:140px;">
               <option value="iambicB">Iambic B</option>
               <option value="iambicA">Iambic A</option>
+              <option value="ultimatic">Ultimatic</option>
               <option value="straight">Straight Key</option>
             </select>
           </label>
+          <span class="help-text" style="display:block;margin-top:2px;">For a paddle connected to POTACAT. A paddle plugged into the radio uses the radio's own keyer. Ultimatic: with both paddles held, the one you pressed last repeats.</span>
         </div>
         <!-- MIDI-specific settings -->
         <div id="cw-midi-config" style="margin-top:6px;">
@@ -3814,7 +3861,7 @@
             </label>
           </div>
           <span class="help-text" style="display:block;">Connect WinKeyer KEY output to your radio's straight key jack. Paddles plug into the WinKeyer, not the PC.</span>
-          <label class="checkbox-label" id="mute-flex-cw-sidetone-row" style="margin-top:6px;" title="Flex only: temporarily mutes the radio's own CW sidetone only WHILE the WinKeyer is keying (busy / paddle breakin). Restores when the WK goes idle. Use this when the WinKeyer has its own sidetone and the radio sits in the same room — stops the doubled-tone effect without affecting POTACAT CW macros, SmartSDR CWX, HaliKey MIDI, or vBand keying (those all bypass the WK device and keep the Flex sidetone on).">
+          <label class="checkbox-label" id="mute-flex-cw-sidetone-row" style="margin-top:6px;" title="Flex only. Mutes the radio's own CW sidetone while the WinKeyer is keying and turns it back on when the WinKeyer stops. Use it when the WinKeyer plays its own sidetone in the same room. CW macros, typed CW, HaliKey and vBand keying from this computer keep the Flex sidetone.">
             <input type="checkbox" id="set-mute-flex-cw-sidetone-wk"> Mute Flex CW sidetone while WinKeyer is keying
           </label>
         </div>
@@ -4967,6 +5014,9 @@
     </h3>
 
     <p class="pair-screen-headline">Point your phone's camera here</p>
+    <!-- Set only when the first run's Cloud step opens this screen
+         (renderer/first-run-cloud.js): how the phone will reach this computer. -->
+    <p id="pair-screen-route-note" class="pair-screen-route-note hidden"></p>
 
     <div class="pair-device-qr-card">
       <div id="pair-device-qr-svg" class="pair-device-qr" style="display:none;"></div>
@@ -5606,6 +5656,44 @@
         <button type="button" id="wfc-done" class="log-save-btn">Done</button>
       </div>
     </section>
+
+    <!-- POTACAT Cloud (renderer/first-run-cloud.js, lib/first-run.js): offered
+         once, after the radio check. Email and password only; the callsign is
+         already known. Both ways on lead to the phone pairing screen. The
+         price line comes from lib/cloud-billing-ui.js PLANS. -->
+    <section class="welcome-screen hidden" id="welcome-screen-cloud" data-step="cloud">
+      <h3 id="wcl-title">Use your radio away from home too?</h3>
+      <p class="welcome-text wcl-lead">At home, your phone reaches this radio over your Wi-Fi, free. POTACAT Cloud lets it reach the radio from anywhere else, with no router settings to change.</p>
+
+      <div class="wcl-form">
+        <p class="wcl-account" id="wcl-account" aria-live="polite"></p>
+        <label class="welcome-field wcl-field hidden" id="wcl-callsign-row">Your callsign
+          <input type="text" id="wcl-callsign" maxlength="12" autocomplete="off" spellcheck="false" style="text-transform:uppercase;">
+        </label>
+        <label class="welcome-field wcl-field"><span id="wcl-email-label">Email</span>
+          <input type="text" id="wcl-email" maxlength="254" placeholder="name@example.com" autocomplete="username" autocapitalize="off" spellcheck="false">
+        </label>
+        <label class="welcome-field wcl-field"><span id="wcl-password-label">Choose a password (8 characters or more)</span>
+          <input type="password" id="wcl-password" maxlength="200" autocomplete="new-password">
+        </label>
+        <span class="welcome-error hidden" id="wcl-error" role="alert"></span>
+        <div class="wcl-error-actions hidden" id="wcl-error-actions">
+          <button type="button" class="welcome-back-btn" id="wcl-error-action"></button>
+        </div>
+        <span class="help-text wcl-status hidden" id="wcl-status" role="status" aria-live="polite"></span>
+      </div>
+
+      <div class="wcl-choices">
+        <button type="button" id="wcl-start" class="wcl-choice wcl-primary">Start 30 days free</button>
+        <button type="button" id="wcl-home" class="wcl-choice wcl-home">Home network only</button>
+      </div>
+      <p class="help-text wcl-price" id="wcl-price"></p>
+      <button type="button" class="wfr-link wcl-mode" id="wcl-mode">I already have a POTACAT Cloud account</button>
+
+      <div class="dialog-buttons welcome-nav">
+        <button type="button" id="wcl-back" class="welcome-back-btn">Back</button>
+      </div>
+    </section>
   </dialog>
 
   <script src="../node_modules/leaflet/dist/leaflet.js"></script>
@@ -5624,6 +5712,7 @@
   <script src="../lib/yaesu-tx-audio-input.js"></script>
   <script src="../lib/rig-audio-jack.js"></script>
   <script src="../lib/cw-sideband.js"></script>
+  <script src="../lib/cw-sidetone-source.js"></script>
   <script src="../lib/icom-usb-data-mod.js"></script>
   <script src="../lib/tx-channel.js"></script>
   <script src="../lib/tx-audio-context.js"></script>
@@ -5636,8 +5725,10 @@
   <script src="../lib/banner-station-geo.js"></script>
   <script src="../lib/rig-bands.js"></script>
   <script src="../lib/qsos-today.js"></script>
+  <script src="../lib/event-checklist-score.js"></script>
   <script src="../lib/spot-band-filter.js"></script>
   <script src="../lib/spot-mode-filter.js"></script>
+  <script src="../lib/pota-stats.js"></script>
   <script src="../lib/listen-source.js"></script>
   <script src="../lib/channels.js"></script>
   <script src="../lib/favorites.js"></script>
@@ -5649,6 +5740,7 @@
   <script src="../lib/jtcat-quiet-freq.js"></script>
   <script src="../lib/map-marker-reconcile.js"></script>
   <script src="../lib/privileges.js"></script>
+  <script src="../lib/winlink-auto-control.js"></script>
   <script src="../lib/spot-programs.js"></script>
   <script src="../lib/cm108-ptt.js"></script>
   <script src="../lib/remote-features.js"></script>
@@ -5669,6 +5761,7 @@
   <script src="../lib/spot-mute-rules.js"></script>
   <script src="../lib/spot-filter-presets.js"></script>
   <script src="../lib/spot-age.js"></script>
+  <script src="../lib/remote-tune-pick.js"></script>
   <script src="../lib/mic-label-probe.js"></script>
   <script src="../lib/dxcc-progress.js"></script>
   <script src="../lib/call-filter.js"></script>
@@ -5706,6 +5799,7 @@
   <script src="app.js"></script>
   <script src="station-setup.js"></script>
   <script src="first-run-radio.js"></script>
+  <script src="first-run-cloud.js"></script>
   <script src="echocat-review.js"></script>
   <script src="../lib/cloud-shacks.js"></script>
   <script src="cloud-ui.js"></script>

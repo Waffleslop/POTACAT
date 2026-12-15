@@ -135,7 +135,34 @@ function validateEventsCatalog(data, opts = {}) {
         }
         if (it.offRoute !== undefined && typeof it.offRoute !== 'boolean') bad(`${st}: offRoute must be boolean`);
         if (it.group !== undefined && !isStr(it.group)) bad(`${st}: group must be a non-empty string`);
+        if (it.bonus !== undefined && typeof it.bonus !== 'boolean') bad(`${st}: bonus must be boolean`);
       });
+      // Award tiers (#1298, lib/event-checklist-score.js): each names how many
+      // main stations ("all" or a count) and bonus stations it needs, never
+      // more than the board has, and the list climbs (a later tier never
+      // needs less than an earlier one).
+      if (tr.awards !== undefined) {
+        const mainTotal = items.filter((it) => it && it.bonus !== true).length;
+        const bonusTotal = items.length - mainTotal;
+        if (!Array.isArray(tr.awards) || !tr.awards.length) bad(`${tag}: tracking.awards must be a non-empty array when present`);
+        else {
+          let prev = null;
+          tr.awards.forEach((a, j) => {
+            const st = `${tag}.awards[${j}]`;
+            if (!a || typeof a !== 'object') { bad(`${st}: not an object`); return; }
+            if (!isStr(a.label)) bad(`${st}: label missing`);
+            const m = a.main === 'all' ? mainTotal : a.main;
+            const b = a.bonus === undefined ? 0 : a.bonus;
+            if (!Number.isInteger(m) || m < 0 || m > mainTotal) bad(`${st}: main must be "all" or 0..${mainTotal}`);
+            if (!Number.isInteger(b) || b < 0 || b > bonusTotal) bad(`${st}: bonus must be 0..${bonusTotal}`);
+            if (Number.isInteger(m) && Number.isInteger(b)) {
+              if (m + b === 0) bad(`${st}: needs at least one station`);
+              if (prev && (m < prev.m || b < prev.b)) bad(`${st}: tiers must climb (needs less than the tier before)`);
+              prev = { m, b };
+            }
+          });
+        }
+      }
       // Exact patterns <=> checklist items: every station you can badge is a
       // box you can tick, and vice-versa. Only enforced when no pattern is a
       // wildcard (a wildcard event cannot enumerate its stations).

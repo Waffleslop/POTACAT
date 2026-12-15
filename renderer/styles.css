@@ -1462,6 +1462,32 @@ button.event-badge-inline:focus-visible { outline: 2px solid var(--accent-blue);
   color: var(--text-tertiary);
 }
 
+/* Checklist standing (#1298): bonus count and award tiers, such as the
+   12 Days of Christmas' Clean Sweep. Earned tiers use the worked colour. */
+.event-checklist-standing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 2px 12px 6px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.event-award {
+  padding: 1px 6px;
+  border: 1px solid var(--border-primary);
+  border-radius: 3px;
+  color: var(--text-tertiary);
+}
+.event-award.earned {
+  border-color: var(--accent-green);
+  color: var(--accent-green);
+  font-weight: 600;
+}
+.event-award-next {
+  color: var(--text-tertiary);
+}
+
 /* Rules / certificate / stations links under the board tabs. */
 .event-links-row {
   display: flex;
@@ -5756,6 +5782,34 @@ a.settings-echocat-badge-link:hover {
 .wfc-actions .wfc-primary { border-color: var(--accent-blue); color: var(--accent-blue); font-weight: 700; }
 .wfc-later { display: block; font-size: 14px; line-height: 1.4; }
 
+/* The Cloud step (renderer/first-run-cloud.js). Its two ways on are the same
+   size and weight side by side: "Home network only" is a choice, not a hidden
+   link. Colours are the theme's own variables (the primary is the Save
+   button's green on the theme's background colour), so every theme reads. */
+.wcl-lead { line-height: 1.45; }
+.wcl-form { margin: 4px 0 10px; }
+.wcl-account { font-size: 15px; color: var(--text-primary); margin: 0 0 8px; }
+.wcl-account.hidden, .wcl-field.hidden, .wcl-status.hidden, .wcl-price.hidden, .wcl-error-actions.hidden { display: none; }
+.wcl-field { font-size: 15px; color: var(--text-primary); }
+.wcl-field input { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; font-size: 16px; padding: 7px 9px; }
+.wcl-error-actions { margin: 4px 0 6px; }
+.wcl-status { display: block; font-size: 14px; line-height: 1.4; margin: 6px 0; color: var(--text-primary); }
+.wcl-choices { display: flex; gap: 10px; flex-wrap: wrap; margin: 6px 0 8px; }
+.wcl-choice {
+  flex: 1 1 180px; font: inherit; font-size: 16px; font-weight: 700; padding: 12px 14px;
+  border-radius: 6px; cursor: pointer; border: 2px solid var(--border-primary);
+}
+.wcl-primary { background: var(--accent-green); border-color: var(--accent-green); color: var(--bg-primary); }
+.wcl-primary:hover { filter: brightness(1.08); }
+.wcl-home { background: var(--bg-tertiary); color: var(--text-primary); }
+.wcl-home:hover { background: var(--bg-hover); border-color: var(--accent-blue); }
+.wcl-choice:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
+.wcl-choice:disabled { opacity: 0.55; cursor: wait; }
+.wcl-price { display: block; font-size: 14px; line-height: 1.45; margin: 0 0 6px; color: var(--text-secondary); }
+.wcl-mode { font-size: 15px; }
+.pair-screen-route-note { font-size: 15px; line-height: 1.4; text-align: center; color: var(--text-primary); margin: 0 0 10px; }
+.pair-screen-route-note.hidden { display: none; }
+
 #welcome-dialog kbd {
   display: inline-block;
   padding: 1px 5px;
@@ -7044,6 +7098,34 @@ a.settings-echocat-badge-link:hover {
   margin: 2px 12px;
 }
 
+/* #1268: what the counts cover. */
+.parks-stats-scope {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px 2px;
+}
+.parks-stats-scope label {
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+.parks-stats-scope select {
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-secondary);
+  border-radius: 4px;
+  font-size: 12px;
+  padding: 2px 4px;
+}
+.parks-stats-note {
+  padding: 0 12px 6px;
+  font-size: 11px;
+  color: var(--text-tertiary);
+  white-space: normal;
+  max-width: 220px;
+}
+
 /* Desktop-to-desktop: a feature that needs the radio on this PC (remote mode) */
 .remote-unavailable { opacity: 0.45; cursor: not-allowed; }
 
@@ -7180,6 +7262,34 @@ a.settings-echocat-badge-link:hover {
   cursor: pointer;
 }
 .status.wsjtx-mode-chip:focus-visible { outline: 2px solid var(--warn); outline-offset: 1px; }
+/* Answering Winlink calls when idle: receive in the theme's green, transmit in its caution amber. */
+.status.winlink-listen-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--tint-green);
+  color: var(--accent-green);
+  border: 1px solid var(--accent-green);
+}
+.status.winlink-listen-chip.hidden { display: none; }
+.status.winlink-listen-chip.tx {
+  background: var(--warn-subtle);
+  color: var(--warn);
+  border-color: var(--warn);
+}
+.winlink-listen-off {
+  background: transparent;
+  color: inherit;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font: inherit;
+  font-size: 11px;
+  padding: 0 6px;
+  cursor: pointer;
+}
+.winlink-listen-off:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+#winlink-listen-check.bad { color: var(--accent-red-text); }
+#winlink-listen-check.good { color: var(--accent-green); }
 .status.wsjtx-off {
   background: var(--bg-tertiary);
   color: var(--text-secondary);

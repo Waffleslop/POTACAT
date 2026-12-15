@@ -85,6 +85,8 @@ contextBridge.exposeInMainWorld('api', {
   // Simpler pairing: the Pair my device screen (main.js pairing-screen-open).
   pairingScreenOpen: () => ipcRenderer.invoke('pairing-screen-open'),
   pairingScreenClose: () => ipcRenderer.send('pairing-screen-close'),
+  // The first run's Cloud step: an anonymous onboarding event (main decides whether it is sent).
+  onboardingEvent: (event) => ipcRenderer.send('onboarding-event', event),
   onPairingScreenUpdate: (cb) => {
     const handler = (_e, payload) => cb(payload);
     ipcRenderer.on('pairing-screen-update', handler);
@@ -599,6 +601,10 @@ contextBridge.exposeInMainWorld('api', {
   onParkCountyChanged: (cb) => ipcRenderer.on('park-county-changed', (_e, d) => cb(d)),
   winlinkRecoveryEmailSet: (email) => ipcRenderer.invoke('winlink-recovery-email-set', email),
   onWinlinkState: (cb) => ipcRenderer.on('winlink-state', (_e, s) => cb(s)),
+  // Answering Winlink calls when idle: the status-bar chip (main.js winlinkListenPush) and its off switch.
+  onWinlinkListenState: (cb) => ipcRenderer.on('winlink-listen-state', (_e, s) => cb(s)),
+  winlinkListenState: () => ipcRenderer.invoke('winlink-listen-state'),
+  winlinkListenOff: () => ipcRenderer.send('winlink-listen-off'),
   jtcatSetUltracat: (on) => ipcRenderer.send('jtcat-set-ultracat', on),
   jtcatPopoutTheme: (theme) => ipcRenderer.send('jtcat-popout-theme', theme),
   onJtcatPopoutStatus: (cb) => ipcRenderer.on('jtcat-popout-status', (_e, open) => cb(open)),
@@ -623,6 +629,8 @@ contextBridge.exposeInMainWorld('api', {
   // popout so it mirrors what Table View is showing.
   bandspreadPopoutPush: (payload) => ipcRenderer.send('bandspread-popout-push', payload),
   onBandspreadTunedSpot: (cb) => ipcRenderer.on('bandspread-tuned-spot', (_e, payload) => cb(payload)),
+  // A spot picked on ECHOCAT (frequency + mode): the table's outline follows it (#1273).
+  onRemoteTunedSpot: (cb) => ipcRenderer.on('remote-tuned-spot', (_e, payload) => cb(payload)),
   // CW Keyer
   cwPaddleDit: (pressed) => ipcRenderer.send('cw-paddle-dit', pressed),
   cwPaddleDah: (pressed) => ipcRenderer.send('cw-paddle-dah', pressed),

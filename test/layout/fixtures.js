@@ -41,6 +41,21 @@ const DECODES = [
   { id: 'tx', tx: true, text: 'W2XYZ K1ABC -12', txHz: 1523 },
 ];
 
+// MSK144 pings (#685): T (ping time), dB, DF signed from 1500 Hz, and the
+// marks after the message (frames when averaged, Sh, late). Its own list: a
+// ping row has T where an FT8 row has DT, so the two never share a column.
+const MSK_DECODES = [
+  { id: 'msk-plain', d: { mode: 'MSK144', tPing: 3.2, db: 3, dt: 0, df: 1512, frames: 2, averaged: false, text: 'CQ K1ABC FN42' } },
+  // The decoder's floor and ceiling, a ping right at the start, DF just under 1500.
+  { id: 'msk-floor', d: { mode: 'MSK144', tPing: 0.04, db: -8, dt: 0, df: 1499.6, text: 'W9XYZ K1ABC R-03' } },
+  { id: 'msk-averaged-wide', d: { mode: 'MSK144', tPing: 14.6, db: 24, dt: 0, df: 1300, frames: 7, averaged: true, text: 'K1ABC W9XYZ RRR' } },
+  { id: 'msk-float-db', d: { mode: 'MSK144', tPing: 29.95, db: 10.9874995727539, dt: 0, df: 1700.4, frames: 4, averaged: true, text: 'K1ABC W9XYZ 73' } },
+  // Every mark at once, badges and a long country: the widest message cell.
+  { id: 'msk-sh-late-all', d: { mode: 'MSK144', tPing: 9.8, db: -2, dt: 0, df: 1488, frames: 5, averaged: true, sh: true, late: true, text: '<KH6/W1ABCD/P W9XYZ> R+03' },
+    badges: '<span class="ft8-badge ft8-badge-dxcc">D</span><span class="ft8-badge ft8-badge-call">C</span>', entity: 'Democratic Republic of the Congo' },
+  { id: 'msk-tx', tx: true, text: 'W9XYZ K1ABC R-03' },
+];
+
 // JTCAT Stations view rows (#557): entries as lib/jtcat-stations.js makes
 // them, rendered at NOW. Long calls and countries must cut off with an
 // ellipsis, never push the later columns along or wrap.
@@ -64,4 +79,4 @@ const STATIONS = [
 ];
 const STATION_SCOPE_TEXT = 'on 20m digital';
 
-module.exports = { SPOTS, COLUMN_SETS, DECODES, STATIONS, STATION_SCOPE_TEXT, NOW };
+module.exports = { SPOTS, COLUMN_SETS, DECODES, MSK_DECODES, STATIONS, STATION_SCOPE_TEXT, NOW };

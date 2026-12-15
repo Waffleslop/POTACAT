@@ -172,9 +172,9 @@ function fakePat({ call = '', obeysDisconnect = false, restartWorks = true, clea
   await test('the restart in main.js stops Pat\'s process (which ends a dial), keeps the VARA port Pat was given, and is one at a time', () => {
     const rs = fnBody(main, 'winlinkRestartPat');
     const kill = rs.indexOf('killPat();');
-    const spawn = rs.indexOf('await spawnPat();');
+    const spawn = rs.indexOf('await spawnPat(listenArgs);'); // listenArgs: only from winlinkListenPat (test/winlink-listen-guard-test.js)
     assert.ok(kill > 0 && spawn > kill, 'the old process is stopped before the new one starts');
-    assert.ok(/writePatConfig\(\{ varaAddr: _patVaraAddr \|\| undefined \}\);/.test(rs), 'a Mercury or VARA port already handed to Pat is kept');
+    assert.ok(/writePatConfig\(\{ varaAddr: _patVaraAddr \|\| undefined, ardopBw \}\);/.test(rs), 'a Mercury or VARA port already handed to Pat is kept');
     assert.ok(/if \(_winlinkPatRestart\) return _winlinkPatRestart;/.test(rs), 'single flight');
     assert.ok(/if \(winlinkSessionActive\(\)\) \{ winlinkLog\('Pat is not restarted: a session is running'\); return false; \}/.test(rs));
     assert.ok(/await winlinkWaitPatReady\(15000\)/.test(rs));

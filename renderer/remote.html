@@ -60,6 +60,8 @@
   <!-- spot-mode-filter-js -->
   <!-- spot-row-js -->
   <!-- decode-row-js -->
+  <!-- msk144-dials-js -->
+  <!-- msk144-pings-js -->
   <!-- worked-roster-js -->
   <!-- worked-matrix-js -->
   <!-- worked-overlay-js -->
@@ -1227,6 +1229,7 @@
               <option value="FT8">FT8</option>
               <option value="FT4">FT4</option>
               <option value="FT2">FT2</option>
+              <option value="MSK144">MSK144</option>
               <option value="FM">FM</option>
               <option value="RTTY">RTTY</option>
               <option value="PSK31">PSK31</option>
@@ -1321,6 +1324,7 @@
             <option value="FT8">FT8</option>
             <option value="FT4">FT4</option>
             <option value="FT2">FT2</option>
+            <option value="MSK144">MSK144</option>
             <option value="FM">FM</option>
             <option value="RTTY">RTTY</option>
             <option value="PSK31">PSK31</option>
@@ -1384,6 +1388,7 @@
         <div class="cw-mode-wrap">
           <button type="button" class="cw-mode-btn active" data-mode="iambicB" id="cw-mode-b">B</button>
           <button type="button" class="cw-mode-btn" data-mode="iambicA" id="cw-mode-a">A</button>
+          <button type="button" class="cw-mode-btn hidden" data-mode="ultimatic" id="cw-mode-u" title="Ultimatic: with both paddles held, the one pressed last repeats">U</button>
           <button type="button" class="cw-mode-btn" data-mode="straight" id="cw-mode-str">Key</button>
         </div>
         <div class="cw-tone-wrap">
@@ -1429,6 +1434,7 @@
           <option value="12m" data-freq="24915">12m</option>
           <option value="10m" data-freq="28074">10m</option>
           <option value="6m" data-freq="50313">6m</option>
+          <option value="4m" hidden>4m</option>
           <option value="2m" data-freq="144174">2m</option>
           <option value="1.25m" data-freq="222065">1.25m</option>
           <option value="70cm" data-freq="432174">70cm</option>
@@ -1441,6 +1447,7 @@
           <option value="WSPR">WSPR</option>
           <option value="PSK31">PSK</option>
           <option value="JTTY">JTTY</option>
+          <option value="MSK144" title="MSK144: meteor scatter on 6 m and up, 15 or 30 s periods. Beta.">MSK144 (Beta)</option>
         </select>
         <span style="flex:1;"></span>
         <span id="ft8-sync-status">Sync: --</span>
@@ -1449,6 +1456,7 @@
       <div id="ft8-status-strip-2" style="display:flex;align-items:center;gap:8px;padding:4px 10px;font-size:12px;color:var(--text-dim);background:var(--bg-header);border-bottom:1px solid var(--border);flex-shrink:0;">
         <span id="ft8-countdown">--</span>
         <span id="ft8-tx-freq-display" class="ft8-tx-freq">TX: 1500 Hz</span>
+        <span id="ft8-msk-status" aria-live="polite" hidden></span>
         <span style="flex:1;"></span>
         <input type="text" id="ft8-search" placeholder="Filter..." title="One or more callsigns or words, separated by commas or spaces: a line shows if it contains any of them" style="width:60px;font-size:10px;padding:1px 4px;border:1px solid var(--border);background:var(--bg-card);color:var(--text);border-radius:3px;" spellcheck="false">
         <button type="button" id="ft8-cq-filter" class="ft8-filter-btn" title="Show only CQ and 73">CQ/73</button>
@@ -2179,6 +2187,7 @@
               <option value="FT8">FT8</option>
               <option value="FT4">FT4</option>
               <option value="FT2">FT2</option>
+              <option value="MSK144">MSK144</option>
               <option value="FM">FM</option>
               <option value="RTTY">RTTY</option>
               <option value="PSK31">PSK31</option>

@@ -46,6 +46,16 @@ const MAIN = readSrc(path.join(ROOT, 'main.js'));
     }
   });
 
+  await test('MSK144 never shifts: it is always at 1500 Hz (#685)', () => {
+    assert.strictEqual(FakeIt.fakeItApplies('MSK144'), false);
+    assert.strictEqual(FakeIt.shiftFor({ enabled: true, mode: 'MSK144', txAudioHz: 700 }), 0);
+    const cat = { type: 'serial' };
+    assert.strictEqual(FakeIt.engineCanShift({ enabled: true, catTarget: cat, mode: 'MSK144' }), false);
+    assert.strictEqual(FakeIt.engineCanShift({ enabled: true, catTarget: cat, mode: 'msk144' }), false);
+    assert.strictEqual(FakeIt.engineCanShift({ enabled: true, catTarget: cat, mode: 'FT8' }), true, 'FT8 still shifts');
+    assert.strictEqual(FakeIt.engineCanShift({ enabled: true, catTarget: cat }), true, 'no mode named: unchanged');
+  });
+
   await test('the plan moves the dial by the shift, and needs a dial the radio reported', () => {
     assert.deepStrictEqual(FakeIt.planShift({ shiftHz: -1000, dialHz: 14074000 }), { dialHz: 14074000, txDialHz: 14073000, shiftHz: -1000 });
     assert.strictEqual(FakeIt.planShift({ shiftHz: 0, dialHz: 14074000 }), null);

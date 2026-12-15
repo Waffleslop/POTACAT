@@ -947,6 +947,16 @@ const setNotifyPopup = document.getElementById('set-notify-popup');
 const setNotifySound = document.getElementById('set-notify-sound');
 const setNotifyTimeout = document.getElementById('set-notify-timeout');
 const setLicenseClass = document.getElementById('set-license-class');
+// The line under License Class: power limits (information only) and, for a
+// class not yet checked by a licensee there (the UK, #250), that it only hides spots.
+const setLicenseClassNote = document.getElementById('set-license-class-note');
+function updateLicenseClassNote() {
+  if (!setLicenseClassNote) return;
+  const note = Privileges.classNote(setLicenseClass.value);
+  setLicenseClassNote.textContent = note;
+  setLicenseClassNote.hidden = !note;
+}
+setLicenseClass.addEventListener('change', updateLicenseClassNote);
 const setHideOutOfBand = document.getElementById('set-hide-out-of-band');
 const setHideWorked = document.getElementById('set-hide-worked');
 const setTuneClick = document.getElementById('set-tune-click');
@@ -1347,6 +1357,9 @@ const parksStatsNewNow = document.getElementById('parks-stats-new-now');
 const parksStatsToggleBtn = document.getElementById('parks-stats-toggle');
 const parksStatsCloseBtn = document.getElementById('parks-stats-close');
 let parksStatsOpen = false;
+const parksStatsScopeSel = document.getElementById('parks-stats-scope');
+const parksStatsNote = document.getElementById('parks-stats-note');
+let potaStatsScope = 'filters'; // #1268: 'filters' = follow the band and mode filters, 'all' = every contact
 const setEnableDxcc = document.getElementById('set-enable-dxcc');
 const setEnableFreedv = document.getElementById('set-enable-freedv');
 const setSotaUpload = document.getElementById('set-sota-upload');
@@ -2090,6 +2103,28 @@ function openCatPopoverFromWsjtxChip(e) {
   _catPopoverAnchor = wsjtxStatusEl;
   openCatPopover();
 }
+// Answering Winlink calls when idle (main.js winlinkListenPush): the status-bar
+// chip, green while it listens, amber while it transmits; Off ends it now.
+(function winlinkListenChip() {
+  const chip = document.getElementById('winlink-listen-chip');
+  const text = document.getElementById('winlink-listen-chip-text');
+  const off = document.getElementById('winlink-listen-off');
+  if (!chip || !window.api || !window.api.onWinlinkListenState) return;
+  const show = (st) => {
+    const s = st || {};
+    chip.classList.toggle('hidden', !s.active);
+    chip.classList.toggle('tx', !!(s.active && s.tx));
+    if (!s.active) return;
+    const where = Number(s.dialKhz) > 0 ? ' on ' + (Number(s.dialKhz) / 1000).toFixed(4) + ' MHz' : '';
+    text.textContent = s.tx ? 'Winlink transmitting' + (s.caller ? ' to ' + s.caller : '')
+      : s.state === 'call' || s.state === 'finishing' ? 'Winlink call from ' + (s.caller || 'a station')
+        : s.state === 'resting' ? 'Winlink listening paused (transmit time used)'
+          : 'Winlink listening' + where;
+  };
+  window.api.onWinlinkListenState(show);
+  if (window.api.winlinkListenState) window.api.winlinkListenState().then(show).catch(() => {});
+  off.addEventListener('click', (e) => { e.stopPropagation(); window.api.winlinkListenOff(); });
+})();
 wsjtxStatusEl.addEventListener('click', openCatPopoverFromWsjtxChip);
 wsjtxStatusEl.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openCatPopoverFromWsjtxChip(e); }
@@ -2349,6 +2384,8 @@ async function loadPrefs() {
   hideWorked = settings.hideWorked === true;
   dxOnly = settings.dxOnly === true;
   hideWorkedParks = settings.hideWorkedParks === true;
+  potaStatsScope = PotaStats.normScope(settings.potaStatsScope);
+  if (parksStatsScopeSel) parksStatsScopeSel.value = potaStatsScope;
   hideWorkedCallRef = settings.hideWorkedCallRef === true;
   prioritizeNewParks = settings.prioritizeNewParks === true;
   strictAtno = settings.strictAtno === true;
@@ -3034,6 +3071,8 @@ function winlinkStampRigAudio(rigs) {
     if (r && r.id === currentActiveRigId && (cap || play)) {
       r.winlinkAudio = { captureLabel: cap || '', playbackLabel: play || '', driveLevel: drive };
     }
+    // Answer Winlink calls when idle: kept for each radio.
+    if (r && r.id === currentActiveRigId && window.winlinkListenStamp) r.winlinkListen = window.winlinkListenStamp();
     // The virtual cable VARA is wired to (phase 4): saved on the active rig like its audio devices.
     if (r && r.id === currentActiveRigId && setVaraCableIn && winlinkVaraSection && !winlinkVaraSection.classList.contains('hidden')) {
       const inputId = setVaraCableIn.value || '', outputId = setVaraCableOut.value || '';
@@ -3390,6 +3429,7 @@ function renderRigList(rigs, activeRigId) {
   currentRigs = rigs || [];
   currentActiveRigId = activeRigId || null;
   if (window.refreshWinlinkAudioRow) window.refreshWinlinkAudioRow();
+  if (window.refreshWinlinkListenRow) window.refreshWinlinkListenRow();
 
   // "None" option
   const noneItem = document.createElement('div');
@@ -4670,7 +4710,7 @@ propShowPskrEl.addEventListener('change', () => { propShowPskr = propShowPskrEl.
 const DXCC_MODE_GROUPS = {
   phone:   new Set(['SSB', 'AM', 'FM', 'USB', 'LSB']),
   cw:      new Set(['CW']),
-  digital: new Set(['FT8', 'FT4', 'FT2', 'RTTY', 'PSK31', 'JT65', 'JT9', 'DATA', 'OLIVIA', 'MFSK'])
+  digital: new Set(['FT8', 'FT4', 'FT2', 'MSK144', 'RTTY', 'PSK31', 'JT65', 'JT9', 'DATA', 'OLIVIA', 'MFSK'])
 };
 const DXCC_CHALLENGE_BANDS = ['160m', '80m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m']; // excludes 60m per ARRL rules
 
@@ -6672,6 +6712,84 @@ if (setMercuryEnable) {
       if (socket) via.textContent = `${rig.name || 'This radio'} is on ${src === 'smartsdr' ? 'Flex Direct' : 'Icom Network'}: the modem's audio rides POTACAT's own stream — no sound device to pick, nothing to set up.`;
       else via.textContent = '';
     };
+    // Answer Winlink calls when idle (Casey 2026-12-08): per radio, off by default.
+    // The channel is checked here as it is typed (lib/winlink-auto-control.js, the
+    // same check main makes before every start); a channel that fails cannot be
+    // turned on, and the reason is shown in plain words.
+    const wlListen = {
+      on: document.getElementById('set-winlink-listen'),
+      dial: document.getElementById('set-winlink-listen-dial'),
+      bw: document.getElementById('set-winlink-listen-bw'),
+      finish: document.getElementById('set-winlink-listen-finish'),
+      duty: document.getElementById('set-winlink-listen-duty'),
+      power: document.getElementById('set-winlink-listen-power'),
+      check: document.getElementById('winlink-listen-check'),
+    };
+    const wlListenRig = () => (typeof currentRigs !== 'undefined' && Array.isArray(currentRigs) ? currentRigs : []).find((x) => x.id === currentActiveRigId) || null;
+    const wlListenLimit = (el, lo, hi, def) => {
+      const n = Math.round(Number(el.value));
+      if (el.value === '' || !Number.isFinite(n)) return def;
+      return Math.min(hi, Math.max(lo, n));
+    };
+    function wlListenCheckNow() {
+      if (!wlListen.on || !window.WinlinkAutoControl) return null;
+      const rig = wlListenRig();
+      const dial = Number(wlListen.dial.value);
+      if (!rig) {
+        wlListen.check.textContent = 'Choose a radio first (Settings > Radio). This setting is kept for each radio.';
+        wlListen.check.className = 'help-text bad';
+        wlListen.on.checked = false; wlListen.on.disabled = true;
+        return null;
+      }
+      if (!(dial > 0)) {
+        wlListen.check.textContent = "Type the channel's dial frequency in kHz to turn this on.";
+        wlListen.check.className = 'help-text';
+        wlListen.on.checked = false; wlListen.on.disabled = true;
+        return null;
+      }
+      const r = window.WinlinkAutoControl.checkChannel({ dialKhz: dial, bwHz: Number(wlListen.bw.value), licenseClass: setLicenseClass ? setLicenseClass.value : 'none' });
+      const who = r.classLabel ? 'Checked for ' + r.classLabel + ' (Settings > Station > License Class). ' : '';
+      wlListen.check.textContent = (r.ok ? '' : 'Not allowed. ') + who + r.why;
+      wlListen.check.className = 'help-text ' + (r.ok ? 'good' : 'bad');
+      wlListen.on.disabled = !r.ok;
+      if (!r.ok) wlListen.on.checked = false;
+      return r;
+    }
+    window.refreshWinlinkListenRow = function refreshWinlinkListenRow() {
+      if (!wlListen.on) return;
+      const rig = wlListenRig();
+      const c = (rig && rig.winlinkListen) || {};
+      wlListen.on.checked = c.on === true;
+      wlListen.dial.value = Number(c.dialKhz) > 0 ? String(c.dialKhz) : '';
+      wlListen.bw.value = String([200, 500, 1000, 2000].includes(Number(c.bwHz)) ? Number(c.bwHz) : 500);
+      wlListen.finish.value = c.finishCapMin != null ? c.finishCapMin : 3;
+      wlListen.duty.value = c.dutyMinPerHour != null ? c.dutyMinPerHour : 15;
+      wlListen.power.value = c.powerW != null ? c.powerW : 25;
+      wlListenCheckNow();
+    };
+    /** The values to save on the active rig (winlinkStampRigAudio). Limits held to their ranges, as main holds them. */
+    window.winlinkListenStamp = function winlinkListenStamp() {
+      const r = wlListenCheckNow();
+      const dial = Math.round(Number(wlListen.dial.value) * 10) / 10;
+      return {
+        on: !!(r && r.ok && wlListen.on.checked),
+        dialKhz: dial > 0 ? dial : 0,
+        bwHz: Number(wlListen.bw.value) || 500,
+        finishCapMin: wlListenLimit(wlListen.finish, 0, 10, 3),
+        dutyMinPerHour: wlListenLimit(wlListen.duty, 1, 30, 15),
+        powerW: wlListenLimit(wlListen.power, 1, 200, 25),
+      };
+    };
+    if (wlListen.on) {
+      for (const el of [wlListen.dial, wlListen.bw]) { el.addEventListener('input', wlListenCheckNow); el.addEventListener('change', wlListenCheckNow); }
+      if (setLicenseClass) setLicenseClass.addEventListener('change', wlListenCheckNow);
+      for (const el of [wlListen.finish, wlListen.duty, wlListen.power]) {
+        el.addEventListener('change', () => {
+          const lo = Number(el.min), hi = Number(el.max), def = Number(el.defaultValue);
+          el.value = wlListenLimit(el, lo, hi, def);
+        });
+      }
+    }
     const ardopBtn = document.getElementById('winlink-ardop-discover');
     const ardopStatus = document.getElementById('winlink-ardop-status');
     const ardopDevs = document.getElementById('winlink-ardop-devices');
@@ -9668,15 +9786,35 @@ if (window.api && window.api.onRemoteClientDisplaced) {
       if (muteEl) { muteEl.textContent = p.muted ? '🔇' : '🔊'; muteEl.title = p.muted ? 'Unmute the shack audio' : 'Mute the shack audio'; }
       showAudioElsewhere(_lastShackInfo);
       if (keySel) keySel.value = _pttKey;
-      if (outSel) outSel.dataset.want = p.outputId || '';
-      if (inSel) inSel.dataset.want = p.inputId || '';
+      if (outSel) { outSel.dataset.want = p.outputId || ''; outSel.dataset.wantLabel = p.outputLabel || ''; }
+      if (inSel) { inSel.dataset.want = p.inputId || ''; inSel.dataset.wantLabel = p.inputLabel || ''; }
     };
-    // Device lists by LABEL from this PC; a saved device that is not plugged
-    // in stays listed as "(not found)" rather than silently becoming another.
+    // Device lists from this PC, saved by ID with the device's name beside it.
+    // Windows hands out new IDs when devices come and go: a missing ID follows
+    // the ONE device with exactly the saved name (lib/audio-device-heal.js, the
+    // rig devices' rule, #1264). No name, no match or two of that name: the
+    // saved device stays listed as "(not found)" rather than becoming another.
+    const _shackHealSaid = new Set();
     const fillDevices = async () => {
       if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
       let devs = [];
       try { devs = await navigator.mediaDevices.enumerateDevices(); } catch (e) { return; }
+      if (window.AudioDeviceHeal && window.api.remoteShackAudioSet && outSel && inSel) {
+        const r = AudioDeviceHeal.healRemoteShackAudio({
+          outputId: outSel.dataset.want || '', outputLabel: outSel.dataset.wantLabel || '',
+          inputId: inSel.dataset.want || '', inputLabel: inSel.dataset.wantLabel || '',
+        }, devs);
+        for (const note of r.notes) {
+          if (_shackHealSaid.has(note)) continue;
+          _shackHealSaid.add(note);
+          try { window.api.jtcatLog(note); } catch (e) {}
+        }
+        if (r.changed) {
+          outSel.dataset.want = r.prefs.outputId; outSel.dataset.wantLabel = r.prefs.outputLabel;
+          inSel.dataset.want = r.prefs.inputId; inSel.dataset.wantLabel = r.prefs.inputLabel;
+          window.api.remoteShackAudioSet(r.patch).catch(() => {});
+        }
+      }
       const fill = (sel, kind) => {
         if (!sel) return;
         const want = sel.dataset.want || '';
@@ -9687,6 +9825,7 @@ if (window.api && window.api.onRemoteClientDisplaced) {
           const o = document.createElement('option');
           o.value = d.deviceId;
           o.textContent = d.label || (kind === 'audiooutput' ? 'Speaker' : 'Microphone');
+          o.dataset.label = d.label || '';
           sel.appendChild(o);
           if (d.deviceId === want) found = true;
         }
@@ -9713,8 +9852,10 @@ if (window.api && window.api.onRemoteClientDisplaced) {
         if (r && r.audioElsewhere && window.api.remoteClientAudioReclaim) { window.api.remoteClientAudioReclaim(); return; }
         set({ muted: muteEl.textContent !== '🔇' });
       });
-      if (outSel) outSel.addEventListener('change', () => { outSel.dataset.want = outSel.value; set({ outputId: outSel.value }); });
-      if (inSel) inSel.addEventListener('change', () => { inSel.dataset.want = inSel.value; set({ inputId: inSel.value }); });
+      // The picked device's name is saved with its ID, so it can be followed later.
+      const pickedLabel = (sel) => { const o = sel.selectedOptions && sel.selectedOptions[0]; return (o && o.dataset.label) || ''; };
+      if (outSel) outSel.addEventListener('change', () => { outSel.dataset.want = outSel.value; outSel.dataset.wantLabel = pickedLabel(outSel); set({ outputId: outSel.value, outputLabel: outSel.dataset.wantLabel }); });
+      if (inSel) inSel.addEventListener('change', () => { inSel.dataset.want = inSel.value; inSel.dataset.wantLabel = pickedLabel(inSel); set({ inputId: inSel.value, inputLabel: inSel.dataset.wantLabel }); });
       if (keySel) keySel.addEventListener('change', () => set({ pttKey: keySel.value }));
     }
     let _racOn = false;
@@ -9765,9 +9906,17 @@ function _pairScreenShowError(msg) {
   el.style.display = msg ? '' : 'none';
 }
 
-function _pairDeviceOpen() {
+// opts.routeNote: one line on how the phone will reach this computer, set only
+// by the first run's Cloud step (renderer/first-run-cloud.js); cleared otherwise.
+function _pairDeviceOpen(opts) {
   const dlg = document.getElementById('pair-device-dialog');
   if (!dlg) return;
+  const routeNote = document.getElementById('pair-screen-route-note');
+  if (routeNote) {
+    const text = (opts && opts.routeNote) || '';
+    routeNote.textContent = text;
+    routeNote.classList.toggle('hidden', !text);
+  }
   _pairLinkCurrentToken = null;
   _pairLinkCurrentLink = null;
   _pairScreenLast = null;
@@ -14563,6 +14712,29 @@ if (window.api.onBandspreadTunedSpot) {
   });
 }
 
+// A spot picked on ECHOCAT moves the table's outline to it, as a click here or
+// in the bandspread does (#1273, hoogskev: K1GTX stayed selected). The tune
+// carries frequency and mode only, so the row is pinned only when exactly one
+// live spot matches (lib/remote-tune-pick.js); otherwise the table keeps its
+// quiet "on frequency" marks.
+if (window.api.onRemoteTunedSpot) {
+  window.api.onRemoteTunedSpot((payload) => {
+    if (!payload) return;
+    const ageOpts = { maxAgeMin, sotaMaxAgeMin, dxcMaxAgeMin, potaAgeLimit };
+    const nowMs = Date.now();
+    const match = RemoteTunePick.pickSpot(allSpots, payload.frequency, payload.mode,
+      (s) => SpotAge.spotWithinAge(s, ageOpts, nowMs));
+    if (!match || match === lastTunedSpot) return;
+    lastTunedSpot = match;
+    notifyVfoTunedSpot(match);
+    n3fjpPick(match);
+    if (typeof prefillDxCommand === 'function') prefillDxCommand(match);
+    render();
+    const onFreqRow = tbody && tbody.querySelector('.tuned-spot');
+    if (onFreqRow) onFreqRow.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  });
+}
+
 // --- JTCAT Pop-out ---
 window.api.onJtcatPopoutStatus((open) => {
   jtcatPopoutOpen = open;
@@ -19072,6 +19244,7 @@ async function openSettingsDialog(tab) {
   setNotifySound.checked = s.notifySound !== false;
   setNotifyTimeout.value = s.notifyTimeout || 10;
   setLicenseClass.value = s.licenseClass || 'none';
+  updateLicenseClassNote();
   setHideOutOfBand.checked = s.hideOutOfBand === true;
   setHideWorked.checked = s.hideWorked === true;
   setTuneClick.checked = s.tuneClick === true;
@@ -21194,8 +21367,11 @@ function updateEventBanner() {
   const isRegions = board === 'regions';
 
   if (activeEvent.optedIn) {
-    const worked = Object.keys(activeEvent.progress || {}).length;
-    const total = activeEvent.tracking ? activeEvent.tracking.total : 0;
+    // Checklist boards score through the shared rule so the banner and the
+    // board agree once bonus stations exist (#1298: "7/12 +1 bonus").
+    const _score = board === 'checklist' ? window.EventChecklistScore.score(activeEvent, activeEvent.progress) : null;
+    const worked = _score ? _score.worked : Object.keys(activeEvent.progress || {}).length;
+    const total = _score ? _score.total : (activeEvent.tracking ? activeEvent.tracking.total : 0);
     if (isUpcoming) {
       if (isRegions) {
         message.textContent = `${subject}${subjectCallText} starts ${startStr}`;
@@ -21209,7 +21385,10 @@ function updateEventBanner() {
         message.textContent = `${activeEvent.name} active through ${endStr}`;
       }
     }
-    if (total > 0) {
+    if (_score && (_score.bonusTotal > 0 || _score.awards.length)) {
+      const best = _score.best ? ` — ${_score.best.label}` : '';
+      progressCount.textContent = `${window.EventChecklistScore.countText(_score)} ${trackingLabel}${best}`;
+    } else if (total > 0) {
       progressCount.textContent = `${worked}/${total} ${trackingLabel}`;
     } else {
       progressCount.textContent = `${worked} ${trackingLabel}`;
@@ -21430,8 +21609,12 @@ async function renderEventLifecycleStrip(event) {
 
   if (ended) {
     const progress = event.progress || {};
-    const worked = Object.keys(progress).length;
-    const total = (event.tracking && (event.tracking.total || (event.tracking.items || []).length)) || 0;
+    const _isChecklist = (event.board || (event.tracking && event.tracking.type)) === 'checklist';
+    const _score = _isChecklist ? window.EventChecklistScore.score(event, progress) : null;
+    const worked = _score ? _score.worked : Object.keys(progress).length;
+    const total = _score ? _score.total : ((event.tracking && (event.tracking.total || (event.tracking.items || []).length)) || 0);
+    const _bonusTxt = _score && _score.bonusWorked ? ` and ${_score.bonusWorked} bonus` : '';
+    const _awardTxt = _score && _score.best ? `: ${_score.best.label}` : '';
     const modes = {};
     for (const k of Object.keys(progress)) {
       const m = (progress[k].mode || '').toUpperCase();
@@ -21443,7 +21626,7 @@ async function renderEventLifecycleStrip(event) {
     // click: Route 66 is a mail-in application, 13 Colonies a web form.
     const cert = event.links && typeof event.links.results === 'string' && /^https?:\/\//i.test(event.links.results)
       ? ` or <a data-external href="${esc(event.links.results)}">apply for the certificate</a>` : '';
-    span.innerHTML = `<b>Finished</b> — worked ${worked}${total ? ' of ' + total : ''}${modeStr ? ' (' + esc(modeStr) + ')' : ''}. Use Export for your award/QSL submission${cert}.`;
+    span.innerHTML = `<b>Finished</b> — worked ${worked}${total ? ' of ' + total : ''}${esc(_bonusTxt)}${esc(_awardTxt)}${modeStr ? ' (' + esc(modeStr) + ')' : ''}. Use Export for your award/QSL submission${cert}.`;
     strip.appendChild(span);
   }
 
@@ -21565,11 +21748,37 @@ function renderChecklistBoard(event) {
   labelEl.textContent = `${trackingLabel} Worked`;
   const progress = event.progress || {};
   const items = (event.tracking && event.tracking.items) || [];
-  const worked = items.filter(it => progress[it.id]).length;
-  const total = event.tracking ? event.tracking.total : items.length;
-  countEl.textContent = `${worked} / ${total}`;
+  // Bonus stations count apart, and award tiers (Clean Sweep) come from the
+  // definition (#1298, lib/event-checklist-score.js). Without either, this is
+  // the old "worked of all items".
+  const score = window.EventChecklistScore.score(event, progress);
+  countEl.textContent = `${score.worked} / ${score.total}`;
 
   content.innerHTML = '';
+
+  if (score.bonusTotal > 0 || score.awards.length) {
+    const standing = document.createElement('div');
+    standing.className = 'event-checklist-standing';
+    if (score.bonusTotal > 0) {
+      const b = document.createElement('span');
+      b.textContent = `Bonus ${score.bonusWorked} / ${score.bonusTotal}`;
+      standing.appendChild(b);
+    }
+    for (const a of score.awards) {
+      const chip = document.createElement('span');
+      chip.className = 'event-award' + (a.earned ? ' earned' : '');
+      chip.textContent = (a.earned ? '✓ ' : '') + a.label;
+      chip.title = a.earned ? `${a.label}: earned` : `${a.label}: ${window.EventChecklistScore.toGoText(a, trackingLabel)} to go`;
+      standing.appendChild(chip);
+    }
+    if (score.next) {
+      const next = document.createElement('span');
+      next.className = 'event-award-next';
+      next.textContent = `${score.next.label}: ${window.EventChecklistScore.toGoText(score.next, trackingLabel)} to go`;
+      standing.appendChild(next);
+    }
+    content.appendChild(standing);
+  }
 
   // Hint: rows are clickable to mark stations worked when you logged them
   // elsewhere (paper, another logger). Auto-detected QSOs from your POTACAT log
@@ -23596,34 +23805,35 @@ function updateParksStatsOverlay() {
   parksStatsOverlay.classList.remove('hidden');
   parksStatsToggleBtn.classList.add('active');
 
-  // Total parks
-  parksStatsTotal.textContent = workedParksData.size.toLocaleString();
+  // #1268: the counts follow the band and mode filters unless the panel says
+  // "All contacts" (or no band or mode filter is set). lib/pota-stats.js.
+  const bands = getDropdownValues(bandFilterEl);
+  const modes = getDropdownValues(modeFilterEl);
+  const follow = PotaStats.followsFilters(potaStatsScope, bands, modes);
+  const st = follow
+    ? PotaStats.filteredStats({ workedQsos, isPark: (r) => workedParksSet.has(r), workedParksData, bands, modes, modeMatches })
+    : PotaStats.allStats(workedParksData, { workedQsos, isPark: (r) => workedParksSet.has(r) });
+  parksStatsTotal.textContent = st.parks.toLocaleString();
+  parksStatsQsos.textContent = st.qsos.toLocaleString();
+  parksStatsLocations.textContent = st.locations.toLocaleString();
+  if (parksStatsNote) parksStatsNote.classList.toggle('hidden', !follow);
 
-  // Total QSOs
-  let totalQsos = 0;
-  const locations = new Set();
-  for (const [, data] of workedParksData) {
-    totalQsos += data.qsoCount || 0;
-    if (data.location) locations.add(data.location);
-  }
-  parksStatsQsos.textContent = totalQsos.toLocaleString();
-  parksStatsLocations.textContent = locations.size.toLocaleString();
-
-  // New parks on air right now — POTA spots flagged ATNO by the same rule
-  // the table uses (respects strictAtno setting).
-  let newOnAir = 0;
-  const seenRefs = new Set();
-  for (const s of allSpots) {
-    if (s.source === 'pota' && s.reference && !seenRefs.has(s.reference)) {
-      seenRefs.add(s.reference);
-      if (isAtnoRef(s.reference)) newOnAir++;
-    }
-  }
-  parksStatsNewNow.textContent = newOnAir;
+  // New parks on air right now: POTA spots flagged ATNO by the same rule
+  // the table uses (respects strictAtno setting), on the filtered bands and
+  // modes when the counts follow the filters.
+  parksStatsNewNow.textContent = PotaStats.newOnAir(allSpots, {
+    isAtno: isAtnoRef, bands: follow ? bands : null, modes: follow ? modes : null, modeMatches,
+  });
 }
 
 parksStatsToggleBtn.addEventListener('click', () => {
   parksStatsOpen = !parksStatsOpen;
+  updateParksStatsOverlay();
+});
+
+if (parksStatsScopeSel) parksStatsScopeSel.addEventListener('change', () => {
+  potaStatsScope = PotaStats.normScope(parksStatsScopeSel.value);
+  window.api.saveSettings({ potaStatsScope });
   updateParksStatsOverlay();
 });
 
@@ -25270,9 +25480,10 @@ setCwWpm.addEventListener('change', () => {
 });
 
 // CW key events from main process -> sidetone
-window.api.onCwKey(({ down }) => {
-  console.log(`[Sidetone] key down=${down} checked=${setCwSidetone.checked} ctx=${!!sidetoneCtx}`);
-  if (setCwSidetone.checked) {
+window.api.onCwKey(({ down, source }) => {
+  console.log(`[Sidetone] key down=${down} source=${source || 'keyer'} checked=${setCwSidetone.checked} ctx=${!!sidetoneCtx}`);
+  // #1263: the shack's late cw-state echo never plays the sidetone.
+  if (window.CwSidetoneSource.edgeAction({ source, sidetoneOn: setCwSidetone.checked }).sidetone) {
     initSidetone();
     sidetoneKey(down);
   }
@@ -28835,6 +29046,7 @@ function welcomeShowStep(step) {
   for (const el of welcomeDialog.querySelectorAll('.welcome-screen')) el.classList.toggle('hidden', el.dataset.step !== step);
   document.getElementById('welcome-step-label').textContent = window.FirstRun.stepLabel(step);
   if (window.FirstRunRadio) window.FirstRunRadio.show(step);
+  if (window.FirstRunCloud) window.FirstRunCloud.show(step);
   if (step === 'where') {
     welcomeShowRemotePanel(false); // opens only on its own choice; Back closes it again
     document.getElementById('welcome-where-here').focus();
@@ -28856,6 +29068,8 @@ window.WelcomeFlow = {
   showStep: (step) => welcomeShowStep(step),
   goTo: (step) => welcomeGoTo(step),
   closeFlow: () => welcomeCloseFlow(),
+  // The phone pairing screen (slice 1), the step after Cloud.
+  openPairing: (opts) => _pairDeviceOpen(opts),
 };
 function welcomeShowRemotePanel(show) {
   document.getElementById('welcome-remote-panel').classList.toggle('hidden', !show);
@@ -28884,7 +29098,8 @@ function welcomeStationFields() {
 // when the statistics box above was left ticked. A blank grid is saved blank.
 async function welcomeStationNext() {
   const s = await window.api.getSettings();
-  const r = window.FirstRun.finishStation(_firstRunState, { ...welcomeStationFields(), appVersion: s.appVersion });
+  // fresh: a new install's own first run, the only flow whose Cloud step is counted.
+  const r = window.FirstRun.finishStation(_firstRunState, { ...welcomeStationFields(), appVersion: s.appVersion, fresh: s.firstRun === true });
   if (r.error) {
     welcomeGridError.textContent = r.error;
     welcomeGridError.classList.remove('hidden');
@@ -28945,6 +29160,8 @@ function welcomeCloseFlow() {
 // while firstRun is still set) shows it again. Esc on a later step closes; that
 // step waits, and the station step's choices are already saved.
 welcomeDialog.addEventListener('cancel', () => {
+  // The Cloud step keeps its email (never the password) the same way.
+  if (_welcomeStep === 'cloud' && window.FirstRunCloud) { window.FirstRunCloud.keepDraft(); return; }
   if (_welcomeStep !== 'station' || !window.FirstRun) return;
   const st = window.FirstRun.keepDraft(_firstRunState, welcomeStationFields());
   _firstRunState = st;

@@ -51,6 +51,7 @@ const TESTS = [
   'test/ftx1-cw-stuck-stop-test.js',
   'test/yaesu-audit-ft991a-test.js', // Yaesu CAT audit: FT-991A widths, AGC, ATT, PROC, power floor, CW text, RTTY-U
   'test/cw-stuck-wiring-test.js',
+  'test/cwx-sidetone-mute-test.js', // 2026-12: Flex CW sidetone muted for CW text only when it came from ECHOCAT; desktop sends keep it; WinKeyer box governs WinKeyer only
   'test/cw-tx-lockout-timer-test.js', // #583: the TX lockout ends when its timer fires a millisecond early
   'test/pass-radio-free-notify-test.js', // #541: the station tells Cloud the radio is free, once per idle offer
   'test/space-ptt-not-scan-test.js', // Space as Hold-a-key-to-talk never toggles scan (B9)
@@ -107,6 +108,7 @@ const TESTS = [
   'test/tci-tx-safety-test.js', // #195 #185: TCI transmit rules against a fake Zeus and Thetis (release, stall, cap, DIGU, Thetis RX-only)
   'test/tci-tx-wiring-test.js', // #195: JTCAT and ECHOCAT voice reach TCI transmit only through the existing guards
   'test/rigctld-attribution-test.js',
+  'test/rigctld-poll-pacing-test.js', // #1285: one rigctld poll in flight at a time; a slow radio builds no queue, a tune is not stuck behind polls, a lost answer times out
   'test/flrig-codec-test.js',
   'test/cw-text-unsupported-link-test.js',
   'test/cw-text-fallback-test.js',
@@ -208,6 +210,7 @@ const TESTS = [
   'test/privileges-one-source-test.js', // #250: lib/privileges.js is the one table (renderer loads it); unverified classes never refuse TX; no change vs master
   'test/privileges-cw-phone-test.js', // #1139: CW passes in a US class's phone ranges (97.305(a)); still refused where the class has none
   'test/privileges-verified-gate-test.js', // #250: the ATU wizard and Guest Pass never refuse for an unverified licence class
+  'test/uk-licence-classes-test.js', // #250: UK Foundation/Intermediate/Full from Ofcom Schedule 1; filter-only, never refuse TX; power information only
   'test/rigctld-power-scale-test.js',
   'test/rigctld-yaesu-power-read-test.js', // a Yaesu on rigctld reads its power with w PC; (#656); non-Yaesu rigs still send l RFPOWER
   'test/rigctld-kenwood-power-test.js', // a TS-590/TS-2000 behind Hamlib keeps its power: raw PC, never Hamlib's PC000/PC255 probe
@@ -231,6 +234,7 @@ const TESTS = [
   'test/freedv-display-mode-test.js', // #716: RADE, not DIGU/PKTUSB, on every surface while FreeDV runs
   'test/echocat-web-data-mode-test.js', // DIGU / DIGL in ECHOCAT Web's mode picker for radios that have them (lib/data-mode-picker.js)
   'test/vfo-ptt-row-test.js', // #190: ECHOCAT Web VFO-tab PTT row shows while the mode is unknown; hidden in CW/data
+  'test/vfo-ptt-cw-test.js', // Casey 2026-12-10: VFO window PTT hides in CW, a held PTT is let go, a CW press keys nothing
   'test/ws-liveness-test.js', // ECHOCAT Web: reconnect when no pong comes back or the screen wakes on a dead socket
   'test/ptt-release-test.js', // ECHOCAT Web: PTT lets go on blur/hidden/cancel, Space up with a box focused, and resends off after a reconnect (#935)
   'test/ws-limits-test.js', // ECHOCAT: 16 MiB maxPayload, a frame over 64 KiB before sign-in closes the socket unparsed (1009), sstv-photo over 4 MiB refused with sstv-tx-status error and never encoded
@@ -240,10 +244,14 @@ const TESTS = [
   'test/error-banner-text-test.js', // #806: ECHOCAT Web error banner shows the message on iPhone Safari (stack has no message there)
   'test/freedv-diag-test.js', // #717: FreeDV audio in, sync on/off and capture failures in the session log, rate-limited
   'test/freedv-lan-feed-test.js', // #1244: SCU-LAN10 audio feeds FreeDV receive at 8 kHz; the sound-card copy yields while it arrives
+  'test/k4-jtcat-tx-test.js', // #1283: JTCAT over a K4 network link: Opus frames (lead/tail, clip), real-time pace, PTT release and send failure stop it, dispatcher branch
+  'test/k4-opus-pcm-test.js', // #1279: K4 network RX audio: Opus decode() bytes are viewed as Int16 samples (aligned and odd offsets, real round trip)
+  'test/opus-loader-test.js', // #1281: @discordjs/opus under Electron falls back to its N-API v3 prebuild for this platform/arch; the normal require still wins
   'test/freedv-mac-mic-test.js', // #718: FreeDV capture runs the macOS microphone check and a 10 s silence watch, the shared rule
   'test/freedv-stop-during-open-test.js', // #905: a FreeDV stop during the capture open wins: the late stream is stopped and nothing is kept
   'test/freedv-ptt-refusal-test.js', // FDV1: voice PTT refused in FreeDV modes until FreeDV transmit exists; one sentence on every surface
   'test/freedv-echocat-test.js', // FDV1: decoded FreeDV speech on the ECHOCAT track, freedv-status, protocol drift fixed (agreed with ECHOCAT)
+  'test/freedv-vfo-monitor-mute-test.js', // #1274: the VFO window's radio monitor is quiet while FreeDV runs
   'test/kenwood-filter-width-test.js',
   'test/cw-key-port-race-test.js',
   'test/guest-pass-emission-test.js',
@@ -283,6 +291,7 @@ const TESTS = [
   'test/renderer-global-api-test.js',
   'test/heard-grids-test.js',
   'test/jtcat-rr73-click-log-test.js', // #1060: a click on their RR73 while busy with another station or CQ logs with the reports exchanged earlier; none on record = not logged, with a notice
+  'test/jtcat-tx-log-gate-test.js', // #1218: the RR73's log waits until its audio is handed to its route; renderer lateness measured from the dispatch; a save blocking main > 250 ms is logged
   'test/idle-rx-watching-test.js',
   'test/jtcat-picker-test.js',
   // Run by CI's test.yml but missing here until 2026-11-02 (a CI-only failure slipped past the local suite):
@@ -291,12 +300,15 @@ const TESTS = [
   'test/cw-paddle-availability-test.js',
   'test/cw-key-port-route-test.js',
   'test/cw-paddle-hint-test.js', // KX2/KX3: the paddle hint names Elecraft's menus, not Yaesu's
+  'test/cw-sidetone-source-test.js', // #1263: remote-shack sidetone plays only local keyer edges, not the shack echo
   'test/event-banner-pick-test.js',
   'test/event-decode-match-test.js',
   'test/event-geo-test.js',
   'test/event-progress-test.js',
   'test/event-registry-test.js',
   'test/events-catalog-test.js',
+  'test/event-checklist-score-test.js', // #1298: 12 Days of Christmas, bonus stations and award tiers
+  'test/events-merge-test.js', // the feed plus built-in events it does not carry (12 Days missing from More > Contests)
   'test/event-phone-sync-test.js', // #1030: event tracking changes reach the phone
   'test/hunted-park-test.js',
   'test/nfer-refs-test.js', // an n-fer's other parks, read from the activator's own spot comment (#353)
@@ -409,6 +421,9 @@ const TESTS = [
   'test/rig-dedupe-test.js', // #1236: only exact copies of a rig are removed at startup; two rigs on one connection stay
   'test/qsos-today-test.js', // #1239: QSOs today in the main toolbar, the phone's count rules
   'test/jtcat-card-today-count-test.js', // the JTCAT QSO logged card shows the TODAY pill's count, this QSO included (design A, 2026-12-10)
+  'test/cw-sidetone-stop-test.js', // #1270: the CW copy sent to the phone stops on every CW stop
+  'test/pota-stats-test.js', // #1268: POTA Stats follows the band and mode filters, with an All contacts choice
+  'test/remote-tune-pick-test.js', // #1273: a spot picked on ECHOCAT moves the desktop table's outline, only when certain
   'test/ft710-atas-tune-test.js', // #1241: FT-710 ATU button tunes an ATAS when TUNER TYPE SELECT says so
   'test/wsjtx-qdatetime-test.js', // QSO Logged dates are valid UTC; an invalid one never goes out as 1899 (ik4idf Logger32); comments capped at 50 UTF-8 bytes for Logger32, cut between characters (#520, #754)
   'test/kg4-us-calls-test.js', // #342 KG4 + two letters is Guantanamo, else US
@@ -475,6 +490,9 @@ const TESTS = [
   'test/winlink-spectrum-test.js',
   'test/winlink-wf-audio-test.js', // the Winlink waterfall says why it is black (no radio audio reaching POTACAT)
   'test/winlink-main-wiring-test.js',
+  'test/winlink-auto-control-test.js', // answer calls when idle (Casey 2026-12-08): the 47 CFR 97.221 check, not editable
+  'test/winlink-idle-listen-test.js', // answer calls when idle: start/stop, the finish limit, the hour's transmit, the PTT watchdog
+  'test/winlink-listen-guard-test.js', // Pat's --listen is written only from the listening policy path
   'test/winlink-vara-test.js',
   'test/vara-dial-test.js', // the first VARA call after a start: a dial VARA refused is placed again while nothing was keyed, never read as 'did not answer'; a box set to the radio's own sound card is not a virtual cable
   'test/winlink-vara-anywhere-test.js', // #287: VARA HF and VARA FM on Linux, macOS and Windows, at a host and port; a fake VARA TNC (real Pat when its binary is present)
@@ -502,6 +520,7 @@ const TESTS = [
   'test/winlink-forms-gate-test.js', // #346 phase 0: forms only on Pat 1.0.1 or newer (v1.0.0 serves form pages same-origin with its unauthenticated API); bundled Pat and Go pins
   'test/winlink-forms-test.js', // #346 phase 1: Pat's form catalog, a filled form to compose and the Outbox with Pat's forminstance cookie, View form; the form window locked down (requests, navigation, permissions, geolocation from the grid); a real offline Pat when present
   'test/winlink-gpsd-test.js', // #346: forms' position is the Settings grid's centre, from a GPSd stand-in on 127.0.0.1 (Pat reads GPSd only); no grid, no fix; a real offline Pat when present
+  'test/winlink-form-action-test.js', // #1286: a form whose Submit Pat left at http://localhost:{FormPort} is pointed at Pat's own /api/form?template=...; a real offline Pat when present
   'test/winlink-forms-reply-test.js', // #346 phase 2: Reply with form: the reply form named in the received form's XML, opened pre-linked (Pat's in-reply-to, path-checked in 1.0.1), its own XML on the reply; a real offline Pat when present
   'test/winlink-catalog-test.js', // Winlink catalog requests: the starter list, reading Winlink's LIST reply (hand-written fixture and hostile variants), search, grouping, the request messages (at most 10 IDs each), size advice, picks, every sentence
   'test/winlink-catalog-glue-test.js', // Winlink catalog: main.js's catalog functions lifted out and RUN with stand-ins for Pat, settings and the file write (which Outbox message is ours, no second LIST, an old catalog while pending, a stale Sent list, a failed save, an offer arriving during Use it, over 200 through the bridge)
@@ -592,6 +611,7 @@ const TESTS = [
   'test/cloud-pair-verify-test.js', // Cloud's message and hint reach the browser sign-in page when it refuses a pairing code; shacks not holding their Cloud address are not offered
   'test/launch-origin-test.js',
   'test/cloud-merge-dupe-test.js',
+  'test/cloud-pull-refresh-test.js', // #1311: a pull that changed the log refreshes the open Logbook window and worked parks
   'test/qso-match-refs-test.js', // a two-fer hunt (same station, same minute, another park) is two contacts, not a duplicate
   'test/cloud-absorbed-log-test.js', // a pull that merges a look-alike into a local record says so in the session log: one line per pull, first 5, short uuids
   'test/cloud-pull-per-profile-test.js', // #245: profiles sharing one account: each pulls only its own QSOs; the dupe guard and journal stay per profile
@@ -611,6 +631,8 @@ const TESTS = [
   'test/station-setup-after-welcome-test.js',
   'test/launch-ping-test.js',
   'test/first-run-test.js', // a shorter first run: steps, resume, Esc keeps entries, firstRun turns false at the station step, local markers
+  'test/first-run-cloud-test.js', // the first run's Cloud step: after the check, form, errors, price from billing, password never kept, pairing next, #314 rig list
+  'test/onboarding-events-test.js', // anonymous onboarding events: telemetry gate, once per install, four-key body, one URL, 5 s fire-and-forget
   'test/rig-record-test.js', // a shorter first run, part 2: a radio saved in the first run has the Settings editor's record and connection-target shape
   'test/rig-quick-setup-test.js', // which radio: model search, connection/baud/CI-V from the model, the port offered from names only, saved as the radio in use
   'test/radio-check-test.js', // radio check: Station Setup's control and hearing steps inline, read-and-listen actions only, the sound input offered
@@ -645,6 +667,8 @@ const TESTS = [
   'test/lz3aw-round11-test.js',
   'test/lz3aw-round12-test.js',
   'test/paddle-bounce-test.js',
+  'test/keyer-modes-test.js', // Iambic A, Iambic B and Ultimatic against test/fixtures/keyer-cases.json
+  'test/web-keyer-modes-test.js', // ECHOCAT Web's keyer on the same cases; cw-config acks ultimatic; U button gated
   'test/web-keyer-late-release-test.js', // #244: a held paddle's late release withdraws an element not yet sounding
   'test/cw-paddle-memory-test.js', // #244: ECHOCAT Web Paddle Memory setting (on/half/quarter/off); CW hold set before 'ptt'
   'test/cw-paddle-memory-heard-test.js', // #244: Paddle Memory windows counted from when the operator hears the element, not the keyer's choice
@@ -709,6 +733,8 @@ const TESTS = [
   'test/activation-map-dateline-test.js', // Activation maps: arcs across the 180 line end on the contact's marker, not across the map
   'test/rig-editor-key-port-test.js', // #1247: the rig editor never carries one rig's CW Key Port into another
   'test/ts590-flow-control-test.js',
+  'test/ts590-meter-read-test.js',
+  'test/idle-jtcat-adopt-test.js',
   'test/ts2000-smeter-test.js',
   'test/rts-asserted-no-flow-test.js', // #136: RTS line "Asserted, no flow control" (YT-1200 pass-through) + the CTS-low log line
   'test/github-issues-2026-10-26-test.js', // #107 FT-450 test, #106 interface PTT, #103 Auto RTS trial
@@ -724,6 +750,7 @@ const TESTS = [
   'test/jtcat-map-popout-arcs-test.js', // TacticalIndex: QSO arcs in the JTCAT map pop-out
   'test/jtcat-map-popout-rr73-test.js', // #1029: RR73 is not a grid in the map pop-out
   'test/ae5je-settings-audio-test.js', // AE5JE: audio devices follow their name; bug report says whether settings saves land
+  'test/remote-shack-audio-names-test.js', // #1264: the remote-shack Speaker and Microphone follow a unique exact name when Windows renumbers devices
   'test/page-script-globals-test.js', // one top-level scope per page: a second const of the same name stops a script (WB3EGD, the dead 1.13.5 audio heal)
   'test/window-min-size-test.js',     // N0KAH: no window shrinks past its own controls
   'test/window-rules-test.js',        // every window opens in the theme and remembers its place
@@ -738,6 +765,7 @@ const TESTS = [
   'test/pota-sync-login-test.js',
   'test/pota-sync-log-test.js', // #406: the pota.app Connect step logs names and lengths, never a value
   'test/qso-expand-test.js',
+  'test/log-fields-test.js', // Casey 2026-12-15: New QSO's labelled RST boxes, report by mode, and a Grid box (typed or heard wins over QRZ)
   'test/qso-my-rig-test.js', // #633 (w5lee): the radio a contact was logged on is ADIF MY_RIG; Logbook Rig column
   'test/qso-log-source-test.js', // #634 (w5lee): ECHOCAT contacts carry APP_POTACAT_LOG_SOURCE; Logbook Source column
   'test/dxcc-codes-test.js', // #554: logged contacts carry the ADIF DXCC entity number
@@ -787,6 +815,7 @@ const TESTS = [
   'test/lz3aw-batch-b-test.js',
   'test/lotw-report-test.js',
   'test/import-confirmations-test.js', // Import Log merges QSL / LoTW confirmations into QSOs already logged (#461)
+  'test/qrz-confirmations-test.js', // #1296: QRZ's APP_QRZLOG_STATUS=C counts as confirmed and merges on the QRZ download; the legend QRZ button downloads the logbook
   'test/rumlogng-logbook-test.js',
   'test/wsjtx-status-bridge-test.js',
   'test/jtcat-tx-slot-test.js',
@@ -860,6 +889,7 @@ const TESTS = [
   'test/jtcat-chimes-test.js', // optional JTCAT chimes: a station calls me, TX stopped by itself (off by default, one sound engine, sound only)
   'test/jtcat-run-callers-test.js', // Run answers the stations that called during a QSO before calling CQ again (W5XY 2026-11-25)
   'test/jtcat-rr73-resend-test.js', // #1243: RR73 again when the other station repeats its report (off by default, at most 2, never a second log)
+  'test/jtcat-msk144-qso-test.js', // #685: MSK144 auto-sequence (RRR, Sh, R GRID, cap 20, Tx until 73 at most ten, TX off sends nothing)
   'test/net-reminder-row-test.js', // a Net Reminders row always names its net (#284)
   'test/freq-dots-test.js', // every frequency an operator reads is written the VFO way, 14.074.00 (Casey 2026-11-11)
   'test/settings-contrast-test.js', // Settings meets the contrast rule in every theme (VARA button in She's On Frequency); rendered: scripts/settings-contrast-audit.js
@@ -869,6 +899,12 @@ const TESTS = [
   'test/voice-data-mode-test.js',
   'test/n3fjp-pull-test.js',
   'test/tx-limit-test.js', // one stuck-TX limit over every key-down POTACAT starts; a radio keyed without us is logged
+  'test/msk144-dials-test.js', // #685: MSK144 dials per IARU region, T/R defaults by band, Sh on 2 m and up
+  'test/msk144-codec-test.js', // #685: MSK144 tones match WSJT-X 3.0.2, the sample recordings decode, round trip (native and WASM)
+  'test/msk144-engine-test.js', // #685: MSK144 streaming blocks, phase-continuous TX audio, pings and the period batch on a WSJT-X recording
+  'test/msk144-data-mode-test.js', // #685: MSK144 puts the radio in its data mode like FT8, on every CAT path
+  'test/msk144-pings-test.js', // #685: live pings and the period batch fold into one list per period, never doubled
+  'test/msk144-ui-test.js', // #685: the MSK144 controls in the JTCAT window and ECHOCAT Web (picker, strip, rows, hidden Hunt/Run)
   'test/stray-tx-test.js', // our own CAT tune and the TX report in flight at our release are not "the radio transmitted without POTACAT"
   'test/ptt-data-mode-order-test.js', // SSB-over-DATA keys only once the radio reports DATA; the voice mode is restored after unkey and confirmed
   'test/ssb-over-data-fm-test.js', // SSB-over-DATA leaves FM and AM alone on a radio with no FM or AM data form (#561)
@@ -1020,6 +1056,7 @@ const EXCEPTIONS = {
 // only when other files ran beside it (fixed ports, shared temp files, timing).
 // A file goes here with the reason; better to fix the test and take it out.
 const SERIAL = new Set([
+  'test/rigctld-poll-pacing-test.js', // a fake slow radio on real timers (60-150 ms per command, a 2 s reply wait)
   'test/atu-wizard-test.js', // runs the wizard on a 40x clock over real timers; under load a point times out (K3SBP run 1 case)
   'test/tci-audio-test.js', // 2 s budgets for a loopback TCI server to answer; missed in 2 of 9 parallel runs on a loaded machine, never alone
   'test/paddle-bounce-test.js', // web keyer element timing in real milliseconds; a dash was cut short once under load

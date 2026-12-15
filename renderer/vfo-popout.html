@@ -400,6 +400,9 @@
     }
     .ptt-btn:hover { filter: brightness(1.08); }
     .ptt-btn.active { background: var(--ptt-on); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ptt-on) 28%, transparent); letter-spacing: .04em; font-size: 15px; }
+    /* In CW the PTT button hides (lib/vfo-ptt-row.js isCwMode). By id, so it
+       outranks the Small VFO's display rule for .ptt-btn. */
+    #ptt-btn.cw-hidden { display: none !important; }
     .ptt-btn.blocked { background: var(--s2); color: var(--t3); font-size: 14px; letter-spacing: .02em; cursor: not-allowed; filter: none; }
     .ptt-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
     .sq { width: 52px; height: 52px; border: 0; border-radius: 12px; background: var(--s2); color: var(--t2); display: flex; align-items: center; justify-content: center; cursor: pointer; flex: none; }
@@ -962,6 +965,7 @@
 <script src="../lib/vfo-monitor-tx-mute.js"></script>
 <script src="../lib/swr-display.js"></script>
 <script src="../lib/vfo-ptt-mic.js"></script>
+<script src="../lib/vfo-ptt-row.js"></script>
 <script src="../lib/sdr-failure.js"></script>
 <script src="../lib/mic-label-probe.js"></script>
 <script>
@@ -1174,6 +1178,28 @@ function updateDisplay() {
   }
   filterBadge.style.display = currentFilterWidth > 0 ? '' : 'none';
   updateBandHighlight();
+  applyPttCwRule();
+}
+
+// Casey 2026-12-10, "hide ptt in cw": in CW the radio stays in CW when PTT
+// keys (lib/ptt-mode-swap.js), so PTT keys a transmitter with nothing to send
+// and, remotely, opens the mic for nothing. The button hides in CW (Large and
+// Small VFO) and comes back when the mode leaves CW; a PTT still held when the
+// mode becomes CW is let go first. Every currentMode change ends in
+// updateDisplay, which calls this. CW keying (paddle, key, CW macros,
+// KEY/TUNE) does not use PTT and is not touched.
+// var, not let: updateDisplay can run before the PTT block below is set up,
+// and a var read is never a temporal-dead-zone error.
+var _pttCwHidden = false;
+var _pttUiReady = false; // set once pttDown / pttStop exist (the PTT block)
+function applyPttCwRule() {
+  if (!_pttUiReady) return;
+  const hide = VfoPttRow.isCwMode(currentMode);
+  if (hide && pttDown) pttStop(); // never leave the radio keyed under a hidden button
+  if (hide === _pttCwHidden) return;
+  _pttCwHidden = hide;
+  applyWidgets();
+  if (vfoMini) fitMini();
 }
 
 // --- Radio state from main process ---
@@ -3140,13 +3166,16 @@ function applyWidgets() {
   const pttRowEl = document.getElementById('widget-ptt-row');
   const pttBtnEl = document.getElementById('ptt-btn');
   const logBtnEl = document.getElementById('log-btn-vfo');
-  const eitherOn = vfoWidgets.ptt || vfoWidgets.log;
-  pttRowEl.classList.toggle('visible', eitherOn);
+  // In CW the PTT button (and its transmit-audio button) hide: applyPttCwRule.
+  const pttShown = !!vfoWidgets.ptt && !_pttCwHidden;
+  const eitherOn = pttShown || vfoWidgets.log;
+  pttRowEl.classList.toggle('visible', !!eitherOn);
   pttBtnEl.style.display = vfoWidgets.ptt ? '' : 'none';
+  pttBtnEl.classList.toggle('cw-hidden', _pttCwHidden);
   logBtnEl.style.display = vfoWidgets.log ? '' : 'none';
-  document.getElementById('eq-btn').style.display = vfoWidgets.ptt ? '' : 'none';
-  pttRowEl.classList.toggle('log-only', !vfoWidgets.ptt && !!vfoWidgets.log);
-  if (!vfoWidgets.ptt) showTxAudioPanel(false);
+  document.getElementById('eq-btn').style.display = pttShown ? '' : 'none';
+  pttRowEl.classList.toggle('log-only', !pttShown && !!vfoWidgets.log);
+  if (!pttShown) showTxAudioPanel(false);
   if (micSelectRow) micSelectRow.style.display = vfoWidgets.ptt ? '' : 'none';
   const vfoTxEqRowEl = document.getElementById('vfo-tx-eq-row');
   if (vfoTxEqRowEl) vfoTxEqRowEl.style.display = vfoWidgets.ptt ? 'flex' : 'none';
@@ -3702,8 +3731,20 @@ function setPttVisual(tx) {
   paintPtt();
 }
 
+// A press in CW (a stale click, a key-down that slipped past) does nothing, said once
+// per stretch in CW on the window console (a Logger CAT key-down is refused
+// before this and main logs it); the button itself is hidden there.
+let _pttCwRefusalLogged = false;
 async function pttStart() {
   if (pttDown) return;
+  if (VfoPttRow.isCwMode(currentMode)) {
+    if (!_pttCwRefusalLogged) {
+      _pttCwRefusalLogged = true;
+      console.log('[PTT] VFO window: PTT does nothing in ' + currentMode + ' (CW keys with the paddle, key or CW macros)');
+    }
+    return;
+  }
+  _pttCwRefusalLogged = false;
   if (_swrBlocked) { showSwrAlertPulse(); return; }
   pttDown = true;
   const gen = ++pttGen;
@@ -3818,9 +3859,17 @@ async function pttStart() {
 // A key-down this window would not make is refused back to main before any
 // press: the operator already holding PTT (the program must not take over,
 // or later let go of, the operator's own transmission) or the SWR guard.
+// In CW the window's PTT has no voice to send: a key-down is refused back to
+// main (which logs it), so the program knows at once it is not transmitting.
+function externalPttRefusedInCw() {
+  if (pttDown || !VfoPttRow.isCwMode(currentMode)) return false;
+  if (window.api.externalPttRefused) window.api.externalPttRefused('the radio is in ' + currentMode + ' (PTT is for voice)');
+  return true;
+}
 if (window.api.onExternalPtt) {
   window.api.onExternalPtt((d) => {
     if (!d || !d.on) { pttStop(); return; }
+    if (externalPttRefusedInCw()) return;
     if (pttDown || _swrBlocked) {
       if (_swrBlocked) showSwrAlertPulse();
       if (window.api.externalPttRefused) {
@@ -4106,6 +4155,9 @@ if (window.api.onTxEqUpdate) {
 pttBtn.addEventListener('mousedown', (e) => { e.preventDefault(); pttStart(); });
 pttBtn.addEventListener('mouseup', (e) => { e.preventDefault(); pttStop(); });
 pttBtn.addEventListener('mouseleave', () => { if (pttDown) pttStop(); });
+// The PTT state above exists now: the CW rule (applyPttCwRule) may run.
+_pttUiReady = true;
+applyPttCwRule();
 
 // --- SWR guard card ---
 const swrAlert = document.getElementById('swr-alert');

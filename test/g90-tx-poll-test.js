@@ -91,7 +91,13 @@ test('R2: a radio that answers CAT in TX keeps polling straight after an over', 
     transport.connect = () => {}; transport.disconnect = () => {}; transport.write = () => {};
     const writes = [];
     const model = GENERIC_CAPS.rigctld;
-    const r = new RigController(model, transport, new RigctldCodec(model, (d) => writes.push(String(d))));
+    // This radio answers (RPRT 0 to everything is enough): a poll waits for
+    // the last one's answer (#1285), so a radio that never answers would
+    // pace the polls, not show a TX-tail grace.
+    const r = new RigController(model, transport, new RigctldCodec(model, (d) => {
+      writes.push(String(d));
+      transport.emit('data', Buffer.from('RPRT 0\n'));
+    }));
     r.connected = true; r._target = { host: '127.0.0.1', port: 4532 }; r._lastReadOkMs = Date.now();
     r._startPolling();
     r._transmitting = true;

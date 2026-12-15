@@ -113,7 +113,12 @@ app.whenReady().then(async () => {
         const decodeRows = fx.DECODES.map(f => `<div class="ft8-row${f.tx ? ' ft8-tx' : ''}" data-fixture="${f.id}">${f.tx
           ? DecodeRow.txRowInner(f.text, 'ft8', f.txHz)
           : DecodeRow.webRowInner(f.d, f.d.text, f.badges || '', f.entity ? `<span class="ft8-entity">${f.entity}</span>` : '')}</div>`).join('');
-        const dbody = { theme: theme === 'light' ? 'light' : '', html: `<div id="ft8-decode-log" data-list="decodes" data-row-selector=".ft8-row">${decodeRows}</div>` };
+        // MSK144 pings (#685): T, dB, DF and the marks after the message.
+        const mskRows = fx.MSK_DECODES.map(f => `<div class="ft8-row${f.tx ? ' ft8-tx' : ''}" data-fixture="${f.id}">${f.tx
+          ? DecodeRow.mskTxRowInner(f.text, 'ft8')
+          : DecodeRow.webRowInner(f.d, f.d.text, f.badges || '', f.entity ? `<span class="ft8-entity">${f.entity}</span>` : '')}</div>`).join('');
+        const dbody = { theme: theme === 'light' ? 'light' : '', html: `<div id="ft8-decode-log" data-list="decodes" data-row-selector=".ft8-row">${decodeRows}</div>` +
+          `<div id="ft8-msk-log" class="ft8-decode-log" data-list="mskdecodes" data-row-selector=".ft8-row">${mskRows}</div>` };
         Object.assign(results, prefixKeys(await render(width, webCss, dbody, libScripts), `web-${theme}-${width}-`));
       }
     }
@@ -126,7 +131,13 @@ app.whenReady().then(async () => {
       // Stations view (#557): the header row and every station row share one grid.
       const stations = `<div class="jp-st-row jp-st-head" data-fixture="header">${DecodeRow.stationHeaderInner('jp', 'last')}</div>` +
         fx.STATIONS.map(f => `<div class="jp-st-row${/^CQ/.test(f.e.calling) ? ' jp-st-cq' : ''}" data-fixture="${f.id}">${DecodeRow.stationRowInner(f.e, fx.NOW, 'jp', { marks: f.marks, scopeText: fx.STATION_SCOPE_TEXT })}</div>`).join('');
+      // MSK144 pings (#685): Band Activity (no time cell) and My Activity (time cell).
+      const mskBand = fx.MSK_DECODES.map(f => `<div class="jp-row${f.tx ? ' jp-tx' : ''}" data-fixture="${f.id}">${f.tx
+        ? DecodeRow.mskTxRowInner(f.text, 'jp')
+        : DecodeRow.popoutRowInner(f.d, { text: f.d.text, badgesHtml: f.badges || '', entityHtml: f.entity ? `<span class="jp-entity">${f.entity}</span>` : '' })}</div>`).join('');
+      const mskMine = fx.MSK_DECODES.filter(f => !f.tx).map(f => `<div class="jp-row jp-directed" data-fixture="${f.id}">${DecodeRow.popoutRowInner(f.d, { time: '12:30:45', text: f.d.text })}</div>`).join('');
       const body = { html: `<div id="jp-band-activity" class="jp-decode-list" data-list="band" data-row-selector=".jp-row">${band}</div><div id="jp-my-activity" class="jp-decode-list" data-list="mine" data-row-selector=".jp-row">${mine}</div>` +
+        `<div class="jp-decode-list" data-list="mskband" data-row-selector=".jp-row">${mskBand}</div><div class="jp-decode-list" data-list="mskmine" data-row-selector=".jp-row">${mskMine}</div>` +
         `<div id="jp-stations" class="jp-decode-list jp-stations" data-list="stations" data-row-selector=".jp-st-row">${stations}</div>` };
       Object.assign(results, prefixKeys(await render(width, jtcatCss(), body, libScripts), `jtcat-${width}-`));
     }
