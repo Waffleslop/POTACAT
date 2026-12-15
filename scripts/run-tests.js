@@ -807,6 +807,7 @@ const TESTS = [
   'test/lz3aw-batch-b-test.js',
   'test/lotw-report-test.js',
   'test/import-confirmations-test.js', // Import Log merges QSL / LoTW confirmations into QSOs already logged (#461)
+  'test/qrz-confirmations-test.js', // #1296: QRZ's APP_QRZLOG_STATUS=C counts as confirmed and merges on the QRZ download; the legend QRZ button downloads the logbook
   'test/rumlogng-logbook-test.js',
   'test/wsjtx-status-bridge-test.js',
   'test/jtcat-tx-slot-test.js',
