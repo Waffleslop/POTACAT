@@ -22477,6 +22477,54 @@ window.api.onActiveEvents((events) => {
   render(); // re-render table for badges
 });
 
+// --- Event announcement (the feed's `announce` block, lib/event-announce.js) ---
+// main.js sends the one announcement to show (or null). It waits a few seconds
+// after launch and never opens over another dialog. Every word is the feed's,
+// set with textContent. "Not now", the call to action and Esc all mark it seen.
+const ANNOUNCE_DELAY_MS = 4000;
+let pendingAnnounce = null;
+let announceAnsweredId = null;
+let announceTimer = null;
+function tryShowAnnounce() {
+  announceTimer = null;
+  const a = pendingAnnounce;
+  const dlg = document.getElementById('event-announce-dialog');
+  if (!a || !dlg || dlg.open || a.id === announceAnsweredId) return;
+  if (document.querySelector('dialog[open]')) { announceTimer = setTimeout(tryShowAnnounce, 30000); return; }
+  document.getElementById('event-announce-title').textContent = a.title || '';
+  document.getElementById('event-announce-body').textContent = a.body || '';
+  const link = document.getElementById('event-announce-link');
+  link.classList.toggle('hidden', !(a.link && a.link.url));
+  link.textContent = (a.link && a.link.label) || '';
+  link.onclick = () => { if (a.link && a.link.url) window.api.openExternal(a.link.url); };
+  const cta = document.getElementById('event-announce-cta');
+  const later = document.getElementById('event-announce-later');
+  cta.textContent = a.cta || 'OK';
+  let answered = false;
+  const answer = (kind) => {
+    if (answered) return;
+    answered = true;
+    announceAnsweredId = a.id;
+    pendingAnnounce = null;
+    cta.onclick = null; later.onclick = null; dlg.onclose = null;
+    try { if (dlg.open) dlg.close(); } catch {}
+    window.api.answerEventAnnounce({ id: a.id, answer: kind });
+  };
+  cta.onclick = () => answer('cta');
+  later.onclick = () => answer('later');
+  dlg.onclose = () => answer('later'); // Esc
+  if (typeof dlg.showModal === 'function') dlg.showModal();
+  else dlg.setAttribute('open', '');
+  setTimeout(() => { try { cta.focus(); } catch {} }, 0);
+}
+if (window.api.onEventAnnounce) {
+  window.api.onEventAnnounce((a) => {
+    pendingAnnounce = a || null;
+    if (!a || a.id === announceAnsweredId || announceTimer) return;
+    announceTimer = setTimeout(tryShowAnnounce, ANNOUNCE_DELAY_MS);
+  });
+}
+
 // Event schedules re-evaluate on a 1-minute tick (Casey 2026-07-09: "if I
 // never reload during 13 Colonies, does the banner retire?"). Banner and
 // watchlist previously refreshed only when an events PUSH arrived — the

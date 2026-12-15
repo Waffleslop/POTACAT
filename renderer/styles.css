@@ -8409,6 +8409,39 @@ a.settings-echocat-badge-link:hover {
 }
 #cloud-upload-caution-dialog .dialog-buttons .btn { font-size: 14px; padding: 7px 16px; }
 
+/* Event announcement (lib/event-announce.js): large, plain type; theme tokens only. */
+#event-announce-dialog {
+  max-width: 520px;
+  width: 90%;
+  border-top: 4px solid #f0a500;
+}
+#event-announce-dialog[open] { margin: auto; }
+#event-announce-dialog h3 {
+  font-size: 18px;
+  line-height: 1.35;
+  margin: 0 0 12px;
+  color: var(--text-primary);
+}
+.event-announce-body {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text-primary);
+  white-space: pre-line;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+.event-announce-link {
+  margin-top: 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 14px;
+  color: var(--link, var(--accent-blue));
+  text-decoration: underline;
+  cursor: pointer;
+}
+#event-announce-dialog .dialog-buttons .btn { font-size: 14px; padding: 7px 16px; }
+
 /* Delete a rig (#1201): same plain, large type as the upload caution; theme tokens only. */
 #rig-delete-dialog {
   max-width: 440px;

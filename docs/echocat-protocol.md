@@ -394,6 +394,25 @@ Brief: docs/activation-ask-before-tune.md.
 | `favorite-set` | C→S | Star or unstar: `{kind: "landmark" or "channel", id, on?}` (`on` omitted = toggle). The shack saves it and re-sends `directory` to every client. Refused for a Guest Pass (the owner's settings). Capability `favorites`. |
 | `donor-callsigns` | S→C | List of donor callsigns to highlight in the UI. |
 
+### Special events (settings blob)
+
+The event catalog rides the settings blob (`auth-ok`, `settings-update`), not a message of its
+own: `availableEvents` (the catalog), `eventSubscriptions` (tracked events, with progress) and
+`contestCatalogExtras`. The phone changes them with `set-event-subscription`,
+`set-event-progress` and `refresh-events` (lib/echocat-protocol.js).
+
+**`eventAnnouncements` (array, ADDED 2026-12-15, additive).** The events feed's announcements
+that are inside their window now (lib/event-announce.js), each
+`{ id, eventId, from, until, title, body, link, cta }`: `id` the announce id (show it once per
+install per id); `eventId` the event it belongs to, or null for a feed-wide one; `from` and
+`until` ISO instants; `title`, `body` (`
+` for a new line) and `cta` plain text, never markup
+(set them as text, not HTML); `link` null or `{ label, url }`, url https only. The desktop shows
+the same announcement as a dialog with the `cta` button and "Not now"; both mark it seen on the
+desktop only. A device keeps its own seen list. `cta` on an event's announcement means "track
+this event": the phone may send `set-event-subscription {eventId, tracking: true}`. A client that
+ignores the field changes nothing.
+
 ### JTCAT (FT8 engine)
 
 | Message | Dir | Purpose |
