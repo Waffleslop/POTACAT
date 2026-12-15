@@ -612,7 +612,9 @@ const WorkedBefore = require('./lib/worked-before'); // JTCAT worked-before poli
 const WorkedRoster = require('./lib/worked-roster'); // states + DXCC entities worked/confirmed by band and mode (WAS, map overlays)
 const StateBackfill = require('./lib/state-backfill'); // "Fill missing states from QRZ": which QSOs, what state, the answer naming those left (#389)
 const GridState = require('./lib/grid-state'); // a decode's US state / province from its grid (certain or straddling), QRZ second
+const QrzLogbookText = require('./lib/qrz-logbook-text'); // #1296: the legend QRZ button's logbook sentence
 const { describeJtcatTxAudioFault } = require('./lib/jtcat-tx-audio-fault'); // renderer TX route refused: configured output device unavailable
+const JtcatTxLogGate = require('./lib/jtcat-tx-log-gate'); // #1218: the RR73's log waits until its audio is handed on
 const EventRegistry = require('./lib/event-registry'); // unified Events/Contests registry (roadmap #1 Phase A)
 const EventChecklistScore = require('./lib/event-checklist-score'); // #1298: bonus stations + award tiers
 const { mergeEvents } = require('./lib/events-merge'); // feed + built-ins the feed does not carry
@@ -641,6 +643,7 @@ const K4JtcatTx = require('./lib/k4-jtcat-tx'); // #1283: JTCAT TX over a K4 net
 const K4OpusPcm = require('./lib/k4-opus-pcm'); // #1279: K4 network RX audio, Opus decode bytes -> Int16 samples
 const OpusLoader = require('./lib/opus-loader'); // #1281: @discordjs/opus under Electron, N-API prebuild fallback
 const { decideDialFollow, followsKnob } = require('./lib/jtcat-dial-follow');
+const Msk144Dials = require('./lib/msk144-dials'); // MSK144 (#685): dials per IARU region, T/R period, Sh
 const JtcatRxSource = require('./lib/jtcat-rx-source'); // #243: JTCAT can hear a WebSDR instead of the radio
 const { StreamResampler } = require('./lib/stream-resampler');
 const { isWinlinkSessionFault } = require('./lib/winlink-fault');
@@ -2590,6 +2593,7 @@ const { withTimeout } = require('./lib/with-timeout');
 const SerialHsTrial = require('./lib/serial-hs-trial');
 const PttFlowConflict = require('./lib/ptt-flow-conflict'); // #544: PTT on RTS + RTS/CTS on one port
 const IdleWsprBand = require('./lib/idle-wspr-band');
+const IdleJtcatAdopt = require('./lib/idle-jtcat-adopt');
 const SetupTestFreq = require('./lib/setup-test-freq');
 const SetupTestMode = require('./lib/setup-test-mode'); // #755: the transmit test keys in the mode FT8 uses
 const HuntFilters = require('./lib/jtcat-hunt-filters');
@@ -3920,7 +3924,7 @@ const FILTER_PRESETS = {
 function getFilterPresets(mode) {
   const m = (mode || '').toUpperCase();
   if (m === 'CW') return FILTER_PRESETS.CW;
-  if (m === 'FT8' || m === 'FT4' || m === 'FT2' || m === 'DIGU' || m === 'DIGL' || m === 'RTTY' || m === 'PKTUSB' || m === 'PKTLSB' || m.startsWith('PSK') || m === 'JTTY') return FILTER_PRESETS.DIG;
+  if (m === 'FT8' || m === 'FT4' || m === 'FT2' || m === 'MSK144' || m === 'DIGU' || m === 'DIGL' || m === 'RTTY' || m === 'PKTUSB' || m === 'PKTLSB' || m.startsWith('PSK') || m === 'JTTY') return FILTER_PRESETS.DIG;
   return FILTER_PRESETS.SSB; // default for SSB/USB/LSB/FM/AM
 }
 
@@ -22293,8 +22297,10 @@ function jtcatRunWorkableCount(results) {
 // next boundary, so stamping wall-clock showed :44/:14 instead of the period
 // start; floor to the cycle so phone/desktop time columns read like WSJT-X.
 // K3SBP 2026-06-15.
+/** MSK144's T/R period in ms: 15 or 30 s, as the engine runs it (#685). */
+function jtcatMsk144CycleMs() { return ((ft8Engine && ft8Engine._mskTrSec) || 15) * 1000; }
 function jtcatPeriodUtc(mode, atMs) {
-  const cycleMs = mode === 'FT2' ? 3800 : mode === 'FT4' ? 7500 : 15000;
+  const cycleMs = mode === 'MSK144' ? jtcatMsk144CycleMs() : mode === 'FT2' ? 3800 : mode === 'FT4' ? 7500 : 15000;
   const d = new Date(Math.floor((Number.isFinite(atMs) ? atMs : StationClock.now()) / cycleMs) * cycleMs);
   return String(d.getUTCHours()).padStart(2, '0') + ':' +
          String(d.getUTCMinutes()).padStart(2, '0') + ':' +
@@ -23132,7 +23138,7 @@ function jtcatNoteOperatorAtRadio() {
  */
 function jtcatTxWatchdogTripped(mode) {
   const m = String(mode || '').toUpperCase();
-  if (m !== 'FT8' && m !== 'FT4' && m !== 'FT2') return false;
+  if (m !== 'FT8' && m !== 'FT4' && m !== 'FT2' && m !== 'MSK144') return false;
   if (settings.ultracat && (jtcatFullAutoCq || jtcatAutoCqMode !== 'off')) return false;
   const now = Date.now();
   const last = Math.max(jtcatFullAutoCqLastActivity || 0, _jtcatTxWatchArmedAt || 0);
@@ -23306,7 +23312,12 @@ function jtcatFullAutoCqWatchdog() {
 //     array, pure overhead that hurt exactly the machines already struggling.
 //   - symbolSec: the mode's symbol duration so the renderer's late-skip can
 //     align to symbol boundaries (FT4 = 48ms; FT8/default = 160ms).
-function jtcatRendererTxPayload(data, engine) {
+// The renderer route's audio leaves this long after the key-down (PTT settle).
+const JTCAT_RENDERER_TX_DELAY_MS = 200;
+// dueAt: when the audio was meant to leave (the tx-start dispatch + the
+// renderer delay), so time lost to a busy main process counts as late
+// (#1218). Without it (the SmartSDR fallback), now.
+function jtcatRendererTxPayload(data, engine, dueAt) {
   // txGain: the authoritative level at the moment of keying (applyJtcatTxGain).
   // The renderer keeps its own copy in sync over jtcat-set-tx-gain, but the
   // value that actually goes out should be the one the log says it is.
@@ -23314,7 +23325,7 @@ function jtcatRendererTxPayload(data, engine) {
   return {
     samples: (data.samples instanceof Float32Array) ? data.samples : Float32Array.from(data.samples || []),
     offsetMs: data.offsetMs || 0,
-    sentAt: Date.now(),
+    sentAt: dueAt || Date.now(),
     symbolSec: mode === 'FT4' ? 0.048 : 0.160,
     txGain: _jtcatDirectTxGainLevel,
   };
@@ -23419,7 +23430,7 @@ let _pskrTimer = null;
 function pskrQueueDecodes(data) {
   if (!settings.pskrUpload) return;
   const mode = (data && data.mode) || (ft8Engine ? ft8Engine._mode : 'FT8');
-  if (mode !== 'FT8' && mode !== 'FT4') return; // WSPR -> wsprnet; only fast modes here
+  if (mode !== 'FT8' && mode !== 'FT4' && mode !== 'MSK144') return; // WSPR -> wsprnet; MSK144 is reported as WSJT-X does (#685)
   const dialHz = _currentFreqHz || 0;
   if (!dialHz) return;
   const myCall = onAirCall();
@@ -24415,6 +24426,12 @@ function advanceJtcatQso(q, results, setTxMsg, onDone) {
     deps.skipCall = (call) => jtcatIsWorkedCall(call, band, mode) || HuntFilters.isIgnored(call, jtcatIgnoreList());
   }
   if (q && q.call) _jtcatQsoClock.note(q.call, Date.now());
+  // MSK144 (#685): the meteor-scatter profile (one ping advances, RRR, Sh on
+  // 2 m and up, Tx until 73, 20 tries). Null for every other mode.
+  if (q) q.msk144 = (ft8Engine && ft8Engine._mode === 'MSK144') ? _jtcatStateMachine.msk144Profile({
+    mode: 'MSK144', band: jtcatMsk144Band(),
+    sh: !!settings.msk144Sh, txUntil73: !!settings.msk144TxUntil73,
+  }) : null;
   const advanced = _jtcatStateMachine.advanceJtcatQso(q, results, setTxMsg, onDone, deps);
   if (q && q.call && !q._logged) _jtcatQsoClock.note(q.call, Date.now());
   return advanced;
@@ -24461,10 +24478,22 @@ function jtcatNoteTxSent(message, bandMode) {
     if (_jtcatStateMachine.txLogsQso(q, message)) {
       sendCatLog(`[JTCAT] ${q.call}: "${message}" is going out — logging the QSO`);
       const done = surface === 'popout' ? popoutJtcatOnDone(q) : remoteJtcatOnDone(q);
-      done().catch((e) => sendCatLog(`[JTCAT] Log at TX start failed for ${q.call}: ${e && e.message}`));
+      // #1218: saved once the audio has been handed to its route (each route
+      // in the tx-start dispatch releases the gate), never before PTT. A save
+      // that blocks the main process past 250 ms says so in the session log.
+      const call = q.call;
+      _jtcatTxLogGate.hold(() => JtcatTxLogGate.measureMainStall(done).then((m) => {
+        if (m.error) sendCatLog(`[JTCAT] Log at TX start failed for ${call}: ${m.error && m.error.message}`);
+        const line = JtcatTxLogGate.stallLogLine(call, m);
+        if (line) sendCatLog(line);
+      }));
     }
   }
 }
+// The RR73's log jobs, held until its audio is on its way (#1218).
+const _jtcatTxLogGate = JtcatTxLogGate.createTxLogGate({
+  onError: (e) => sendCatLog(`[JTCAT] Log at TX start failed: ${e && e.message}`),
+});
 // Multi-slice: the one band key a slice's decodes, transmissions and replies
 // use for the exchange history (its decodes' r.band). A slice with no freqKhz
 // is keyed by its band name, not by the 14074 kHz dial it starts on.
@@ -24845,19 +24874,21 @@ function jtcatHandleRetryStall(o) {
     }
   }
 
-  const maxQso = jtcatMaxQsoRetries();
+  // MSK144 allows 20 transmissions per phase (#685); every other mode the operator's caps.
+  const caps = _jtcatStateMachine.tryCaps(qso, { maxCq: JTCAT_MAX_CQ_RETRIES, maxQso: jtcatMaxQsoRetries() });
+  const maxQso = caps.maxQso;
   const outcome = _jtcatStateMachine.decideRetryOutcome({
     phase: qso.phase, txRetries: qso.txRetries,
-    maxCq: JTCAT_MAX_CQ_RETRIES, maxQso,
+    maxCq: caps.maxCq, maxQso,
     runMode: !!o.runMode,
     closeoutEligible: _jtcatStateMachine.canCloseoutQso(qso),
   });
   qso.txRetries = outcome.retries;
-  const max = qso.phase === 'cq' ? JTCAT_MAX_CQ_RETRIES : maxQso;
+  const max = qso.phase === 'cq' ? caps.maxCq : maxQso;
   if (outcome.action === 'rearm') {
     sendCatLog('[JTCAT] Full Auto CQ — ' + (qso.call || 'partner') + ' stalled, resuming CQ');
     if (outcome.unconfirmed) {
-      const notice = _jtcatStateMachine.giveUpMessage({ kind: 'unconfirmed', call: qso.call, max, run: true });
+      const notice = _jtcatStateMachine.giveUpMessage({ kind: 'unconfirmed', call: qso.call, max, run: true, roger: _jtcatStateMachine.rogerWord(qso) });
       sendCatLog('[JTCAT] ' + notice);
       if (o.notifyNotice) o.notifyNotice(notice);
     }
@@ -24869,7 +24900,7 @@ function jtcatHandleRetryStall(o) {
     rearmCq(jtcatFullAutoCqOwner);
   } else if (outcome.action === 'abort') {
     const msg = outcome.unconfirmed
-      ? _jtcatStateMachine.giveUpMessage({ kind: 'unconfirmed', call: qso.call, max })
+      ? _jtcatStateMachine.giveUpMessage({ kind: 'unconfirmed', call: qso.call, max, roger: _jtcatStateMachine.rogerWord(qso) })
       : _jtcatStateMachine.giveUpMessage({
         kind: 'abort', phase: qso.phase, call: qso.call,
         heard: !!qso._heardThisCycle, hound: !!qso.hound, max,
@@ -25089,6 +25120,166 @@ function jtcatRefuseTx(reason) {
     if (typeof ft8Engine.txRefused === 'function') ft8Engine.txRefused(reason);
     else if (ft8Engine._txActive) ft8Engine.txComplete();
   } catch {}
+}
+
+// ── MSK144 (#685) ────────────────────────────────────────────────────────
+// Settings: msk144TrSec ('auto'|15|30), msk144Region ('auto'|'R1'|'R2'|'R3'),
+// msk144Sh, msk144TxUntil73 (both off by default), msk144Depth (1-3, Deep),
+// msk144Ntol (100|200 Hz). docs/JTCAT.md "MSK144".
+
+/** The band JTCAT is on, from the radio's dial. */
+function jtcatMsk144Band() {
+  return _currentFreqHz ? (freqToBand(_currentFreqHz / 1e6) || '') : '';
+}
+
+/** The MSK144 settings in force: what the pop-out and ECHOCAT Web show. */
+function jtcatMsk144State() {
+  const band = jtcatMsk144Band();
+  const regionSetting = Msk144Dials.normRegion(settings.msk144Region) || 'auto';
+  let region = regionSetting;
+  if (region === 'auto') {
+    let entity = null;
+    try { entity = ctyDb ? resolveCallsign(String(onAirCall() || '').toUpperCase(), ctyDb) : null; } catch { entity = null; }
+    region = Msk144Dials.regionForEntity(entity);
+  }
+  const trSetting = [15, 30].includes(Number(settings.msk144TrSec)) ? Number(settings.msk144TrSec) : 'auto';
+  const shOffered = Msk144Dials.shOffered(band);
+  const eng = ft8Engine && typeof ft8Engine.msk144Status === 'function' ? ft8Engine.msk144Status() : {};
+  return {
+    band,
+    trSec: Msk144Dials.trSecFor(trSetting, band),
+    trSetting,
+    region,
+    regionSetting,
+    dials: Msk144Dials.dialsFor(region),
+    sh: !!settings.msk144Sh && shOffered,
+    shSetting: !!settings.msk144Sh,
+    shOffered,
+    txUntil73: !!settings.msk144TxUntil73,
+    depth: [1, 2, 3].includes(Number(settings.msk144Depth)) ? Number(settings.msk144Depth) : 3,
+    depthInUse: eng.depth || null,
+    depthFallback: !!eng.depthFallback,
+    ntol: Number(settings.msk144Ntol) === 100 ? 100 : 200,
+    decoder: eng.decoder || '',
+  };
+}
+
+/** Hand the settings in force to the engine (only while it runs MSK144). */
+function jtcatApplyMsk144() {
+  if (!ft8Engine || ft8Engine._mode !== 'MSK144' || typeof ft8Engine.setMsk144Options !== 'function') return;
+  const st = jtcatMsk144State();
+  ft8Engine.setMsk144Options({ trSec: st.trSec, depth: st.depth, ntol: st.ntol, myCall: onAirCall() || '', sh: st.sh });
+}
+
+let _jtcatMsk144LastKey = '';
+/** Tell the pop-out and ECHOCAT Web what MSK144 is doing; quiet when nothing changed unless forced. */
+function jtcatPushMsk144State(force) {
+  if (!ft8Engine || ft8Engine._mode !== 'MSK144') return;
+  const st = jtcatMsk144State();
+  const key = JSON.stringify(st);
+  if (!force && key === _jtcatMsk144LastKey) return;
+  _jtcatMsk144LastKey = key;
+  if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-msk144-state', st);
+  try { if (remoteServer && remoteServer.broadcastJtcatMsk144State) remoteServer.broadcastJtcatMsk144State(st); } catch { /* no client */ }
+}
+
+/** A band change (or the radio moving) can change the T/R default and whether Sh is offered. */
+function jtcatMsk144BandTick() {
+  if (!ft8Engine || ft8Engine._mode !== 'MSK144') return;
+  jtcatApplyMsk144();
+  jtcatPushMsk144State(false);
+}
+
+/** Save MSK144 options from any surface; returns whether anything changed. */
+function applyMsk144Options(opts, source) {
+  const o = opts && typeof opts === 'object' ? opts : {};
+  const before = JSON.stringify([settings.msk144TrSec, settings.msk144Region, settings.msk144Sh, settings.msk144TxUntil73, settings.msk144Depth, settings.msk144Ntol]);
+  if (o.trSec !== undefined) settings.msk144TrSec = [15, 30].includes(Number(o.trSec)) ? Number(o.trSec) : 'auto';
+  if (o.region !== undefined) settings.msk144Region = Msk144Dials.normRegion(o.region) || 'auto';
+  if (o.sh !== undefined) settings.msk144Sh = !!o.sh;
+  if (o.txUntil73 !== undefined) settings.msk144TxUntil73 = !!o.txUntil73;
+  if (o.depth !== undefined && [1, 2, 3].includes(Number(o.depth))) settings.msk144Depth = Number(o.depth);
+  if (o.ntol !== undefined && [100, 200].includes(Number(o.ntol))) settings.msk144Ntol = Number(o.ntol);
+  const after = JSON.stringify([settings.msk144TrSec, settings.msk144Region, settings.msk144Sh, settings.msk144TxUntil73, settings.msk144Depth, settings.msk144Ntol]);
+  if (after === before) { jtcatPushMsk144State(true); return false; }
+  saveSettings(settings);
+  const st = jtcatMsk144State();
+  sendCatLog(`[JTCAT] MSK144${source ? ' [' + source + ']' : ''}: ${st.trSec} s periods${st.trSetting === 'auto' ? ' (band default)' : ''}, ${st.region}${st.regionSetting === 'auto' ? ' (from my call)' : ''}, `
+    + `Sh ${st.sh ? 'on' : (st.shSetting && !st.shOffered ? 'on, but not offered below 2 m' : 'off')}, Tx until 73 ${st.txUntil73 ? 'on' : 'off'}, `
+    + `${['', 'Fast', 'Normal', 'Deep'][st.depth]} decoding, F Tol ${st.ntol} Hz`);
+  jtcatApplyMsk144();
+  jtcatPushMsk144State(true);
+  return true;
+}
+
+/** One MSK144 ping, live: enriched like a decode row, to every JTCAT surface. */
+function jtcatSendMsk144Ping(p, sliceId) {
+  if (!p || !p.ping) return;
+  const r = Object.assign({}, p.ping);
+  jtcatEnrichResults([r], 'MSK144', { live: true });
+  const msg = Object.assign({}, p, { ping: r, myCall: onAirCall(), sliceId: sliceId || 'default' });
+  for (const w of [jtcatPopoutWin, jtcatMapPopoutWin, win]) {
+    if (w && !w.isDestroyed()) w.webContents.send('jtcat-msk144-ping', msg);
+  }
+  try {
+    if (remoteServer && remoteServer.broadcastJtcatMsk144Ping) {
+      remoteServer.broadcastJtcatMsk144Ping(Object.assign({}, msg, { time: jtcatPeriodUtc('MSK144', p.periodStartMs), band: jtcatMsk144Band() }));
+    }
+  } catch { /* no client */ }
+}
+
+// Every decode row's enrichment (call, entity, new/worked marks, grid, chase
+// and event tags): one rule for the FT8 batch and MSK144's live pings (#685).
+// opts.live: a ping shown before its batch, which notes nothing as heard yet.
+function jtcatEnrichResults(results, mode, opts) {
+  if (!Array.isArray(results)) return;
+  mode = mode || 'FT8';
+  // Surface AP (a priori) recoveries — decodes the plain pass missed,
+  // pulled in by hypothesizing our call. These are the marginal/late
+  // replies the receive-side parity feature exists to catch.
+  const apDecodes = results.filter(r => r && r.ap);
+  if (apDecodes.length) {
+    sendCatLog(`[JTCAT] AP recovered ${apDecodes.length} decode${apDecodes.length > 1 ? 's' : ''} the plain decoder missed: ${apDecodes.map(r => `"${(r.text || '').trim()}"`).join(', ')}`);
+  }
+  const currentBand = _currentFreqHz ? freqToBand(_currentFreqHz / 1e6) : null;
+  // Parse watchlist for matching
+  const wlStr = (settings.watchlist || '').toUpperCase();
+  const wlCalls = wlStr ? wlStr.split(',').map(s => s.trim().split(':')[0]).filter(Boolean) : [];
+  const chaseCtx = buildChaseContext();
+  const exchMyCall = onAirCall();
+  for (const r of results) {
+    if (!(opts && opts.live)) jtcatExchangeHistory.noteHeard(r.text, exchMyCall, currentBand, mode); // #1060
+    const { dxCall } = extractCallsigns(r.text || '');
+    if (!dxCall) continue;
+    const uc = dxCall.toUpperCase();
+    if (ctyDb) {
+      const entity = resolveCallsign(uc, ctyDb);
+      r.entity = entity ? entity.name : '';
+      r.continent = entity ? entity.continent : '';
+      r.newDxcc = !!(entity && currentBand && !rosterWorkedDxcc.has(entity.name + '|' + currentBand));
+    }
+    r.call = uc;
+    r.newCall = !rosterWorkedCalls.has(uc);
+    r.watched = wlCalls.length > 0 && wlCalls.some(w => uc.indexOf(w) >= 0 || w.indexOf(uc) >= 0);
+    // The grid in the message, or (RR73, 73, a report) the one this
+    // station said in the last 30 minutes, for the G badge (lib/heard-grids.js).
+    enrichDecodeGrid(r, uc, jtcatHeardGrids, rosterWorkedGrids);
+    workedOverlayEnrichDecode(r, uc, currentBand, mode);
+    jtcatSpotRefEnrichDecode(r, uc, currentBand);
+    // Chase target highlight (renderer/cq-target.js). One rule for popout + phone.
+            // CQ modifier (NA/EU/POTA/TEST...) for the watchlist tag highlighter.
+    // A pure text parse - deliberately NOT gated on chase context. The
+    // original insertion inherited an if(chaseCtx) guard from the line it
+    // split (mobile review, 2026-08-28): without a chase target set, no
+    // cqTag ever rode the wire and tag highlighting was broken-by-default.
+    r.cqTag = CqTarget.cqTagOf ? CqTarget.cqTagOf(r.text || '') : '';
+    if (chaseCtx) r.chaseMatch = CqTarget.matchesDecode(chaseCtx.target, r, chaseCtx.helpers);
+    // Tracked-event station (13 Colonies etc.) — needed/new-slot/worked
+    // classification the popout renders as a [13C] badge and the phone
+    // treats as authoritative (ft8-watchlist-stroke-parity GO decision).
+    const em = eventDecodeMatch(activeEvents, settings.events, uc, currentBand, mode);
+    if (em) r.eventMatch = em;
+  }
 }
 
 function startJtcat(mode) {
@@ -25386,55 +25577,15 @@ function startJtcat(mode) {
   // without opening DevTools / Node console. The listener is attached
   // right after the engine is built (#688: "Hold TX Freq: ON").
 
+  // MSK144 (#685): each ping the moment it decodes, enriched like a decode
+  // row; the cycle's 'decode' batch below then carries the same pings.
+  ft8Engine.on('msk144-ping', (p) => jtcatSendMsk144Ping(p, 'default'));
+  ft8Engine.on('msk144-status', () => jtcatPushMsk144State());
+
   ft8Engine.on('decode', async (data) => {
     // Enrich decodes with "needed" flags for call roster
     if (data.results) {
-      // Surface AP (a priori) recoveries — decodes the plain pass missed,
-      // pulled in by hypothesizing our call. These are the marginal/late
-      // replies the receive-side parity feature exists to catch.
-      const apDecodes = data.results.filter(r => r && r.ap);
-      if (apDecodes.length) {
-        sendCatLog(`[JTCAT] AP recovered ${apDecodes.length} decode${apDecodes.length > 1 ? 's' : ''} the plain decoder missed: ${apDecodes.map(r => `"${(r.text || '').trim()}"`).join(', ')}`);
-      }
-      const currentBand = _currentFreqHz ? freqToBand(_currentFreqHz / 1e6) : null;
-      // Parse watchlist for matching
-      const wlStr = (settings.watchlist || '').toUpperCase();
-      const wlCalls = wlStr ? wlStr.split(',').map(s => s.trim().split(':')[0]).filter(Boolean) : [];
-      const chaseCtx = buildChaseContext();
-      const exchMyCall = onAirCall();
-      for (const r of data.results) {
-        jtcatExchangeHistory.noteHeard(r.text, exchMyCall, currentBand, data.mode || 'FT8'); // #1060
-        const { dxCall } = extractCallsigns(r.text || '');
-        if (!dxCall) continue;
-        const uc = dxCall.toUpperCase();
-        if (ctyDb) {
-          const entity = resolveCallsign(uc, ctyDb);
-          r.entity = entity ? entity.name : '';
-          r.continent = entity ? entity.continent : '';
-          r.newDxcc = !!(entity && currentBand && !rosterWorkedDxcc.has(entity.name + '|' + currentBand));
-        }
-        r.call = uc;
-        r.newCall = !rosterWorkedCalls.has(uc);
-        r.watched = wlCalls.length > 0 && wlCalls.some(w => uc.indexOf(w) >= 0 || w.indexOf(uc) >= 0);
-        // The grid in the message, or (RR73, 73, a report) the one this
-        // station said in the last 30 minutes, for the G badge (lib/heard-grids.js).
-        enrichDecodeGrid(r, uc, jtcatHeardGrids, rosterWorkedGrids);
-        workedOverlayEnrichDecode(r, uc, currentBand, data.mode || 'FT8');
-        jtcatSpotRefEnrichDecode(r, uc, currentBand);
-        // Chase target highlight (renderer/cq-target.js). One rule for popout + phone.
-                // CQ modifier (NA/EU/POTA/TEST...) for the watchlist tag highlighter.
-        // A pure text parse - deliberately NOT gated on chase context. The
-        // original insertion inherited an if(chaseCtx) guard from the line it
-        // split (mobile review, 2026-08-28): without a chase target set, no
-        // cqTag ever rode the wire and tag highlighting was broken-by-default.
-        r.cqTag = CqTarget.cqTagOf ? CqTarget.cqTagOf(r.text || '') : '';
-        if (chaseCtx) r.chaseMatch = CqTarget.matchesDecode(chaseCtx.target, r, chaseCtx.helpers);
-        // Tracked-event station (13 Colonies etc.) — needed/new-slot/worked
-        // classification the popout renders as a [13C] badge and the phone
-        // treats as authoritative (ft8-watchlist-stroke-parity GO decision).
-        const em = eventDecodeMatch(activeEvents, settings.events, uc, currentBand, data.mode || 'FT8');
-        if (em) r.eventMatch = em;
-      }
+      jtcatEnrichResults(data.results, data.mode || 'FT8');
     }
 
     // Stamp the authoritative callsign so renderers classify against the
@@ -25471,7 +25622,7 @@ function startJtcat(mode) {
     // Attended-operator watchdog for Full Auto CQ run mode (Part 97).
     jtcatFullAutoCqWatchdog();
     // Run: remember who is calling us; answer the best of them rather than CQ.
-    jtcatRunCallersTick(data.results || []);
+    if (data.mode !== 'MSK144') jtcatRunCallersTick(data.results || []); // Run does not run in MSK144 (#685)
     // #1243: a QSO closed in an earlier cycle; did that station repeat?
     jtcatRr73WatchTick('popout', data.results || [], ft8Engine);
     jtcatRr73WatchTick('remote', data.results || [], ft8Engine);
@@ -25519,8 +25670,8 @@ function startJtcat(mode) {
     // who chose Hunt wants to hunt, not to keep calling CQ. Only if the
     // fallback declines (Run is theirs, or the new callers don't match their
     // Hunt filter) does a paused Run resume.
-    jtcatModeHopTick(data.results || [], data.mode);
-    jtcatHuntCqFallbackTick(data.results || [], data.mode);
+    if (data.mode !== 'MSK144') jtcatModeHopTick(data.results || [], data.mode);
+    if (data.mode !== 'MSK144') jtcatHuntCqFallbackTick(data.results || [], data.mode);
     if (jtcatFullAutoCqPaused && runWorkable > 0) jtcatResumeRunCq(runWorkable);
 
     if (remoteJtcatQso && remoteJtcatQso.phase !== 'done') {
@@ -25832,6 +25983,8 @@ function startJtcat(mode) {
       jtcatPopoutWin.webContents.send('jtcat-cycle', data);
     }
     if (remoteServer && remoteServer.hasClient()) remoteServer.broadcastJtcatCycle(data);
+    // MSK144 (#685): the band (and so the T/R default and Sh) is read once a cycle.
+    if (data && data.mode === 'MSK144') jtcatMsk144BandTick();
   });
 
   ft8Engine.on('status', (data) => {
@@ -25883,6 +26036,9 @@ function startJtcat(mode) {
     // Radio-owner arbiter: Mercury (HF data) and JTCAT must never both key. If
     // Mercury holds the radio, refuse this transmission and unwind the engine
     // cleanly. tx-end is guarded to NOT drop Mercury's PTT in this case.
+    // When this transmission was dispatched: the renderer route measures its
+    // lateness from here, so a stalled main process is compensated (#1218).
+    const txDispatchAt = Date.now();
     if (radioOwner === 'mercury') {
       const held = radioOwnerLib.describeRadioHolder(radioOwner);
       sendCatLog(`[JTCAT] TX blocked — ${held.busy} ${held.fix} to transmit FT8.`);
@@ -26185,12 +26341,21 @@ function startJtcat(mode) {
       // K4 network link (#1283): the over goes to the radio as Opus frames.
       k4JtcatTx(data, modeForTx);
     } else {
+      // The renderer route: the audio goes 200 ms after the key-down. sentAt
+      // is when it was due (dispatch + 200 ms), not when this timer ran, so a
+      // late timer is measured and the renderer starts into the buffer to stay
+      // slot-aligned. The RR73's log runs only after this hand-off (#1218).
       setTimeout(() => {
         if (win && !win.isDestroyed() && ft8Engine && ft8Engine._txActive) {
-          win.webContents.send('jtcat-tx-audio', jtcatRendererTxPayload(data, ft8Engine));
+          win.webContents.send('jtcat-tx-audio', jtcatRendererTxPayload(data, ft8Engine, txDispatchAt + JTCAT_RENDERER_TX_DELAY_MS));
         }
-      }, 200);
+        _jtcatTxLogGate.release('renderer route');
+      }, JTCAT_RENDERER_TX_DELAY_MS);
+      return;
     }
+    // Every direct route (TCI, SmartSDR, Icom network, SCU-LAN10, K4) has
+    // taken its audio by now: the RR73's log may run (#1218).
+    _jtcatTxLogGate.release('direct route');
   });
 
 	  ft8Engine.on('tx-end', () => {
@@ -26241,6 +26406,7 @@ function startJtcat(mode) {
   });
 
   ft8Engine.start(); // no-op: startSlice() already started it (kept as a guard)
+  if (ft8Engine._mode === 'MSK144') { jtcatApplyMsk144(); jtcatPushMsk144State(true); } // #685
   // The engine has been running since jtcatManager.startSlice() above, and
   // Ft8Engine.start() emits its {state:'running'} status SYNCHRONOUSLY — before
   // a single ft8Engine.on('status') above was attached. So the running status
@@ -32458,7 +32624,7 @@ function connectRemote() {
     // "second spot: QSO initiated, TX never comes; same when I type a
     // frequency"), and the refusal went only to the desktop pop-out. Not for
     // a phone/voice tune, which must still be refused under FT8.
-    if (_jtcatExpectedDialHz > 0 && (!mode || /^(FT8|FT4|FT2|DIGU|PKTUSB|DATA|JTTY|PSK|JS8|WSPR)/i.test(String(mode)))) {
+    if (_jtcatExpectedDialHz > 0 && (!mode || /^(FT8|FT4|FT2|MSK144|DIGU|PKTUSB|DATA|JTTY|PSK|JS8|WSPR)/i.test(String(mode)))) {
       const hz = Math.round(parseFloat(freqKhz) * 1000);
       if (hz > 0) _jtcatExpectedDialHz = hz;
     }
@@ -34737,7 +34903,10 @@ function connectRemote() {
       return;
     }
     jtcatOperatorModeChange(mode); // #517: a real change stops TX and clears decodes
+    if (mode === 'MSK144') { jtcatApplyMsk144(); jtcatPushMsk144State(true); } // #685
   });
+  // MSK144 options from ECHOCAT (#685): the same rule as the JTCAT window's.
+  remoteServer.on('jtcat-msk144-options', (o) => applyMsk144Options(o, 'ECHOCAT'));
 
   // PSK31 one-shot Send from the phone — same contract as the popout's
   // jtcat-psk-send IPC: exact typed text (varicode is case-sensitive),
@@ -47048,11 +47217,17 @@ function soundTxState() {
 
 // The guard's "where": every output POTACAT sends transmit audio to. The
 // radio's sound card of every saved rig counts, not only the active one.
+// The active rig's TX output always counts. Another saved rig's counts only
+// when it names a real device: a "default" or "communications" role there
+// would mark whatever the system default is as a radio's sound card although
+// that rig is not in use, and move the sounds onto an output nobody chose
+// (#1297: an idle QMX profile's "default" sent Casey's sounds to a monitor).
 function soundTxDevices() {
   const ids = new Set();
   if (settings.remoteAudioOutput) ids.add(String(settings.remoteAudioOutput));
   for (const r of Array.isArray(settings.rigs) ? settings.rigs : []) {
-    if (r && r.remoteAudioOutput) ids.add(String(r.remoteAudioOutput));
+    const id = r && r.remoteAudioOutput ? String(r.remoteAudioOutput) : '';
+    if (id && !SoundGuard.isRoleId(id)) ids.add(id);
   }
   return [...ids];
 }
@@ -47363,7 +47538,7 @@ function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose } = {}) {
   if (ft8Engine && mode) {
     const mm = String(mode).toUpperCase();
     const isDataish =
-      mm === 'FT8' || mm === 'FT4' || mm === 'FT2' || mm === 'WSPR' ||
+      mm === 'FT8' || mm === 'FT4' || mm === 'FT2' || mm === 'MSK144' || mm === 'WSPR' ||
       mm === 'DIGU' || mm === 'DIGL' ||
       mm === 'PKTUSB' || mm === 'PKTLSB' ||
       mm === 'DATA-USB' || mm === 'DATA-LSB' ||
@@ -47424,7 +47599,7 @@ function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose } = {}) {
   function _modeCategory(mm) {
     if (mm === 'CW' || mm === 'CW-R' || mm === 'CWR') return 'CW';
     if (mm === 'SSB' || mm === 'USB' || mm === 'LSB') return 'SSB';
-    if (mm === 'FT8' || mm === 'FT4' || mm === 'FT2' || mm === 'DIGU' || mm === 'DIGL' ||
+    if (mm === 'FT8' || mm === 'FT4' || mm === 'FT2' || mm === 'MSK144' || mm === 'DIGU' || mm === 'DIGL' ||
         mm === 'PKTUSB' || mm === 'PKTLSB' || mm === 'RTTY' || mm.startsWith('PSK') || mm === 'JS8' || mm === 'JTTY') return 'DIG';
     return mm; // FM, AM, FREEDV, etc. stay as their own category
   }
@@ -47444,7 +47619,7 @@ function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose } = {}) {
     filterWidth = settings.cwFilterWidth || 0;
   } else if (m === 'SSB' || m === 'USB' || m === 'LSB') {
     filterWidth = settings.ssbFilterWidth || 0;
-  } else if (m === 'FT8' || m === 'FT4' || m === 'FT2' || m === 'DIGU' || m === 'DIGL' || m === 'PKTUSB' || m === 'PKTLSB' || m.startsWith('PSK') || m === 'JTTY') {
+  } else if (m === 'FT8' || m === 'FT4' || m === 'FT2' || m === 'MSK144' || m === 'DIGU' || m === 'DIGL' || m === 'PKTUSB' || m === 'PKTLSB' || m.startsWith('PSK') || m === 'JTTY') {
     filterWidth = settings.digitalFilterWidth || 0;
   } else if (m === 'FM') {
     filterWidth = 0; // FM has fixed bandwidth
@@ -47535,7 +47710,7 @@ function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose } = {}) {
       const wsjtxTuneHz = useVfoShift ? (freqHz + settings.cwXit) : freqHz;
       const freqMhz = wsjtxTuneHz / 1e6;
       const ssbSide = SsbSideband.ssbSideband(freqHz);
-      const flexMode = (mode === 'FT8' || mode === 'FT4' || mode === 'FT2' || mode === 'JT65' || mode === 'JT9' || mode === 'WSPR' || mode === 'DIGU' || mode === 'PKTUSB' || String(mode).startsWith('PSK') || mode === 'JTTY')
+      const flexMode = (mode === 'FT8' || mode === 'FT4' || mode === 'FT2' || mode === 'MSK144' || mode === 'JT65' || mode === 'JT9' || mode === 'WSPR' || mode === 'DIGU' || mode === 'PKTUSB' || String(mode).startsWith('PSK') || mode === 'JTTY')
         ? 'DIGU' : (mode === 'DIGL' || mode === 'PKTLSB') ? 'DIGL'
         : (mode === 'CW' ? 'CW' : (mode === 'AM' ? 'AM' : (mode === 'FM' ? 'FM' : (mode === 'SSB' ? ssbSide : (mode === 'USB' ? 'USB' : (mode === 'LSB' ? 'LSB' : null))))));
       sendCatLog(`tune via SmartSDR API: slice=${sliceIndex} freq=${freqMhz.toFixed(6)}MHz mode=${mode}->${flexMode} filter=${filterWidth}${useVfoShift ? ` (VFO shifted +${settings.cwXit}Hz for XIT)` : ''}`);
@@ -47581,7 +47756,7 @@ function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose } = {}) {
     const tuneHz = useVfoShift ? (freqHz + settings.cwXit) : freqHz;
     const freqMhz = tuneHz / 1e6;
     const ssbSide = SsbSideband.ssbSideband(freqHz);
-    const flexMode = (mode === 'FT8' || mode === 'FT4' || mode === 'FT2' || mode === 'JT65' || mode === 'JT9' || mode === 'WSPR' || mode === 'DIGU' || mode === 'PKTUSB' || String(mode).startsWith('PSK') || mode === 'JTTY')
+    const flexMode = (mode === 'FT8' || mode === 'FT4' || mode === 'FT2' || mode === 'MSK144' || mode === 'JT65' || mode === 'JT9' || mode === 'WSPR' || mode === 'DIGU' || mode === 'PKTUSB' || String(mode).startsWith('PSK') || mode === 'JTTY')
       ? 'DIGU' : (mode === 'DIGL' || mode === 'PKTLSB') ? 'DIGL'
       : (mode === 'CW' ? 'CW' : (mode === 'AM' ? 'AM' : (mode === 'FM' ? 'FM' : (mode === 'SSB' ? ssbSide : (mode === 'USB' ? 'USB' : (mode === 'LSB' ? 'LSB' : null))))));
     if (mode) _modeSuppressUntil = Date.now() + 2000;
@@ -48472,7 +48647,7 @@ function kiwiGoIdle(why) {
 
 function sdrListenMode(mode, hz) {
   const m = String(mode || listenSdr.mode || (hz > 30e6 ? 'FM' : (_currentMode || 'USB'))).toUpperCase();
-  return m === 'DIGU' || m === 'PKTUSB' || m === 'FT8' || m === 'FT4' || m === 'FT2' || m === 'WSPR' ? 'USB' : m === 'DIGL' || m === 'PKTLSB' ? 'LSB' : m === 'SSB' ? SsbSideband.ssbSideband(hz) : m;
+  return m === 'DIGU' || m === 'PKTUSB' || m === 'FT8' || m === 'FT4' || m === 'FT2' || m === 'MSK144' || m === 'WSPR' ? 'USB' : m === 'DIGL' || m === 'PKTLSB' ? 'LSB' : m === 'SSB' ? SsbSideband.ssbSideband(hz) : m;
 }
 
 /** The connected SDR becomes what you hear at hz; the radio (if any) stays where it is. */
@@ -55316,7 +55491,7 @@ function cloudShackNotice(text, kind) {
       const sliceIndex = slicePort - 5002;
       const freqHz = Math.round(parseFloat(frequency) * 1000);
       const jtSsbSide = SsbSideband.ssbSideband(freqHz);
-      const flexMode = (mode === 'FT8' || mode === 'FT4' || mode === 'FT2' || mode === 'DIGU' || String(mode).startsWith('PSK') || mode === 'JTTY')
+      const flexMode = (mode === 'FT8' || mode === 'FT4' || mode === 'FT2' || mode === 'MSK144' || mode === 'DIGU' || String(mode).startsWith('PSK') || mode === 'JTTY')
         ? 'DIGU' : (mode === 'CW' ? 'CW' : (mode === 'SSB' ? jtSsbSide : (mode === 'USB' ? 'USB' : (mode === 'LSB' ? 'LSB' : null))));
       const filterWidth = settings.digitalFilterWidth || 0;
       sendCatLog(`JTCAT tune via SmartSDR: slice=${String.fromCharCode(65 + sliceIndex)} freq=${(freqHz / 1e6).toFixed(6)}MHz mode=${flexMode}`);
@@ -59234,9 +59409,19 @@ function cloudShackNotice(text, kind) {
       return { ok: !!(r && r.ok), text: (r && r.message) || 'LoTW download failed.' };
     }
     if (kind === 'qrz') {
+      // Like the LoTW button: the QRZ logbook first (new QSOs and QRZ's
+      // confirmations, #1296), then the states still missing. With no QRZ
+      // API key the logbook is skipped and the states are still filled.
+      const parts = [];
+      let dl = null;
+      if (settings.qrzApiKey) {
+        dl = await qrzDownloadLogbook();
+        parts.push(QrzLogbookText.downloadText(dl));
+      }
       const r = await wasBackfillStates();
-      if (!r || !r.ok) return { ok: false, text: (r && r.error) || 'Could not fill states.' };
-      return { ok: true, text: r.text };
+      if (r && r.ok) parts.push(r.text);
+      else parts.push((r && r.error) || 'Could not fill states.');
+      return { ok: !!((dl && dl.ok) || (r && r.ok)), text: parts.filter(Boolean).join(' ') };
     }
     return { ok: false, text: 'Unknown sync.' };
   });
@@ -60211,6 +60396,14 @@ function cloudShackNotice(text, kind) {
   });
   ipcMain.on('jtcat-set-mode', (_e, mode, internal) => {
     if (!ft8Engine) return;
+    // The operator changed the mode of the window idle receive opened: the
+    // window is theirs now, before the mode changes, or their first transmit
+    // ends idle and the teardown closes the window mid-TX (lib/idle-jtcat-adopt.js).
+    if (IdleJtcatAdopt.operatorTakesWindow({ idleActive: autoIdleJtcatActive, idleMode: autoIdleRxLabel, mode, internal })) {
+      autoIdleJtcatOpenedPopout = false;
+      autoIdlePrevJtcatMode = null; // nothing to hand back: the window shows what the operator picked
+      markUserActive({ operatorTook: `the operator picked ${mode} in the JTCAT window` });
+    }
     // PSK31, JS8 and JTTY live in different engine classes — Ft8Engine.setMode()
     // silently coerces unknown strings to 'FT8', so a family switch in ANY
     // direction must rebuild the slice. Same-family switches stay cheap.
@@ -60225,7 +60418,12 @@ function cloudShackNotice(text, kind) {
     // #517: a real change stops TX and clears decodes. `internal` only ever
     // comes from ipcMain.emit in this file (the preload sends the mode alone).
     jtcatOperatorModeChange(mode, { handBack: !!(internal && internal.handBack) });
+    if (mode === 'MSK144') { jtcatApplyMsk144(); jtcatPushMsk144State(true); } // #685
   });
+  // MSK144 options from the JTCAT window or ECHOCAT Web (#685). Each key is
+  // optional; anything out of range is ignored. Saved, handed to the engine,
+  // and the settings in force go back to every surface.
+  ipcMain.on('jtcat-msk144-options', (_e, opts) => applyMsk144Options(opts, 'popout'));
   // JS8 submode (NORMAL/FAST/TURBO/SLOW/ULTRA). NORMAL is the validated one;
   // the engine accepts the others but the popout only offers what's proven.
   ipcMain.on('js8-set-submode', (_e, submode) => {
@@ -60921,6 +61119,7 @@ function cloudShackNotice(text, kind) {
 
       // Wire TX events — critical for multi-slice PTT and audio playback
       engine.on('tx-start', (data) => {
+        const txDispatchAt = Date.now(); // the renderer measures lateness from here (#1218)
         // Only TX if this slice owns the TX slot (prevents two slices TX'ing simultaneously)
         if (jtcatManager && jtcatManager.txSliceId !== s.sliceId) {
           console.log(`[JTCAT Multi] TX blocked on ${s.sliceId}/${s.band} — TX owned by ${jtcatManager.txSliceId}`);
@@ -60963,12 +61162,14 @@ function cloudShackNotice(text, kind) {
         if (remoteServer && remoteServer.hasClient()) {
           remoteServer.broadcastJtcatTxStatus({ state: 'tx', message: data.message, slot: data.slot, txFreq: engine._txFreq, sliceId: s.sliceId });
         }
-        // Send TX audio to renderer for playback through DAX TX
+        // Send TX audio to renderer for playback through DAX TX; the RR73's
+        // log runs after this hand-off (#1218).
         setTimeout(() => {
           if (win && !win.isDestroyed() && engine._txActive) {
-            win.webContents.send('jtcat-tx-audio', jtcatRendererTxPayload(data, engine));
+            win.webContents.send('jtcat-tx-audio', jtcatRendererTxPayload(data, engine, txDispatchAt + JTCAT_RENDERER_TX_DELAY_MS));
           }
-        }, 200);
+          _jtcatTxLogGate.release('renderer route');
+        }, JTCAT_RENDERER_TX_DELAY_MS);
       });
 
       engine.on('tx-end', () => {
@@ -61128,7 +61329,11 @@ function cloudShackNotice(text, kind) {
   });
 
   // --- QRZ Logbook Download & Merge ---
-  ipcMain.handle('qrz-download-logbook', async () => {
+  ipcMain.handle('qrz-download-logbook', () => qrzDownloadLogbook());
+  // Settings > Station > Download QRZ Logbook, and the map legend's QRZ
+  // button (#1296): new QSOs are imported, and a QSO the log holds takes the
+  // confirmations QRZ has for it, QRZ's own (APP_QRZLOG_STATUS=C) included.
+  async function qrzDownloadLogbook() {
     if (!settings.qrzApiKey) return { ok: false, error: 'QRZ API key not configured' };
     try {
       sendCatLog('[QRZ] Downloading logbook...');
@@ -61149,7 +61354,7 @@ function cloudShackNotice(text, kind) {
       sendCatLog(`[QRZ] Logbook download failed: ${err.message}`);
       return { ok: false, error: err.message };
     }
-  });
+  }
 
   // Diagnostic: dump one raw QRZ Logbook response to a file for ground-truth
   // analysis. Used when a download produces unexpected results — we save what
@@ -61204,6 +61409,10 @@ function cloudShackNotice(text, kind) {
     // The DB, else the live spot — every log form's park lookup comes here.
     return parkInfoFor(ref);
   });
+
+  // The grid a station said on FT8/FT4 in the last 30 minutes, or '' (lib/heard-grids.js).
+  // The Logbook's New QSO form fills its Grid box from it.
+  ipcMain.handle('heard-grid', (_e, call) => jtcatHeardGrids.get(String(call || '')));
 
   ipcMain.handle('parks-db-status', () => {
     return { prefix: parksDbPrefix, count: parksArray.length, loading: parksDbLoading };

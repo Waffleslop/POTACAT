@@ -1,0 +1,127 @@
+# MSK144 (#685): the decoder/encoder in lib/msk144 built three ways and checked
+# against WSJT-X itself.
+#   native  the N-API addon on Linux, Windows and macOS + the codec test
+#   wasm    the Emscripten fallback at a pinned emsdk + the codec test on WASM
+#           only, the committed copy too, speed vs native, a worker_thread load
+#   oracle  WSJT-X 3.0.2's own Fortran mskrtd/genmsk_128_90 in a test harness
+#           (scripts/msk144-oracle) vs our C, block by block and tone by tone
+# Nothing built here ships; release.yml builds the shipped addon.
+name: msk144
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'lib/msk144/**'
+      - 'lib/msk144_native/**'
+      - 'lib/msk144-stream.js'
+      - 'lib/ft8_native/ft8_lib/ft8/**'
+      - 'test/msk144-*'
+      - 'test/fixtures/msk144/**'
+      - 'scripts/msk144-oracle/**'
+      - '.github/workflows/msk144.yml'
+  pull_request:
+    paths:
+      - 'lib/msk144/**'
+      - 'lib/msk144_native/**'
+      - 'lib/msk144-stream.js'
+      - 'lib/ft8_native/ft8_lib/ft8/**'
+      - 'test/msk144-*'
+      - 'test/fixtures/msk144/**'
+      - 'scripts/msk144-oracle/**'
+      - '.github/workflows/msk144.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Build lib/msk144_native
+        shell: bash
+        working-directory: lib/msk144_native
+        run: npx --yes node-gyp@13.2.0 rebuild
+      - name: Codec test (native; WASM too when committed)
+        run: node test/msk144-codec-test.js
+
+  wasm:
+    runs-on: ubuntu-22.04
+    env:
+      EMSDK_VERSION: 4.0.23
+      EMSDK_COMMIT: c0bb220cb6e6f4e0fabb6f6db9efd53390ef5e56
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Set up emsdk ${{ env.EMSDK_VERSION }} (pinned commit)
+        run: |
+          git clone --quiet https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          git -C "$RUNNER_TEMP/emsdk" checkout --quiet "$EMSDK_COMMIT"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION"
+      - name: Keep the committed build aside
+        run: |
+          if git cat-file -e HEAD:lib/msk144/wasm/msk144_wasm.js 2>/dev/null; then
+            git show HEAD:lib/msk144/wasm/msk144_wasm.js > "$RUNNER_TEMP/committed_msk144_wasm.js"
+            echo "COMMITTED_WASM=$RUNNER_TEMP/committed_msk144_wasm.js" >> "$GITHUB_ENV"
+          fi
+      - name: Build lib/msk144/wasm/msk144_wasm.js
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          emcc --version | head -1
+          bash lib/msk144/build.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: msk144_wasm
+          path: lib/msk144/wasm/msk144_wasm.js
+          if-no-files-found: error
+      - name: Codec test on the fresh WASM build only
+        env:
+          POTACAT_NO_NATIVE_FT8: '1'
+        run: node test/msk144-codec-test.js
+      - name: Codec test on the committed WASM build
+        if: env.COMMITTED_WASM != ''
+        env:
+          POTACAT_NO_NATIVE_FT8: '1'
+          MSK144_WASM_FILE: ${{ env.COMMITTED_WASM }}
+        run: node test/msk144-codec-test.js
+      - name: Is the committed build byte-identical to this one?
+        run: |
+          if [ -z "$COMMITTED_WASM" ]; then
+            echo "::notice title=MSK144 WASM::no committed lib/msk144/wasm/msk144_wasm.js; download the msk144_wasm artifact to commit one"
+          elif cmp -s "$COMMITTED_WASM" lib/msk144/wasm/msk144_wasm.js; then
+            echo "::notice title=MSK144 WASM::the committed msk144_wasm.js is byte-identical to this emsdk $EMSDK_VERSION build"
+          else
+            echo "::notice title=MSK144 WASM::the committed msk144_wasm.js DIFFERS from this emsdk $EMSDK_VERSION build ($(wc -c < "$COMMITTED_WASM") vs $(wc -c < lib/msk144/wasm/msk144_wasm.js) bytes)"
+          fi
+      - name: Speed, native vs WASM, and a worker_thread load
+        run: |
+          (cd lib/msk144_native && npx --yes node-gyp@13.2.0 rebuild > /dev/null)
+          node scripts/msk144-oracle/bench.js lib/msk144/wasm/msk144_wasm.js
+
+  oracle:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Install gfortran, FFTW, boost
+        run: sudo apt-get update -q && sudo apt-get install -y -q gfortran libfftw3-dev libboost-dev
+      - name: Build the WSJT-X harness (WSJT-X 3.0.2, pinned commit)
+        run: bash scripts/msk144-oracle/build.sh "$RUNNER_TEMP/wsjtx" "$RUNNER_TEMP/oracle"
+      - name: Build lib/msk144_native
+        working-directory: lib/msk144_native
+        run: npx --yes node-gyp@13.2.0 rebuild
+      - name: Compare with WSJT-X (tones, sample WAVs, synthetic WAVs)
+        run: node scripts/msk144-oracle/compare.js "$RUNNER_TEMP/oracle/msk144_oracle" "$RUNNER_TEMP/work"

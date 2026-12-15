@@ -34,6 +34,10 @@ dbg.wav
 lib/ft8_native/build/
 lib/ft8_native/bin/
 lib/js8_native/build/
+lib/msk144_native/build/
+# MSK144 oracle harness (scripts/msk144-oracle/build.sh): fetched WSJT-X source and build output
+scripts/msk144-oracle/.wsjtx/
+scripts/msk144-oracle/.build/
 lib/rade_native/build/
 lib/freedv_native/build/
 

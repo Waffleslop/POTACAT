@@ -4710,7 +4710,7 @@ propShowPskrEl.addEventListener('change', () => { propShowPskr = propShowPskrEl.
 const DXCC_MODE_GROUPS = {
   phone:   new Set(['SSB', 'AM', 'FM', 'USB', 'LSB']),
   cw:      new Set(['CW']),
-  digital: new Set(['FT8', 'FT4', 'FT2', 'RTTY', 'PSK31', 'JT65', 'JT9', 'DATA', 'OLIVIA', 'MFSK'])
+  digital: new Set(['FT8', 'FT4', 'FT2', 'MSK144', 'RTTY', 'PSK31', 'JT65', 'JT9', 'DATA', 'OLIVIA', 'MFSK'])
 };
 const DXCC_CHALLENGE_BANDS = ['160m', '80m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m']; // excludes 60m per ARRL rules
 

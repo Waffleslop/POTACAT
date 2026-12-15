@@ -284,8 +284,16 @@
       <select id="qso-new-mode" style="font-size:11px;padding:2px 4px;">
         <option>SSB</option><option>CW</option><option>FT8</option><option>FT4</option><option>PSK31</option><option>FM</option><option>AM</option><option>RTTY</option><option>DIGI</option>
       </select>
-      <input type="text" id="qso-new-rst-s" placeholder="RST S" value="59" style="width:40px;font-size:11px;padding:2px 4px;">
-      <input type="text" id="qso-new-rst-r" placeholder="RST R" value="59" style="width:40px;font-size:11px;padding:2px 4px;">
+      <!-- Each report box says what it is at all times: a pre-filled value hides
+           the placeholder (Casey 2026-12-15). The form picks the report from the mode. -->
+      <label class="qso-new-lbl" for="qso-new-rst-s">RST Sent</label>
+      <input type="text" id="qso-new-rst-s" placeholder="RST S" value="59" title="Report you sent" style="width:40px;font-size:11px;padding:2px 4px;">
+      <label class="qso-new-lbl" for="qso-new-rst-r">RST Rcvd</label>
+      <input type="text" id="qso-new-rst-r" placeholder="RST R" value="59" title="Report you received" style="width:40px;font-size:11px;padding:2px 4px;">
+      <!-- Their grid: typed, or heard on FT8/FT4 in the last 30 minutes; blank leaves it to QRZ. -->
+      <label class="qso-new-lbl" for="qso-new-grid">Grid</label>
+      <input type="text" id="qso-new-grid" placeholder="Grid" maxlength="6" title="Their Maidenhead grid, 4 or 6 characters (optional)" style="width:56px;font-size:11px;padding:2px 4px;text-transform:uppercase;" spellcheck="false" autocomplete="off">
+      <span id="qso-new-grid-hint" class="qso-new-hint hidden" role="status"></span>
       <!-- UTC date/time, pre-filled with now when the form opens; edit them to
            enter a past QSO (LZ3AW). -->
       <input type="date" id="qso-new-date" title="QSO date (UTC)" style="font-size:11px;padding:1px 4px;">
@@ -314,6 +322,8 @@
     </div>
   </div>
   <style>
+    .qso-new-lbl { font-size: 11px; color: var(--text-secondary); white-space: nowrap; margin-right: -2px; }
+    .qso-new-hint { font-size: 11px; color: var(--text-secondary); font-style: italic; white-space: nowrap; }
     .qnt-chip {
       padding: 2px 8px;
       font-size: 11px;
@@ -450,6 +460,7 @@
   <script src="../lib/qrz-link.js"></script>
   <script src="../lib/freq-dots.js"></script>
   <script src="../lib/log-freq-field.js"></script>
+  <script src="../lib/log-fields.js"></script>
   <script src="../lib/adif-mode.js"></script>
   <script src="../lib/logbook-filter.js"></script>
   <script src="../lib/log-export-choice.js"></script>

@@ -1,0 +1,8 @@
+{
+  "name": "msk144_native",
+  "version": "1.0.0",
+  "description": "Native MSK144 decoder and encoder (adapted from WSJT-X, GPLv3)",
+  "main": "build/Release/msk144_native.node",
+  "private": true,
+  "gypfile": true
+}

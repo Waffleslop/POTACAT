@@ -234,6 +234,7 @@ const TESTS = [
   'test/freedv-display-mode-test.js', // #716: RADE, not DIGU/PKTUSB, on every surface while FreeDV runs
   'test/echocat-web-data-mode-test.js', // DIGU / DIGL in ECHOCAT Web's mode picker for radios that have them (lib/data-mode-picker.js)
   'test/vfo-ptt-row-test.js', // #190: ECHOCAT Web VFO-tab PTT row shows while the mode is unknown; hidden in CW/data
+  'test/vfo-ptt-cw-test.js', // Casey 2026-12-10: VFO window PTT hides in CW, a held PTT is let go, a CW press keys nothing
   'test/ws-liveness-test.js', // ECHOCAT Web: reconnect when no pong comes back or the screen wakes on a dead socket
   'test/ptt-release-test.js', // ECHOCAT Web: PTT lets go on blur/hidden/cancel, Space up with a box focused, and resends off after a reconnect (#935)
   'test/ws-limits-test.js', // ECHOCAT: 16 MiB maxPayload, a frame over 64 KiB before sign-in closes the socket unparsed (1009), sstv-photo over 4 MiB refused with sstv-tx-status error and never encoded
@@ -290,6 +291,7 @@ const TESTS = [
   'test/renderer-global-api-test.js',
   'test/heard-grids-test.js',
   'test/jtcat-rr73-click-log-test.js', // #1060: a click on their RR73 while busy with another station or CQ logs with the reports exchanged earlier; none on record = not logged, with a notice
+  'test/jtcat-tx-log-gate-test.js', // #1218: the RR73's log waits until its audio is handed to its route; renderer lateness measured from the dispatch; a save blocking main > 250 ms is logged
   'test/idle-rx-watching-test.js',
   'test/jtcat-picker-test.js',
   // Run by CI's test.yml but missing here until 2026-11-02 (a CI-only failure slipped past the local suite):
@@ -731,6 +733,7 @@ const TESTS = [
   'test/rig-editor-key-port-test.js', // #1247: the rig editor never carries one rig's CW Key Port into another
   'test/ts590-flow-control-test.js',
   'test/ts590-meter-read-test.js',
+  'test/idle-jtcat-adopt-test.js',
   'test/ts2000-smeter-test.js',
   'test/rts-asserted-no-flow-test.js', // #136: RTS line "Asserted, no flow control" (YT-1200 pass-through) + the CTS-low log line
   'test/github-issues-2026-10-26-test.js', // #107 FT-450 test, #106 interface PTT, #103 Auto RTS trial
@@ -761,6 +764,7 @@ const TESTS = [
   'test/pota-sync-login-test.js',
   'test/pota-sync-log-test.js', // #406: the pota.app Connect step logs names and lengths, never a value
   'test/qso-expand-test.js',
+  'test/log-fields-test.js', // Casey 2026-12-15: New QSO's labelled RST boxes, report by mode, and a Grid box (typed or heard wins over QRZ)
   'test/qso-my-rig-test.js', // #633 (w5lee): the radio a contact was logged on is ADIF MY_RIG; Logbook Rig column
   'test/qso-log-source-test.js', // #634 (w5lee): ECHOCAT contacts carry APP_POTACAT_LOG_SOURCE; Logbook Source column
   'test/dxcc-codes-test.js', // #554: logged contacts carry the ADIF DXCC entity number
@@ -810,6 +814,7 @@ const TESTS = [
   'test/lz3aw-batch-b-test.js',
   'test/lotw-report-test.js',
   'test/import-confirmations-test.js', // Import Log merges QSL / LoTW confirmations into QSOs already logged (#461)
+  'test/qrz-confirmations-test.js', // #1296: QRZ's APP_QRZLOG_STATUS=C counts as confirmed and merges on the QRZ download; the legend QRZ button downloads the logbook
   'test/rumlogng-logbook-test.js',
   'test/wsjtx-status-bridge-test.js',
   'test/jtcat-tx-slot-test.js',
@@ -883,6 +888,7 @@ const TESTS = [
   'test/jtcat-chimes-test.js', // optional JTCAT chimes: a station calls me, TX stopped by itself (off by default, one sound engine, sound only)
   'test/jtcat-run-callers-test.js', // Run answers the stations that called during a QSO before calling CQ again (W5XY 2026-11-25)
   'test/jtcat-rr73-resend-test.js', // #1243: RR73 again when the other station repeats its report (off by default, at most 2, never a second log)
+  'test/jtcat-msk144-qso-test.js', // #685: MSK144 auto-sequence (RRR, Sh, R GRID, cap 20, Tx until 73 at most ten, TX off sends nothing)
   'test/net-reminder-row-test.js', // a Net Reminders row always names its net (#284)
   'test/freq-dots-test.js', // every frequency an operator reads is written the VFO way, 14.074.00 (Casey 2026-11-11)
   'test/settings-contrast-test.js', // Settings meets the contrast rule in every theme (VARA button in She's On Frequency); rendered: scripts/settings-contrast-audit.js
@@ -892,6 +898,12 @@ const TESTS = [
   'test/voice-data-mode-test.js',
   'test/n3fjp-pull-test.js',
   'test/tx-limit-test.js', // one stuck-TX limit over every key-down POTACAT starts; a radio keyed without us is logged
+  'test/msk144-dials-test.js', // #685: MSK144 dials per IARU region, T/R defaults by band, Sh on 2 m and up
+  'test/msk144-codec-test.js', // #685: MSK144 tones match WSJT-X 3.0.2, the sample recordings decode, round trip (native and WASM)
+  'test/msk144-engine-test.js', // #685: MSK144 streaming blocks, phase-continuous TX audio, pings and the period batch on a WSJT-X recording
+  'test/msk144-data-mode-test.js', // #685: MSK144 puts the radio in its data mode like FT8, on every CAT path
+  'test/msk144-pings-test.js', // #685: live pings and the period batch fold into one list per period, never doubled
+  'test/msk144-ui-test.js', // #685: the MSK144 controls in the JTCAT window and ECHOCAT Web (picker, strip, rows, hidden Hunt/Run)
   'test/stray-tx-test.js', // our own CAT tune and the TX report in flight at our release are not "the radio transmitted without POTACAT"
   'test/ptt-data-mode-order-test.js', // SSB-over-DATA keys only once the radio reports DATA; the voice mode is restored after unkey and confirmed
   'test/ssb-over-data-fm-test.js', // SSB-over-DATA leaves FM and AM alone on a radio with no FM or AM data form (#561)

@@ -962,6 +962,10 @@
   let ft8SearchFilter = '';    // Text search filter
   let ft8SearchTokens = [];    // split on commas/spaces; a line shows if it contains ANY (LZ3AW 2026-10-16)
   let ft8TxFreqHz = 1500;      // TX frequency in Hz (for waterfall marker)
+  // MSK144 (#685): pings by period (lib/msk144-pings.js, inlined) and the
+  // shack's jtcat-msk144-state (effective period and region).
+  const ft8MskPings = window.Msk144Pings ? Msk144Pings.create() : null;
+  const ft8MskSt = { trSec: 15, region: '', band: '' };
 
   // FT2 dial frequencies (kHz) per band — from IU8LMC published table
   const FT2_BAND_FREQS = {
@@ -1020,7 +1024,32 @@
   }
 
   /** Update band button data-freq attributes for current mode */
+  // MSK144 dials (kHz) for the region the shack says is in force (lib/msk144-dials.js).
+  function ft8MskBandTable() {
+    const out = {};
+    if (!window.Msk144Dials) return out;
+    const t = Msk144Dials.dialsFor(ft8MskSt.region || 'R2');
+    Object.keys(t).forEach((b) => { out[b] = Math.round(t[b] * 10000) / 10; });
+    return out;
+  }
+
   function updateBandFreqs() {
+    // MSK144 offers only the bands its region lists (4 m only there); every
+    // other mode shows the usual list.
+    const msk = ft8Mode === 'MSK144';
+    const mskTable = msk ? ft8MskBandTable() : null;
+    Array.from(ft8BandSelect.options).forEach(opt => {
+      opt.hidden = msk ? !mskTable[opt.value] : opt.value === '4m';
+      if (msk && mskTable[opt.value]) opt.dataset.freq = mskTable[opt.value];
+    });
+    if (msk) {
+      const cur = ft8BandSelect.options[ft8BandSelect.selectedIndex];
+      if (cur && cur.hidden) {
+        const first = Array.from(ft8BandSelect.options).find(o => !o.hidden);
+        if (first) ft8BandSelect.value = first.value;
+      }
+      return;
+    }
     const table = ft8Mode === 'WSPR' ? WSPR_BAND_FREQS
       : ft8Mode === 'PSK31' ? PSK_BAND_FREQS
       : ft8Mode === 'JTTY' ? JTTY_BAND_FREQS
@@ -3117,6 +3146,15 @@
         ft8HandleDecode(msg);
         break;
 
+      // MSK144 (#685): each ping the moment it decodes; the period's
+      // jtcat-decode (mode MSK144) then fills the same rows in.
+      case 'jtcat-msk144-ping':
+        ft8MskOnPing(msg);
+        break;
+      case 'jtcat-msk144-state':
+        ft8MskOnState(msg);
+        break;
+
       case 'jtcat-worked-update':
         ft8HandleWorkedUpdate(msg);
         break;
@@ -3130,7 +3168,9 @@
       case 'jtcat-cycle':
         ft8CycleSlot = msg.slot || '--';
         ft8CycleBoundary = Date.now();
+        if (msg.mode === 'MSK144' && Number(msg.trSec) > 0) ft8MskSt.trSec = Number(msg.trSec);
         ft8StartCountdown();
+        if (ft8Mode === 'MSK144') ft8MskRenderStatus();
         break;
 
       case 'jtcat-qso-logged': {
@@ -3169,6 +3209,12 @@
         }
         // JTTY has no cycles: our transmission is a row in its list right now.
         if (ft8Mode === 'JTTY') jttyOnTxStatus(msg);
+        // MSK144 (#685): pings fill the list as they come, so our transmission
+        // goes in now too (the period's batch redraws its own rows only).
+        if (ft8Mode === 'MSK144') {
+          if (ft8Transmitting && ft8TxMsg) { ft8AddTxRow(ft8TxMsg, 1500); ft8PendingTxMsg = ''; }
+          ft8MskRenderStatus();
+        }
         break;
 
       case 'jtcat-qso-state':
@@ -3420,6 +3466,14 @@
                        mUp === 'USB-D' || mUp === 'LSB-D' ||
                        mUp.startsWith('FREEDV'));
       pttBtn.classList.toggle('hidden', !isVoice);
+      // Casey 2026-12-10, "hide ptt in cw": a PTT still held when the radio
+      // goes to CW is let go, never left keyed under a hidden button
+      // (lib/vfo-ptt-row.js isCwMode, the same rule as the VFO window).
+      if (pttDown && VfoPttRow.isCwMode(s.mode)) {
+        var vfHeld = document.getElementById('vf-ptt');
+        if (vfHeld) vfHeld.classList.remove('active');
+        pttStop();
+      }
       // HALT (E-STOP) is a safety stop and is never gated on the mode: a rig
       // whose mode never arrived, or one in CW/RTTY, had no HALT here for as
       // long as that lasted (#190, FT-891 silent for 2.5 min). PTT keeps the
@@ -4838,6 +4892,7 @@
     if (remoteAudio) remoteAudio.muted = mute;
   }
 
+  var pttCwRefusalLogged = false;
   function pttStart() {
     // If SSB macro is playing and user presses PTT manually, cancel macro and go live
     if (typeof ssbPlayingIdx !== 'undefined' && ssbPlayingIdx >= 0) {
@@ -4845,6 +4900,18 @@
       return;
     }
     if (pttDown) return;
+    // In CW a press does nothing (Space, a Bluetooth or speaker-mic button):
+    // the radio stays in CW, so it would key with nothing to send and open
+    // the mic for nothing. Said once per stretch in CW. lib/vfo-ptt-row.js.
+    if (VfoPttRow.isCwMode(currentMode)) {
+      if (!pttCwRefusalLogged) {
+        pttCwRefusalLogged = true;
+        console.log('[PTT] PTT does nothing in ' + currentMode + ' (CW keys with the paddle, key or CW macros)');
+      }
+      if (typeof smMicTrack !== 'undefined' && smMicTrack) smMicTrack.enabled = false;
+      return;
+    }
+    pttCwRefusalLogged = false;
     pttDown = true;
     pttBtn.classList.add('active');
     txBanner.classList.remove('hidden');
@@ -7071,6 +7138,8 @@
   function defaultRst(mode) {
     const m = (mode || '').toUpperCase();
     if (m === 'CW' || m === 'FT8' || m === 'FT4' || m === 'FT2' || m === 'JS8' || m === 'RTTY' || m === 'PSK31' || m === 'PSK' || m === 'JTTY') return '599';
+    // MSK144 (#685) reports in dB, as JTCAT logs it (lib/qso-expand.js defaultRst).
+    if (m === 'MSK144') return '-00';
     return '59';
   }
 
@@ -7343,7 +7412,7 @@
   // button worked because spot data already carries normalized ADIF
   // modes; the VFO full-view LOG button used currentMode directly,
   // which is what the rig reports.
-  const LOG_MODE_OPTIONS = ['SSB','CW','FT8','FT4','FT2','JS8','FM','RTTY','PSK31','JTTY','AM'];
+  const LOG_MODE_OPTIONS = ['SSB','CW','FT8','FT4','FT2','JS8','FM','RTTY','PSK31','JTTY','MSK144','AM'];
   function aliasModeForLogSheet(rawMode) {
     const m = (rawMode || '').toUpperCase();
     if (!m) return 'SSB';
@@ -9046,6 +9115,7 @@
 
   // --- Decode handling ---
   function ft8HandleDecode(data) {
+    if (data && data.mode === 'MSK144') { ft8MskOnBatch(data); return; }
     ft8DecodeLog.push(data);
     // Cap at 50 cycles
     if (ft8DecodeLog.length > 50) ft8DecodeLog.shift();
@@ -9144,16 +9214,8 @@
         if (ft8ChaseFilter && !d.chaseMatch && !isDirected && !is73 && !isHunt && !isQsoPartner) return;
         if (ft8SearchTokens.length && !ft8SearchTokens.some(function (t) { return upper.indexOf(t) !== -1; })) return;
 
-        // Build needed badges + entity
-        let badges = '';
-        if (d.chaseMatch) badges += '<span class="ft8-badge ft8-badge-chase" title="Chase target: ' + esc(ft8ChaseTarget) + '">◎</span>';
-        if (d.newDxcc) badges += '<span class="ft8-badge ft8-badge-dxcc" data-entity="' + esc(d.entity || '') + '" title="New DXCC: ' + esc(d.entity || '') + '">D</span>';
-        if (d.wantedState && d.state && d.state.code) badges += '<span class="ft8-badge ft8-badge-state" title="' + esc(d.state.certain ? 'New state: ' + d.state.code : 'New state? ' + d.state.code) + '">' + esc(d.state.code) + (d.state.certain ? '' : '?') + '</span>';
-        if (d.newGrid) badges += '<span class="ft8-badge ft8-badge-grid" data-grid="' + esc(d.grid || '') + '" title="New grid: ' + esc(d.grid || '') + (Number.isFinite(d.gridFromMemory) ? ' (sent ' + (d.gridFromMemory < 1 ? 'under a minute' : d.gridFromMemory + ' min') + ' ago)' : '') + '">G</span>';
-        if (d.newCall) badges += '<span class="ft8-badge ft8-badge-call" data-call="' + esc(d.call || '') + '" title="New call: ' + esc(d.call || '') + '">C</span>';
-        if (d.watched) badges += '<span class="ft8-badge ft8-badge-watch" title="Watchlist">W</span>';
-        if (d.call && donorCallsigns.has(d.call.toUpperCase())) badges += '<span class="ft8-badge ft8-badge-donor" title="POTACAT Supporter">\uD83D\uDC3E</span>';
-        if (d.call && d.call.toUpperCase() === 'K3SBP') badges += '<span class="ft8-badge ft8-badge-donor" title="POTACAT Creator">\uD83D\uDC08\u200D\u2B1B</span>';
+        // Build needed badges + entity (one builder for FT8 rows and MSK144 pings)
+        const badges = ft8BadgesHtml(d);
         const entityStr = d.entity ? '<span class="ft8-entity">' + esc(d.entity) + '</span>' : '';
 
         const row = document.createElement('div');
@@ -9187,6 +9249,20 @@
     if (!ft8UserScrolled) log.scrollTop = log.scrollHeight;
   }
 
+  // The needed / watch / supporter badges after a decode's message.
+  function ft8BadgesHtml(d) {
+        let badges = '';
+        if (d.chaseMatch) badges += '<span class="ft8-badge ft8-badge-chase" title="Chase target: ' + esc(ft8ChaseTarget) + '">◎</span>';
+        if (d.newDxcc) badges += '<span class="ft8-badge ft8-badge-dxcc" data-entity="' + esc(d.entity || '') + '" title="New DXCC: ' + esc(d.entity || '') + '">D</span>';
+        if (d.wantedState && d.state && d.state.code) badges += '<span class="ft8-badge ft8-badge-state" title="' + esc(d.state.certain ? 'New state: ' + d.state.code : 'New state? ' + d.state.code) + '">' + esc(d.state.code) + (d.state.certain ? '' : '?') + '</span>';
+        if (d.newGrid) badges += '<span class="ft8-badge ft8-badge-grid" data-grid="' + esc(d.grid || '') + '" title="New grid: ' + esc(d.grid || '') + (Number.isFinite(d.gridFromMemory) ? ' (sent ' + (d.gridFromMemory < 1 ? 'under a minute' : d.gridFromMemory + ' min') + ' ago)' : '') + '">G</span>';
+        if (d.newCall) badges += '<span class="ft8-badge ft8-badge-call" data-call="' + esc(d.call || '') + '" title="New call: ' + esc(d.call || '') + '">C</span>';
+        if (d.watched) badges += '<span class="ft8-badge ft8-badge-watch" title="Watchlist">W</span>';
+        if (d.call && donorCallsigns.has(d.call.toUpperCase())) badges += '<span class="ft8-badge ft8-badge-donor" title="POTACAT Supporter">\uD83D\uDC3E</span>';
+        if (d.call && d.call.toUpperCase() === 'K3SBP') badges += '<span class="ft8-badge ft8-badge-donor" title="POTACAT Creator">\uD83D\uDC08\u200D\u2B1B</span>';
+        return badges;
+  }
+
   // My Activity is an append-only view of decodes directed at us; over a long
   // session it becomes a wall. Clearing is a VIEW action only — the log, the
   // QSO state machine and Band Activity are untouched (LZ3AW 2026-08-29).
@@ -9214,16 +9290,157 @@
   // after its own mode change.
   function ft8ClearForModeChange(note) {
     ft8DecodeLog = [];
+    if (ft8MskPings) Msk144Pings.clear(ft8MskPings);
     ft8DecodeLogEl.innerHTML = '<div class="ft8-empty">' + esc(note) + '</div>';
     ft8UserScrolled = false;
     ft8ClearMyActivity();
+  }
+
+  // ======================================================================
+  // MSK144 (#685, meteor scatter) on ECHOCAT Web: rows appear as pings
+  // decode (jtcat-msk144-ping) and the period's batch (jtcat-decode, mode
+  // MSK144) fills the same rows in; lib/msk144-pings.js keeps one list per
+  // period, never doubled. Each period is one block in the decode log,
+  // redrawn in place. Hunt does not run in MSK144, so no auto-reply here.
+  // ======================================================================
+  const ft8MskStatusEl = document.getElementById('ft8-msk-status');
+  let ft8MskHintTimer = null;
+  let ft8MskCountPeriod = -1;
+
+  function ft8MskBand() {
+    const opt = ft8BandSelect.options[ft8BandSelect.selectedIndex];
+    return (opt && opt.value) || ft8MskSt.band || '';
+  }
+  function ft8MskApplyMode() {
+    const on = ft8Mode === 'MSK144';
+    if (ft8MskStatusEl) ft8MskStatusEl.hidden = !on;
+    if (on) {
+      ft8TxFreqHz = 1500;
+      ft8TxFreqDisplay.textContent = 'TX: 1500 Hz';
+      ft8MskRenderStatus();
+    }
+  }
+  function ft8MskRenderStatus() {
+    if (!ft8MskStatusEl || ft8MskHintTimer || !window.Msk144Pings) return;
+    const n = ft8MskPings ? Msk144Pings.countIn(ft8MskPings, ft8MskCountPeriod) : 0;
+    ft8MskStatusEl.textContent = Msk144Pings.statusText({ band: ft8MskBand(), trSec: ft8MskSt.trSec, transmitting: ft8Transmitting }) +
+      (ft8Transmitting ? '' : ' · ' + Msk144Pings.countText(n));
+    ft8MskStatusEl.classList.toggle('ft8-msk-tx', !!ft8Transmitting);
+  }
+  function ft8MskTick(periodStart) {
+    if (periodStart === ft8MskCountPeriod) return;
+    ft8MskCountPeriod = periodStart;
+    ft8MskRenderStatus();
+  }
+  function ft8MskHint(text) {
+    if (!ft8MskStatusEl) return;
+    if (ft8MskHintTimer) clearTimeout(ft8MskHintTimer);
+    ft8MskStatusEl.textContent = text;
+    ft8MskHintTimer = setTimeout(() => { ft8MskHintTimer = null; ft8MskRenderStatus(); }, 4000);
+  }
+  function ft8MskOnState(st) {
+    if (!st) return;
+    const before = JSON.stringify(ft8MskBandTable());
+    if (Number(st.trSec) > 0) ft8MskSt.trSec = Number(st.trSec);
+    if (st.region) ft8MskSt.region = st.region;
+    if (st.band) ft8MskSt.band = st.band;
+    if (ft8Mode === 'MSK144') {
+      if (JSON.stringify(ft8MskBandTable()) !== before) updateBandFreqs();
+      ft8StartCountdown();
+      ft8MskRenderStatus();
+    }
+  }
+  function ft8MskOnPing(msg) {
+    if (ft8Mode !== 'MSK144' || !ft8MskPings || !msg || !msg.ping) return;
+    if (Number(msg.trSec) > 0) ft8MskSt.trSec = Number(msg.trSec);
+    const r = Msk144Pings.addPing(ft8MskPings, msg);
+    if (r.period) ft8MskShowPeriod(r.period, r.added);
+  }
+  function ft8MskOnBatch(data) {
+    if (!ft8MskPings) return;
+    const r = Msk144Pings.applyBatch(ft8MskPings, data);
+    if (r.period) ft8MskShowPeriod(r.period, r.added);
+  }
+  // The display filters, as for FT8 rows (a call to me, a 73 and our QSO partner always show).
+  function ft8MskVisible(d, isDirected) {
+    const upper = String(d.text || '').toUpperCase();
+    const isCq = upper.startsWith('CQ ');
+    const is73 = upper.indexOf('RR73') >= 0 || upper.indexOf(' 73') >= 0;
+    const isQsoPartner = ft8QsoState && ft8QsoState.call && upper.indexOf(ft8QsoState.call.toUpperCase()) >= 0;
+    const isWanted = d.newDxcc || d.newCall || d.newGrid || d.wantedState;
+    if (ft8HideBelowDb != null && !isDirected && !isQsoPartner && typeof d.db === 'number' && d.db < ft8HideBelowDb) return false;
+    if (ft8CqFilter && !isCq && !is73 && !isDirected && !isQsoPartner) return false;
+    if (ft8WantedFilter && !isWanted && !isDirected && !is73 && !isQsoPartner) return false;
+    if (ft8ChaseFilter && !d.chaseMatch && !isDirected && !is73 && !isQsoPartner) return false;
+    if (ft8SearchTokens.length && !ft8SearchTokens.some(function (t) { return upper.indexOf(t) !== -1; })) return false;
+    return true;
+  }
+  function ft8MskIsDirected(d) {
+    const upper = String(d.text || '').toUpperCase();
+    return !!myCallsign && (typeof JtcatParser !== 'undefined' && JtcatParser.isAddressedTo
+      ? JtcatParser.isAddressedTo(upper, myCallsign)
+      : upper.indexOf(myCallsign.toUpperCase()) >= 0);
+  }
+  function ft8MskRow(d) {
+    const upper = String(d.text || '').toUpperCase();
+    const isDirected = ft8MskIsDirected(d);
+    const isWanted = d.newDxcc || d.newCall || d.newGrid || d.wantedState;
+    const row = document.createElement('div');
+    row.className = 'ft8-row' + (upper.startsWith('CQ ') ? ' ft8-cq' : '') + (isDirected ? ' ft8-directed' : '') + (isWanted ? ' ft8-wanted' : '') + (d.chaseMatch ? ' ft8-chase' : '') + (d.watched ? ' ft8-watched' : '');
+    const age = d._arrivedAt ? Date.now() - d._arrivedAt : -1;
+    if (age >= 0 && age < 2500) { row.classList.add('ft8-ping-new'); row.style.animationDelay = '-' + age + 'ms'; }
+    const entityStr = d.entity ? '<span class="ft8-entity">' + esc(d.entity) + '</span>' : '';
+    // Cells and number formats: lib/decode-row.js (T, dB, DF for a ping).
+    row.innerHTML = DecodeRow.webRowInner(d, d.text || '', ft8BadgesHtml(d), entityStr);
+    row.addEventListener('click', () => ft8ClickDecode(d));
+    return row;
+  }
+  function ft8MskShowPeriod(period, added) {
+    const log = ft8DecodeLogEl;
+    const key = String(period.periodStartMs);
+    const empty = log.querySelector('.ft8-empty');
+    if (empty) empty.remove();
+    const block = document.createElement('div');
+    block.className = 'ft8-msk-period';
+    block.dataset.period = key;
+    const sep = document.createElement('div');
+    sep.className = 'ft8-cycle-sep';
+    sep.textContent = Msk144Pings.utcLabel(period.periodStartMs) + ' UTC';
+    block.appendChild(sep);
+    period.pings.forEach((d) => { if (ft8MskVisible(d, ft8MskIsDirected(d))) block.appendChild(ft8MskRow(d)); });
+    const old = log.querySelector('.ft8-msk-period[data-period="' + key + '"]');
+    if (old) {
+      log.replaceChild(block, old);
+    } else {
+      // In period order: a late ping's period may sit above newer ones.
+      const later = Array.from(log.querySelectorAll('.ft8-msk-period')).find((b) => Number(b.dataset.period) > period.periodStartMs);
+      if (later) log.insertBefore(block, later); else log.appendChild(block);
+    }
+    // Keep the list bounded like the FT8 log (50 periods).
+    const blocks = log.querySelectorAll('.ft8-msk-period');
+    for (let i = 0; i < blocks.length - 50; i++) blocks[i].remove();
+    (added || []).forEach((d) => {
+      ft8PlotDecode(d);
+      if (!ft8MskIsDirected(d) || !ft8MskVisible(d, true)) return;
+      const myLog = document.getElementById('ft8-my-activity');
+      const myHeader = document.getElementById('ft8-my-activity-header');
+      if (myLog && myHeader) {
+        myHeader.classList.remove('hidden');
+        myLog.classList.remove('hidden');
+        myLog.appendChild(ft8MskRow(d));
+        myLog.scrollTop = myLog.scrollHeight;
+      }
+    });
+    ft8MskRenderStatus();
+    if (!ft8UserScrolled) log.scrollTop = log.scrollHeight;
   }
 
   function ft8AddTxRow(message, txHz) {
     const log = ft8DecodeLogEl;
     const row = document.createElement('div');
     row.className = 'ft8-row ft8-tx';
-    row.innerHTML = DecodeRow.txRowInner(message, 'ft8', txHz);
+    // MSK144 (#685): T, dB, DF cells; it always sends at 1500 Hz.
+    row.innerHTML = ft8Mode === 'MSK144' ? DecodeRow.mskTxRowInner(message, 'ft8') : DecodeRow.txRowInner(message, 'ft8', txHz);
     log.appendChild(row);
     log.scrollTop = log.scrollHeight;
   }
@@ -9271,8 +9488,8 @@
   function ft8ClickDecode(decode) {
     const action = ft8InferReplyStep(decode, myCallsign);
     if (!action) {
-      // Not a CQ, not addressed to us — just retune.
-      if (decode.df) ft8Send({ type: 'jtcat-set-tx-freq', hz: decode.df });
+      // Not a CQ, not addressed to us — just retune (never in MSK144: always 1500 Hz).
+      if (decode.df && ft8Mode !== 'MSK144') ft8Send({ type: 'jtcat-set-tx-freq', hz: decode.df });
       return;
     }
     ft8Send({
@@ -9376,7 +9593,7 @@
   var ft8CycleBar = document.getElementById('ft8-cycle-bar');
   function ft8StartCountdown() {
     if (ft8CountdownTimer) clearInterval(ft8CountdownTimer);
-    const cycleSec = ft8Mode === 'FT2' ? 3.8 : ft8Mode === 'FT4' ? 7.5 : 15;
+    const cycleSec = ft8Mode === 'MSK144' ? ft8MskSt.trSec : ft8Mode === 'FT2' ? 3.8 : ft8Mode === 'FT4' ? 7.5 : 15;
     ft8CountdownTimer = setInterval(() => {
       const now = (Date.now() + serverClockOffsetMs) / 1000; // the desktop's clock, not the phone's
       const inCycle = now % cycleSec;
@@ -9384,6 +9601,7 @@
       const pct = (inCycle / cycleSec) * 100;
       ft8Countdown.textContent = remaining.toFixed(0) + 's';
       if (ft8CycleBar) ft8CycleBar.style.width = pct + '%';
+      if (ft8Mode === 'MSK144') ft8MskTick(Math.round((now - inCycle) * 1000));
     }, 250);
   }
 
@@ -9911,6 +10129,7 @@
   // Clear button (clears the decode list)
   ft8EraseBtn.addEventListener('click', () => {
     ft8DecodeLog = [];
+    if (ft8MskPings) Msk144Pings.clear(ft8MskPings);
     ft8DecodeLogEl.innerHTML = '<div class="ft8-empty">Cleared</div>';
     ft8UserScrolled = false;
   });
@@ -9975,6 +10194,7 @@
     }
     // Clear decode log on band change
     ft8DecodeLog = [];
+    if (ft8MskPings) Msk144Pings.clear(ft8MskPings);
     ft8DecodeLogEl.innerHTML = '<div class="ft8-empty">Switching to ' + band + '...</div>';
     ft8UserScrolled = false;
     // Auto-start if not running, or take it from the shack's idle receive
@@ -9983,6 +10203,8 @@
 
   // --- Waterfall tap to set TX freq ---
   ft8Waterfall.addEventListener('click', (e) => {
+    // MSK144 (#685) listens and sends at 1500 Hz, always: a tap moves nothing.
+    if (ft8Mode === 'MSK144') { ft8MskHint('MSK144 always listens and sends at 1500 Hz'); return; }
     const rect = ft8Waterfall.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const fraction = x / rect.width;
@@ -10017,6 +10239,7 @@
     if (wspr) { wsprSeedControls(); wsprStartClock(); } else { wsprStopClock(); }
     if (psk) pskRenderMacros();
     if (jtty) jttySeed();
+    ft8MskApplyMode();
   }
 
   // ---------------- WSPR ----------------
