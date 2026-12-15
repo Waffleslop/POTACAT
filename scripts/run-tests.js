@@ -420,6 +420,7 @@ const TESTS = [
   'test/rig-list-lost-test.js', // #314: moving the operator pointer keeps the rig list; a catTarget becomes a rig only from a file with no rig list, and the log says so
   'test/rig-dedupe-test.js', // #1236: only exact copies of a rig are removed at startup; two rigs on one connection stay
   'test/qsos-today-test.js', // #1239: QSOs today in the main toolbar, the phone's count rules
+  'test/jtcat-card-today-count-test.js', // the JTCAT QSO logged card shows the TODAY pill's count, this QSO included (design A, 2026-12-10)
   'test/cw-sidetone-stop-test.js', // #1270: the CW copy sent to the phone stops on every CW stop
   'test/pota-stats-test.js', // #1268: POTA Stats follows the band and mode filters, with an All contacts choice
   'test/remote-tune-pick-test.js', // #1273: a spot picked on ECHOCAT moves the desktop table's outline, only when certain
