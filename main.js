@@ -612,6 +612,7 @@ const WorkedBefore = require('./lib/worked-before'); // JTCAT worked-before poli
 const WorkedRoster = require('./lib/worked-roster'); // states + DXCC entities worked/confirmed by band and mode (WAS, map overlays)
 const StateBackfill = require('./lib/state-backfill'); // "Fill missing states from QRZ": which QSOs, what state, the answer naming those left (#389)
 const GridState = require('./lib/grid-state'); // a decode's US state / province from its grid (certain or straddling), QRZ second
+const QrzLogbookText = require('./lib/qrz-logbook-text'); // #1296: the legend QRZ button's logbook sentence
 const { describeJtcatTxAudioFault } = require('./lib/jtcat-tx-audio-fault'); // renderer TX route refused: configured output device unavailable
 const JtcatTxLogGate = require('./lib/jtcat-tx-log-gate'); // #1218: the RR73's log waits until its audio is handed on
 const EventRegistry = require('./lib/event-registry'); // unified Events/Contests registry (roadmap #1 Phase A)
@@ -59402,9 +59403,19 @@ function cloudShackNotice(text, kind) {
       return { ok: !!(r && r.ok), text: (r && r.message) || 'LoTW download failed.' };
     }
     if (kind === 'qrz') {
+      // Like the LoTW button: the QRZ logbook first (new QSOs and QRZ's
+      // confirmations, #1296), then the states still missing. With no QRZ
+      // API key the logbook is skipped and the states are still filled.
+      const parts = [];
+      let dl = null;
+      if (settings.qrzApiKey) {
+        dl = await qrzDownloadLogbook();
+        parts.push(QrzLogbookText.downloadText(dl));
+      }
       const r = await wasBackfillStates();
-      if (!r || !r.ok) return { ok: false, text: (r && r.error) || 'Could not fill states.' };
-      return { ok: true, text: r.text };
+      if (r && r.ok) parts.push(r.text);
+      else parts.push((r && r.error) || 'Could not fill states.');
+      return { ok: !!((dl && dl.ok) || (r && r.ok)), text: parts.filter(Boolean).join(' ') };
     }
     return { ok: false, text: 'Unknown sync.' };
   });
@@ -61304,7 +61315,11 @@ function cloudShackNotice(text, kind) {
   });
 
   // --- QRZ Logbook Download & Merge ---
-  ipcMain.handle('qrz-download-logbook', async () => {
+  ipcMain.handle('qrz-download-logbook', () => qrzDownloadLogbook());
+  // Settings > Station > Download QRZ Logbook, and the map legend's QRZ
+  // button (#1296): new QSOs are imported, and a QSO the log holds takes the
+  // confirmations QRZ has for it, QRZ's own (APP_QRZLOG_STATUS=C) included.
+  async function qrzDownloadLogbook() {
     if (!settings.qrzApiKey) return { ok: false, error: 'QRZ API key not configured' };
     try {
       sendCatLog('[QRZ] Downloading logbook...');
@@ -61325,7 +61340,7 @@ function cloudShackNotice(text, kind) {
       sendCatLog(`[QRZ] Logbook download failed: ${err.message}`);
       return { ok: false, error: err.message };
     }
-  });
+  }
 
   // Diagnostic: dump one raw QRZ Logbook response to a file for ground-truth
   // analysis. Used when a download produces unexpected results — we save what
