@@ -47210,11 +47210,17 @@ function soundTxState() {
 
 // The guard's "where": every output POTACAT sends transmit audio to. The
 // radio's sound card of every saved rig counts, not only the active one.
+// The active rig's TX output always counts. Another saved rig's counts only
+// when it names a real device: a "default" or "communications" role there
+// would mark whatever the system default is as a radio's sound card although
+// that rig is not in use, and move the sounds onto an output nobody chose
+// (#1297: an idle QMX profile's "default" sent Casey's sounds to a monitor).
 function soundTxDevices() {
   const ids = new Set();
   if (settings.remoteAudioOutput) ids.add(String(settings.remoteAudioOutput));
   for (const r of Array.isArray(settings.rigs) ? settings.rigs : []) {
-    if (r && r.remoteAudioOutput) ids.add(String(r.remoteAudioOutput));
+    const id = r && r.remoteAudioOutput ? String(r.remoteAudioOutput) : '';
+    if (id && !SoundGuard.isRoleId(id)) ids.add(id);
   }
   return [...ids];
 }

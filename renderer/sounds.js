@@ -65,6 +65,17 @@
   const voiceOn = (st) => !!(st && st.tx && st.voice);
 
   /** The context, on the output the guard chose. False when that output cannot be opened. */
+  // One session-log line each time the sounds start using another output, so
+  // a report shows where they played (#1297): default, chosen, or moved off
+  // the radio's sound card.
+  let loggedOutput = null;
+  function noteOutput(d) {
+    const key = d.sinkId + '|' + d.label + '|' + d.why;
+    if (key === loggedOutput) return;
+    loggedOutput = key;
+    try { window.api.jtcatLog('[Sounds] playing on ' + d.label + ' (' + d.why + ')'); } catch (e) { /* no log channel */ }
+  }
+
   async function openOn(sinkId) {
     try {
       if (!ctx) {
@@ -136,6 +147,7 @@
         return { played: false, reason: d.reason };
       }
       lastStatus = { ok: true, text: '', label: d.label };
+      noteOutput(d);
       if (!(await openOn(d.sinkId))) return { played: false, reason: 'output' };
       const out = ctx.createGain();
       const v = cfg.volume / 100;
