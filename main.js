@@ -2590,6 +2590,7 @@ const { withTimeout } = require('./lib/with-timeout');
 const SerialHsTrial = require('./lib/serial-hs-trial');
 const PttFlowConflict = require('./lib/ptt-flow-conflict'); // #544: PTT on RTS + RTS/CTS on one port
 const IdleWsprBand = require('./lib/idle-wspr-band');
+const IdleJtcatAdopt = require('./lib/idle-jtcat-adopt');
 const SetupTestFreq = require('./lib/setup-test-freq');
 const SetupTestMode = require('./lib/setup-test-mode'); // #755: the transmit test keys in the mode FT8 uses
 const HuntFilters = require('./lib/jtcat-hunt-filters');
@@ -60184,6 +60185,14 @@ function cloudShackNotice(text, kind) {
   });
   ipcMain.on('jtcat-set-mode', (_e, mode, internal) => {
     if (!ft8Engine) return;
+    // The operator changed the mode of the window idle receive opened: the
+    // window is theirs now, before the mode changes, or their first transmit
+    // ends idle and the teardown closes the window mid-TX (lib/idle-jtcat-adopt.js).
+    if (IdleJtcatAdopt.operatorTakesWindow({ idleActive: autoIdleJtcatActive, idleMode: autoIdleRxLabel, mode, internal })) {
+      autoIdleJtcatOpenedPopout = false;
+      autoIdlePrevJtcatMode = null; // nothing to hand back: the window shows what the operator picked
+      markUserActive({ operatorTook: `the operator picked ${mode} in the JTCAT window` });
+    }
     // PSK31, JS8 and JTTY live in different engine classes — Ft8Engine.setMode()
     // silently coerces unknown strings to 'FT8', so a family switch in ANY
     // direction must rebuild the slice. Same-family switches stay cheap.
