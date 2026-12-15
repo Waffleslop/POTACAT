@@ -48893,6 +48893,12 @@ app.whenReady().then(() => {
       saveSettings: (s) => { Object.assign(settings, s); saveSettings(settings); },
       getLogPath: () => settings.adifLogPath || path.join(app.getPath('userData'), 'potacat_qso_log.adi'),
       loadWorkedQsos: () => loadWorkedQsos(),
+      // #1311: QSOs another device logged reach the open Logbook window and
+      // the worked-park marks as the N3FJP pull's do, not only after a restart.
+      onLogMerged: () => {
+        loadWorkedParks();
+        if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) qsoPopoutWin.webContents.send('qso-popout-refresh');
+      },
       log: (msg) => sendCatLog(msg),
       // GitHub #245: profiles sharing one cloud account (LZ3AW + LZ3AW/P).
       // The pull leaves out another same-account profile's QSOs and the
