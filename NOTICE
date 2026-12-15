@@ -39,6 +39,16 @@ or in the LICENSES/ directory of the distribution where applicable.
     License: MIT
     Source: https://github.com/kgoba/ft8_lib
 
+  MSK144 (meteor-scatter encoder and real-time decoder, lib/msk144/ and
+    lib/msk144_native/) — adapted from WSJT-X 3.0.2 (mskrtd, msk144spd,
+    msk144sync, msk144decodeframe, msk40spd, msk40decodeframe, genmsk_128_90,
+    genmsk40 and the LDPC (128,90) code), translated from Fortran to C and
+    linked into POTACAT's combined work.
+    Copyright (c) Joe Taylor (K1JT), Steven Franke (K9AN), and the WSJT
+    Development Group.
+    License: GNU General Public License v3.0 (GPLv3)
+    Source: https://github.com/WSJTX/wsjtx (commit 967c85a6)
+
   wsprd (WSPR decoder) — bundled as a SEPARATE executable, invoked at arm's
     length over a child process; NOT linked into POTACAT.
     Copyright (c) Joe Taylor (K1JT), Steven Franke (K9AN), and the WSJT

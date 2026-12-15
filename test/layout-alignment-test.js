@@ -236,6 +236,37 @@ if (!data) {
       decodeColumns(data[k], 'jp', k); decodeNumbers(data[k], 'jp', k);
     });
   }
+  // MSK144 pings (#685): T, dB, DF and the message start at the same x on every
+  // row (our TX row too), one line each, T one decimal, DF signed whole Hz
+  // from 1500, and the marks after the message are never cut off.
+  for (const k of keys.filter(k => /-msk(band|mine|decodes)$/.test(k))) {
+    const prefix = /^web-/.test(k) ? 'ft8' : 'jp';
+    test(`${k}: MSK144 T/dB/DF/message line up, one line, formatted numbers, marks whole`, () => {
+      const rows = data[k];
+      assert.ok(rows.length >= 5, `${k}: the MSK144 fixtures were rendered`);
+      for (const key of ['tp', 'db', 'df', 'msg']) {
+        const xs = rows.map(r => ({ id: r.id, c: cellByPrefix(r, prefix, key) }));
+        for (const { id, c } of xs) assert.ok(c, `${k}: row "${id}" has no ${prefix}-${key} cell`);
+        for (const { id, c } of xs) assert.ok(Math.abs(c.left - xs[0].c.left) <= PX, `${k}: ${prefix}-${key} starts at x=${c.left} on "${id}" but x=${xs[0].c.left} on "${xs[0].id}"`);
+      }
+      for (const r of rows) {
+        assert.ok(!cellByPrefix(r, prefix, 'dt'), `${k}: row "${r.id}" shows a DT cell; a ping has none`);
+        const tp = cellByPrefix(r, prefix, 'tp').text, db = cellByPrefix(r, prefix, 'db').text, df = cellByPrefix(r, prefix, 'df').text;
+        assert.ok(/^(\d{1,2}\.\d)?$/.test(tp), `${k}: T "${tp}" on "${r.id}" is not one decimal`);
+        assert.ok(/^([+-]\d{1,2}|TX)$/.test(db), `${k}: dB "${db}" on "${r.id}" is not a whole signed number`);
+        assert.ok(/^[+-]\d{1,3}$/.test(df), `${k}: DF "${df}" on "${r.id}" is not signed whole Hz from 1500`);
+        const msg = cellByPrefix(r, prefix, 'msg');
+        assert.ok(!/\bms\b/.test(msg.text), `${k}: "${msg.text}" on "${r.id}" says ms; a ping's length is in frames`);
+      }
+      // One line on the web and in a full-width JTCAT window. In a half-width
+      // JTCAT pane the longest message may wrap, as FT8's may (#1200 above).
+      if (prefix === 'ft8' || /-900-/.test(k)) oneLine(rows, k);
+      const all = rows.find(r => r.id === 'msk-sh-late-all');
+      assert.ok(/5 fr/.test(cellByPrefix(all, prefix, 'msg').text) && /Sh/.test(cellByPrefix(all, prefix, 'msg').text) && /late/.test(cellByPrefix(all, prefix, 'msg').text), `${k}: frames, Sh and late marks show`);
+      const plain = rows.find(r => r.id === 'msk-plain');
+      assert.ok(!/fr|Sh|late/.test(cellByPrefix(plain, prefix, 'msg').text.replace(plain.id, '')), `${k}: a plain ping has no marks`);
+    });
+  }
   // #1200: the country after a Band Activity decode shows in full whenever the row
   // has room for it ("Republic of the Congo" was cut at a fixed 120 px with half
   // the row empty). It is cut short only when the message needs the room, and the

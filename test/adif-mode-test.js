@@ -44,6 +44,13 @@ test('FT4 is written as MODE=MFSK SUBMODE=FT4', () => {
 });
 test('FT8 is unchanged', () => { assert.deepStrictEqual(write('FT8'), ['FT8', '']); });
 test('FT2 is written as MODE=MFSK SUBMODE=FT2', () => { assert.deepStrictEqual(write('FT2'), ['MFSK', 'FT2']); });
+test('MSK144 is written as MODE=MSK144 with no SUBMODE (a top-level mode in ADIF 3.1.6, #685)', () => {
+  assert.deepStrictEqual(write('MSK144'), ['MSK144', '']);
+  assert.deepStrictEqual(AdifMode.adifModeSubmode('MSK144', ''), { mode: 'MSK144', submode: '' });
+  assert.strictEqual(AdifMode.adifAppMode('MSK144', ''), 'MSK144');
+  const rec = { CALL: 'K1ABC', MODE: 'MSK144' };
+  assert.strictEqual(AdifMode.adifExportRecord(rec), rec, 'an MSK144 record goes out unchanged');
+});
 test('JS8 and JTTY are still MFSK + SUBMODE; PSK31 is PSK/PSK31', () => {
   assert.deepStrictEqual(write('JS8', 'NORMAL'), ['MFSK', 'JS8']);
   assert.deepStrictEqual(write('JTTY'), ['MFSK', 'JTTY']);

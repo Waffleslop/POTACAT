@@ -10,7 +10,7 @@ const main = readSrc(path.join(__dirname, '..', 'main.js'));
 const at = main.indexOf("remoteServer.on('tune', ({ freqKhz, mode, bearing, channelId, pickSideband }) => {");
 assert.ok(at > 0);
 const body = main.slice(at, main.indexOf("remoteServer.on('ptt'", at));
-assert.ok(/if \(_jtcatExpectedDialHz > 0 && \(!mode \|\| \/\^\(FT8\|FT4\|FT2\|DIGU/.test(body), 'an ECHOCAT digital or typed tune moves the anchor');
+assert.ok(/if \(_jtcatExpectedDialHz > 0 && \(!mode \|\| \/\^\(FT8\|FT4\|FT2\|MSK144\|DIGU/.test(body), 'an ECHOCAT digital or typed tune moves the anchor');
 assert.ok(/_jtcatExpectedDialHz = hz;/.test(body));
 assert.ok(/remoteServer\.broadcastJtcatQsoState\(\{ phase: 'error', error: dialMsg \}\)/.test(main), 'the refusal reaches the device');
 console.log('JTCAT remote anchor: 3 passed, 0 failed');

@@ -36,7 +36,8 @@
     "predist:win": "node scripts/fetch-cloudflared.js --platform=win && node scripts/verify-natives.js",
     "predist:mac": "node scripts/fetch-cloudflared.js --platform=mac --arch=arm64 && node scripts/verify-natives.js",
     "predist:linux": "node scripts/fetch-cloudflared.js --platform=linux --arch=x64 && node scripts/verify-natives.js",
-    "build-js8": "cd lib/js8_native && node-gyp rebuild"
+    "build-js8": "cd lib/js8_native && node-gyp rebuild",
+    "build-msk144": "cd lib/msk144_native && node-gyp rebuild"
   },
   "build": {
     "appId": "com.waffleslop.potacat",
@@ -86,6 +87,7 @@
       "lib/ft2/**/*",
       "lib/ft8_native/**/*",
       "lib/js8_native/**/*",
+      "lib/msk144_native/**/*",
       "lib/freedv_native/**/*",
       "lib/rade_native/**/*",
       "lib/alsa_native/**/*",

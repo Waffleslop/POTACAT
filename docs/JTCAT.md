@@ -109,6 +109,31 @@ Rule: a setting that is operating policy is per profile; a setting about this ma
   turn TX on); the state machine takes the caller as before. CAT log: "[JTCAT] Run: answering N8PFK (-12 dB), who called during the
   last QSO"; a skipped caller is named once per Run.
 
+### MSK144 auto-sequence (#685 phase 3; spec docs/specs/MSK144_JTCAT_SPEC_2026-12-09.md in the workspace)
+- A profile in lib/jtcat-state-machine.js (advanceMsk144Qso), switched on by `q.msk144`, which main sets from
+  `msk144Profile({ mode, band, sh, txUntil73 })` (null for every other mode). FT8/FT4/FT2 never reach it.
+- One decode batch per receive cycle holds every ping (late ones included). Any single decode advances; when a batch
+  holds several legs from the partner, the furthest wins.
+- WSJT-X model QSO: `CQ K1ABC FN42` / `K1ABC W9XYZ EN37` / `W9XYZ K1ABC +02` / `K1ABC W9XYZ R+03` /
+  `W9XYZ K1ABC RRR` / `K1ABC W9XYZ 73`. The roger is RRR, never RR73. Received: the NA VHF contest `R FN42` in place of
+  the R-report (answered with RRR), and RR73 or 73 in place of RRR. Reports are dB strings; the decode SNR we report is
+  clamped to -8..+24.
+- Our RRR repeats each TX cycle until their 73 (or RRR/RR73) is heard, at most the try cap; then one courtesy 73.
+  Phases keep the FT8 names: CQ side 'cq-rr73', reply side '73' for both the RRR and the 73 (q._mskLeg says which).
+- Try cap: 20 transmissions per phase (`tryCaps(q, ...)`, MSK144_MAX_TRIES), counted per transmission as FT8
+  (`shouldCountRetry`). The RRR leg counts its own transmissions against the same cap. The Tx watchdog
+  (jtcatCallingTimeMin, 6 min) is unchanged.
+- Sh messages: an option, off by default, offered only on 2 m and up (lib/msk144-dials.js shOffered). On, the R-report,
+  RRR and 73 we send go out as `<HISCALL MYCALL> R+03`, `<HISCALL MYCALL> RRR`, `<HISCALL MYCALL> 73` ("to from"), the
+  report snapped to -03 +00 +03 +06 +10 +13 +16. A received Sh decode reads `<MYCALL HISCALL> ...`; brackets are
+  stripped, so it is that leg from the partner.
+- "Tx until 73 is received": its own option, off by default (it transmits by itself). On, after our 73 the 73 repeats
+  each TX cycle until their 73 is heard, at most ten transmissions. TX off ends it at once; nothing transmits with TX off.
+- Logging: the rule below, unchanged. Sending RRR or 73 (Sh forms included), or receiving RRR, RR73 or 73, logs once.
+  The contest form exchanges grids only and logs the same way.
+- Hunt, Run, ULTRACAT and mode hop do not run in MSK144.
+- Test: test/jtcat-msk144-qso-test.js.
+
 ## When a QSO is logged (#807, Casey 2026-11-20)
 A QSO is logged when WE start transmitting a 73-family message (RR73, RRR or 73) to that station,
 or when THEIR RR73, RRR or 73 for the QSO is received, whichever comes first, once. Not a setting.

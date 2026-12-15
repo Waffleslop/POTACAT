@@ -27,6 +27,12 @@ contextBridge.exposeInMainWorld('api', {
   onJtcatRxSource: (cb) => ipcRenderer.on('jtcat-rx-source', (_e, v) => cb(v)),
   jtcatStop: () => ipcRenderer.send('jtcat-stop'),
   jtcatSetMode: (mode) => ipcRenderer.send('jtcat-set-mode', mode),
+  // MSK144 (#685): the options strip ({ trSec, region, sh, txUntil73, depth, ntol }, any of them),
+  // main's state back ({ trSec, trSetting, region, regionSetting, sh, shOffered, txUntil73, depth, ntol, decoder, band }),
+  // and each ping the moment it decodes ({ mode, periodStartMs, slot, trSec, ping }).
+  jtcatMsk144Options: (opts) => ipcRenderer.send('jtcat-msk144-options', opts),
+  onJtcatMsk144State: (cb) => ipcRenderer.on('jtcat-msk144-state', (_e, d) => cb(d)),
+  onJtcatMsk144Ping: (cb) => ipcRenderer.on('jtcat-msk144-ping', (_e, d) => cb(d)),
   jtcatSetWsprDial: (bandOrMHz) => ipcRenderer.send('jtcat-set-wspr-dial', bandOrMHz),
   openExternal: (url) => ipcRenderer.send('open-external', url),
   // Rig control through the ONE dispatcher in main (applyRigControl). Same
