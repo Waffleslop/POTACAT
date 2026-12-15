@@ -108,7 +108,7 @@ test('a mode-family switch rebuilds the slice', () => {
   // JS8/PSK31 without a rebuild silently lands on FT8.
   const at = RAW.indexOf("ipcMain.on('jtcat-set-mode'");
   assert.ok(at > 0, 'jtcat-set-mode handler missing');
-  const seg = RAW.slice(at, at + 800);
+  const seg = RAW.slice(at, RAW.indexOf('\n  });', at)); // the whole handler
   assert.ok(/familyOf|isPsk/.test(seg), 'the handler must classify mode families');
   assert.ok(seg.includes("'JS8'"), 'JS8 must be its own family');
   assert.ok(seg.includes('startJtcat(mode)'), 'a family change must rebuild');
