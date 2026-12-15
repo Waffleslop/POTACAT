@@ -2896,6 +2896,19 @@ html, body {
 .donor-paw { margin-left: 3px; cursor: default; font-size: 11px; }
 .ft8-row.ft8-watched { background: rgba(255, 64, 129, 0.12); }
 .ft8-entity { font-size: 11px; color: var(--text-dim); margin-left: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100px; }
+/* MSK144 (#685): a ping row has T (seconds into the period) where FT8 has DT,
+   DF is signed from 1500 Hz, and small marks follow the message. Theme
+   variables only. A new ping glows and settles: a colour fade, nothing moves. */
+.ft8-row .ft8-tp { color: var(--text-dim); min-width: 30px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
+.ft8-msk-tags { display: inline-flex; gap: 3px; margin-left: 6px; vertical-align: baseline; }
+.ft8-msk-tag { font-size: 10px; font-weight: 700; line-height: 1.3; padding: 0 4px; border-radius: 3px; border: 1px solid var(--border); color: var(--text-dim); }
+.ft8-msk-tag.ft8-msk-sh { border-color: var(--fav); color: var(--fav); }
+.ft8-msk-tag.ft8-msk-late { border-style: dashed; font-weight: 600; }
+.ft8-row.ft8-ping-new { animation: ft8-ping-glow 2.5s ease-out; }
+@keyframes ft8-ping-glow { from { background-color: color-mix(in srgb, var(--fav) 28%, transparent); } }
+#ft8-msk-status { font-weight: 700; color: var(--pota); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#ft8-msk-status.ft8-msk-tx { color: var(--accent); }
+#ft8-msk-status[hidden] { display: none; }
 
 .ft8-waterfall {
   width: 100%;

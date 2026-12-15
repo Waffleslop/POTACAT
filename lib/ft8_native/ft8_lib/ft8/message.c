@@ -220,6 +220,24 @@ ftx_message_rc_t ftx_message_encode(ftx_message_t* msg, ftx_callsign_hash_interf
         return FTX_MESSAGE_RC_ERROR_GRID;
     }
 
+    // "K1ABC W9XYZ R FN42": the roger + grid form of the NA VHF contest
+    // exchange (WSJT-X pack77, ir=1 with a grid). The tokenizer stops at
+    // "R"; join it with a lone grid that follows so the standard packer
+    // sees "R FN42". Two or more tokens after "R" stay the Field Day path.
+    char r_grid[8];
+    if (!is_cq && equals(extra, "R") && parse_position[0]) {
+        char g4[8];
+        const char* after = copy_token(g4, sizeof(g4), parse_position);
+        if (!after[0] && strlen(g4) == 4 && in_range(g4[0], 'A', 'R') && in_range(g4[1], 'A', 'R') &&
+            is_digit(g4[2]) && is_digit(g4[3]) && strcmp(g4, "RR73") != 0) {
+            strcpy(r_grid, "R ");
+            strcat(r_grid, g4);
+            ftx_message_rc_t rcg = ftx_message_encode_std(msg, hash_if, call_to, call_de, r_grid);
+            if (rcg == FTX_MESSAGE_RC_OK)
+                return rcg;
+        }
+    }
+
     ftx_message_rc_t rc;
     if (!parse_position[0]) {
         // up to 3 tokens with no leftovers
@@ -1439,7 +1457,10 @@ static uint16_t packgrid(const char* grid4)
     if (equals(grid4, "73"))
         return MAXGRID4 + 4;
 
-    // TODO: Check for "R " prefix before a 4 letter grid
+    // "R " before a 4 letter grid: the same grid with ir = 1
+    if (grid4[0] == 'R' && grid4[1] == ' ' && in_range(grid4[2], 'A', 'R') && in_range(grid4[3], 'A', 'R') &&
+        is_digit(grid4[4]) && is_digit(grid4[5]) && grid4[6] == '\0')
+        return packgrid(grid4 + 2) | 0x8000;
 
     // Check for standard 4 letter grid
     if (in_range(grid4[0], 'A', 'R') && in_range(grid4[1], 'A', 'R') && is_digit(grid4[2]) && is_digit(grid4[3]))

@@ -47,6 +47,12 @@ test('JTCAT modes map to their kinds', () => {
   assert.strictEqual(T.kindForJtcatMode('JS8'), 'js8');
   assert.strictEqual(T.kindForJtcatMode('PSK31'), 'psk');
   assert.strictEqual(T.kindForJtcatMode('JTTY'), 'jtty');
+  assert.strictEqual(T.kindForJtcatMode('MSK144'), 'msk144');
+});
+
+test('MSK144 gets 35 s: a 30 s T/R period keys for about 29.5 s', () => {
+  assert.strictEqual(T.limitMsFor('msk144'), 35000);
+  assert.strictEqual(T.labelFor('msk144'), 'MSK144');
 });
 
 test('a key-down held past its limit trips once, with the reason', () => {

@@ -2102,6 +2102,8 @@ function testModeHop() {
   assertEq(mh.normalizeModes(['ft4', 'FT4']), ['FT4'], 'lowercase accepted, duplicates collapsed');
   assertEq(mh.normalizeModes(['FT8', 'JS8', 'WSPR', 'PSK31']), ['FT8'], 'non-FT-family modes are dropped');
   assertEq(mh.normalizeModes(null), [], 'a missing list is an empty list, not a throw');
+  // MSK144 (#685) is not a hop mode: never picked, never hopped out of.
+  assertEq(mh.FT_MODES.includes('MSK144') || mh.normalizeModes(['FT8', 'MSK144']).includes('MSK144') || mh.decideModeHop({ enabled: true, modes: ['FT8', 'FT4'], current: 'MSK144', quietPeriods: 99, quietThreshold: 1 }).reason !== 'not-ft-family', false, 'MSK144 is outside the mode hop: not in FT_MODES, never picked, never hopped out of');
 
   // -- Carousel.
   assertEq(mh.nextMode(['FT8', 'FT4', 'FT2'], 'FT8'), 'FT4', 'FT8 steps to FT4');
