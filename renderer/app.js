@@ -11215,9 +11215,16 @@ function updateCwKeyerTypeVisibility() {
   const type = setCwKeyerType.value;
   // One paddle choice (#1117): keyboard and MIDI adapters share it; only WinKeyer differs.
   cwMidiConfig.classList.toggle('hidden', type === 'winkeyer');
-  // Keyer Mode is the software keyer's: keyboard and MIDI paddles (#1117).
-  const modeRow = document.getElementById('cw-keyer-mode-row');
-  if (modeRow) modeRow.classList.toggle('hidden', type === 'winkeyer');
+  // Keyer Mode applies to every paddle POTACAT handles: the software keyer
+  // (keyboard and MIDI paddles, #1117) and, since 2026-12-14, a WinKeyer, which
+  // gets it in its mode register (Iambic B, Iambic A or Ultimatic). A WinKeyer
+  // has no straight-key mode, so that choice is hidden for it.
+  const straightOpt = setCwKeyerMode && setCwKeyerMode.querySelector('option[value="straight"]');
+  if (straightOpt) {
+    straightOpt.hidden = type === 'winkeyer';
+    straightOpt.disabled = type === 'winkeyer';
+    if (type === 'winkeyer' && setCwKeyerMode.value === 'straight') setCwKeyerMode.value = 'iambicB';
+  }
   cwWinkeyerConfig.classList.toggle('hidden', type !== 'winkeyer');
   cwKeyboardConfig.classList.toggle('hidden', type === 'winkeyer');
 }

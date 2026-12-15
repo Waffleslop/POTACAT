@@ -30693,7 +30693,12 @@ function connectWinKeyer() {
     // dit/dah reversed (R came out as K). setPaddleSwap writes echo|swap in one
     // 0x0E. (KI0ER) Toggling the Swap-paddles checkbox reconnects the keyer
     // (cwSwapPaddles is in cwKeyerChanged), so this re-applies live.
-    winKeyer.setPaddleSwap(settings.cwSwapPaddles === true);
+    // The Keyer Mode setting goes in the same byte (bits 5-4): Iambic B,
+    // Iambic A or Ultimatic. Until 2026-12-14 these bits were always 00, so
+    // a WinKeyer ran Iambic B under POTACAT whatever its owner had set.
+    // Changing Keyer Mode reconnects the keyer (cwKeyerMode is in
+    // cwKeyerChanged), so this re-applies live too.
+    winKeyer.setModeRegister({ keyerMode: settings.cwKeyerMode || 'iambicB', swap: settings.cwSwapPaddles === true });
     if (settings.cwWpm) winKeyer.setSpeed(settings.cwWpm);
     // Match the Flex's cwx keyer speed to the WinKeyer so paddle CW relayed to
     // the radio (see the 'echo' handler below) goes out at the speed you paddle.
