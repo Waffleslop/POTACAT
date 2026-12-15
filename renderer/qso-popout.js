@@ -1116,20 +1116,71 @@ const newQsoRstR = document.getElementById('qso-new-rst-r');
 const newQsoDate = document.getElementById('qso-new-date');
 const newQsoTime = document.getElementById('qso-new-time');
 const newQsoComment = document.getElementById('qso-new-comment');
-// RST by mode, as main defaults an empty one (lib/qso-expand.js defaultRst):
-// the form showed 59 for every mode, so an FT8 or CW entry logged 59.
-function newQsoDefaultRst(mode) {
-  const m = String(mode || '').toUpperCase();
-  if (m === 'CW') return '599';
-  if (['SSB', 'USB', 'LSB', 'AM', 'FM', 'DV', ''].includes(m)) return '59';
-  return '-00';
+const newQsoGrid = document.getElementById('qso-new-grid');
+const newQsoGridHint = document.getElementById('qso-new-grid-hint');
+// RST by mode, the rule main uses for an empty one (lib/log-fields.js
+// defaultRst): 59 phone, 599 CW, -00 digital. A box follows the mode while it
+// still holds the value the form put there (dataset.auto); a report the
+// operator typed stays.
+function followModeRst(el) {
+  const mode = newQsoMode.value;
+  const next = LogFields.rstOnModeChange(el.value, el.dataset.auto || '', mode);
+  if (next === LogFields.defaultRst(mode)) el.dataset.auto = next;
+  el.value = next;
 }
+function resetNewQsoRst() {
+  for (const el of [newQsoRstS, newQsoRstR]) {
+    el.value = LogFields.defaultRst(newQsoMode.value);
+    el.dataset.auto = el.value;
+  }
+}
+resetNewQsoRst();
 if (newQsoMode) newQsoMode.addEventListener('change', () => {
-  // Follow the mode while the operator has not typed a report of their own.
-  const defaults = ['59', '599', '-00', ''];
-  const d = newQsoDefaultRst(newQsoMode.value);
-  if (defaults.includes(newQsoRstS.value.trim())) newQsoRstS.value = d;
-  if (defaults.includes(newQsoRstR.value.trim())) newQsoRstR.value = d;
+  followModeRst(newQsoRstS);
+  followModeRst(newQsoRstR);
+});
+
+// Grid: typed (wins over QRZ's), or the one the station said on FT8/FT4 in
+// the last 30 minutes (lib/heard-grids.js), else blank and QRZ fills it.
+// dataset.source: 'typed' | 'heard' | ''.
+function showNewQsoGridHint(text) {
+  newQsoGridHint.textContent = text || '';
+  newQsoGridHint.classList.toggle('hidden', !text);
+}
+function resetNewQsoGrid() {
+  newQsoGrid.value = '';
+  newQsoGrid.dataset.source = '';
+  showNewQsoGridHint('');
+}
+newQsoGrid.addEventListener('input', () => {
+  newQsoGrid.dataset.source = newQsoGrid.value.trim() ? 'typed' : '';
+  showNewQsoGridHint('');
+});
+newQsoGrid.addEventListener('blur', () => {
+  const g = LogFields.gridField(newQsoGrid.value);
+  if (!g.ok) showNewQsoGridHint('Not a grid: 4 or 6 characters, like FN42 or FN42AB');
+  else if (g.grid) newQsoGrid.value = g.grid;
+});
+let _heardGridSeq = 0;
+let _heardGridTimer = null;
+async function fillHeardGrid() {
+  if (newQsoGrid.dataset.source === 'typed' || !window.api.getHeardGrid) return;
+  const call = newQsoCall.value.trim().toUpperCase();
+  const seq = ++_heardGridSeq;
+  // One station only: a comma list has no one grid to show.
+  const grid = call && !call.includes(',') ? await window.api.getHeardGrid(call).catch(() => '') : '';
+  if (seq !== _heardGridSeq || newQsoGrid.dataset.source === 'typed') return;
+  if (grid) {
+    newQsoGrid.value = grid;
+    newQsoGrid.dataset.source = 'heard';
+    showNewQsoGridHint('Heard on the air');
+  } else if (newQsoGrid.dataset.source === 'heard') {
+    resetNewQsoGrid();
+  }
+}
+newQsoCall.addEventListener('input', () => {
+  clearTimeout(_heardGridTimer);
+  _heardGridTimer = setTimeout(fillHeardGrid, 300);
 });
 // Pre-fill UTC now; an operator entering a past QSO overwrites it.
 function stampNewQsoNow() {
@@ -1226,6 +1277,8 @@ newQsoBtn.addEventListener('click', () => {
     if (_currentRigFreqKhz && !newQsoFreq.value.trim()) {
       LogFreqField.fill(newQsoFreq, _currentRigFreqKhz);
     }
+    followModeRst(newQsoRstS);
+    followModeRst(newQsoRstR);
     newQsoCall.focus();
   }
 });
@@ -1247,6 +1300,13 @@ document.getElementById('qso-new-save').addEventListener('click', async () => {
   const ref = newQsoRef.value.trim().toUpperCase();
   const type = newQsoSelectedType;
   const respotChecked = newQsoRespot && newQsoRespot.checked;
+  // A grid that is not one is never saved: say so and wait for a fix.
+  const grid = LogFields.gridField(newQsoGrid.value);
+  if (!grid.ok) {
+    showNewQsoGridHint('Not a grid: 4 or 6 characters, like FN42 or FN42AB');
+    newQsoGrid.focus();
+    return;
+  }
 
   const qsoData = {
     callsign: call,
@@ -1258,6 +1318,12 @@ document.getElementById('qso-new-save').addEventListener('click', async () => {
     rstRcvd: newQsoRstR.value.trim(),
     comment: newQsoComment.value.trim(),
   };
+  // Their grid, typed or heard on the air: where they are, so it wins over
+  // QRZ's home grid and, at a park, over the park's (lib/qso-expand.js gridHeard).
+  if (grid.grid) {
+    qsoData.gridsquare = grid.grid;
+    qsoData.gridHeard = true;
+  }
   // Map the type chip + ref to the ADIF SIG/SIG_INFO + the per-program
   // respot fields saveQsoRecord() understands. POTA uses the canonical
   // sig/sigInfo path (sig:'POTA' + qsoData.respot triggers postPotaRespot).
@@ -1305,8 +1371,8 @@ document.getElementById('qso-new-save').addEventListener('click', async () => {
   // Clear form and refresh
   newQsoCall.value = '';
   newQsoFreq.value = '';
-  newQsoRstS.value = newQsoDefaultRst(newQsoMode.value);
-  newQsoRstR.value = newQsoRstS.value;
+  resetNewQsoRst();
+  resetNewQsoGrid();
   newQsoRef.value = '';
   newQsoComment.value = '';
   stampNewQsoNow();

@@ -61178,6 +61178,10 @@ function cloudShackNotice(text, kind) {
     return parkInfoFor(ref);
   });
 
+  // The grid a station said on FT8/FT4 in the last 30 minutes, or '' (lib/heard-grids.js).
+  // The Logbook's New QSO form fills its Grid box from it.
+  ipcMain.handle('heard-grid', (_e, call) => jtcatHeardGrids.get(String(call || '')));
+
   ipcMain.handle('parks-db-status', () => {
     return { prefix: parksDbPrefix, count: parksArray.length, loading: parksDbLoading };
   });
