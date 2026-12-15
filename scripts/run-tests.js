@@ -608,6 +608,7 @@ const TESTS = [
   'test/cloud-pair-verify-test.js', // Cloud's message and hint reach the browser sign-in page when it refuses a pairing code; shacks not holding their Cloud address are not offered
   'test/launch-origin-test.js',
   'test/cloud-merge-dupe-test.js',
+  'test/cloud-pull-refresh-test.js', // #1311: a pull that changed the log refreshes the open Logbook window and worked parks
   'test/qso-match-refs-test.js', // a two-fer hunt (same station, same minute, another park) is two contacts, not a duplicate
   'test/cloud-absorbed-log-test.js', // a pull that merges a look-alike into a local record says so in the session log: one line per pull, first 5, short uuids
   'test/cloud-pull-per-profile-test.js', // #245: profiles sharing one account: each pulls only its own QSOs; the dupe guard and journal stay per profile
