@@ -25879,12 +25879,12 @@ function startJtcat(mode) {
   });
 
   ft8Engine.on('tx-start', (data) => {
-    // When this transmission was dispatched: the renderer route measures its
-    // lateness from here, so a stalled main process is compensated (#1218).
-    const txDispatchAt = Date.now();
     // Radio-owner arbiter: Mercury (HF data) and JTCAT must never both key. If
     // Mercury holds the radio, refuse this transmission and unwind the engine
     // cleanly. tx-end is guarded to NOT drop Mercury's PTT in this case.
+    // When this transmission was dispatched: the renderer route measures its
+    // lateness from here, so a stalled main process is compensated (#1218).
+    const txDispatchAt = Date.now();
     if (radioOwner === 'mercury') {
       const held = radioOwnerLib.describeRadioHolder(radioOwner);
       sendCatLog(`[JTCAT] TX blocked — ${held.busy} ${held.fix} to transmit FT8.`);
