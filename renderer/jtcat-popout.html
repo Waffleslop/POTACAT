@@ -396,6 +396,9 @@
     .jp-qso-step.step-current.step-tx { cursor: text; }
     .jp-tx-msg { flex: 0 1 auto; min-width: 0; font-size: 16px; font-family: monospace; color: var(--accent-blue); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: text; }
     .jp-status { font-family: monospace; color: var(--text-dim); font-size: 11px; }
+    /* A live target event's one line (lib/event-meter.js): the feed's words, sun orange. */
+    .jp-event-meter { font-size: 13px; font-weight: 700; color: #f0a500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .jp-event-meter.done { color: var(--accent-green, #4ecca3); }
     /* PTT method chip — theme-token driven (no hardcoded hex). CAT = neutral
        informational state; VOX = caution (no CAT connected). */
     .jp-ptt-mode { font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 3px; white-space: nowrap; border: 1px solid transparent; }
@@ -1548,6 +1551,7 @@
     </div>
     <span id="jp-countdown" class="jp-countdown-big" title="Seconds until the next period">&mdash;</span>
     <span id="jp-sync" class="jtcat-sync" title="Your COMPUTER's clock drives FT8 timing. POTACAT measures it against internet time (NTP) and warns past ~1s drift — it never changes the clock itself. Using ECHOCAT changes nothing: decoding runs on this computer, so the phone's clock doesn't matter.">Sync: &mdash;</span>
+    <span id="jp-event-meter" class="jp-event-meter" hidden></span>
     <span id="jp-rx-tx" class="jp-status">RX</span>
   </div>
 

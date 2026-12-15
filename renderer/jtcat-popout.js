@@ -5734,6 +5734,19 @@ function _applyPopoutTheme(payload) {
       jttyCountEl.classList.toggle('bad', n > 80);
     }
   }
+  // A live target event's one line in the status strip ("Sun saved: 6 of 10"),
+  // the feed's words from main.js (lib/event-meter.js), set as text.
+  if (window.api.onJtcatEventMeter) {
+    window.api.onJtcatEventMeter(function(d) {
+      var el = document.getElementById('jp-event-meter');
+      if (!el) return;
+      el.textContent = (d && d.text) || '';
+      el.title = (d && d.text) || '';
+      el.classList.toggle('done', !!(d && d.done));
+      el.hidden = !(d && d.text);
+    });
+  }
+
   // A QSO with this station was logged (any route: the Log window, the quick
   // log, a phone): the tab shows it, and "Log and close" closes it.
   if (window.api.onJtcatJttyLogged) {

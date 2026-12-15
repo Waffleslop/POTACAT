@@ -565,6 +565,20 @@
     <button id="event-dismiss" title="Dismiss">&times;</button>
   </div>
 
+  <!-- The wolf meter (lib/event-meter.js, lib/wolf-meter.js): a counter event
+       with a target, while it is live. Every word is the feed's, set as text.
+       "Not now" hides it for that event; the event's board shows it again. -->
+  <div id="event-meter" class="hidden" role="status" aria-live="polite">
+    <span id="event-meter-label" class="event-meter-label"></span>
+    <span id="event-meter-art" class="event-meter-art"></span>
+    <span class="event-meter-words">
+      <span id="event-meter-text" class="event-meter-text"></span>
+      <span id="event-meter-badge" class="event-meter-badge"></span>
+    </span>
+    <button type="button" id="event-meter-board" class="event-meter-btn" title="Open this event's board: every contact that counted">Board</button>
+    <button type="button" id="event-meter-hide" class="event-meter-btn" title="Hide the meter for this event. It keeps counting; the event's board shows it again.">Not now</button>
+  </div>
+
   <!-- Activator Mode View -->
   <div id="activator-view" class="hidden">
     <div class="activator-toolbar">
@@ -5739,6 +5753,7 @@
   <script src="../lib/rig-bands.js"></script>
   <script src="../lib/qsos-today.js"></script>
   <script src="../lib/event-checklist-score.js"></script>
+  <script src="../lib/wolf-meter.js"></script>
   <script src="../lib/spot-band-filter.js"></script>
   <script src="../lib/spot-mode-filter.js"></script>
   <script src="../lib/pota-stats.js"></script>

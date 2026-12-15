@@ -79,3 +79,22 @@ On an event, or at the top level of the feed (one object or a list):
 The dialog's other button is "Not now". Both buttons, and Esc, mark the announcement seen. The
 main button on an event's announcement also tracks that event. Every word is shown as plain
 text; markup in the feed is shown as typed, never run.
+
+## A counter with a target (the wolf meter)
+
+A counter event may also carry these fields (lib/event-meter.js):
+
+| Field | |
+|---|---|
+| `tracking.target` | the goal, an integer, e.g. 10 |
+| `tracking.unique` | `"station-band-mode-day"`: one contact per station, band, mode and UTC day (an n-fer and a dupe count once); absent = every logged record counts |
+| `autoJoin` | `true`: counts for everyone, no opt-in; absent = only for operators who track it |
+| `meter` | words: `label`, `progress`, `done`, `celebration`, `badgeLine`; `{count}` `{target}` `{left}` `{badge}` `{name}` are filled in |
+| `profileBadge` | `{ "name": "..." }`, the potacat.com badge's name (words only; Cloud awards it) |
+
+While the event is live, a slim strip under the event banner shows the label, the wolf being
+pushed back from the sun, and the progress words. "Not now" hides it for that event; the event's
+board has "Show the meter again". The JTCAT window's status strip shows the progress words on one
+line. At the target the celebration plays once per event per install, following Settings > Sounds.
+In the preview profile, log a few contacts (any band and mode) to watch it move; ten different
+stations reach the target.

@@ -413,6 +413,25 @@ desktop only. A device keeps its own seen list. `cta` on an event's announcement
 this event": the phone may send `set-event-subscription {eventId, tracking: true}`. A client that
 ignores the field changes nothing.
 
+**Counter events with a target (ADDED 2026-12-15, additive; lib/event-meter.js).** A counter
+event in the feed may set `tracking.target`, `tracking.unique: "station-band-mode-day"`,
+`autoJoin: true`, `meter` (words) and `profileBadge: { name }`. On such an event:
+- `availableEvents[i].autoJoin` (boolean) means it counts for everyone with no opt-in. Such an
+  event is listed in `eventSubscriptions` whether or not it was tracked.
+- `availableEvents[i].meter` and `eventSubscriptions[i].meter`:
+  `{ eventId, count, target, done, counting, autoJoin, unique, live, hidden, label, text, badgeLine, celebration }`.
+  - `count` is the shack's unique count from its log: one contact per station (CALL without
+    /P, /M, /QRP, a district digit or a prefix like VE3/), band, mode (USB and LSB as SSB) and
+    UTC day, within the event's schedule. An n-fer and a dupe count once.
+  - `hidden` is the desktop's "Not now".
+  - The words (`label`, `text`, `badgeLine`, `celebration`) are the feed's, already filled in.
+    They are plain text.
+  - `live` is as of the last push; the shack re-pushes within a minute of the start and the end.
+- `eventSubscriptions[i].progress` on a target event holds one entry per counted contact
+  (key `STATION|band|MODE|YYYY-MM-DD`, value `{call, band, mode, date, time}`).
+
+A client that ignores these fields changes nothing.
+
 ### JTCAT (FT8 engine)
 
 | Message | Dir | Purpose |
