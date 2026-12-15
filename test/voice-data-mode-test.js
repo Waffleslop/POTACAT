@@ -109,6 +109,41 @@ test('turning it off stops the read-back translation', () => {
   assert.deepStrictEqual(seen, ['DIGU']);
 });
 
+test('turning it off while the radio is in DATA names the voice mode to go back to', () => {
+  const { rig } = makeRig();
+  rig.setVoiceAsData(true);
+  rig.tune(14250000, 'USB'); flush(rig);
+  assert.strictEqual(rig.setVoiceAsData(false), 'USB');
+  assert.deepStrictEqual(rig._requestedMd, { mode: 'USB', freqHz: 14250000 }); // a reconnect no longer re-sends DIGU
+  assert.strictEqual(rig._voiceSentAsData, false);
+});
+test('LSB-D goes back to LSB', () => {
+  const { rig } = makeRig();
+  rig.setVoiceAsData(true);
+  rig.tune(7200000, 'SSB'); flush(rig);
+  assert.strictEqual(rig.setVoiceAsData(false), 'LSB');
+});
+test('nothing to put back: never sent as DATA, already off, or a JTCAT DIGU', () => {
+  const a = makeRig();
+  assert.strictEqual(a.rig.setVoiceAsData(false), null);
+  a.rig.setVoiceAsData(true);
+  assert.strictEqual(a.rig.setVoiceAsData(false), null); // on, but no voice tune yet
+  assert.strictEqual(a.rig.setVoiceAsData(false), null);
+  const b = makeRig();
+  b.rig.setVoiceAsData(true);
+  b.rig.tune(14074000, 'DIGU'); flush(b.rig); // JTCAT's own DIGU stays DIGU
+  assert.strictEqual(b.rig.setVoiceAsData(false), null);
+  assert.strictEqual(b.rig.setVoiceAsData(true), null);
+});
+test('after turning it off, the next voice tune goes out as voice', () => {
+  const { rig, codec } = makeRig();
+  rig.setVoiceAsData(true);
+  rig.tune(14250000, 'USB'); flush(rig);
+  rig.setVoiceAsData(false);
+  rig.setModeOnly('USB', 14250000); flush(rig);
+  assert.deepStrictEqual(codec.sent, ['DIGU', 'USB']);
+});
+
 console.log('voice-data-mode: wiring');
 const root = path.join(__dirname, '..');
 const main = readSrc(path.join(root, 'main.js'));
@@ -118,6 +153,19 @@ test('main applies rig.voiceAsData on connect', () => {
   // Through lib/rig-audio-jack.js (#153): never on a microphone-jack rig.
   assert.ok(/const vOn = RigAudioJack\.voiceAsDataOn\(vRig, vJack\);/.test(main));
   assert.ok(/cat\.setVoiceAsData\(vOn\)/.test(main));
+});
+test('a rig editor save ({rigs} only, no reconnect) applies Voice in DATA mode and CW sideband at once', () => {
+  // NA4DQ's IC-7300, 2026-12-15: unticked, but every SSB spot still went out as DIGU until a restart.
+  const i = main.indexOf("if (has('rigs') && !isRemoteMode()) {");
+  assert.ok(i > 0, 'the save handler rigs block');
+  const block = main.slice(i, main.indexOf('\n    }\n', i));
+  assert.ok(/applyRigModeOptions\(cat, \{ onSave: true \}\)/.test(block), 'save applies the rig mode options');
+  assert.ok(!/isPartialSave/.test(block), 'on every rigs save, partial or full');
+  const fn = main.slice(main.indexOf('function applyRigModeOptions('), main.indexOf('function getActiveRigModel('));
+  assert.ok(/cat\.setVoiceAsData\(vOn\)/.test(fn) && /cat\.setCwSideband\(CwSideband\.settingOf\(cwRig\)\)/.test(fn));
+  assert.ok(/cat\.setModeOnly\(vBack,/.test(fn), 'puts the radio back to USB/LSB');
+  assert.ok(/!_isEffectivelyTransmitting\(\)/.test(fn), 'never mid-transmission');
+  assert.ok(/applyRigModeOptions\(cat\);/.test(main), 'connect applies them too');
 });
 test('SSB-over-DATA stands down on a Voice in DATA rig', () => {
   assert.ok(/!yaesuVoice && !voiceInData && audioActive/.test(main));

@@ -4020,6 +4020,37 @@ function activeRigAudioJack() {
   return { rig, jack: RigAudioJack.jackOf(rig, family), voiceSwitch: RigAudioJack.voiceSwitchOf(rig) };
 }
 
+// The active rig's Voice in DATA mode (GitHub #24) and CW sideband (#753) on
+// the controller. Applied on CAT connect and again on every save that carries
+// the rigs: a rig editor save is a {rigs}-only partial save and does not
+// reconnect CAT, so a box unticked there used to wait for a restart. On a
+// save only a change is logged. Turning Voice in DATA mode off while the
+// radio sits in the USB-D/LSB-D it was put in puts it back to USB/LSB once.
+function applyRigModeOptions(cat, { onSave = false } = {}) {
+  if (cat && typeof cat.setVoiceAsData === 'function') {
+    const { rig: vRig, jack: vJack } = activeRigAudioJack();
+    const vOn = RigAudioJack.voiceAsDataOn(vRig, vJack); // never on a microphone-jack rig (#153)
+    const vWas = !!cat._voiceAsData;
+    const vBack = cat.setVoiceAsData(vOn);
+    if (!onSave || vOn !== vWas) {
+      if (vRig && vRig.voiceAsData && !vOn) sendCatLog("[CAT] Voice in DATA mode is ticked for this rig, but its sound card interface is on the microphone jack: voice stays in USB and LSB.");
+      if (vOn) sendCatLog("[CAT] Voice in DATA mode is on for this rig: USB and LSB go to the radio as USB-D and LSB-D, and the radio's own microphone is off.");
+      else if (onSave) sendCatLog('[CAT] Voice in DATA mode is off for this rig: USB and LSB go to the radio as USB and LSB.');
+    }
+    if (vBack && cat.connected && typeof cat.setModeOnly === 'function' && !_isEffectivelyTransmitting()) {
+      cat.setModeOnly(vBack, cat._lastFreqHz || 0);
+      sendCatLog(`[CAT] Voice in DATA mode turned off: the radio is back in ${vBack} from ${vBack}-D.`);
+    }
+  }
+  if (cat && typeof cat.setCwSideband === 'function') {
+    const cwRig = (settings.rigs || []).find((r) => r && r.id === settings.activeRigId) || null;
+    const cwSb = CwSideband.settingOf(cwRig);
+    const cwWas = cat._cwSideband;
+    cat.setCwSideband(CwSideband.settingOf(cwRig));
+    if (cwSb !== CwSideband.AUTO && (!onSave || cwSb !== cwWas)) sendCatLog(`[CAT] CW sideband for this rig: always ${cwSb === CwSideband.UPPER ? 'CW / CW-U' : 'CW-R / CW-L'} on every band (Settings > Radio, Edit the rig).`);
+  }
+}
+
 function getActiveRigModel() {
   const activeRig = (settings.rigs || []).find(r => r && r.id === settings.activeRigId);
   return RigFullPower.applyFullPower(_activeRigModelBase(), activeRig);
@@ -10627,23 +10658,7 @@ async function connectCat() {
     const overrides = activeRig?.model && settings.rigCommandOverrides[activeRig.model];
     if (overrides) cat.applyCommandOverrides(overrides);
   }
-  // Voice in DATA mode (GitHub #24): this rig takes voice as USB-D/LSB-D.
-  // Any edit of a rig reconnects CAT, so connecting is the one place to apply it.
-  if (cat && typeof cat.setVoiceAsData === 'function') {
-    const { rig: vRig, jack: vJack } = activeRigAudioJack();
-    const vOn = RigAudioJack.voiceAsDataOn(vRig, vJack); // never on a microphone-jack rig (#153)
-    cat.setVoiceAsData(vOn);
-    if (vRig && vRig.voiceAsData && !vOn) sendCatLog("[CAT] Voice in DATA mode is ticked for this rig, but its sound card interface is on the microphone jack: voice stays in USB and LSB.");
-    if (vOn) sendCatLog("[CAT] Voice in DATA mode is on for this rig: USB and LSB go to the radio as USB-D and LSB-D, and the radio's own microphone is off.");
-  }
-  // CW sideband (#753, lib/cw-sideband.js): every CW mode this rig is sent
-  // carries the rig's choice. Any edit of a rig reconnects CAT, as above.
-  if (cat && typeof cat.setCwSideband === 'function') {
-    const cwRig = (settings.rigs || []).find((r) => r && r.id === settings.activeRigId) || null;
-    const cwSb = CwSideband.settingOf(cwRig);
-    cat.setCwSideband(CwSideband.settingOf(cwRig));
-    if (cwSb !== CwSideband.AUTO) sendCatLog(`[CAT] CW sideband for this rig: always ${cwSb === CwSideband.UPPER ? 'CW / CW-U' : 'CW-R / CW-L'} on every band (Settings > Radio, Edit the rig).`);
-  }
+  applyRigModeOptions(cat);
   // Linux cdc_acm radios reject TIOCMSET, so node-serialport's port.set()
   // call to flip DTR for paddle keying fails on the first try and every try
   // after. The transport emits 'pin-unsupported' once per connection — we
@@ -58593,6 +58608,7 @@ function cloudShackNotice(text, kind) {
       const rigNow = (settings.rigs || []).find(r => r && r.id === settings.activeRigId);
       const lvl = rigNow && rigNow.rxLevelDb != null ? Math.round(Number(rigNow.rxLevelDb)) : 0;
       if (Number.isFinite(lvl) && lvl !== currentRxLevel()) ipcMain.emit('rx-level-set', null, lvl);
+      applyRigModeOptions(cat, { onSave: true }); // Voice in DATA mode, CW sideband: now, not at the next restart
     }
     // Active rig changed → its per-rig audio source is authoritative over
     // whatever audioSource the save blob carried (the renderer mirrors it
