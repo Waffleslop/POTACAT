@@ -112,7 +112,7 @@ test('pump: a failed send stops it; cancel() stops it once', () => {
 test('main.js: a K4 network rig gets its own JTCAT TX branch before the renderer route', () => {
   const i = MAIN.indexOf("} else if (k4JtcatTxTarget()) {");
   assert.ok(i > 0, 'dispatcher has the K4 branch');
-  const j = MAIN.indexOf("win.webContents.send('jtcat-tx-audio', jtcatRendererTxPayload(data, ft8Engine));", i);
+  const j = MAIN.indexOf("win.webContents.send('jtcat-tx-audio', jtcatRendererTxPayload(data, ft8Engine, ", i);
   assert.ok(j > i, 'the renderer route still follows it');
   assert.match(MAIN.slice(i, j), /k4JtcatTx\(data, modeForTx\)/);
   const t = MAIN.indexOf('function k4JtcatTxTarget() {');
