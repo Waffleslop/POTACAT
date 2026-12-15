@@ -306,6 +306,7 @@ const TESTS = [
   'test/event-registry-test.js',
   'test/events-catalog-test.js',
   'test/event-checklist-score-test.js', // #1298: 12 Days of Christmas, bonus stations and award tiers
+  'test/events-merge-test.js', // the feed plus built-in events it does not carry (12 Days missing from More > Contests)
   'test/event-phone-sync-test.js', // #1030: event tracking changes reach the phone
   'test/hunted-park-test.js',
   'test/nfer-refs-test.js', // an n-fer's other parks, read from the activator's own spot comment (#353)
@@ -607,6 +608,7 @@ const TESTS = [
   'test/cloud-pair-verify-test.js', // Cloud's message and hint reach the browser sign-in page when it refuses a pairing code; shacks not holding their Cloud address are not offered
   'test/launch-origin-test.js',
   'test/cloud-merge-dupe-test.js',
+  'test/cloud-pull-refresh-test.js', // #1311: a pull that changed the log refreshes the open Logbook window and worked parks
   'test/qso-match-refs-test.js', // a two-fer hunt (same station, same minute, another park) is two contacts, not a duplicate
   'test/cloud-absorbed-log-test.js', // a pull that merges a look-alike into a local record says so in the session log: one line per pull, first 5, short uuids
   'test/cloud-pull-per-profile-test.js', // #245: profiles sharing one account: each pulls only its own QSOs; the dupe guard and journal stay per profile
@@ -663,6 +665,7 @@ const TESTS = [
   'test/lz3aw-round12-test.js',
   'test/paddle-bounce-test.js',
   'test/keyer-modes-test.js', // Iambic A, Iambic B and Ultimatic against test/fixtures/keyer-cases.json
+  'test/web-keyer-modes-test.js', // ECHOCAT Web's keyer on the same cases; cw-config acks ultimatic; U button gated
   'test/web-keyer-late-release-test.js', // #244: a held paddle's late release withdraws an element not yet sounding
   'test/cw-paddle-memory-test.js', // #244: ECHOCAT Web Paddle Memory setting (on/half/quarter/off); CW hold set before 'ptt'
   'test/cw-paddle-memory-heard-test.js', // #244: Paddle Memory windows counted from when the operator hears the element, not the keyer's choice
@@ -727,6 +730,7 @@ const TESTS = [
   'test/activation-map-dateline-test.js', // Activation maps: arcs across the 180 line end on the contact's marker, not across the map
   'test/rig-editor-key-port-test.js', // #1247: the rig editor never carries one rig's CW Key Port into another
   'test/ts590-flow-control-test.js',
+  'test/ts590-meter-read-test.js',
   'test/ts2000-smeter-test.js',
   'test/rts-asserted-no-flow-test.js', // #136: RTS line "Asserted, no flow control" (YT-1200 pass-through) + the CTS-low log line
   'test/github-issues-2026-10-26-test.js', // #107 FT-450 test, #106 interface PTT, #103 Auto RTS trial

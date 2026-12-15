@@ -615,6 +615,7 @@ const GridState = require('./lib/grid-state'); // a decode's US state / province
 const { describeJtcatTxAudioFault } = require('./lib/jtcat-tx-audio-fault'); // renderer TX route refused: configured output device unavailable
 const EventRegistry = require('./lib/event-registry'); // unified Events/Contests registry (roadmap #1 Phase A)
 const EventChecklistScore = require('./lib/event-checklist-score'); // #1298: bonus stations + award tiers
+const { mergeEvents } = require('./lib/events-merge'); // feed + built-ins the feed does not carry
 const { SstvManager } = require('./lib/sstv-manager');
 const sstvPost = require('./lib/sstv-post');
 const { FreedvReporterClient } = require('./lib/freedv-reporter');
@@ -1924,7 +1925,7 @@ function audioSafeSend(wc, channel, payload) {
     info = _audioBp.createConsumer(now, AUDIO_BP_OPTS);
     _audioBus.set(key, info);
   }
-  const verdict = _audioBp.offerFrame(info, now, AUDIO_BP_OPTS);
+  const verdict = _audioBp.offerFrame(info, now, AUDIO_BP_OPTS, _audioBp.frameDurationMs(payload));
   if (verdict.resynced && (info.resyncs === 1 || info.resyncs % 20 === 0)) {
     try {
       sendCatLog(`[Audio] Resyncing ${channel} (wc#${wc.id}) after ${Math.round((now - info.lastAckMs) / 1000)}s with no ack — resuming flow (resync #${info.resyncs}).`);
@@ -1936,12 +1937,16 @@ function audioSafeSend(wc, channel, payload) {
         // Single CAT log line every 10 s when a consumer is sustaining
         // a backlog — enough signal to diagnose, no flood. Name the
         // renderer (wcId) so we can tell WHICH consumer is behind.
-        sendCatLog(`[Audio] Backpressure on ${channel} (wc#${wc.id}): ${info.dropped} frames dropped, backlog=${_audioBp.backlog(info)} (renderer not keeping up)`);
+        const target = (win && !win.isDestroyed() && wc === win.webContents) ? `main window, wc#${wc.id}`
+          : (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed() && wc === jtcatPopoutWin.webContents) ? `FT8 window, wc#${wc.id}`
+          : `wc#${wc.id}`;
+        sendCatLog(_audioBp.describeDrop({ channel, target, dropped: info.dropped, droppedMs: info.droppedMs, backlog: _audioBp.backlog(info) }));
         if (channel === 'jtcat-vita49-audio' || channel === 'sstv-vita49-audio' || channel === 'smartsdr-audio-frame') {
           appendDiagnosticLog('rsba1-rx-diagnostics.log', `BACKPRESSURE channel=${channel} wc=${wc.id} dropped=${info.dropped} backlog=${_audioBp.backlog(info)}`);
         }
       } catch {}
       info.dropped = 0;
+      info.droppedMs = 0;
     }
     return;
   }
@@ -4013,6 +4018,37 @@ function activeRigAudioJack() {
   let family;
   try { family = RigFamily.rigFamily(rig); } catch { family = undefined; }
   return { rig, jack: RigAudioJack.jackOf(rig, family), voiceSwitch: RigAudioJack.voiceSwitchOf(rig) };
+}
+
+// The active rig's Voice in DATA mode (GitHub #24) and CW sideband (#753) on
+// the controller. Applied on CAT connect and again on every save that carries
+// the rigs: a rig editor save is a {rigs}-only partial save and does not
+// reconnect CAT, so a box unticked there used to wait for a restart. On a
+// save only a change is logged. Turning Voice in DATA mode off while the
+// radio sits in the USB-D/LSB-D it was put in puts it back to USB/LSB once.
+function applyRigModeOptions(cat, { onSave = false } = {}) {
+  if (cat && typeof cat.setVoiceAsData === 'function') {
+    const { rig: vRig, jack: vJack } = activeRigAudioJack();
+    const vOn = RigAudioJack.voiceAsDataOn(vRig, vJack); // never on a microphone-jack rig (#153)
+    const vWas = !!cat._voiceAsData;
+    const vBack = cat.setVoiceAsData(vOn);
+    if (!onSave || vOn !== vWas) {
+      if (vRig && vRig.voiceAsData && !vOn) sendCatLog("[CAT] Voice in DATA mode is ticked for this rig, but its sound card interface is on the microphone jack: voice stays in USB and LSB.");
+      if (vOn) sendCatLog("[CAT] Voice in DATA mode is on for this rig: USB and LSB go to the radio as USB-D and LSB-D, and the radio's own microphone is off.");
+      else if (onSave) sendCatLog('[CAT] Voice in DATA mode is off for this rig: USB and LSB go to the radio as USB and LSB.');
+    }
+    if (vBack && cat.connected && typeof cat.setModeOnly === 'function' && !_isEffectivelyTransmitting()) {
+      cat.setModeOnly(vBack, cat._lastFreqHz || 0);
+      sendCatLog(`[CAT] Voice in DATA mode turned off: the radio is back in ${vBack} from ${vBack}-D.`);
+    }
+  }
+  if (cat && typeof cat.setCwSideband === 'function') {
+    const cwRig = (settings.rigs || []).find((r) => r && r.id === settings.activeRigId) || null;
+    const cwSb = CwSideband.settingOf(cwRig);
+    const cwWas = cat._cwSideband;
+    cat.setCwSideband(CwSideband.settingOf(cwRig));
+    if (cwSb !== CwSideband.AUTO && (!onSave || cwSb !== cwWas)) sendCatLog(`[CAT] CW sideband for this rig: always ${cwSb === CwSideband.UPPER ? 'CW / CW-U' : 'CW-R / CW-L'} on every band (Settings > Radio, Edit the rig).`);
+  }
 }
 
 function getActiveRigModel() {
@@ -10622,23 +10658,7 @@ async function connectCat() {
     const overrides = activeRig?.model && settings.rigCommandOverrides[activeRig.model];
     if (overrides) cat.applyCommandOverrides(overrides);
   }
-  // Voice in DATA mode (GitHub #24): this rig takes voice as USB-D/LSB-D.
-  // Any edit of a rig reconnects CAT, so connecting is the one place to apply it.
-  if (cat && typeof cat.setVoiceAsData === 'function') {
-    const { rig: vRig, jack: vJack } = activeRigAudioJack();
-    const vOn = RigAudioJack.voiceAsDataOn(vRig, vJack); // never on a microphone-jack rig (#153)
-    cat.setVoiceAsData(vOn);
-    if (vRig && vRig.voiceAsData && !vOn) sendCatLog("[CAT] Voice in DATA mode is ticked for this rig, but its sound card interface is on the microphone jack: voice stays in USB and LSB.");
-    if (vOn) sendCatLog("[CAT] Voice in DATA mode is on for this rig: USB and LSB go to the radio as USB-D and LSB-D, and the radio's own microphone is off.");
-  }
-  // CW sideband (#753, lib/cw-sideband.js): every CW mode this rig is sent
-  // carries the rig's choice. Any edit of a rig reconnects CAT, as above.
-  if (cat && typeof cat.setCwSideband === 'function') {
-    const cwRig = (settings.rigs || []).find((r) => r && r.id === settings.activeRigId) || null;
-    const cwSb = CwSideband.settingOf(cwRig);
-    cat.setCwSideband(CwSideband.settingOf(cwRig));
-    if (cwSb !== CwSideband.AUTO) sendCatLog(`[CAT] CW sideband for this rig: always ${cwSb === CwSideband.UPPER ? 'CW / CW-U' : 'CW-R / CW-L'} on every band (Settings > Radio, Edit the rig).`);
-  }
+  applyRigModeOptions(cat);
   // Linux cdc_acm radios reject TIOCMSET, so node-serialport's port.set()
   // call to flip DTR for paddle keying fails on the first try and every try
   // after. The transport emits 'pin-unsupported' once per connection — we
@@ -43543,7 +43563,11 @@ function createWindow() {
     // Fetch active events (contests, awards) from remote endpoint
     const cachedEvents = loadEventsCache();
     if (cachedEvents.events && cachedEvents.events.length) {
-      activeEvents = cachedEvents.events;
+      // The feed's copy plus any built-in event it does not carry (the 12 Days
+      // board shipped in the build and showed nowhere: lib/events-merge.js).
+      _eventsFeedRaw = cachedEvents === BUILTIN_EVENTS ? null : cachedEvents.events;
+      _eventsWithdrawn = Array.isArray(cachedEvents.withdrawn) ? cachedEvents.withdrawn : [];
+      activeEvents = mergeEvents(_eventsFeedRaw, BUILTIN_EVENTS.events, { withdrawn: _eventsWithdrawn });
       // Seed fetch-freshness + ETag from the cache so the staleness
       // warning/note survive a restart while offline and the first refetch
       // can already be conditional.
@@ -44396,6 +44420,8 @@ let _eventsFetchedAt = 0;
 let _eventsStaleWarned = false;
 let _eventsEtag = null; // last ETag from active.json (conditional GET)
 let _eventsFailStreak = 0; // consecutive failed fetches (never-succeeded detection)
+let _eventsFeedRaw = null;   // the feed's own events, as fetched or cached (activeEvents adds built-ins)
+let _eventsWithdrawn = [];   // feed `withdrawn`: built-in ids the feed takes down
 const EVENTS_STALE_MS = 24 * 3600000;
 
 function _eventsFetchFailed(reason) {
@@ -44436,7 +44462,8 @@ function fetchActiveEvents() {
       _eventsFetchedAt = Date.now();
       _eventsStaleWarned = false;
       _eventsFailStreak = 0;
-      saveEventsCache({ events: activeEvents, etag: _eventsEtag, fetchedAt: _eventsFetchedAt });
+      // The cache holds the feed's own list, never the merged one.
+      if (_eventsFeedRaw) saveEventsCache({ events: _eventsFeedRaw, withdrawn: _eventsWithdrawn, etag: _eventsEtag, fetchedAt: _eventsFetchedAt });
       pushEventsMeta();
       return;
     }
@@ -44446,7 +44473,9 @@ function fetchActiveEvents() {
       try {
         const data = JSON.parse(body);
         if (data && Array.isArray(data.events)) {
-          activeEvents = data.events;
+          _eventsFeedRaw = data.events;
+          _eventsWithdrawn = Array.isArray(data.withdrawn) ? data.withdrawn : [];
+          activeEvents = mergeEvents(_eventsFeedRaw, BUILTIN_EVENTS.events, { withdrawn: _eventsWithdrawn });
           _eventsFetchedAt = Date.now();
           _eventsStaleWarned = false;
           _eventsFailStreak = 0;
@@ -48884,6 +48913,12 @@ app.whenReady().then(() => {
       saveSettings: (s) => { Object.assign(settings, s); saveSettings(settings); },
       getLogPath: () => settings.adifLogPath || path.join(app.getPath('userData'), 'potacat_qso_log.adi'),
       loadWorkedQsos: () => loadWorkedQsos(),
+      // #1311: QSOs another device logged reach the open Logbook window and
+      // the worked-park marks as the N3FJP pull's do, not only after a restart.
+      onLogMerged: () => {
+        loadWorkedParks();
+        if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) qsoPopoutWin.webContents.send('qso-popout-refresh');
+      },
       log: (msg) => sendCatLog(msg),
       // GitHub #245: profiles sharing one cloud account (LZ3AW + LZ3AW/P).
       // The pull leaves out another same-account profile's QSOs and the
@@ -58578,6 +58613,7 @@ function cloudShackNotice(text, kind) {
       const rigNow = (settings.rigs || []).find(r => r && r.id === settings.activeRigId);
       const lvl = rigNow && rigNow.rxLevelDb != null ? Math.round(Number(rigNow.rxLevelDb)) : 0;
       if (Number.isFinite(lvl) && lvl !== currentRxLevel()) ipcMain.emit('rx-level-set', null, lvl);
+      applyRigModeOptions(cat, { onSave: true }); // Voice in DATA mode, CW sideband: now, not at the next restart
     }
     // Active rig changed → its per-rig audio source is authoritative over
     // whatever audioSource the save blob carried (the renderer mirrors it
