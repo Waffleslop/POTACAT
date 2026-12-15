@@ -306,6 +306,7 @@ const TESTS = [
   'test/event-registry-test.js',
   'test/events-catalog-test.js',
   'test/event-checklist-score-test.js', // #1298: 12 Days of Christmas, bonus stations and award tiers
+  'test/events-merge-test.js', // the feed plus built-in events it does not carry (12 Days missing from More > Contests)
   'test/event-phone-sync-test.js', // #1030: event tracking changes reach the phone
   'test/hunted-park-test.js',
   'test/nfer-refs-test.js', // an n-fer's other parks, read from the activator's own spot comment (#353)
