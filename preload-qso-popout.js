@@ -35,6 +35,8 @@ contextBridge.exposeInMainWorld('api', {
   onCatFrequency: (cb) => ipcRenderer.on('cat-frequency', (_e, hz) => cb(hz)),
   resolveCallsignLocations: (callsigns) => ipcRenderer.invoke('resolve-callsign-locations', callsigns),
   getPark: (ref) => ipcRenderer.invoke('get-park', ref),
+  // The grid a station said on FT8/FT4 in the last 30 minutes, or '' (New QSO's Grid box).
+  getHeardGrid: (call) => ipcRenderer.invoke('heard-grid', call),
   resendQsosToLogbook: (qsos) => ipcRenderer.invoke('resend-qsos-to-logbook', qsos),
   saveQso: (qsoData) => ipcRenderer.invoke('save-qso', qsoData),
   // One contact as logged (comma lists welcome); main builds its records.
