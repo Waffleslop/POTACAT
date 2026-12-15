@@ -664,6 +664,7 @@ const TESTS = [
   'test/lz3aw-round12-test.js',
   'test/paddle-bounce-test.js',
   'test/keyer-modes-test.js', // Iambic A, Iambic B and Ultimatic against test/fixtures/keyer-cases.json
+  'test/web-keyer-modes-test.js', // ECHOCAT Web's keyer on the same cases; cw-config acks ultimatic; U button gated
   'test/web-keyer-late-release-test.js', // #244: a held paddle's late release withdraws an element not yet sounding
   'test/cw-paddle-memory-test.js', // #244: ECHOCAT Web Paddle Memory setting (on/half/quarter/off); CW hold set before 'ptt'
   'test/cw-paddle-memory-heard-test.js', // #244: Paddle Memory windows counted from when the operator hears the element, not the keyer's choice

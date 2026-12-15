@@ -2030,6 +2030,8 @@
             }
           }
           ws._serverCapabilities = Array.isArray(msg.capabilities) ? msg.capabilities : [];
+          // Ultimatic only where the shack's keyer knows it (an older desktop acks Iambic B).
+          if (typeof cwModeU !== 'undefined' && cwModeU) cwModeU.classList.toggle('hidden', ws._serverCapabilities.indexOf('cw-mode-ultimatic') < 0);
           scopeServerOk = ws._serverCapabilities.indexOf('scope') !== -1;
           cwKeyStreamOk = ws._serverCapabilities.indexOf('cw-key-stream') !== -1;
           scopeUpdateTabVisibility();
@@ -2211,6 +2213,7 @@
           if (msg.settings.cwKeyerMode) {
             cwMode = msg.settings.cwKeyerMode;
             localCwKeyer.setMode(cwMode);
+            if (typeof syncCwModeButtons === 'function') syncCwModeButtons();
           }
           if (typeof msg.settings.cwSwapPaddles === 'boolean') {
             cwSwapPaddles = msg.settings.cwSwapPaddles;
@@ -2660,9 +2663,7 @@
         if (msg.mode) {
           cwMode = msg.mode;
           localCwKeyer.setMode(msg.mode);
-          cwModeB.classList.toggle('active', cwMode === 'iambicB');
-          cwModeA.classList.toggle('active', cwMode === 'iambicA');
-          cwModeStr.classList.toggle('active', cwMode === 'straight');
+          syncCwModeButtons();
         }
         if (typeof msg.swap === 'boolean') {
           cwSwapPaddles = msg.swap;
@@ -2889,6 +2890,7 @@
           if (msg.settings.cwKeyerMode) {
             cwMode = msg.settings.cwKeyerMode;
             localCwKeyer.setMode(cwMode);
+            if (typeof syncCwModeButtons === 'function') syncCwModeButtons();
           }
           if (typeof msg.settings.cwSwapPaddles === 'boolean') {
             cwSwapPaddles = msg.settings.cwSwapPaddles;
@@ -10928,6 +10930,9 @@
     var bothAtStart = false;
     var toneTimer = null, iesTimer = null;
     var ditPressStart = 0, dahPressStart = 0;
+    // Ultimatic: the paddle that closed last ('dit' | 'dah'). Same rules as
+    // lib/keyer.js, pinned by test/fixtures/keyer-cases.json.
+    var lastPressed = null;
     var GHOST_MS = 12;
     // A contact that bounces as it closes (down, up, down within a few ms)
     // pressed again while its own element was sounding, which latched one
@@ -11014,7 +11019,30 @@
       noteTimerLate();
       chooseNext();
     }
+    // Mirror of lib/keyer.js IambicKeyer.ultimaticNext: with both held the
+    // paddle closed last repeats; one held and the other tapped meanwhile,
+    // the tap first; nothing held, remembered taps, the earlier first.
+    function ultimaticNext(p) {
+      var lastIsDit = p.last === 'dit';
+      if (p.dit && p.dah) return { isDit: lastIsDit, held: lastIsDit ? 'dit' : 'dah' };
+      if (p.dit) return p.dahLatch ? { isDit: false } : { isDit: true, held: 'dit' };
+      if (p.dah) return p.ditLatch ? { isDit: true } : { isDit: false, held: 'dah' };
+      if (p.ditLatch && p.dahLatch) return lastIsDit ? { isDit: false, carry: 'dit' } : { isDit: true, carry: 'dah' };
+      if (p.ditLatch) return { isDit: true };
+      if (p.dahLatch) return { isDit: false };
+      return null;
+    }
     function chooseNext() {
+      if (mode === 'ultimatic') {
+        var ubefore = { isDit: currentIsDit, ditLatch: ditLatch, dahLatch: dahLatch, bothAtStart: bothAtStart };
+        var u = ultimaticNext({ dit: ditPressed, dah: dahPressed, ditLatch: ditLatch, dahLatch: dahLatch, last: lastPressed });
+        if (!u) { state = IDLE; return; }
+        startElement(u.isDit, true);
+        if (u.carry === 'dit') ditLatch = true;
+        else if (u.carry === 'dah') dahLatch = true;
+        if (u.held) { heldBy = u.held; undoState = ubefore; }
+        return;
+      }
       var oppLatch = currentIsDit ? dahLatch : ditLatch;
       var oppDown  = currentIsDit ? dahPressed : ditPressed;
       var sameLatch = currentIsDit ? ditLatch : dahLatch;
@@ -11061,6 +11089,8 @@
       if (mode === 'straight') { onKey(pressed); return; }
       if (pressed) {
         if (Date.now() - ditReleaseAt < BOUNCE_MS) return;
+        // Same-millisecond closures: dah counts as last (the tie rule).
+        if (!(dahPressed && dahPressStart === Date.now())) lastPressed = 'dit';
         ditPressStart = Date.now();
         if (state === IDLE) startElement(true);
         else if (memoryTakes()) ditLatch = true;
@@ -11077,6 +11107,7 @@
       if (mode === 'straight') return;
       if (pressed) {
         if (Date.now() - dahReleaseAt < BOUNCE_MS) return;
+        lastPressed = 'dah';
         dahPressStart = Date.now();
         if (state === IDLE) startElement(false);
         else if (memoryTakes()) dahLatch = true;
@@ -11099,7 +11130,7 @@
       // same mode used to cancel it, so a routine settings or config echo cut
       // tones and elements mid-over.
       setMode: function(m) {
-        if (m === 'iambicA' || m === 'iambicB' || m === 'straight') {
+        if (m === 'iambicA' || m === 'iambicB' || m === 'ultimatic' || m === 'straight') {
           if (m === mode) return;
           mode = m;
           if (state !== IDLE) { clearTimers(); state = IDLE; onKey(false, undefined, { cancel: true }); }
@@ -11362,6 +11393,7 @@
   const cwWpmUp = document.getElementById('cw-wpm-up');
   const cwModeB = document.getElementById('cw-mode-b');
   const cwModeA = document.getElementById('cw-mode-a');
+  const cwModeU = document.getElementById('cw-mode-u');
   const cwModeStr = document.getElementById('cw-mode-str');
   const cwToneSlider = document.getElementById('cw-tone-slider');
   const cwToneVal = document.getElementById('cw-tone-val');
@@ -12005,13 +12037,19 @@
     updateEchoCwSpotWpm();
   }
 
-  // Mode buttons
-  [cwModeB, cwModeA, cwModeStr].forEach(function(btn) {
+  // Mode buttons. U (Ultimatic) shows only when the shack's keyer knows it
+  // (capability cw-mode-ultimatic): an older desktop would ack Iambic B.
+  function syncCwModeButtons() {
+    cwModeB.classList.toggle('active', cwMode === 'iambicB');
+    cwModeA.classList.toggle('active', cwMode === 'iambicA');
+    if (cwModeU) cwModeU.classList.toggle('active', cwMode === 'ultimatic');
+    cwModeStr.classList.toggle('active', cwMode === 'straight');
+  }
+  [cwModeB, cwModeA, cwModeU, cwModeStr].forEach(function(btn) {
+    if (!btn) return;
     btn.addEventListener('click', function() {
       cwMode = btn.dataset.mode;
-      cwModeB.classList.toggle('active', cwMode === 'iambicB');
-      cwModeA.classList.toggle('active', cwMode === 'iambicA');
-      cwModeStr.classList.toggle('active', cwMode === 'straight');
+      syncCwModeButtons();
       sendCwConfig();
     });
   });
