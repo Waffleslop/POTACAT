@@ -147,5 +147,40 @@ console.log('\ndrop logging is rate-limited:');
   check(logs <= 1, `at most one drop log per 10 s window (${logs})`);
 }
 
+// K3SBP 2026-12-12: on Flex Direct with ECHOCAT driving FT8, the log said
+// "Backpressure on jtcat-vita49-audio (wc#1): 42 frames dropped ... (renderer
+// not keeping up)" and it was read as the decoder losing radio audio. The
+// decoder's own per-cycle count showed 179000-181000 of 180000 samples every
+// cycle: the frames were the main window's waterfall copy. The line now says
+// how much audio, which window, and that the decoder lost nothing.
+console.log('\ndrop line says what was lost:');
+{
+  check(Math.abs(bp.frameDurationMs({ pcm: new Float32Array(128), sampleRate: 24000 }) - 5.333) < 0.01,
+    'a 128-sample 24 kHz frame is 5.33 ms');
+  check(bp.frameDurationMs({ pcm: new Float32Array(120), sampleRate: 12000 }) === 10, 'a 120-sample 12 kHz frame is 10 ms');
+  check(bp.frameDurationMs(null) === 0 && bp.frameDurationMs({ pcm: [1] }) === 0 && bp.frameDurationMs({ pcm: [], sampleRate: 24000 }) === 0,
+    'unknown or empty frames count as 0 ms');
+
+  const info = bp.createConsumer(0, OPTS);
+  run(info, 0, OPTS.maxBacklog, { alive: false }); // saturate
+  for (let i = 0; i < 42; i++) bp.offerFrame(info, 1000 + i, OPTS, 1000 * 128 / 24000);
+  check(info.dropped === 42, '42 frames dropped');
+  check(Math.abs(info.droppedMs - 224) < 0.01, `their audio time adds up (${info.droppedMs.toFixed(1)} ms)`);
+  bp.offerFrame(info, 1100, OPTS); // no duration given: counted, adds no time
+  check(info.dropped === 43 && Math.abs(info.droppedMs - 224) < 0.01, 'a frame without a duration adds no time');
+
+  const wf = bp.describeDrop({ channel: 'jtcat-vita49-audio', target: 'main window, wc#1', dropped: 42, droppedMs: 224, backlog: 120 });
+  check(wf.startsWith('[Audio] Backpressure on jtcat-vita49-audio (main window, wc#1): 42 frames (0.22 s of audio) dropped, backlog=120'),
+    'waterfall line keeps the searchable prefix and gives the time: ' + wf);
+  check(/waterfall copy only/.test(wf) && /decoder is fed in the main process and lost nothing/.test(wf),
+    'waterfall line says the decoder lost nothing');
+  check(!/renderer not keeping up/.test(wf), 'waterfall line drops the misleading tail');
+
+  const bridge = bp.describeDrop({ channel: 'smartsdr-audio-frame', target: 'wc#3', dropped: 12, droppedMs: 0, backlog: 120 });
+  check(bridge === '[Audio] Backpressure on smartsdr-audio-frame (wc#3): 12 frames dropped, backlog=120 (renderer not keeping up)',
+    'other channels keep the old wording: ' + bridge);
+  check(!/decoder/.test(bridge), 'no decoder claim on channels that are not a display copy');
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 assert.strictEqual(failed, 0, 'audio backpressure tests failed');
