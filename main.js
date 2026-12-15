@@ -613,6 +613,7 @@ const WorkedRoster = require('./lib/worked-roster'); // states + DXCC entities w
 const StateBackfill = require('./lib/state-backfill'); // "Fill missing states from QRZ": which QSOs, what state, the answer naming those left (#389)
 const GridState = require('./lib/grid-state'); // a decode's US state / province from its grid (certain or straddling), QRZ second
 const { describeJtcatTxAudioFault } = require('./lib/jtcat-tx-audio-fault'); // renderer TX route refused: configured output device unavailable
+const JtcatTxLogGate = require('./lib/jtcat-tx-log-gate'); // #1218: the RR73's log waits until its audio is handed on
 const EventRegistry = require('./lib/event-registry'); // unified Events/Contests registry (roadmap #1 Phase A)
 const EventChecklistScore = require('./lib/event-checklist-score'); // #1298: bonus stations + award tiers
 const { mergeEvents } = require('./lib/events-merge'); // feed + built-ins the feed does not carry
@@ -23287,7 +23288,12 @@ function jtcatFullAutoCqWatchdog() {
 //     array, pure overhead that hurt exactly the machines already struggling.
 //   - symbolSec: the mode's symbol duration so the renderer's late-skip can
 //     align to symbol boundaries (FT4 = 48ms; FT8/default = 160ms).
-function jtcatRendererTxPayload(data, engine) {
+// The renderer route's audio leaves this long after the key-down (PTT settle).
+const JTCAT_RENDERER_TX_DELAY_MS = 200;
+// dueAt: when the audio was meant to leave (the tx-start dispatch + the
+// renderer delay), so time lost to a busy main process counts as late
+// (#1218). Without it (the SmartSDR fallback), now.
+function jtcatRendererTxPayload(data, engine, dueAt) {
   // txGain: the authoritative level at the moment of keying (applyJtcatTxGain).
   // The renderer keeps its own copy in sync over jtcat-set-tx-gain, but the
   // value that actually goes out should be the one the log says it is.
@@ -23295,7 +23301,7 @@ function jtcatRendererTxPayload(data, engine) {
   return {
     samples: (data.samples instanceof Float32Array) ? data.samples : Float32Array.from(data.samples || []),
     offsetMs: data.offsetMs || 0,
-    sentAt: Date.now(),
+    sentAt: dueAt || Date.now(),
     symbolSec: mode === 'FT4' ? 0.048 : 0.160,
     txGain: _jtcatDirectTxGainLevel,
   };
@@ -24442,10 +24448,22 @@ function jtcatNoteTxSent(message, bandMode) {
     if (_jtcatStateMachine.txLogsQso(q, message)) {
       sendCatLog(`[JTCAT] ${q.call}: "${message}" is going out — logging the QSO`);
       const done = surface === 'popout' ? popoutJtcatOnDone(q) : remoteJtcatOnDone(q);
-      done().catch((e) => sendCatLog(`[JTCAT] Log at TX start failed for ${q.call}: ${e && e.message}`));
+      // #1218: saved once the audio has been handed to its route (each route
+      // in the tx-start dispatch releases the gate), never before PTT. A save
+      // that blocks the main process past 250 ms says so in the session log.
+      const call = q.call;
+      _jtcatTxLogGate.hold(() => JtcatTxLogGate.measureMainStall(done).then((m) => {
+        if (m.error) sendCatLog(`[JTCAT] Log at TX start failed for ${call}: ${m.error && m.error.message}`);
+        const line = JtcatTxLogGate.stallLogLine(call, m);
+        if (line) sendCatLog(line);
+      }));
     }
   }
 }
+// The RR73's log jobs, held until its audio is on its way (#1218).
+const _jtcatTxLogGate = JtcatTxLogGate.createTxLogGate({
+  onError: (e) => sendCatLog(`[JTCAT] Log at TX start failed: ${e && e.message}`),
+});
 // Multi-slice: the one band key a slice's decodes, transmissions and replies
 // use for the exchange history (its decodes' r.band). A slice with no freqKhz
 // is keyed by its band name, not by the 14074 kHz dial it starts on.
@@ -25861,6 +25879,9 @@ function startJtcat(mode) {
   });
 
   ft8Engine.on('tx-start', (data) => {
+    // When this transmission was dispatched: the renderer route measures its
+    // lateness from here, so a stalled main process is compensated (#1218).
+    const txDispatchAt = Date.now();
     // Radio-owner arbiter: Mercury (HF data) and JTCAT must never both key. If
     // Mercury holds the radio, refuse this transmission and unwind the engine
     // cleanly. tx-end is guarded to NOT drop Mercury's PTT in this case.
@@ -26166,12 +26187,21 @@ function startJtcat(mode) {
       // K4 network link (#1283): the over goes to the radio as Opus frames.
       k4JtcatTx(data, modeForTx);
     } else {
+      // The renderer route: the audio goes 200 ms after the key-down. sentAt
+      // is when it was due (dispatch + 200 ms), not when this timer ran, so a
+      // late timer is measured and the renderer starts into the buffer to stay
+      // slot-aligned. The RR73's log runs only after this hand-off (#1218).
       setTimeout(() => {
         if (win && !win.isDestroyed() && ft8Engine && ft8Engine._txActive) {
-          win.webContents.send('jtcat-tx-audio', jtcatRendererTxPayload(data, ft8Engine));
+          win.webContents.send('jtcat-tx-audio', jtcatRendererTxPayload(data, ft8Engine, txDispatchAt + JTCAT_RENDERER_TX_DELAY_MS));
         }
-      }, 200);
+        _jtcatTxLogGate.release('renderer route');
+      }, JTCAT_RENDERER_TX_DELAY_MS);
+      return;
     }
+    // Every direct route (TCI, SmartSDR, Icom network, SCU-LAN10, K4) has
+    // taken its audio by now: the RR73's log may run (#1218).
+    _jtcatTxLogGate.release('direct route');
   });
 
 	  ft8Engine.on('tx-end', () => {
@@ -60890,6 +60920,7 @@ function cloudShackNotice(text, kind) {
 
       // Wire TX events — critical for multi-slice PTT and audio playback
       engine.on('tx-start', (data) => {
+        const txDispatchAt = Date.now(); // the renderer measures lateness from here (#1218)
         // Only TX if this slice owns the TX slot (prevents two slices TX'ing simultaneously)
         if (jtcatManager && jtcatManager.txSliceId !== s.sliceId) {
           console.log(`[JTCAT Multi] TX blocked on ${s.sliceId}/${s.band} — TX owned by ${jtcatManager.txSliceId}`);
@@ -60932,12 +60963,14 @@ function cloudShackNotice(text, kind) {
         if (remoteServer && remoteServer.hasClient()) {
           remoteServer.broadcastJtcatTxStatus({ state: 'tx', message: data.message, slot: data.slot, txFreq: engine._txFreq, sliceId: s.sliceId });
         }
-        // Send TX audio to renderer for playback through DAX TX
+        // Send TX audio to renderer for playback through DAX TX; the RR73's
+        // log runs after this hand-off (#1218).
         setTimeout(() => {
           if (win && !win.isDestroyed() && engine._txActive) {
-            win.webContents.send('jtcat-tx-audio', jtcatRendererTxPayload(data, engine));
+            win.webContents.send('jtcat-tx-audio', jtcatRendererTxPayload(data, engine, txDispatchAt + JTCAT_RENDERER_TX_DELAY_MS));
           }
-        }, 200);
+          _jtcatTxLogGate.release('renderer route');
+        }, JTCAT_RENDERER_TX_DELAY_MS);
       });
 
       engine.on('tx-end', () => {
