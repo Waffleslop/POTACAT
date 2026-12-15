@@ -102,7 +102,9 @@ test('wiring: main decides every record through lib/state-backfill.js; both butt
   assert.ok(/const d = StateBackfill\.decide\(rec, backfillCtx, lookups\);/.test(f));
   assert.ok(/mutateLog\(logPath,/.test(f), 'still written through lib/qso-log.js');
   assert.ok(/const text = StateBackfill\.resultText\(\{ filled, remaining, left, more \}\);/.test(f));
-  assert.ok(/if \(kind === 'qrz'\) \{[\s\S]{0,200}return \{ ok: true, text: r\.text \};/.test(main), 'the map legend\'s QRZ button');
+  // #1296: the legend's QRZ button downloads the QRZ logbook first, then shows
+  // this sentence after the logbook's.
+  assert.ok(/if \(kind === 'qrz'\) \{[\s\S]{0,900}const r = await wasBackfillStates\(\);\s*if \(r && r\.ok\) parts\.push\(r\.text\);/.test(main), 'the map legend\'s QRZ button');
   const app = read('renderer/app.js');
   assert.ok(/wasEls\.backfillStatus\.textContent = r\.text;/.test(app), 'the WAS view\'s button');
   assert.ok(!/No states found for the/.test(app + f), 'the old unnamed sentence is gone');
