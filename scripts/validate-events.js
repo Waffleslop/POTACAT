@@ -24,6 +24,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
 const { validateAnnounce } = require('../lib/event-announce');
+const { validateMeterFields } = require('../lib/event-meter');
 
 const BOARDS = new Set(['checklist', 'regions', 'counter']);
 const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
@@ -80,6 +81,9 @@ function validateEventsCatalog(data, opts = {}) {
     if (ev.announce !== undefined && !validateAnnounce(ev.announce, ev)) {
       bad(`${tag}: announce needs id, from, title, and an until after from (or a schedule to end it); link.url https (lib/event-announce.js)`);
     }
+
+    // A counter with a target (lib/event-meter.js): target, unique, autoJoin, meter words, profileBadge.
+    for (const p of validateMeterFields(ev)) bad(`${tag}: ${p}`);
 
     // Callsign patterns (a counter board counts every QSO in the window and
     // may legitimately name no station at all)

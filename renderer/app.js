@@ -21378,7 +21378,7 @@ function updateEventBanner() {
     // board agree once bonus stations exist (#1298: "7/12 +1 bonus").
     const _score = board === 'checklist' ? window.EventChecklistScore.score(activeEvent, activeEvent.progress) : null;
     const worked = _score ? _score.worked : Object.keys(activeEvent.progress || {}).length;
-    const total = _score ? _score.total : (activeEvent.tracking ? activeEvent.tracking.total : 0);
+    const total = _score ? _score.total : (activeEvent.meter ? activeEvent.meter.target : (activeEvent.tracking ? activeEvent.tracking.total : 0));
     if (isUpcoming) {
       if (isRegions) {
         message.textContent = `${subject}${subjectCallText} starts ${startStr}`;
@@ -21880,26 +21880,66 @@ function renderCounterBoard(event) {
   const trackingLabel = (event.tracking && event.tracking.label) || 'QSOs';
   labelEl.textContent = trackingLabel;
   const progress = event.progress || {};
-  const qsos = Object.values(progress).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const qsos = Object.values(progress).sort((a, b) => ((b.date || '') + (b.time || '')).localeCompare((a.date || '') + (a.time || '')));
   const count = qsos.length;
-  countEl.textContent = `${count}`;
+  const meter = event.meter || null; // a target event (lib/event-meter.js)
+  countEl.textContent = meter ? `${meter.count} / ${meter.target}` : `${count}`;
 
   content.innerHTML = '';
-  const counter = document.createElement('div');
-  counter.className = 'event-counter-value';
-  counter.textContent = count;
-  content.appendChild(counter);
+  if (meter) {
+    // The board's own meter: the wolf, the feed's words, and the way back
+    // after "Not now" on the strip.
+    const box = document.createElement('div');
+    box.className = 'event-board-meter';
+    const art = document.createElement('div');
+    art.innerHTML = window.WolfMeter.svg(meter.count, meter.target); // numbers only
+    const svgEl = art.querySelector('svg');
+    if (svgEl) svgEl.setAttribute('aria-label', meter.text || '');
+    const text = document.createElement('div');
+    text.className = 'event-board-meter-text';
+    text.textContent = meter.text || '';
+    box.append(art, text);
+    if (meter.badgeLine) {
+      const b = document.createElement('div');
+      b.className = 'event-board-meter-badge';
+      b.textContent = meter.badgeLine;
+      box.appendChild(b);
+    }
+    if (meter.hidden) {
+      const again = document.createElement('button');
+      again.type = 'button';
+      again.className = 'event-meter-btn';
+      again.textContent = 'Show the meter again';
+      again.addEventListener('click', () => window.api.setEventMeter({ eventId: event.id, shown: true }));
+      box.appendChild(again);
+    }
+    content.appendChild(box);
+  } else {
+    const counter = document.createElement('div');
+    counter.className = 'event-counter-value';
+    counter.textContent = count;
+    content.appendChild(counter);
+  }
 
   if (qsos.length) {
     const list = document.createElement('div');
     list.style.cssText = 'max-height:200px;overflow-y:auto;padding:0 8px 8px;';
     for (const qso of qsos.slice(0, 50)) {
+      // Plain text: a call from an imported log is never markup.
       const row = document.createElement('div');
-      row.style.cssText = 'display:flex;gap:8px;font-size:11px;padding:2px 4px;color:var(--text-secondary);';
-      row.innerHTML = `<span style="font-weight:600;min-width:70px;">${qso.call || ''}</span>` +
-        `<span>${qso.band || ''}</span>` +
-        `<span>${qso.mode || ''}</span>` +
-        `<span style="margin-left:auto;color:var(--text-tertiary);">${qso.date || ''}</span>`;
+      row.className = 'event-board-row';
+      const cells = [
+        ['ebr-call', qso.call || ''],
+        ['', qso.band || ''],
+        ['', qso.mode || ''],
+        ['ebr-when', (qso.date || '') + (qso.time ? ' ' + qso.time + 'Z' : '')],
+      ];
+      for (const [cls, txt] of cells) {
+        const span = document.createElement('span');
+        if (cls) span.className = cls;
+        span.textContent = txt;
+        row.appendChild(span);
+      }
       list.appendChild(row);
     }
     content.appendChild(list);
@@ -22076,7 +22116,11 @@ function paintEventMenu() {
   if (!ev) { openEventMenu(false); return; }
   document.getElementById('ebm-title').textContent = ev.name || 'This event';
   document.getElementById('ebm-show').checked = !ev.bannerHidden;
-  document.getElementById('ebm-track').checked = !!ev.optedIn;
+  const trackBox = document.getElementById('ebm-track');
+  trackBox.checked = !!ev.optedIn;
+  // autoJoin (lib/event-meter.js): it counts for everyone, there is nothing to switch off.
+  trackBox.disabled = !!ev.autoJoin;
+  trackBox.parentElement.title = ev.autoJoin ? 'This event counts for everyone' : '';
   const hasStations = (ev.callsignPatterns || []).length > 0;
   document.getElementById('ebm-watch-row').classList.toggle('hidden', !hasStations);
   document.getElementById('ebm-watch').checked = !!ev.watchlistOn;
@@ -22470,6 +22514,7 @@ window.api.onActiveEvents((events) => {
   }
   rebuildEventWatchlist();
   updateEventBanner();
+  updateEventMeter();
   if (eventMenuId) paintEventMenu();
   populateSettingsEvents();
   updateSpotsEventsSection();
@@ -22483,6 +22528,74 @@ window.api.onActiveEvents((events) => {
   }
   render(); // re-render table for badges
 });
+
+// --- The wolf meter (lib/event-meter.js counts, lib/wolf-meter.js draws) ---
+// One slim strip under the event banner while a target event is live, it
+// counts for this operator, and "Not now" has not hidden it. main.js sends
+// the numbers and the feed's words (event.meter); they are set as text.
+let eventMeterId = null;
+function pickMeterEvent() {
+  for (const ev of activeEvents) {
+    const m = ev.meter;
+    if (m && m.counting && !m.hidden && getActiveScheduleEntries(ev).length) return ev;
+  }
+  return null;
+}
+function updateEventMeter() {
+  const strip = document.getElementById('event-meter');
+  if (!strip) return;
+  const ev = pickMeterEvent();
+  eventMeterId = ev ? ev.id : null;
+  if (!ev) { strip.classList.add('hidden'); return; }
+  const m = ev.meter;
+  document.getElementById('event-meter-label').textContent = m.label || '';
+  const art = document.getElementById('event-meter-art');
+  art.innerHTML = window.WolfMeter.svg(m.count, m.target); // numbers only, no feed text
+  const svgEl = art.querySelector('svg');
+  if (svgEl) svgEl.setAttribute('aria-label', m.text || '');
+  document.getElementById('event-meter-text').textContent = m.text || '';
+  document.getElementById('event-meter-badge').textContent = m.badgeLine || '';
+  strip.classList.toggle('event-meter-done', !!m.done);
+  strip.classList.remove('hidden');
+}
+document.getElementById('event-meter-board').addEventListener('click', () => {
+  if (eventMeterId) openEventBoard(eventMeterId);
+});
+document.getElementById('event-meter-hide').addEventListener('click', () => {
+  if (eventMeterId) window.api.setEventMeter({ eventId: eventMeterId, shown: false });
+});
+
+// The target reached: once per event per install (main.js remembers). It
+// follows Settings > Sounds: the picture with "Milestone banners" on, the
+// sound with Sounds and "Milestone sounds" on. Feed words are set as text.
+function showSunSavedCelebration(d) {
+  const s = soundSettings || {};
+  if (s.soundsOn !== false && s.soundMilestones !== false) {
+    try { PotacatSounds.playFile('potacat-250-world-clear'); } catch {}
+  }
+  if (s.milestoneBanners === false) return;
+  const existing = document.querySelector('.mega-celebration');
+  if (existing) existing.remove();
+  const overlay = document.createElement('div');
+  overlay.className = 'mega-celebration sun-saved-celebration';
+  const art = document.createElement('div');
+  art.className = 'sun-saved-art';
+  art.innerHTML = window.WolfMeter.svg(d.target || 1, d.target || 1); // numbers only
+  const banner = document.createElement('div');
+  banner.className = 'mega-banner';
+  banner.textContent = d.text || '';
+  overlay.append(art, banner);
+  if (d.badgeLine) {
+    const badge = document.createElement('div');
+    badge.className = 'sun-saved-badge';
+    badge.textContent = d.badgeLine;
+    overlay.appendChild(badge);
+  }
+  overlay.addEventListener('click', () => overlay.remove());
+  document.body.appendChild(overlay);
+  setTimeout(() => { if (overlay.parentNode) overlay.remove(); }, 8000);
+}
+if (window.api.onEventMeterCelebrate) window.api.onEventMeterCelebrate((d) => showSunSavedCelebration(d || {}));
 
 // --- Event announcement (the feed's `announce` block, lib/event-announce.js) ---
 // main.js sends the one announcement to show (or null). It waits a few seconds
@@ -22569,6 +22682,7 @@ setInterval(() => {
   if (first) return; // seed only — load-time renders already ran
   rebuildEventWatchlist();
   updateEventBanner();
+  updateEventMeter();
   updateSpotsEventsSection();
   updateEventFocusUi();
   render(); // re-render table for badges

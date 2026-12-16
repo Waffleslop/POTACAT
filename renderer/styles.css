@@ -8409,6 +8409,51 @@ a.settings-echocat-badge-link:hover {
 }
 #cloud-upload-caution-dialog .dialog-buttons .btn { font-size: 14px; padding: 7px 16px; }
 
+/* The wolf meter (lib/wolf-meter.js): one slim strip under the event banner. */
+#event-meter {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 16px;
+  background: rgba(240, 165, 0, 0.07);
+  border-bottom: 1px solid rgba(240, 165, 0, 0.45);
+  color: var(--text-primary);
+  font-size: 14px;
+  flex-shrink: 0;
+}
+#event-meter.hidden { display: none; }
+.event-meter-label { font-weight: 700; white-space: nowrap; }
+.event-meter-art { display: inline-flex; flex-shrink: 0; color: var(--text-primary); }
+.event-meter-art svg { width: 240px; height: 42px; }
+.event-meter-words { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.3; }
+.event-meter-text { font-weight: 700; font-size: 15px; }
+.event-meter-badge { font-size: 12px; color: var(--text-secondary); }
+.event-meter-badge:empty { display: none; }
+#event-meter.event-meter-done .event-meter-text { color: var(--accent-green); }
+.event-meter-btn {
+  background: transparent;
+  color: var(--text-primary);
+  border: 1px solid var(--border-secondary, var(--border-primary));
+  border-radius: 4px;
+  padding: 3px 10px;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.event-meter-btn:hover { background: var(--bg-hover, rgba(127, 127, 127, 0.15)); }
+/* The board's copy of the meter, and the way back after "Not now". */
+.event-board-meter { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 8px 4px; color: var(--text-primary); }
+.event-board-meter svg { width: 100%; max-width: 320px; height: auto; }
+.event-board-meter-text { font-size: 15px; font-weight: 700; }
+.event-board-meter-badge { font-size: 12px; color: var(--text-secondary); }
+.event-board-row { display: flex; gap: 8px; font-size: 12px; padding: 2px 4px; color: var(--text-secondary); }
+.event-board-row .ebr-call { font-weight: 600; min-width: 80px; color: var(--text-primary); }
+.event-board-row .ebr-when { margin-left: auto; color: var(--text-tertiary); }
+/* The target's celebration: the sun saved, the wolf at the far edge. */
+.sun-saved-art { color: #e8e8f0; }
+.sun-saved-art svg { width: min(640px, 80vw); height: auto; }
+.sun-saved-badge { font-size: 18px; color: #e8e8f0; text-align: center; max-width: 80vw; }
+
 /* Event announcement (lib/event-announce.js): large, plain type; theme tokens only. */
 #event-announce-dialog {
   max-width: 520px;

@@ -620,6 +620,7 @@ const EventChecklistScore = require('./lib/event-checklist-score'); // #1298: bo
 const { mergeEvents } = require('./lib/events-merge'); // feed + built-ins the feed does not carry
 const EventAnnounce = require('./lib/event-announce'); // the feed's `announce` popup (once per install)
 const EventsFeedSource = require('./lib/events-feed-source'); // POTACAT_EVENTS_URL preview feed
+const EventMeter = require('./lib/event-meter'); // counter events with a target: unique count, wolf meter
 const { SstvManager } = require('./lib/sstv-manager');
 const sstvPost = require('./lib/sstv-post');
 const { FreedvReporterClient } = require('./lib/freedv-reporter');
@@ -39514,6 +39515,8 @@ function qsoLogPath() {
 }
 
 function qsoLogSink(changes) {
+  // A target event's count is taken from the log, so any add, edit or delete recounts it.
+  scheduleEventMeterRecount();
   if (cloudIpc) cloudIpc.recordLogChanges(changes);
   // A contact the N3FJP pull brought in and the operator deleted stays
   // deleted: the daily re-read skips it (lib/n3fjp-deleted.js).
@@ -43763,6 +43766,9 @@ function createWindow() {
       setInterval(fetchActiveEvents, 4 * 3600000); // refresh every 4 hours
       // An announcement whose `from` passes while the app runs shows then.
       setInterval(pushEventAnnouncement, 5 * 60000);
+      // A target event: a log written another way (a Cloud pull) recounts,
+      // and the JTCAT line follows the event's start and end.
+      setInterval(pollEventMeters, 60000);
       // Contests feed: the server regenerates it daily; checking every 6 h
       // (conditional, a 304 costs nothing) puts a catalog fix on every desktop
       // the same day. A changed feed re-renders the Contests view if it's open
@@ -43804,6 +43810,7 @@ function createWindow() {
     pushEventsToRenderer();
     updateRemoteSettings(); // seed ECHOCAT catalog/subscriptions (no-op if remote server not up yet)
     scanLogForEvents();
+    recountEventMeters('launch');
     rebuildContestHistory();
     // The HF Nets / SWL directory is always on (Casey 2026-10-26). It was an
     // opt-in setting, but the More menu showed it regardless and phones were
@@ -44652,6 +44659,7 @@ function applyEventsFeed(data, etag) {
   pushEventsMeta();
   updateRemoteSettings(); // refresh ECHOCAT catalog/subscriptions on the live 4h event refresh
   scanLogForEvents();
+  recountEventMeters('feed');
 }
 
 function fetchActiveEvents() {
@@ -44725,7 +44733,7 @@ function eventUrlAllowed(url) {
 // A contest row's "worked N of M" for a tracked event. Checklist events with
 // bonus stations count only the main ones here, as the board does (#1298).
 function eventRowCounts(ev, st) {
-  const progress = st ? mergedEventProgress(st) : {};
+  const progress = eventProgressFor(ev, st);
   const board = ev && (ev.board || (ev.tracking && ev.tracking.type));
   if (board === 'checklist' && ev.tracking && Array.isArray(ev.tracking.items)) {
     const sc = EventChecklistScore.score(ev, progress);
@@ -44733,7 +44741,7 @@ function eventRowCounts(ev, st) {
   }
   return {
     eventProgress: Object.keys(progress).length,
-    eventTotal: (ev && ev.tracking && (ev.tracking.total || (ev.tracking.items || []).length)) || 0,
+    eventTotal: (ev && ev.tracking && (ev.tracking.total || (ev.tracking.items || []).length || EventMeter.meterConfig(ev)?.target)) || 0,
   };
 }
 
@@ -44748,12 +44756,15 @@ function pushEventsToRenderer() {
     ...ev,
     kind: EventRegistry.kindForEvent(ev),                       // unified registry (Phase B, additive)
     contestId: EventRegistry.contestIdForEvent(ev) || undefined, // contests-catalog alias
-    optedIn: !!(eventStates[ev.id] && eventStates[ev.id].optedIn),
+    // autoJoin (a target event, lib/event-meter.js) counts for everyone: tracked without an opt-in.
+    optedIn: !!(eventStates[ev.id] && eventStates[ev.id].optedIn) || eventAutoJoin(ev),
+    autoJoin: eventAutoJoin(ev),
+    meter: eventMeterState(ev),
     dismissed: !!(eventStates[ev.id] && eventStates[ev.id].dismissed),
     watchlistOn: !!(eventStates[ev.id] && eventStates[ev.id].watchlistOn),
     snoozeUntil: (eventStates[ev.id] && eventStates[ev.id].snoozeUntil) || 0,
     bannerHidden: !!(eventStates[ev.id] && eventStates[ev.id].bannerHidden),
-    progress: mergedEventProgress(eventStates[ev.id]),
+    progress: eventProgressFor(ev, eventStates[ev.id]),
   }));
   win.webContents.send('active-events', payload);
   pushEventAnnouncement();
@@ -44901,6 +44912,8 @@ function setEventOptIn(eventId, optedIn, dismissed) {
   saveSettings(settings);
   pushEventsToRenderer();
   updateRemoteSettings(); // the phone alerts from eventSubscriptions; send it the change (#1030)
+  // An opt-in target event starts (or stops) counting from the log now.
+  if (EventMeter.meterConfig(activeEvents.find((ev) => ev.id === eventId))) recountEventMeters('opt-in');
 }
 
 // The banner at the top of the main window, per event. A year-long event
@@ -44962,9 +44975,13 @@ function buildEventCatalogPayload() {
     // contestHistory tally (both keyed by contestId once stamped QSOs flow).
     kind: EventRegistry.kindForEvent(ev),
     contestId: EventRegistry.contestIdForEvent(ev) || undefined,
+    // A counter with a target (lib/event-meter.js, 2026-12-15): autoJoin and
+    // the meter's numbers and words, for the phone to show the same meter.
+    autoJoin: eventAutoJoin(ev) || undefined,
+    meter: eventMeterState(ev),
   }));
   const subscriptions = evs
-    .filter((ev) => states[ev.id] && states[ev.id].optedIn)
+    .filter((ev) => (states[ev.id] && states[ev.id].optedIn) || eventAutoJoin(ev))
     .map((ev) => {
       const st = states[ev.id] || {};
       return {
@@ -44985,7 +45002,8 @@ function buildEventCatalogPayload() {
         // phone toggles via the `set-event-progress` C→S message. (13C progress)
         board: ev.board || (ev.tracking && ev.tracking.type) || 'regions',
         tracking: ev.tracking || null,
-        progress: mergedEventProgress(st),
+        progress: eventProgressFor(ev, st),
+        meter: eventMeterState(ev),
       };
     });
   const announcements = EventAnnounce.currentAnnouncements(eventAnnouncements(), Date.now());
@@ -45018,6 +45036,134 @@ function answerEventAnnouncement(id, answer) {
     scanLogForEvents();
   }
   return true;
+}
+
+// --- Counter events with a target: the unique count and the wolf meter ---
+// (lib/event-meter.js). The count is taken from the log over the event's
+// window every time (launch, new feed, every log change, a minute's poll for
+// writes that bypass the sink), so contacts made before launch count, an edit
+// or a delete is reflected, and nothing counts twice after a restart. Kept in
+// memory only; settings hold just meterHidden and celebratedAt.
+const _eventMeterCounts = new Map(); // eventId -> { count, contacts }
+let _eventMeterTimer = null;
+let _eventMeterLogStamp = '';
+let _eventMeterLiveSig = '';
+
+function eventAutoJoin(ev) {
+  const cfg = EventMeter.meterConfig(ev);
+  return !!(cfg && cfg.autoJoin);
+}
+
+function eventMeterState(ev) {
+  const st = (settings.events || {})[ev.id] || {};
+  return EventMeter.meterState(ev, _eventMeterCounts.get(ev.id), st, Date.now()) || undefined;
+}
+
+// A target event's progress is its counted contacts (one row per unique
+// contact); every other event's is the saved progress, as before.
+function eventProgressFor(ev, st) {
+  const counted = ev && EventMeter.isCounting(ev, st) ? _eventMeterCounts.get(ev.id) : null;
+  if (!counted) return mergedEventProgress(st);
+  const out = {};
+  for (const c of counted.contacts) out[c.key] = { call: c.call, band: c.band, mode: c.mode, date: c.date, time: c.time };
+  return out;
+}
+
+function eventMeterLogStamp(logPath) {
+  try { const st = fs.statSync(logPath); return `${st.size}:${st.mtimeMs}`; } catch { return 'none'; }
+}
+
+function recountEventMeters(why) {
+  const states = settings.events || {};
+  const evs = activeEvents.filter((ev) => EventMeter.isCounting(ev, states[ev.id]));
+  const sig = () => [..._eventMeterCounts].map(([id, c]) => `${id}=${c.contacts.map((x) => x.key).join(',')}`).join(';');
+  const before = sig();
+  _eventMeterCounts.clear();
+  if (evs.length) {
+    const logPath = qsoLogPath();
+    let qsos = [];
+    try { if (fs.existsSync(logPath)) qsos = parseAllRawQsos(logPath); } catch { /* unreadable: count nothing */ }
+    _eventMeterLogStamp = eventMeterLogStamp(logPath);
+    for (const ev of evs) _eventMeterCounts.set(ev.id, EventMeter.countContacts(qsos, ev));
+    if (why !== 'log') sendCatLog(`[Events] meter count (${why}): ${evs.map((ev) => `${ev.id} ${_eventMeterCounts.get(ev.id).count}`).join(', ')}`);
+  }
+  if (sig() !== before) {
+    pushEventsToRenderer();
+    updateRemoteSettings();
+  }
+  pushJtcatEventMeter();
+  celebrateEventMeters();
+}
+
+function eventMetersNear() {
+  const now = Date.now();
+  return activeEvents.some((ev) => EventMeter.meterConfig(ev) && EventMeter.isNear(ev, now));
+}
+
+function scheduleEventMeterRecount() {
+  if (!eventMetersNear()) return;
+  if (_eventMeterTimer) clearTimeout(_eventMeterTimer);
+  _eventMeterTimer = setTimeout(() => { _eventMeterTimer = null; recountEventMeters('log'); }, 1500);
+}
+
+function pollEventMeters() {
+  if (!eventMetersNear()) return;
+  if (eventMeterLogStamp(qsoLogPath()) !== _eventMeterLogStamp) { scheduleEventMeterRecount(); return; }
+  // The event starting or ending changes what shows, with no log change.
+  const now = Date.now();
+  const liveSig = activeEvents.filter((ev) => EventMeter.meterConfig(ev) && EventMeter.isLive(ev, now)).map((ev) => ev.id).join(',');
+  if (liveSig !== _eventMeterLiveSig) {
+    _eventMeterLiveSig = liveSig;
+    pushEventsToRenderer();
+    updateRemoteSettings();
+    pushJtcatEventMeter();
+  }
+}
+
+// The JTCAT window's one line: the live, counting, shown meter, or null.
+function jtcatEventMeterLine() {
+  for (const ev of activeEvents) {
+    const m = eventMeterState(ev);
+    if (m && m.counting && m.live && !m.hidden) return { eventId: ev.id, text: m.text, done: m.done, count: m.count, target: m.target };
+  }
+  return null;
+}
+
+function pushJtcatEventMeter() {
+  if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-event-meter', jtcatEventMeterLine());
+}
+
+// The target's celebration: once per event per install, in the main window
+// (which follows Settings > Sounds). Not marked when there is no window to
+// play it in (headless): it plays when there is one.
+function celebrateEventMeters() {
+  if (!win || win.isDestroyed() || win.webContents.isLoading()) return;
+  const now = Date.now();
+  for (const ev of activeEvents) {
+    const st = (settings.events || {})[ev.id];
+    const m = eventMeterState(ev);
+    if (!EventMeter.shouldCelebrate(ev, m, st, now)) continue;
+    if (!settings.events) settings.events = {};
+    if (!settings.events[ev.id]) settings.events[ev.id] = { optedIn: false, dismissed: false, progress: {} };
+    settings.events[ev.id].celebratedAt = now;
+    saveSettings(settings);
+    sendCatLog(`[Events] ${ev.id}: target reached (${m.count} of ${m.target}), celebration shown`);
+    win.webContents.send('event-meter-celebrate', { eventId: ev.id, text: m.celebration, badgeLine: m.badgeLine, count: m.count, target: m.target });
+  }
+}
+
+// "Not now" on the meter hides it for this event; the board shows it again.
+// Counting and the celebration go on either way.
+function setEventMeter(eventId, shown) {
+  if (!eventId) return;
+  if (!settings.events) settings.events = {};
+  if (!settings.events[eventId]) settings.events[eventId] = { optedIn: false, dismissed: false, progress: {} };
+  if (shown) delete settings.events[eventId].meterHidden;
+  else settings.events[eventId].meterHidden = true;
+  saveSettings(settings);
+  pushEventsToRenderer();
+  updateRemoteSettings();
+  pushJtcatEventMeter();
 }
 
 // The event's link-outs as sent to ECHOCAT clients: the same http(s)-only
@@ -45054,6 +45200,7 @@ function setEventSubscription(eventId, opts = {}) {
   saveSettings(settings);
   pushEventsToRenderer();
   updateRemoteSettings(); // re-broadcast eventSubscriptions to all clients
+  if (typeof opts.tracking === 'boolean' && EventMeter.meterConfig(activeEvents.find((ev) => ev.id === eventId))) recountEventMeters('opt-in');
 }
 
 // Snooze the banner for an event until a timestamp (ms epoch). Dismissing an
@@ -45258,6 +45405,9 @@ function checkEventQso(qsoData) {
       if (state.progress[matchedItem.id]) continue;
       markEventRegion(ev.id, matchedItem.id, qsoData);
     } else if (board === 'counter') {
+      // A counter with a target is counted from the log (recountEventMeters,
+      // lib/event-meter.js): no qso-<time> keys, no double counting.
+      if (EventMeter.meterConfig(ev)) continue;
       // Counter: any QSO during event counts — store by timestamp key
       const key = `qso-${Date.now()}`;
       markEventRegion(ev.id, key, qsoData);
@@ -51636,6 +51786,8 @@ function cloudShackNotice(text, kind) {
       jtcatPopoutWin.webContents.send('jtcat-popout-theme', themePayload);
       // The on-air call (a Guest Pass may have moved it off the Station call).
       jtcatPopoutWin.webContents.send('jtcat-on-air-call', onAirCall());
+      // A live target event's one line ("Sun saved: 6 of 10"), or nothing.
+      jtcatPopoutWin.webContents.send('jtcat-event-meter', jtcatEventMeterLine());
       // Band scope availability (FT-710): the strip's toggle appears from this.
       jtcatPopoutWin.webContents.send('scope-state', yaesuScopeStatePayload());
       // Fresh popout: show the armed Spot Target banner immediately (the
@@ -58346,6 +58498,12 @@ function cloudShackNotice(text, kind) {
 
   ipcMain.handle('set-event-snooze', (_e, { eventId, snoozeUntil }) => {
     setEventSnooze(eventId, snoozeUntil);
+    return true;
+  });
+
+  // "Not now" on the wolf meter (shown: false), or "Show the meter" on the board.
+  ipcMain.handle('set-event-meter', (_e, { eventId, shown } = {}) => {
+    setEventMeter(String(eventId || ''), !!shown);
     return true;
   });
 

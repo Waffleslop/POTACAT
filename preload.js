@@ -500,6 +500,9 @@ contextBridge.exposeInMainWorld('api', {
   setEventWatchlist: (data) => ipcRenderer.invoke('set-event-watchlist', data),
   setEventSnooze: (data) => ipcRenderer.invoke('set-event-snooze', data),
   setEventBanner: (data) => ipcRenderer.invoke('set-event-banner', data), // { eventId, shown }
+  // The wolf meter (lib/event-meter.js): "Not now" / show again, and the target's celebration.
+  setEventMeter: (data) => ipcRenderer.invoke('set-event-meter', data), // { eventId, shown }
+  onEventMeterCelebrate: (cb) => ipcRenderer.on('event-meter-celebrate', (_e, data) => cb(data)),
   // The feed's announcement (lib/event-announce.js): one at a time, or null.
   onEventAnnounce: (cb) => ipcRenderer.on('event-announce', (_e, data) => cb(data)),
   answerEventAnnounce: (data) => ipcRenderer.invoke('event-announce-answer', data), // { id, answer: 'cta'|'later' }

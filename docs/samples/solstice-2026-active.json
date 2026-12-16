@@ -15,6 +15,7 @@
         "rules": "https://potacat.com/events/solstice-2026/"
       },
       "callsignPatterns": [],
+      "autoJoin": true,
       "schedule": [
         {
           "region": "ALL",
@@ -26,7 +27,18 @@
       "tracking": {
         "type": "counter",
         "total": 0,
-        "label": "Contacts"
+        "label": "Contacts",
+        "target": 10,
+        "unique": "station-band-mode-day"
+      },
+      "meter": {
+        "label": "Save the sun",
+        "progress": "Sun saved: {count} of {target}",
+        "done": "The sun is safe: {count} contacts",
+        "celebration": "You saved the sun from the wolf!"
+      },
+      "profileBadge": {
+        "name": "Sun Keeper"
       },
       "announce": {
         "id": "solstice-2026",
