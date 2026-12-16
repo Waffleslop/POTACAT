@@ -19481,6 +19481,7 @@ async function openSettingsDialog(tab) {
   splitOrientationConfig.classList.toggle('hidden', !setEnableSplitView.checked);
   document.getElementById('set-split-orientation').value = s.splitOrientation || 'horizontal';
   setEnableDxcc.checked = s.enableDxcc === true;
+  document.getElementById('set-cloud-announcements').checked = s.cloudAnnouncements !== false; // default on
   setEnableFreedv.checked = s.enableFreedv === true;
   document.getElementById('set-freedv-use-data-mode').checked = s.freedvUseDataMode !== false; // default true
   document.getElementById('set-jtcat-use-data-mode').checked = s.jtcatUseDataMode !== false; // default true
@@ -20402,6 +20403,7 @@ settingsSave.addEventListener('click', async () => {
     enableSplitView: enableSplitViewVal,
     splitOrientation: splitOrientationVal,
     enableDxcc: dxccEnabled,
+    cloudAnnouncements: document.getElementById('set-cloud-announcements').checked,
     enableFreedv: freedvEnabled,
     freedvUseDataMode: freedvUseDataModeVal,
     jtcatUseDataMode: jtcatUseDataModeVal,
@@ -22613,6 +22615,8 @@ function tryShowAnnounce() {
   if (document.querySelector('dialog[open]')) { announceTimer = setTimeout(tryShowAnnounce, 30000); return; }
   document.getElementById('event-announce-title').textContent = a.title || '';
   document.getElementById('event-announce-body').textContent = a.body || '';
+  // A Cloud test item (lib/cloud-announcements.js) carries a small "Test" label.
+  document.getElementById('event-announce-test').classList.toggle('hidden', a.test !== true);
   const link = document.getElementById('event-announce-link');
   link.classList.toggle('hidden', !(a.link && a.link.url));
   link.textContent = (a.link && a.link.label) || '';

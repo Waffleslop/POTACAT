@@ -620,6 +620,7 @@ const EventChecklistScore = require('./lib/event-checklist-score'); // #1298: bo
 const { mergeEvents } = require('./lib/events-merge'); // feed + built-ins the feed does not carry
 const EventAnnounce = require('./lib/event-announce'); // the feed's `announce` popup (once per install)
 const EventsFeedSource = require('./lib/events-feed-source'); // POTACAT_EVENTS_URL preview feed
+const CloudAnnounce = require('./lib/cloud-announcements'); // Cloud's GET /v1/announcements, hourly, same popup
 const EventMeter = require('./lib/event-meter'); // counter events with a target: unique count, wolf meter
 const { SstvManager } = require('./lib/sstv-manager');
 const sstvPost = require('./lib/sstv-post');
@@ -35848,6 +35849,8 @@ function connectRemote() {
     // The answer to the own-power tune question is written by the question
     // only (extAtuRememberOwnPower), never by a settings save from a device.
     if (partial) delete partial.extAtuOwnPowerOk;
+    // Whether this desktop shows Cloud announcements is set at the desktop only.
+    if (partial) delete partial.cloudAnnouncements;
     // #279: saved as watts or null, whatever the device sent.
     const sstvPowerChanged = !!partial && 'sstvTxPowerW' in partial;
     if (sstvPowerChanged) partial.sstvTxPowerW = SstvTxPower.parseWatts(partial.sstvTxPowerW);
@@ -43766,6 +43769,10 @@ function createWindow() {
       setInterval(fetchActiveEvents, 4 * 3600000); // refresh every 4 hours
       // An announcement whose `from` passes while the app runs shows then.
       setInterval(pushEventAnnouncement, 5 * 60000);
+      // Cloud announcements (lib/cloud-announcements.js): late enough never
+      // to slow the launch, then hourly.
+      setTimeout(pollCloudAnnouncements, CloudAnnounce.FIRST_POLL_MS);
+      setInterval(pollCloudAnnouncements, CloudAnnounce.POLL_EVERY_MS);
       // A target event: a log written another way (a Cloud pull) recounts,
       // and the JTCAT line follows the event's start and end.
       setInterval(pollEventMeters, 60000);
@@ -44616,6 +44623,10 @@ let _eventsFeedAnnounce = null; // feed top-level `announce` (object or list; li
 // The feed's source: potacat.com, or a preview (POTACAT_EVENTS_URL) that never
 // touches the events cache.
 const EVENTS_FEED_SOURCE = EventsFeedSource.resolveEventsFeedSource(process.env.POTACAT_EVENTS_URL, process.cwd());
+// Cloud announcements (lib/cloud-announcements.js): api.potacat.com, or a
+// preview (POTACAT_ANNOUNCEMENTS_URL) that is never sent the Cloud token.
+const ANNOUNCEMENTS_SOURCE = CloudAnnounce.resolveSource(process.env.POTACAT_ANNOUNCEMENTS_URL, process.cwd());
+let _cloudAnnouncePoller = null;
 const EVENTS_STALE_MS = 24 * 3600000;
 
 function _eventsFetchFailed(reason) {
@@ -44721,7 +44732,7 @@ function fetchActiveEvents() {
 function eventUrlAllowed(url) {
   if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return false;
   // An announcement's link (https only, lib/event-announce.js) is the feed's too.
-  if (EventAnnounce.announceUrls(eventAnnouncements()).includes(url)) return true;
+  if (EventAnnounce.announceUrls(shownAnnouncements()).includes(url)) return true;
   return activeEvents.some((ev) => {
     if (!ev) return false;
     if (ev.url === url || ev.rulesUrl === url) return true;
@@ -45018,14 +45029,48 @@ function eventAnnouncements() {
   return EventAnnounce.collectAnnouncements(_eventsFeedAnnounce, activeEvents);
 }
 
+// Cloud's announcements join the feed's here, for this desktop only: they are
+// not relayed to ECHOCAT (the phone reads Cloud itself). Off with the setting
+// (settings.cloudAnnouncements === false) and while driving another shack.
+function cloudAnnouncementsOn() {
+  return settings.cloudAnnouncements !== false && !isRemoteMode();
+}
+
+function shownAnnouncements() {
+  const feed = eventAnnouncements();
+  if (!_cloudAnnouncePoller || !cloudAnnouncementsOn()) return feed;
+  const cloud = CloudAnnounce.linkEvents(_cloudAnnouncePoller.list(), (activeEvents || []).map((ev) => ev && ev.id));
+  return feed.concat(cloud);
+}
+
+// The poll: 30 s after launch, then hourly, signed in or not. Quiet on failure
+// (one log line per failure streak). The token is sent only to Cloud's own URL.
+function pollCloudAnnouncements() {
+  if (!cloudAnnouncementsOn()) return;
+  if (!_cloudAnnouncePoller) {
+    if (ANNOUNCEMENTS_SOURCE.preview) sendCatLog(CloudAnnounce.previewLogLine(ANNOUNCEMENTS_SOURCE));
+    else if (ANNOUNCEMENTS_SOURCE.error) sendCatLog(`[announce] ${ANNOUNCEMENTS_SOURCE.error}: using ${CloudAnnounce.DEFAULT_URL}`);
+    _cloudAnnouncePoller = CloudAnnounce.createPoller({
+      source: ANNOUNCEMENTS_SOURCE,
+      fetch: (url, opts) => fetch(url, opts),
+      readFile: (file) => fs.promises.readFile(file, 'utf8'),
+      getToken: () => (settings && settings.cloudAccessToken) || null,
+      version: (() => { try { return app.getVersion(); } catch { return ''; } })(),
+      log: sendCatLog,
+      onList: () => pushEventAnnouncement(),
+    });
+  }
+  _cloudAnnouncePoller.pollOnce().catch(() => {});
+}
+
 function pushEventAnnouncement() {
   if (!win || win.isDestroyed()) return;
-  const a = EventAnnounce.pickAnnouncement(eventAnnouncements(), settings.announceSeen, Date.now());
+  const a = EventAnnounce.pickAnnouncement(shownAnnouncements(), settings.announceSeen, Date.now());
   win.webContents.send('event-announce', a);
 }
 
 function answerEventAnnouncement(id, answer) {
-  const a = eventAnnouncements().find((x) => x.id === id);
+  const a = shownAnnouncements().find((x) => x.id === id);
   if (!a) return false;
   if (!settings.announceSeen || typeof settings.announceSeen !== 'object') settings.announceSeen = {};
   settings.announceSeen[id] = Date.now();
