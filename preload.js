@@ -500,6 +500,9 @@ contextBridge.exposeInMainWorld('api', {
   setEventWatchlist: (data) => ipcRenderer.invoke('set-event-watchlist', data),
   setEventSnooze: (data) => ipcRenderer.invoke('set-event-snooze', data),
   setEventBanner: (data) => ipcRenderer.invoke('set-event-banner', data), // { eventId, shown }
+  // The feed's announcement (lib/event-announce.js): one at a time, or null.
+  onEventAnnounce: (cb) => ipcRenderer.on('event-announce', (_e, data) => cb(data)),
+  answerEventAnnounce: (data) => ipcRenderer.invoke('event-announce-answer', data), // { id, answer: 'cta'|'later' }
   getEventProgress: (eventId) => ipcRenderer.invoke('get-event-progress', eventId),
   markEventRegion: (data) => ipcRenderer.invoke('mark-event-region', data),
   setEventItem: (data) => ipcRenderer.invoke('set-event-item', data),

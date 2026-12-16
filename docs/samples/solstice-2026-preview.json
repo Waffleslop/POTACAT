@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "updated": "2026-12-15",
+  "_note": "PREVIEW ONLY: the same event with its own ids, live from 2026-12-15 to 2026-12-20 so the popup and the meter show now. Never publish this file. Run it in a separate profile: docs/events-feed-preview.md.",
+  "events": [
+    {
+      "id": "solstice-2026-preview",
+      "name": "Save the Sun from the Wolf",
+      "type": "special-event",
+      "board": "counter",
+      "url": "https://potacat.com/events/solstice-2026/",
+      "badge": "SUN",
+      "badgeColor": "#f0a500",
+      "links": {
+        "rules": "https://potacat.com/events/solstice-2026/"
+      },
+      "callsignPatterns": [],
+      "schedule": [
+        {
+          "region": "ALL",
+          "regionName": "Worldwide",
+          "start": "2026-12-15T00:00:00Z",
+          "end": "2026-12-20T23:59:59Z"
+        }
+      ],
+      "tracking": {
+        "type": "counter",
+        "total": 0,
+        "label": "Contacts"
+      },
+      "announce": {
+        "id": "solstice-2026-preview",
+        "from": "2026-12-15T00:00:00Z",
+        "title": "Save the sun from the wolf",
+        "body": "On 21 December, the shortest day of the northern year, the wolf Skoll chases the sun across the sky.\nMake 10 contacts between 0000Z and 2359Z to push him back. Hunters and activators both count, on any band and any mode. The southern hemisphere is invited too.\nReach 10 and earn the Sun Keeper badge on your potacat.com profile.",
+        "link": {
+          "label": "How it works",
+          "url": "https://potacat.com/events/solstice-2026/"
+        },
+        "cta": "I'm in"
+      }
+    }
+  ]
+}

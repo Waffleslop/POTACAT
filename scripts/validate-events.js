@@ -23,6 +23,7 @@
 const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
+const { validateAnnounce } = require('../lib/event-announce');
 
 const BOARDS = new Set(['checklist', 'regions', 'counter']);
 const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
@@ -49,6 +50,11 @@ function validateEventsCatalog(data, opts = {}) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(data.updated))) bad(`updated must be YYYY-MM-DD (got ${JSON.stringify(data.updated)})`);
   }
   if (!Array.isArray(data.events) || !data.events.length) return problems.concat(['events must be a non-empty array']);
+  // Top-level announcement(s): `until` is required here (no schedule to default to).
+  if (data.announce !== undefined) {
+    const list = Array.isArray(data.announce) ? data.announce : [data.announce];
+    list.forEach((a, i) => { if (!validateAnnounce(a, null)) bad(`announce[${i}]: needs id, from, until (after from), title; link.url https (lib/event-announce.js)`); });
+  }
 
   const ids = new Set();
   data.events.forEach((ev, i) => {
@@ -69,6 +75,10 @@ function validateEventsCatalog(data, opts = {}) {
       else for (const [k, v] of Object.entries(ev.links)) {
         if (!isStr(v) || !/^https:\/\//.test(v)) bad(`${tag}: links.${k} must be an https URL`);
       }
+    }
+
+    if (ev.announce !== undefined && !validateAnnounce(ev.announce, ev)) {
+      bad(`${tag}: announce needs id, from, title, and an until after from (or a schedule to end it); link.url https (lib/event-announce.js)`);
     }
 
     // Callsign patterns (a counter board counts every QSO in the window and
@@ -210,7 +220,7 @@ if (require.main === module) {
   const compare = args.includes('--compare');
   const reqIdx = args.indexOf('--require');
   const required = reqIdx >= 0 ? String(args[reqIdx + 1] || '').split(',').filter(Boolean) : [];
-  const file = args.find((a, i) => !a.startsWith('--') && i !== reqIdx + 1);
+  const file = args.find((a, i) => !a.startsWith('--') && (reqIdx < 0 || i !== reqIdx + 1)); // a file first with no --require was skipped
   let failed = false;
 
   const report = (label, problems) => {

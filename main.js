@@ -618,6 +618,8 @@ const JtcatTxLogGate = require('./lib/jtcat-tx-log-gate'); // #1218: the RR73's 
 const EventRegistry = require('./lib/event-registry'); // unified Events/Contests registry (roadmap #1 Phase A)
 const EventChecklistScore = require('./lib/event-checklist-score'); // #1298: bonus stations + award tiers
 const { mergeEvents } = require('./lib/events-merge'); // feed + built-ins the feed does not carry
+const EventAnnounce = require('./lib/event-announce'); // the feed's `announce` popup (once per install)
+const EventsFeedSource = require('./lib/events-feed-source'); // POTACAT_EVENTS_URL preview feed
 const { SstvManager } = require('./lib/sstv-manager');
 const sstvPost = require('./lib/sstv-post');
 const { FreedvReporterClient } = require('./lib/freedv-reporter');
@@ -30202,6 +30204,9 @@ function updateRemoteSettings() {
     // for the phone's subscribe UI. Phone notifies from its own feed (no relay-push).
     eventSubscriptions: _events.subscriptions,
     availableEvents: _events.available,
+    // The feed's announcements in their from/until window (lib/event-announce.js),
+    // plain text, for a device to show once per announce id. Additive.
+    eventAnnouncements: _events.announcements,
     // Contest participation history — per-contest, per-year QSO summaries
     // derived from the log (rebuildContestHistory). Read-only on the phone;
     // null until the first scan completes or when the log has no matches.
@@ -43732,12 +43737,17 @@ function createWindow() {
     fetchExpeditions();
     setInterval(fetchExpeditions, 6 * 3600000); // refresh every 6h
     // Fetch active events (contests, awards) from remote endpoint
-    const cachedEvents = loadEventsCache();
+    // A preview feed (POTACAT_EVENTS_URL) never reads the cache: the profile
+    // runs on the preview file alone (lib/events-feed-source.js).
+    if (EVENTS_FEED_SOURCE.preview) sendCatLog(EventsFeedSource.previewLogLine(EVENTS_FEED_SOURCE));
+    else if (EVENTS_FEED_SOURCE.error) sendCatLog(`[events] ${EVENTS_FEED_SOURCE.error}: using ${EventsFeedSource.DEFAULT_EVENTS_URL}`);
+    const cachedEvents = EVENTS_FEED_SOURCE.preview ? BUILTIN_EVENTS : loadEventsCache();
     if (cachedEvents.events && cachedEvents.events.length) {
       // The feed's copy plus any built-in event it does not carry (the 12 Days
       // board shipped in the build and showed nowhere: lib/events-merge.js).
       _eventsFeedRaw = cachedEvents === BUILTIN_EVENTS ? null : cachedEvents.events;
       _eventsWithdrawn = Array.isArray(cachedEvents.withdrawn) ? cachedEvents.withdrawn : [];
+      _eventsFeedAnnounce = cachedEvents === BUILTIN_EVENTS ? null : (cachedEvents.announce || null);
       activeEvents = mergeEvents(_eventsFeedRaw, BUILTIN_EVENTS.events, { withdrawn: _eventsWithdrawn });
       // Seed fetch-freshness + ETag from the cache so the staleness
       // warning/note survive a restart while offline and the first refetch
@@ -43751,6 +43761,8 @@ function createWindow() {
     if (!_feedSchedulesStarted) {
       _feedSchedulesStarted = true;
       setInterval(fetchActiveEvents, 4 * 3600000); // refresh every 4 hours
+      // An announcement whose `from` passes while the app runs shows then.
+      setInterval(pushEventAnnouncement, 5 * 60000);
       // Contests feed: the server regenerates it daily; checking every 6 h
       // (conditional, a 304 costs nothing) puts a catalog fix on every desktop
       // the same day. A changed feed re-renders the Contests view if it's open
@@ -44593,6 +44605,10 @@ let _eventsEtag = null; // last ETag from active.json (conditional GET)
 let _eventsFailStreak = 0; // consecutive failed fetches (never-succeeded detection)
 let _eventsFeedRaw = null;   // the feed's own events, as fetched or cached (activeEvents adds built-ins)
 let _eventsWithdrawn = [];   // feed `withdrawn`: built-in ids the feed takes down
+let _eventsFeedAnnounce = null; // feed top-level `announce` (object or list; lib/event-announce.js)
+// The feed's source: potacat.com, or a preview (POTACAT_EVENTS_URL) that never
+// touches the events cache.
+const EVENTS_FEED_SOURCE = EventsFeedSource.resolveEventsFeedSource(process.env.POTACAT_EVENTS_URL, process.cwd());
 const EVENTS_STALE_MS = 24 * 3600000;
 
 function _eventsFetchFailed(reason) {
@@ -44619,22 +44635,54 @@ function pushEventsMeta() {
   }
 }
 
+// The feed's own events, applied: the one path for the https fetch and a
+// preview file. `etag` is the response's (null for a file).
+function applyEventsFeed(data, etag) {
+  _eventsFeedRaw = data.events;
+  _eventsWithdrawn = Array.isArray(data.withdrawn) ? data.withdrawn : [];
+  _eventsFeedAnnounce = data.announce || null;
+  activeEvents = mergeEvents(_eventsFeedRaw, BUILTIN_EVENTS.events, { withdrawn: _eventsWithdrawn });
+  _eventsFetchedAt = Date.now();
+  _eventsStaleWarned = false;
+  _eventsFailStreak = 0;
+  _eventsEtag = etag || null;
+  // A preview feed is never cached (lib/events-feed-source.js).
+  if (!EVENTS_FEED_SOURCE.preview) saveEventsCache({ ...data, etag: _eventsEtag, fetchedAt: _eventsFetchedAt });
+  pushEventsToRenderer();
+  pushEventsMeta();
+  updateRemoteSettings(); // refresh ECHOCAT catalog/subscriptions on the live 4h event refresh
+  scanLogForEvents();
+}
+
 function fetchActiveEvents() {
+  if (EVENTS_FEED_SOURCE.kind === 'file') {
+    fs.readFile(EVENTS_FEED_SOURCE.file, 'utf8', (err, text) => {
+      if (err) { sendCatLog(`[events] PREVIEW feed could not be read: ${err.message}`); _eventsFetchFailed('preview file unreadable'); return; }
+      try {
+        const data = JSON.parse(text);
+        if (data && Array.isArray(data.events)) {
+          sendCatLog(`[events] PREVIEW feed loaded: ${data.events.length} event(s) from ${EVENTS_FEED_SOURCE.file}`);
+          applyEventsFeed(data, null);
+        } else _eventsFetchFailed('unexpected payload');
+      } catch (e) { sendCatLog(`[events] PREVIEW feed is not valid JSON: ${e.message}`); _eventsFetchFailed('parse error'); }
+    });
+    return;
+  }
   const https = require('https');
   // Conditional GET (unified-registry Phase C, client half): send the cached
   // ETag; a 304 costs the server nothing and still counts as freshness on
   // our side (the catalog is confirmed current). Works today (no ETag → no
   // header → plain 200 path) and activates when potacat.com ships ETags.
   const headers = {};
-  if (_eventsEtag) headers['If-None-Match'] = _eventsEtag;
-  const req = https.get('https://potacat.com/events/active.json', { headers }, (res) => {
+  if (_eventsEtag && !EVENTS_FEED_SOURCE.preview) headers['If-None-Match'] = _eventsEtag;
+  const req = https.get(EVENTS_FEED_SOURCE.url, { headers }, (res) => {
     if (res.statusCode === 304) {
       res.resume(); // drain
       _eventsFetchedAt = Date.now();
       _eventsStaleWarned = false;
       _eventsFailStreak = 0;
       // The cache holds the feed's own list, never the merged one.
-      if (_eventsFeedRaw) saveEventsCache({ events: _eventsFeedRaw, withdrawn: _eventsWithdrawn, etag: _eventsEtag, fetchedAt: _eventsFetchedAt });
+      if (_eventsFeedRaw && !EVENTS_FEED_SOURCE.preview) saveEventsCache({ events: _eventsFeedRaw, withdrawn: _eventsWithdrawn, announce: _eventsFeedAnnounce || undefined, etag: _eventsEtag, fetchedAt: _eventsFetchedAt });
       pushEventsMeta();
       return;
     }
@@ -44644,18 +44692,8 @@ function fetchActiveEvents() {
       try {
         const data = JSON.parse(body);
         if (data && Array.isArray(data.events)) {
-          _eventsFeedRaw = data.events;
-          _eventsWithdrawn = Array.isArray(data.withdrawn) ? data.withdrawn : [];
-          activeEvents = mergeEvents(_eventsFeedRaw, BUILTIN_EVENTS.events, { withdrawn: _eventsWithdrawn });
-          _eventsFetchedAt = Date.now();
-          _eventsStaleWarned = false;
-          _eventsFailStreak = 0;
-          _eventsEtag = res.headers.etag || null;
-          saveEventsCache({ ...data, etag: _eventsEtag, fetchedAt: _eventsFetchedAt });
-          pushEventsToRenderer();
-          pushEventsMeta();
-          updateRemoteSettings(); // refresh ECHOCAT catalog/subscriptions on the live 4h event refresh
-          scanLogForEvents();
+          if (EVENTS_FEED_SOURCE.preview) sendCatLog(`[events] PREVIEW feed loaded: ${data.events.length} event(s) from ${EVENTS_FEED_SOURCE.url}`);
+          applyEventsFeed(data, res.headers.etag);
         } else {
           _eventsFetchFailed('unexpected payload');
         }
@@ -44674,6 +44712,8 @@ function fetchActiveEvents() {
 // open-external with a URL taken verbatim from the event.
 function eventUrlAllowed(url) {
   if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return false;
+  // An announcement's link (https only, lib/event-announce.js) is the feed's too.
+  if (EventAnnounce.announceUrls(eventAnnouncements()).includes(url)) return true;
   return activeEvents.some((ev) => {
     if (!ev) return false;
     if (ev.url === url || ev.rulesUrl === url) return true;
@@ -44716,6 +44756,7 @@ function pushEventsToRenderer() {
     progress: mergedEventProgress(eventStates[ev.id]),
   }));
   win.webContents.send('active-events', payload);
+  pushEventAnnouncement();
 }
 
 // --- Directory (HF Nets & SWL Broadcasts from Google Sheet) ---
@@ -44947,7 +44988,36 @@ function buildEventCatalogPayload() {
         progress: mergedEventProgress(st),
       };
     });
-  return { available, subscriptions };
+  const announcements = EventAnnounce.currentAnnouncements(eventAnnouncements(), Date.now());
+  return { available, subscriptions, announcements };
+}
+
+// --- Announcements (the feed's `announce` blocks, lib/event-announce.js) ---
+// Shown once per install per announce id, in the main window, inside the
+// block's from/until window. Both buttons mark it seen; the call to action on
+// an event's announcement also tracks that event.
+function eventAnnouncements() {
+  return EventAnnounce.collectAnnouncements(_eventsFeedAnnounce, activeEvents);
+}
+
+function pushEventAnnouncement() {
+  if (!win || win.isDestroyed()) return;
+  const a = EventAnnounce.pickAnnouncement(eventAnnouncements(), settings.announceSeen, Date.now());
+  win.webContents.send('event-announce', a);
+}
+
+function answerEventAnnouncement(id, answer) {
+  const a = eventAnnouncements().find((x) => x.id === id);
+  if (!a) return false;
+  if (!settings.announceSeen || typeof settings.announceSeen !== 'object') settings.announceSeen = {};
+  settings.announceSeen[id] = Date.now();
+  saveSettings(settings);
+  sendCatLog(`[events] announcement ${id}: ${answer === 'cta' ? `"${a.cta}"` : 'not now'}`);
+  if (answer === 'cta' && a.eventId && activeEvents.some((ev) => ev.id === a.eventId)) {
+    setEventOptIn(a.eventId, true, false);
+    scanLogForEvents();
+  }
+  return true;
 }
 
 // The event's link-outs as sent to ECHOCAT clients: the same http(s)-only
@@ -58277,6 +58347,11 @@ function cloudShackNotice(text, kind) {
   ipcMain.handle('set-event-snooze', (_e, { eventId, snoozeUntil }) => {
     setEventSnooze(eventId, snoozeUntil);
     return true;
+  });
+
+  // The announcement dialog's answer: 'cta' or 'later'. Both mark it seen.
+  ipcMain.handle('event-announce-answer', (_e, { id, answer } = {}) => {
+    return answerEventAnnouncement(String(id || ''), answer === 'cta' ? 'cta' : 'later');
   });
 
   ipcMain.handle('set-event-banner', (_e, { eventId, shown } = {}) => {
