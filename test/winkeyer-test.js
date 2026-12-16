@@ -241,6 +241,42 @@ test('setPaddleSwap before the keyer is open only remembers it; the next enable 
   wk.disconnect();
 });
 
+// Keyer mode in bits 5-4 (K1EL WK3 datasheet rev 1.3, Set WinKeyer Mode):
+// 00 Iambic B, 01 Iambic A, 10 Ultimatic. Echo (bit 6) and swap (bit 3) kept.
+test('setModeRegister: one 0x0E per call, keyer bits for Iambic B, Iambic A and Ultimatic, echo and swap kept', async () => {
+  const { wk, port } = await openKeyer();
+  wk.setModeRegister({ keyerMode: 'iambicB', swap: false });
+  wk.setModeRegister({ keyerMode: 'iambicA', swap: false });
+  wk.setModeRegister({ keyerMode: 'ultimatic', swap: false });
+  wk.setModeRegister({ keyerMode: 'iambicB', swap: true });
+  wk.setModeRegister({ keyerMode: 'iambicA', swap: true });
+  wk.setModeRegister({ keyerMode: 'ultimatic', swap: true });
+  assert.deepStrictEqual(port.writes, [[0x0E, 0x40], [0x0E, 0x50], [0x0E, 0x60], [0x0E, 0x48], [0x0E, 0x58], [0x0E, 0x68]]);
+});
+
+test('Straight Key and unknown modes keep Iambic B on a WinKeyer (never bug mode, never 0x30)', async () => {
+  const { wk, port } = await openKeyer();
+  wk.setModeRegister({ keyerMode: 'straight', swap: false });
+  wk.setModeRegister({ keyerMode: 'bug', swap: false });
+  wk.setModeRegister({});
+  assert.deepStrictEqual(port.writes, [[0x0E, 0x40], [0x0E, 0x40], [0x0E, 0x40]]);
+});
+
+test('setKeyerMode and setPaddleSwap each keep the other\'s bits', async () => {
+  const { wk, port } = await openKeyer();
+  wk.setKeyerMode('ultimatic');
+  wk.setPaddleSwap(true);
+  wk.setKeyerMode('iambicA');
+  assert.deepStrictEqual(port.writes, [[0x0E, 0x60], [0x0E, 0x68], [0x0E, 0x58]]);
+});
+
+test('main.js writes the Keyer Mode setting with swap on connect, and a Keyer Mode change reconnects', () => {
+  const src = require('./_src').readSrc(require('path').join(__dirname, '..', 'main.js'));
+  assert.ok(/winKeyer\.setModeRegister\(\{ keyerMode: settings\.cwKeyerMode \|\| 'iambicB', swap: settings\.cwSwapPaddles === true \}\)/.test(src));
+  assert.ok(/has\('cwKeyerMode'\) && newSettings\.cwKeyerMode !== settings\.cwKeyerMode/.test(src));
+  assert.ok(!/CMD_PINCONFIG, /.test(require('fs').readFileSync(require('path').join(__dirname, '..', 'lib', 'winkeyer.js'), 'utf8')), 'PinConfig (0x09) is never written');
+});
+
 // ---- inbound: status, echo, speed pot ----
 test('status byte: busy edge emits busy once, idle edge emits idle once, both emit status', async () => {
   const { wk, port } = await openKeyer();

@@ -24318,8 +24318,10 @@ async function jtcatWriteLog(qsoData, relogKeyStr) {
     _nferLogged.delete(relogKeyStr);
     // One notice for the JTCAT window, a remote JTCAT window, ECHOCAT Web
     // and the phone (S2C jtcat-qso-logged): an operator away from the shack
-    // must see the parks too.
-    const logged = {
+    // must see the parks too. todayCount: the toolbar's TODAY number, counted
+    // now that logContact has added this record to the worked list, so it
+    // counts this QSO (lib/qsos-today.js withTodayCount).
+    const logged = QsosToday.withTodayCount({
       parksText: NferRefs.parksText(loggedAt),
       parksNote: NferRefs.nferNote(fromComment),
       callsign: String(call).toUpperCase(),
@@ -24328,7 +24330,7 @@ async function jtcatWriteLog(qsoData, relogKeyStr) {
       mode: qsoData.mode,
       rstSent: qsoData.rstSent || '',
       rstRcvd: qsoData.rstRcvd || '',
-    };
+    }, workedQsos, Date.now());
     if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-qso-logged', logged);
     if (remoteServer) remoteServer.broadcastJtcatQsoLogged(logged);
     return res;
@@ -30699,7 +30701,12 @@ function connectWinKeyer() {
     // dit/dah reversed (R came out as K). setPaddleSwap writes echo|swap in one
     // 0x0E. (KI0ER) Toggling the Swap-paddles checkbox reconnects the keyer
     // (cwSwapPaddles is in cwKeyerChanged), so this re-applies live.
-    winKeyer.setPaddleSwap(settings.cwSwapPaddles === true);
+    // The Keyer Mode setting goes in the same byte (bits 5-4): Iambic B,
+    // Iambic A or Ultimatic. Until 2026-12-14 these bits were always 00, so
+    // a WinKeyer ran Iambic B under POTACAT whatever its owner had set.
+    // Changing Keyer Mode reconnects the keyer (cwKeyerMode is in
+    // cwKeyerChanged), so this re-applies live too.
+    winKeyer.setModeRegister({ keyerMode: settings.cwKeyerMode || 'iambicB', swap: settings.cwSwapPaddles === true });
     if (settings.cwWpm) winKeyer.setSpeed(settings.cwWpm);
     // Match the Flex's cwx keyer speed to the WinKeyer so paddle CW relayed to
     // the radio (see the 'echo' handler below) goes out at the speed you paddle.
