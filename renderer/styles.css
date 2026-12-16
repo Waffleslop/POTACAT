@@ -8486,6 +8486,19 @@ a.settings-echocat-badge-link:hover {
   cursor: pointer;
 }
 #event-announce-dialog .dialog-buttons .btn { font-size: 14px; padding: 7px 16px; }
+/* A Cloud test announcement: a small plain label above the title. */
+.event-announce-test {
+  display: inline-block;
+  margin: 0 0 8px;
+  padding: 1px 8px;
+  border: 1px solid var(--text-secondary);
+  border-radius: 3px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+.event-announce-test.hidden { display: none; }
 
 /* Delete a rig (#1201): same plain, large type as the upload caution; theme tokens only. */
 #rig-delete-dialog {

@@ -3249,6 +3249,8 @@
     <fieldset class="source-toggles" data-settings-tab="logging">
       <legend>Events &amp; Awards</legend>
       <div id="settings-events-list" style="font-size:12px;color:var(--text-secondary);padding:4px 0;">No active events</div>
+      <label class="checkbox-label"><input type="checkbox" id="set-cloud-announcements"> Show announcements from POTACAT</label>
+      <span class="help-text" style="margin-left:12px;display:block;">News about upcoming events, checked once an hour. Each one is shown once.</span>
       <label class="checkbox-label"><input type="checkbox" id="set-enable-dxcc"> DXCC Tracker</label>
       <span class="help-text" style="margin-left:12px;display:block;">Uses your POTACAT logfile to track DXCC progress.</span>
     </fieldset>
@@ -5133,6 +5135,7 @@
        word comes from the feed and is set with textContent. Shown once per
        install per announce id; both buttons mark it seen. -->
   <dialog id="event-announce-dialog" aria-labelledby="event-announce-title">
+    <span id="event-announce-test" class="event-announce-test hidden">Test</span>
     <h3 id="event-announce-title"></h3>
     <div id="event-announce-body" class="event-announce-body"></div>
     <button type="button" id="event-announce-link" class="event-announce-link hidden"></button>

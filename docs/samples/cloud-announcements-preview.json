@@ -1,0 +1,40 @@
+{
+  "announcements": [
+    {
+      "id": "cloud-preview-1",
+      "from": "2026-12-15T00:00:00Z",
+      "until": "2027-01-31T23:59:59Z",
+      "title": "Preview: a Cloud announcement",
+      "body": "This is a sample from docs/samples/cloud-announcements-preview.json.\nIt is shown once in this profile.",
+      "link": { "label": "potacat.com", "url": "https://potacat.com/" },
+      "cta": null,
+      "audience": "both",
+      "eventId": null,
+      "test": true
+    },
+    {
+      "id": "cloud-preview-2",
+      "from": "2026-12-15T00:00:00Z",
+      "until": "2027-01-31T23:59:59Z",
+      "title": "Preview: a second announcement",
+      "body": "Shown after the first one is answered, never at the same time.",
+      "link": null,
+      "cta": "Got it",
+      "audience": "desktop",
+      "eventId": null,
+      "test": false
+    },
+    {
+      "id": "cloud-preview-3",
+      "from": "2026-12-15T00:00:00Z",
+      "until": "2027-01-31T23:59:59Z",
+      "title": "Preview: phone only",
+      "body": "The desktop never shows this one.",
+      "link": null,
+      "cta": null,
+      "audience": "phone",
+      "eventId": null,
+      "test": false
+    }
+  ]
+}
