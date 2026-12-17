@@ -403,6 +403,7 @@ const TESTS = [
   'test/look-picker-test.js', // #376: Light / Dark / System, the six swatches in order, contrast 4.5:1 per theme
   'test/vfo-compact-test.js', // VFO window: Audio on/off, the mini VFO strip, POTACAT colours for PTT, sliders and CW
   'test/vfo-layout-test.js', // VFO window: Large and Small VFO layouts, one-line Small VFO, CAT buttons, Scan
+  'test/echocat-web-all-cat-test.js', // ECHOCAT Web VFO: every CAT control the radio takes, hide per device
   'test/vfo-gain-steps-test.js', // #997: VFO window Preamp/Att step through the radio's ladder (FTX-1 AMP2, Att 12/18 dB)
   'test/split-up-test.js', // #689: Split up N from the VFO window and ECHOCAT Web (TX = RX + N, lock, caps)
   'test/civ-mode-other-test.js', // #1169: Split up copies the receive VFO's mode to the Icom TX VFO (26 01) and Split off puts B's own mode back

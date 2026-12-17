@@ -16278,6 +16278,9 @@ var _paddleHoldTimer = { dit: null, dah: null };
     const WIDGET_IDS = ['meter', 'rigctl', 'filter', 'cw', 'voice', 'customcat', 'profiles', 'presets'];
     let widgetState = {};
     try { widgetState = JSON.parse(localStorage.getItem(VFO_WIDGETS_KEY) || '{}') || {}; } catch { widgetState = {}; }
+    // Rig Controls (the CAT buttons) are on unless this device switched them
+    // off (Casey 2026-12-17: every CAT control shows, the operator hides).
+    if (typeof widgetState.rigctl !== 'boolean') widgetState.rigctl = true;
 
     function applyVisibility() {
       WIDGET_IDS.forEach((id) => {
@@ -16343,16 +16346,116 @@ var _paddleHoldTimer = { dit: null, dah: null };
     // (KK4DF / KM4CFT v1.5.7 "table won't load" reports).
 
     // ----- Rig-control widget: ATU / NB toggles + Rig On/Off + RF Gain / TX Power sliders -----
-    const vfAtuBtn = document.getElementById('vf-atu-btn');
-    const vfNbBtn = document.getElementById('vf-nb-btn');
     const vfPowerOnBtn = document.getElementById('vf-power-on-btn');
     const vfPowerOffBtn = document.getElementById('vf-power-off-btn');
     const vfRfGainSlider = document.getElementById('vf-rfgain-slider');
     const vfRfGainVal = document.getElementById('vf-rfgain-val');
     const vfTxPowerSlider = document.getElementById('vf-txpower-slider');
     const vfTxPowerVal = document.getElementById('vf-txpower-val');
-    if (vfAtuBtn) vfAtuBtn.addEventListener('click', () => { if (rcAtuBtn) rcAtuBtn.click(); });
-    if (vfNbBtn) vfNbBtn.addEventListener('click', () => { if (rcNbBtn) rcNbBtn.click(); });
+    // CAT buttons: every control the shack's radio takes shows (Casey
+    // 2026-12-17, "show everything"); Settings > VFO CAT buttons hides one on
+    // this device. Stored as what is hidden, so a control the radio gains
+    // later shows. The list, labels and caps flags are the desktop VFO
+    // window's (lib/vfo-layout.js). NB and ATU keep their Settings buttons'
+    // own paths (set-nb; the ATU's own-power ask); the rest go through the
+    // one rig-control dispatcher, as the desktop VFO window sends them.
+    const VF_CAT_HIDE_KEY = 'echocat-vf-cat-hide';
+    const vfCatRow = document.getElementById('vf-cat-row');
+    const vfCatPick = document.getElementById('so-vf-cat-pick');
+    let vfCatHide = [];
+    try { vfCatHide = VfoLayout.normalizeCatHide(JSON.parse(localStorage.getItem(VF_CAT_HIDE_KEY) || '[]'), null, null); } catch { vfCatHide = []; }
+    let vfCatCaps = null;            // the shack's capabilities; null until its first status
+    const vfCatState = {};           // state field -> on, e.g. { nr: true }
+    const vfCatStep = { preamp: 0, att: 0 };   // ladder positions (preampStep / attStep)
+    const VF_CAT_GAIN = { 'set-preamp': 'preamp', 'set-att': 'att' };
+    function vfCatSteps(name) {
+      const c = vfCatCaps || {};
+      return (window.RigGainSteps && Array.isArray(c[name + 'Steps'])) ? c[name + 'Steps'] : [];
+    }
+    function vfCatLabel(b) {
+      const g = VF_CAT_GAIN[b.action];
+      if (!g) return b.label;
+      const steps = vfCatSteps(g);
+      return steps.length ? RigGainSteps.buttonLabel(b.label, vfCatStep[g], steps) : b.label;
+    }
+    function vfCatClick(b) {
+      if (b.action === 'atu-tune') { if (rcAtuBtn) rcAtuBtn.click(); return; }
+      if (b.action === 'set-nb') { if (rcNbBtn) rcNbBtn.click(); return; }
+      const g = VF_CAT_GAIN[b.action];
+      let value;
+      if (g) {
+        const steps = vfCatSteps(g);
+        value = steps.length ? RigGainSteps.clickValue(vfCatStep[g], steps) : !vfCatState[b.state];
+        if (steps.length) vfCatStep[g] = Number(value) || 0;
+        vfCatState[b.state] = steps.length ? vfCatStep[g] > 0 : !!value;
+      } else {
+        value = !vfCatState[b.state];
+        vfCatState[b.state] = value;
+      }
+      sendToServer({ type: 'rig-control', data: { action: b.action, value } });
+      renderVfCat();
+    }
+    function renderVfCat() {
+      if (!vfCatRow || !window.VfoLayout) return;
+      vfCatRow.innerHTML = '';
+      // Nothing until the shack says what its radio takes: never a button the radio lacks.
+      if (!vfCatCaps) return;
+      for (const b of VfoLayout.catButtons(VfoLayout.catShown(vfCatHide, []), vfCatCaps, null)) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'vf-rig-btn' + (vfCatState[b.state] ? ' active' : '');
+        btn.textContent = vfCatLabel(b);
+        const ch = VfoLayout.CAT_CHOICES.find(x => x.key === b.action);
+        btn.title = b.momentary ? 'Start an ATU tune cycle' : (ch && ch.help ? ch.label + ', ' + ch.help : b.label) + ': on or off';
+        btn.addEventListener('click', () => vfCatClick(b));
+        vfCatRow.appendChild(btn);
+      }
+    }
+    function renderVfCatPick() {
+      if (!vfCatPick || !window.VfoLayout) return;
+      vfCatPick.innerHTML = '';
+      if (!vfCatCaps) {
+        const n = document.createElement('div');
+        n.className = 'so-cat-pick-note';
+        n.textContent = 'Shown once the shack reports its radio.';
+        vfCatPick.appendChild(n);
+        return;
+      }
+      for (const o of VfoLayout.catOffer(vfCatCaps, null)) {
+        const lab = document.createElement('label');
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = !vfCatHide.includes(o.key);
+        lab.className = cb.checked ? 'on' : '';
+        cb.addEventListener('change', () => {
+          vfCatHide = VfoLayout.setCatHidden(vfCatHide, o.key, !cb.checked);
+          try { localStorage.setItem(VF_CAT_HIDE_KEY, JSON.stringify(vfCatHide)); } catch {}
+          renderVfCat();
+          renderVfCatPick();
+        });
+        lab.appendChild(cb);
+        lab.appendChild(document.createTextNode(o.label));
+        vfCatPick.appendChild(lab);
+      }
+    }
+    // The caps that matter here, compared so a status every second does not rebuild the row.
+    let vfCatCapsSig = '';
+    function vfCatTakeStatus(s) {
+      let redraw = false;
+      if (s.capabilities && typeof s.capabilities === 'object') {
+        const c = s.capabilities;
+        const sig = JSON.stringify(VfoLayout.CAT_CHOICES.map(x => !!c[x.caps]).concat([c.preampSteps || null, c.attSteps || null]));
+        vfCatCaps = c;
+        if (sig !== vfCatCapsSig) { vfCatCapsSig = sig; redraw = true; renderVfCatPick(); }
+      }
+      for (const ch of VfoLayout.CAT_CHOICES) {
+        if (s[ch.state] !== undefined && !!s[ch.state] !== !!vfCatState[ch.state]) { vfCatState[ch.state] = !!s[ch.state]; redraw = true; }
+      }
+      if (Number.isFinite(s.preampStep) && s.preampStep !== vfCatStep.preamp) { vfCatStep.preamp = s.preampStep; redraw = true; }
+      if (Number.isFinite(s.attStep) && s.attStep !== vfCatStep.att) { vfCatStep.att = s.attStep; redraw = true; }
+      if (redraw) renderVfCat();
+    }
+    renderVfCatPick();
     if (vfPowerOnBtn) vfPowerOnBtn.addEventListener('click', () => {
       sendToServer({ type: 'rig-control', data: { action: 'power-on' } });
     });
@@ -16498,8 +16601,7 @@ var _paddleHoldTimer = { dit: null, dah: null };
     // invocations. Adding hook calls at the call sites is more reliable than
     // monkey-patching across the IIFE boundary.
     window.__vfUpdateRig = function(s) {
-      if (s.nb !== undefined && vfNbBtn) vfNbBtn.classList.toggle('active', s.nb);
-      if (s.atu !== undefined && vfAtuBtn) vfAtuBtn.classList.toggle('active', s.atu);
+      if (window.VfoLayout) vfCatTakeStatus(s);
       if (s.filterWidth !== undefined && vfBwLabel) vfBwLabel.textContent = 'Filter ' + (typeof formatBw === 'function' ? formatBw(s.filterWidth) : s.filterWidth);
       if (s.rfgain !== undefined && vfRfGainSlider) {
         vfRfGainSlider.value = s.rfgain;

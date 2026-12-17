@@ -4225,6 +4225,14 @@ html, body {
   margin: 3px 0;
 }
 .vf-rig-row { justify-content: center; }
+.vf-cat-row { flex-wrap: wrap; }
+.vf-cat-row:empty { display: none; }
+.so-row-cat { align-items: flex-start; }
+.so-cat-pick { flex-wrap: wrap; justify-content: flex-end; }
+.so-cat-pick label { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; color: var(--text-dim, var(--text)); cursor: pointer; }
+.so-cat-pick label.on { color: var(--text); border-color: var(--pota); }
+.so-cat-pick input { margin: 0; }
+.so-cat-pick-note { width: 100%; text-align: right; font-size: 12px; color: var(--text-dim, var(--text)); }
 .vf-rig-btn {
   background: transparent;
   border: 1px solid var(--border);

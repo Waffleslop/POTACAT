@@ -67,6 +67,8 @@
   <!-- worked-overlay-js -->
   <!-- rig-bands-js -->
   <!-- split-up-js -->
+  <!-- vfo-layout-js -->
+  <!-- rig-gain-steps-js -->
   <!-- swr-display-js -->
   <!-- landmarks-js -->
   <!-- app-theme-js -->
@@ -296,10 +298,8 @@
         </div>
         <!-- Rig controls: ATU + NB toggles, Rig On/Off, RF Gain + TX Power sliders -->
         <div class="vf-widget hidden" data-vf-widget="rigctl">
-          <div class="vf-rig-row">
-            <button type="button" id="vf-atu-btn" class="vf-rig-btn">ATU</button>
-            <button type="button" id="vf-nb-btn" class="vf-rig-btn">NB</button>
-          </div>
+          <!-- Every CAT control the shack's radio takes (lib/vfo-layout.js); Settings > VFO CAT buttons hides one. -->
+          <div class="vf-rig-row vf-cat-row" id="vf-cat-row"></div>
           <!-- Rig On/Off — only shown when the connected rig's capabilities.power is true -->
           <div class="vf-rig-row hidden" id="vf-power-row">
             <button type="button" id="vf-power-on-btn" class="vf-rig-btn" style="color:#4ecca3;">Rig On</button>
@@ -750,9 +750,13 @@
           <label class="so-label">Meters</label>
           <div class="so-controls"><button type="button" class="rc-btn rc-toggle" id="so-vfw-meter">Off</button></div>
         </div>
-        <div class="so-row" title="ATU + Noise Blanker toggles, RF Gain + TX Power sliders.">
+        <div class="so-row" title="CAT buttons (every control your radio takes), Rig On/Off, RF Gain + TX Power sliders.">
           <label class="so-label">Rig Controls</label>
           <div class="so-controls"><button type="button" class="rc-btn rc-toggle" id="so-vfw-rigctl">Off</button></div>
+        </div>
+        <div class="so-row so-row-cat" title="Every CAT control your radio takes shows in Rig Controls. Untick one to hide it on this device.">
+          <label class="so-label">VFO CAT buttons</label>
+          <div class="so-controls so-cat-pick" id="so-vf-cat-pick"></div>
         </div>
         <div class="so-row" title="Filter bandwidth stepper (mode-aware: CW / SSB / Digi widths).">
           <label class="so-label">Filter Width</label>
