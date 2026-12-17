@@ -16379,7 +16379,8 @@ var _paddleHoldTimer = { dit: null, dah: null };
       return steps.length ? RigGainSteps.buttonLabel(b.label, vfCatStep[g], steps) : b.label;
     }
     function vfCatClick(b) {
-      if (b.action === 'atu-tune') { if (rcAtuBtn) rcAtuBtn.click(); return; }
+      // The ATU button (the list's momentary one) is this page's ATU on/off, as before: it never starts a tune here.
+      if (b.momentary) { if (rcAtuBtn) rcAtuBtn.click(); return; }
       if (b.action === 'set-nb') { if (rcNbBtn) rcNbBtn.click(); return; }
       const g = VF_CAT_GAIN[b.action];
       let value;
@@ -16406,7 +16407,7 @@ var _paddleHoldTimer = { dit: null, dah: null };
         btn.className = 'vf-rig-btn' + (vfCatState[b.state] ? ' active' : '');
         btn.textContent = vfCatLabel(b);
         const ch = VfoLayout.CAT_CHOICES.find(x => x.key === b.action);
-        btn.title = b.momentary ? 'Start an ATU tune cycle' : (ch && ch.help ? ch.label + ', ' + ch.help : b.label) + ': on or off';
+        btn.title = b.momentary ? 'ATU on or off' : (ch && ch.help ? ch.label + ', ' + ch.help : b.label) + ': on or off';
         btn.addEventListener('click', () => vfCatClick(b));
         vfCatRow.appendChild(btn);
       }

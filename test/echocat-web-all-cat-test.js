@@ -53,7 +53,7 @@ test('hiding is per device and stored as what is hidden', () => {
 });
 
 test('clicks: NB and ATU keep their own paths; the rest go through the one rig-control dispatcher', () => {
-  assert.ok(/if \(b\.action === 'atu-tune'\) \{ if \(rcAtuBtn\) rcAtuBtn\.click\(\); return; \}/.test(js));
+  assert.ok(/if \(b\.momentary\) \{ if \(rcAtuBtn\) rcAtuBtn\.click\(\); return; \}/.test(js), 'ATU stays on/off here, never a tune');
   assert.ok(/if \(b\.action === 'set-nb'\) \{ if \(rcNbBtn\) rcNbBtn\.click\(\); return; \}/.test(js));
   assert.ok(/sendToServer\(\{ type: 'rig-control', data: \{ action: b\.action, value \} \}\);/.test(js));
   assert.ok(/RigGainSteps\.clickValue\(vfCatStep\[g\], steps\)/.test(js), 'Preamp / Att step the radio\'s ladder, as on the desktop');
