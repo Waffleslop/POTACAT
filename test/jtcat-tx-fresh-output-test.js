@@ -148,7 +148,82 @@ test('needsBuildNow: build only when there is no usable context and nobody share
   assert.strictEqual(n({ hasCtx: true, state: 'running', dirty: true, holders: 0 }), true, 'a dirty idle context is replaced');
   assert.strictEqual(n({ hasCtx: true, state: 'running', dirty: true, holders: 1 }), false, 'a context a Tune is using is not pulled away');
   assert.strictEqual(TxAudioContext.isTroubleState('running'), false);
-  ['suspended', 'interrupted', 'closed'].forEach((s) => assert.strictEqual(TxAudioContext.isTroubleState(s), true, s));
+  ['interrupted', 'closed'].forEach((s) => assert.strictEqual(TxAudioContext.isTroubleState(s), true, s));
+  // A new output can start suspended or report it after setSinkId; the start
+  // path resumes it. Counting it rebuilt the output four times a second (G90, 1.14.10).
+  assert.strictEqual(TxAudioContext.isTroubleState('suspended'), false, 'suspended is not trouble');
+});
+
+test('troubleDelayMs: three idle trouble rebuilds, each waiting longer, then none', () => {
+  const d = TxAudioContext.troubleDelayMs;
+  assert.strictEqual(TxAudioContext.MAX_TROUBLE_REBUILDS, 3);
+  assert.strictEqual(d(0, 250), 250);
+  assert.ok(d(1, 250) > d(0, 250) && d(2, 250) > d(1, 250), 'each later rebuild waits longer');
+  assert.strictEqual(d(3, 250), -1);
+  assert.strictEqual(d(99, 250), -1);
+});
+
+// The G90 report (2026-12-17): each new output said 'suspended' and was rebuilt
+// 250 ms later, forever. Driven with a fake clock, no audio.
+function loopRig(opts) {
+  opts = opts || {};
+  const timers = [];
+  const made = [];
+  const logs = [];
+  class C {
+    constructor() { this.state = 'running'; this._l = {}; this.closed = false; made.push(this); }
+    addEventListener(t, fn) { (this._l[t] = this._l[t] || []).push(fn); }
+    setState(s) { this.state = s; (this._l.statechange || []).forEach((fn) => fn()); }
+    async setSinkId() { if (opts.reportOnSink) this.setState(opts.reportOnSink); }
+    resume() { return Promise.resolve(); }
+    close() { this.closed = true; this.state = 'closed'; return Promise.resolve(); }
+  }
+  const o = TxAudioContext.create({
+    create: () => new C(),
+    schedule: (fn, ms) => { const t = { fn, ms }; timers.push(t); return t; },
+    cancel: (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); },
+    log: (l) => logs.push(l),
+  });
+  async function runTimers(max) {
+    for (let i = 0; i < (max || 50) && timers.length; i++) {
+      const t = timers.shift();
+      t.fn();
+      await new Promise((r) => setImmediate(r));
+      await new Promise((r) => setImmediate(r));
+    }
+  }
+  return { o, timers, made, logs, runTimers };
+}
+
+test('a new output that reports suspended is not rebuilt (no loop)', async () => {
+  const r = loopRig({ reportOnSink: 'suspended' });
+  await r.o.acquire('ft8', 'usb');
+  r.o.release('ft8');
+  await r.runTimers();
+  // One prebuild after the over, and nothing more.
+  assert.strictEqual(r.made.length, 2, 'outputs built: ' + r.made.length);
+  assert.strictEqual(r.timers.length, 0, 'a rebuild is still scheduled');
+  assert.ok(!r.logs.some((l) => /went suspended/.test(l)), 'suspended was logged as trouble');
+});
+
+test('trouble that never stops is rebuilt at most three times, then waits for the next over', async () => {
+  const r = loopRig({ reportOnSink: 'interrupted' });
+  await r.o.acquire('ft8', 'usb');
+  r.o.release('ft8');
+  await r.runTimers(100);
+  // 1 for the over + 1 prebuild after it + 3 trouble rebuilds.
+  assert.strictEqual(r.made.length, 5, 'outputs built: ' + r.made.length);
+  assert.strictEqual(r.timers.length, 0);
+  assert.strictEqual(r.logs.filter((l) => /rebuilds in a row while idle/.test(l)).length, 1, 'the cap is logged once');
+  assert.ok(r.logs.length < 12, 'log lines: ' + r.logs.length);
+  // The next over gets a fresh output, and the count starts again.
+  const before = r.made.length;
+  const ctx = await r.o.acquire('ft8', 'usb');
+  assert.strictEqual(r.made.length, before + 1, 'the next over did not open a fresh output');
+  assert.ok(!ctx.closed);
+  r.o.release('ft8');
+  await r.runTimers(100);
+  assert.strictEqual(r.made.length, before + 1 + 1 + 3, 'the cap did not reset at the next over');
 });
 
 test('the main window loads lib/tx-audio-context.js before app.js', () => {
@@ -239,7 +314,7 @@ test('a statechange away from running during an over never cuts that over; the n
   const p = sb.ctx.playJtcatTxAudio({ samples: new Array(2400).fill(0), offsetMs: 500 }); // 0.2 s
   await p;
   const playing = sb.starts[0].ctx;
-  playing.setState('suspended');
+  playing.setState('interrupted');
   assert.ok(!playing.closed, 'the playing over was closed mid-message');
   await sleep(400);
   await sb.waitIdleRebuild();
