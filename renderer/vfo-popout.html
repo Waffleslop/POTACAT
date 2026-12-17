@@ -1700,11 +1700,13 @@ vfoTxPwrSelect.addEventListener('change', () => { vfoTxPwrInput(vfoTxPwrSelect);
   });
 })();
 
-// CAT buttons: the operator picks them per size (VFO settings > CAT buttons),
-// from the controls this radio takes (main's catCaps). The Large VFO always
-// had NB and ATU, so those are its defaults (VfoLayout.CAT_DEFAULT_LARGE).
-let vfoCatLarge = VfoLayout.CAT_DEFAULT_LARGE.slice();
-let vfoSmall = VfoLayout.normalizeSmall(null);   // settings.vfoSmall: { order, on, cat }
+// CAT buttons: every control this radio takes (main's catCaps) shows; the
+// operator hides the ones they do not use, per size (VFO settings > CAT
+// buttons). Stored as what is hidden (Casey 2026-12-17), so a control the
+// radio gains later shows: vfoCatLargeHide and vfoSmall.catHide.
+let vfoCatLargeHide = [];
+let vfoCatLarge = VfoLayout.catShown([], []);
+let vfoSmall = VfoLayout.normalizeSmall(null);   // settings.vfoSmall: { order, on, cat, catHide, rows }
 let vfoCatCaps = null;       // null until the radio is known: offer them all
 const catState = {};         // vfo-radio-state field -> on, e.g. { nb: true }
 // Preamp / Att: the radio's ladder and where it is on it (#997). steps [] = a
@@ -2900,20 +2902,24 @@ function layoutRow(opts) {
 }
 let _orderDragKey = null, _orderDragList = null;
 
-// The CAT button chooser under a "CAT buttons" row.
-function catPicker(picks, onChange, note) {
+// The CAT button chooser under a "CAT buttons" row. A built-in is ticked
+// unless hidden; unticking hides it. A custom button is ticked when picked.
+// onChange(nextHide, nextCustomPicks).
+function catPicker(hide, picks, onChange, note) {
   const box = document.createElement('div');
   box.className = 'cat-pick';
   const offer = VfoLayout.catOffer(vfoCatCaps, note ? null : customCatButtons);
+  const customs = VfoLayout.customPicks(picks);
   for (const o of offer) {
+    const isCustom = o.key.indexOf(VfoLayout.CUSTOM_PREFIX) === 0;
     const lab = document.createElement('label');
     const cb = document.createElement('input');
     cb.type = 'checkbox';
-    cb.checked = picks.includes(o.key);
+    cb.checked = isCustom ? customs.includes(o.key) : !hide.includes(o.key);
     lab.className = cb.checked ? 'on' : '';
     cb.addEventListener('change', () => {
-      const next = cb.checked ? picks.concat([o.key]) : picks.filter(k => k !== o.key);
-      onChange(next);
+      if (isCustom) onChange(hide, cb.checked ? customs.concat([o.key]) : customs.filter(k => k !== o.key));
+      else onChange(VfoLayout.setCatHidden(hide, o.key, !cb.checked), customs);
     });
     lab.appendChild(cb);
     lab.appendChild(document.createTextNode(o.label));
@@ -2951,12 +2957,13 @@ function renderLargeLists() {
       },
     }));
     if (k === 'controls' && on) {
-      body.appendChild(catPicker(vfoCatLarge, (next) => {
-        vfoCatLarge = next;
-        window.api.saveSettings({ vfoCatLarge });
+      body.appendChild(catPicker(vfoCatLargeHide, vfoCatLarge, (nextHide) => {
+        vfoCatLargeHide = nextHide;
+        vfoCatLarge = VfoLayout.catShown(vfoCatLargeHide, []);
+        window.api.saveSettings({ vfoCatLargeHide, vfoCatLarge });
         buildRigToggles();
         renderLayoutLists();
-      }, 'Your custom CAT buttons always show here too.'));
+      }, 'Untick a button to hide it. Your custom CAT buttons always show here too.'));
     }
   });
   for (const t of LARGE_BOTTOM) bottom.appendChild(layoutRow({ name: t.name, on: swOn(t.sw), onSwitch: (v) => flipSwitch(t.sw, v) }));
@@ -2998,7 +3005,12 @@ function renderSmallList() {
       } : null,
     }));
     if (k === 'cat' && vfoSmall.on.cat) {
-      list.appendChild(catPicker(vfoSmall.cat, (next) => { vfoSmall.cat = next; saveSmall(); renderLayoutLists(); }));
+      list.appendChild(catPicker(vfoSmall.catHide, vfoSmall.cat, (nextHide, nextCustoms) => {
+        vfoSmall.catHide = nextHide;
+        vfoSmall.cat = VfoLayout.catShown(nextHide, nextCustoms);
+        saveSmall();
+        renderLayoutLists();
+      }));
     }
   });
 }
@@ -3073,8 +3085,9 @@ document.getElementById('large-reset').addEventListener('click', () => {
   applyOrder();
   vfoWidgets = { ...DEFAULT_WIDGETS };
   vfoSections = { ...DEFAULT_SECTIONS };
-  vfoCatLarge = VfoLayout.CAT_DEFAULT_LARGE.slice();
-  window.api.saveSettings({ vfoOrder, vfoCatLarge });
+  vfoCatLargeHide = [];
+  vfoCatLarge = VfoLayout.catShown([], []);
+  window.api.saveSettings({ vfoOrder, vfoCatLargeHide, vfoCatLarge });
   saveWidgets();
   applyWidgets(); applySections(); syncSettingsCheckboxes(); buildRigToggles();
   if (_lastOpsPayload) renderOpInfo(_lastOpsPayload);
@@ -3096,7 +3109,9 @@ async function loadWidgets() {
   vfoOrder = normalizeOrder(s.vfoOrder);
   applyOrder();
   vfoSmall = VfoLayout.normalizeSmall(s.vfoSmall);
-  vfoCatLarge = VfoLayout.normalizeCat(s.vfoCatLarge, VfoLayout.CAT_DEFAULT_LARGE);
+  const largeCat = VfoLayout.normalizeLargeCat(s.vfoCatLargeHide, s.vfoCatLarge);
+  vfoCatLargeHide = largeCat.hide;
+  vfoCatLarge = largeCat.cat;
   buildRigToggles();
   buildCustomCatBtns();
   if (vfoMini) applyMini();

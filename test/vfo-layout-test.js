@@ -30,7 +30,8 @@ test("Small VFO defaults are Casey's: frequency, mode, band, Audio, PTT, Log, S-
   assert.deepStrictEqual(shown, ['audio', 'band', 'freq', 'log', 'mode', 'ptt', 'scan', 'smeter', 'volume'].sort());
   assert.strictEqual(s.order[0], 'freq');
   assert.strictEqual(s.on.cat, false, 'CAT buttons are there to add, not on by default');
-  assert.deepStrictEqual(s.cat, ['set-nr', 'set-nb', 'atu-tune'], 'picked for when they are switched on');
+  assert.deepStrictEqual(s.catHide, [], 'every CAT control shows when the row is switched on (Casey 2026-12-17)');
+  assert.deepStrictEqual(s.cat, L.CAT_CHOICES.map(c => c.key));
 });
 
 test('a saved Small layout keeps its order and switches; frequency stays first and on; new items land in place', () => {
@@ -42,7 +43,9 @@ test('a saved Small layout keeps its order and switches; frequency stays first a
   assert.strictEqual(s.on.freq, true);
   assert.strictEqual(s.on.scan, false);
   assert.strictEqual(s.on.cat, true);
+  // Saved before the hide list with the CAT row ON: exactly the buttons picked, everything else hidden.
   assert.deepStrictEqual(s.cat, ['set-anf', 'custom:Tuner']);
+  assert.strictEqual(s.catHide.length, L.CAT_CHOICES.length - 1);
 });
 
 test('moving never puts anything before the frequency', () => {
@@ -127,6 +130,57 @@ test('Flex 8000/Aurora DSP (NRL NRS RNN NRF WNB): offered where the radio has th
   }
 });
 
+test('every CAT control the radio takes shows by default; the operator hides (Casey 2026-12-17)', () => {
+  const { RIG_MODELS } = require('../lib/rig-models');
+  const flex = RIG_MODELS['FLEX-8400/8600'];
+  // A new install: nothing saved, nothing hidden, every control the Flex takes is a button.
+  const large = L.normalizeLargeCat(undefined, undefined);
+  assert.deepStrictEqual(large.hide, []);
+  const shown = L.catButtons(large.cat, flex.caps, null).map(b => b.action);
+  assert.deepStrictEqual(shown, L.catOffer(flex.caps, []).map(o => o.key), 'Large: all of them, in catalog order');
+  assert.ok(shown.includes('set-nrf'), 'NRF on the FLEX-8600 without a trip to Settings');
+  const small = L.normalizeSmall(null);
+  assert.deepStrictEqual(small.catHide, []);
+  assert.deepStrictEqual(L.catButtons(small.cat, flex.caps, null).map(b => b.action), shown, 'Small: the same');
+  // An IC-7300 still gets only what it takes.
+  assert.ok(!L.catButtons(large.cat, RIG_MODELS['IC-7300'].caps, null).some(b => b.action === 'set-nrf'));
+});
+
+test('hiding: stored as what is hidden, so a control the radio gains later shows', () => {
+  let hide = L.setCatHidden([], 'set-vox', true);
+  hide = L.setCatHidden(hide, 'set-mon', true);
+  hide = L.setCatHidden(hide, 'set-vox', true);
+  assert.strictEqual(hide.length, 2, 'no repeats');
+  assert.deepStrictEqual(hide.slice().sort(), ['set-mon', 'set-vox']);
+  assert.deepStrictEqual(L.setCatHidden(hide, 'set-vox', false), ['set-mon'], 'ticking it again shows it');
+  assert.deepStrictEqual(L.setCatHidden([], 'custom:Tuner', true), [], 'custom buttons are picked, not hidden');
+  const shown = L.catShown(['set-vox'], ['custom:Tuner']);
+  assert.ok(!shown.includes('set-vox') && shown.includes('set-nrf') && shown[shown.length - 1] === 'custom:Tuner');
+  // A saved hide list wins over an old pick list and drops unknown keys.
+  assert.deepStrictEqual(L.normalizeLargeCat(['set-vox', 'bogus', 'set-vox'], ['set-nb']).hide, ['set-vox']);
+});
+
+test('migration: a pick list saved before the rule keeps the operator\'s choices', () => {
+  // Large, old default NB + ATU. Kept both: nothing hidden, every control shows.
+  assert.deepStrictEqual(L.normalizeLargeCat(undefined, ['set-nb', 'atu-tune']).hide, []);
+  // Took ATU off: ATU stays hidden; the rest (never offered as on) shows.
+  const m = L.normalizeLargeCat(undefined, ['set-nb', 'set-nrf']);
+  assert.deepStrictEqual(m.hide, ['atu-tune']);
+  assert.ok(m.cat.includes('set-nb') && m.cat.includes('set-nrf') && m.cat.includes('set-vox') && !m.cat.includes('atu-tune'));
+  // Small with the CAT row OFF, old default NR + NB + ATU, with a custom button picked:
+  // the defaults taken off stay hidden, the rest shows when the row is switched on.
+  const s = L.normalizeSmall({ cat: ['set-nb', 'custom:Tuner'] });
+  assert.deepStrictEqual(s.catHide.slice().sort(), ['atu-tune', 'set-nr']);
+  assert.ok(s.cat.includes('set-nb') && s.cat.includes('set-anf') && !s.cat.includes('set-nr') && s.cat.includes('custom:Tuner'));
+  // Small with the CAT row ON: the one-line strip keeps exactly what was picked.
+  const on = L.normalizeSmall({ on: { cat: true }, cat: ['set-nr', 'set-nb', 'atu-tune'] });
+  assert.deepStrictEqual(on.cat, ['set-nb', 'set-nr', 'atu-tune'], 'the same three, catalog order');
+  // Once saved, the hide list is what counts.
+  assert.deepStrictEqual(L.normalizeSmall({ cat: ['set-nb'], catHide: [] }).catHide, []);
+  // The shown list is still written, so an older POTACAT on the same settings shows the same buttons.
+  assert.ok(/window\.api\.saveSettings\(\{ vfoCatLargeHide, vfoCatLarge \}\)/.test(vfo));
+});
+
 test('the page: one line in the title bar, real controls moved in and home, never wrapped', () => {
   assert.ok(/<div class="mini-strip" id="mini-strip"><\/div>/.test(vfo));
   assert.ok(/el\._miniHome = document\.createComment\(/.test(vfo) && /function miniSendHome\(\)/.test(vfo));
@@ -144,7 +198,7 @@ test('settings: Large and Small tabs, one list per size, the gear on the Small V
   assert.ok(/if \(!open && sheetFromMini\) \{ sheetFromMini = false; setMini\(true, \{ save: false \}\); \}/.test(vfo));
   assert.ok(/id="mini-preview"/.test(vfo) && /function renderMiniPreview\(\)/.test(vfo));
   assert.ok(!/<span class="lbl">Show in this window<\/span>/.test(vfo) && !/<span class="lbl">Order<\/span>/.test(vfo), 'the two old lists are one');
-  assert.ok(/window\.api\.saveSettings\(\{ vfoSmall \}\)/.test(vfo) && /window\.api\.saveSettings\(\{ vfoCatLarge \}\)/.test(vfo));
+  assert.ok(/window\.api\.saveSettings\(\{ vfoSmall \}\)/.test(vfo) && /window\.api\.saveSettings\(\{ vfoCatLargeHide, vfoCatLarge \}\)/.test(vfo));
 });
 
 test('Scan from the Small VFO goes to the main window (or stops the phone) and comes back as state', () => {
