@@ -66,7 +66,7 @@ function render(data) {
 
   const meta = el('meta');
   meta.textContent = '';
-  const bits = [formatDate(data.date), (data.bands || []).join(' '), (data.modes || []).join(' ')].filter(Boolean);
+  const bits = [formatDate(data.date), data.timeSpan || '', (data.bands || []).join(' '), (data.modes || []).join(' ')].filter(Boolean);
   bits.forEach((b, i) => {
     if (i) { const d = document.createElement('span'); d.className = 'dot'; d.textContent = '·'; meta.appendChild(d); }
     meta.appendChild(document.createTextNode(b));
