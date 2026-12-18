@@ -587,6 +587,7 @@ contextBridge.exposeInMainWorld('api', {
   onAprsIgateStatus: (cb) => ipcRenderer.on('aprs-igate-status', (_e, s) => cb(s)),
   // The radio's GPS, read only (lib/flex-gps.js): Settings offers its grid, never sets it.
   getFlexGps: () => ipcRenderer.invoke('flex-gps-get'),
+  getFlexAntennaLists: () => ipcRenderer.invoke('flex-antenna-lists'),
   onFlexGps: (cb) => ipcRenderer.on('flex-gps', (_e, s) => cb(s)),
   winlinkPotaSpotOpen: (o) => ipcRenderer.send('winlink-pota-spot-open', o || {}),
   winlinkDiag: () => ipcRenderer.invoke('winlink-diag'),

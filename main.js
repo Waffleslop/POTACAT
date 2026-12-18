@@ -4134,22 +4134,15 @@ function _activeRigModelPicked() {
   return generic;
 }
 
-// Per-band Flex antenna lookup for the currently active rig. Returns
-// `{ rx, tx }` from the rig's flexBandAntennaMap[band] entry, or null
-// when the user hasn't configured anything for that band (then we
-// leave the radio's current selection alone). Casey 2026-06-09 — feeds
-// the slice antenna call alongside every Flex tuneSlice.
-function getFlexBandAntenna(band) {
+// Per-band Flex antenna for a tune onto `band` (rig.flexBandAntennaMap): the
+// rule lives in lib/flex-band-antenna.js. A band's RX left blank follows its
+// TX, then the slice's current TX antenna (Casey 2026-12-13). Null when the
+// map is empty (the radio's own selection stands) or nothing would change.
+function getFlexBandAntenna(band, sliceIndex) {
   if (!band) return null;
   const activeRig = (settings.rigs || []).find(r => r.id === settings.activeRigId);
-  const map = activeRig && activeRig.flexBandAntennaMap;
-  if (!map || typeof map !== 'object') return null;
-  const entry = map[band];
-  if (!entry || typeof entry !== 'object') return null;
-  const rx = entry.rx || '';
-  const tx = entry.tx || '';
-  if (!rx && !tx) return null;
-  return { rx, tx };
+  const slice = smartSdr && typeof smartSdr.sliceAntennaState === 'function' ? smartSdr.sliceAntennaState(sliceIndex) : {};
+  return FlexBandAntenna.pickBandAntenna({ map: activeRig && activeRig.flexBandAntennaMap, band, slice });
 }
 
 /**
@@ -26890,6 +26883,7 @@ const ScopeDigitalView = require('./lib/scope-digital-view');
 const { createScopeWatchers } = require('./lib/scope-watchers'); // #358: each remote device's scope view counted on its own
 const ListenSource = require('./lib/listen-source');
 const FlexReadback = require('./lib/flex-readback');
+const FlexBandAntenna = require('./lib/flex-band-antenna');
 let _flexSliceKv = {};          // merged status of our slice, for the read-back
 let _flexSliceKvIndex = null;
 // A Flex's status → the rig state every surface shows, on a change only.
@@ -47983,15 +47977,14 @@ function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose } = {}) {
       sendCatLog(`tune via SmartSDR API: slice=${sliceIndex} freq=${freqMhz.toFixed(6)}MHz mode=${mode}->${flexMode} filter=${filterWidth}${useVfoShift ? ` (VFO shifted +${settings.cwXit}Hz for XIT)` : ''}`);
       // Per-band antenna selection (rig.flexBandAntennaMap) — fires
       // BEFORE the tune so the radio is already on the right antenna
-      // by the time the freq lands. Skipped silently when the user
-      // hasn't mapped this band, leaving the radio's current selection
-      // alone.
+      // by the time the freq lands. An unmapped band receives on the TX
+      // antenna; an empty map sends nothing (lib/flex-band-antenna.js).
       {
         const _tuneBand = freqToBand(freqHz / 1e6);
-        const _antEntry = getFlexBandAntenna(_tuneBand);
+        const _antEntry = getFlexBandAntenna(_tuneBand, sliceIndex);
         if (_antEntry) {
           smartSdr.setSliceAntenna(sliceIndex, _antEntry.rx, _antEntry.tx);
-          sendCatLog(`[Flex Ant] band=${_tuneBand} slice=${sliceIndex} rx=${_antEntry.rx || '-'} tx=${_antEntry.tx || '-'}`);
+          sendCatLog(`[Flex Ant] band=${_tuneBand} slice=${sliceIndex} rx=${_antEntry.rx ? `${_antEntry.rx} (${_antEntry.rxFrom})` : '-'} tx=${_antEntry.tx || '-'}`);
         }
       }
       smartSdr.tuneSlice(sliceIndex, freqMhz, flexMode, filterWidth);
@@ -48034,10 +48027,10 @@ function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose } = {}) {
     // when the freq lands.
     {
       const _tuneBand = freqToBand(freqHz / 1e6);
-      const _antEntry = getFlexBandAntenna(_tuneBand);
+      const _antEntry = getFlexBandAntenna(_tuneBand, sliceIndex);
       if (_antEntry) {
         smartSdr.setSliceAntenna(sliceIndex, _antEntry.rx, _antEntry.tx);
-        sendCatLog(`[Flex Ant] band=${_tuneBand} slice=${sliceIndex} rx=${_antEntry.rx || '-'} tx=${_antEntry.tx || '-'}`);
+        sendCatLog(`[Flex Ant] band=${_tuneBand} slice=${sliceIndex} rx=${_antEntry.rx ? `${_antEntry.rx} (${_antEntry.rxFrom})` : '-'} tx=${_antEntry.tx || '-'}`);
       }
     }
     smartSdr.tuneSlice(sliceIndex, freqMhz, flexMode, filterWidth);
@@ -52301,6 +52294,7 @@ function cloudShackNotice(text, kind) {
     aprsSend('aprs-status', { state: 'stopped' });
   });
   ipcMain.handle('flex-gps-get', () => flexGpsPayload()); // the radio's GPS for Settings and the APRS window (read only)
+  ipcMain.handle('flex-antenna-lists', () => (smartSdr && typeof smartSdr.antennaLists === 'function' ? smartSdr.antennaLists() : { rx: [], tx: [] })); // the radio's ports for the rig editor's Per-band antennas
   ipcMain.on('aprs-set-range', (_e, km) => {
     const Feed = require('./lib/aprs-is-feed');
     settings.aprsRangeKm = Feed.clampRangeKm(km);
