@@ -889,6 +889,7 @@ const TESTS = [
   'test/decode-contract-test.js',
   'test/ft8-wasm-bracket-test.js',
   'test/layout-alignment-test.js',
+  'test/header-wrap-layout-test.js', // the main header on a narrow or vertical screen: nothing off the edge, breaks between whole groups (rendered; skips without Electron)
   'test/jtcat-stations-test.js', // #557: the Stations view, one line per station heard (fold, expiry, clear, sort, row, click)
   'test/jtcat-stations-needed-test.js', // #557 part 2: needed marks from the roster under the map's scope, the Park column, Wanted in Stations
   'test/jtcat-auto-compact-test.js', // #857: the JTCAT window picks a compact layout by itself when short (hysteresis; an explicit Full/Compact wins; never resizes the window)

@@ -495,7 +495,7 @@ header {
   background: var(--bg-secondary);
   padding: 10px 16px;
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-start; /* the status bar keeps right with margin-left: auto */
   align-items: center;
   gap: 16px;
   border-bottom: 1px solid var(--border-primary);
@@ -505,12 +505,15 @@ header {
      the spot count off the right edge (Discord report 2026-11-24). */
   flex-wrap: wrap;
   row-gap: 6px;
+  column-gap: 12px;
 }
 
+/* The filter row's groups are the header's own items, so a narrow or
+   vertical screen breaks the header cleanly between whole groups: Band to
+   Logbook on top, then Table / Map / pop-out / More / VFO with the status
+   chips on the right, instead of pushing the last buttons off the edge. */
 .filters {
-  display: flex;
-  gap: 12px;
-  align-items: center;
+  display: contents;
 }
 
 /* Multi-select dropdowns */
@@ -989,6 +992,9 @@ button:hover {
 .status-bar { margin-left: auto; }
 .status-bar { min-width: 0; flex-shrink: 1; }
 .status-bar > * { flex: none; }
+/* Narrower still, the status bar wraps too, from the right, so no chip
+   (HOLD TO TALK, Rig, the spot count) is ever off screen. */
+.status-bar { flex-wrap: wrap; justify-content: flex-end; row-gap: 6px; }
 .status-bar > #remote-shack-status { flex: 0 1 auto; min-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .status-bar > .cw-popover,
 .status-bar > .rig-popover { position: absolute; }
@@ -2065,7 +2071,6 @@ thead th {
 .view-toggle {
   display: flex;
   gap: 0;
-  margin-left: 8px;
 }
 
 .view-btn {

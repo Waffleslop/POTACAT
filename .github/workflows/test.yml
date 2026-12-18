@@ -125,6 +125,10 @@ jobs:
         env:
           LAYOUT_REQUIRED: '1'
         run: xvfb-run -a node test/layout-alignment-test.js
+      - name: Rendered main header on narrow screens (dark + light)
+        env:
+          LAYOUT_REQUIRED: '1'
+        run: xvfb-run -a node test/header-wrap-layout-test.js
       - name: Modem audio bridge (real bridge window, fake audio device, real modem socket)
         env:
           LAYOUT_REQUIRED: '1'
