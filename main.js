@@ -470,6 +470,7 @@ const SdrConnectProto = require('./lib/sdrconnect-protocol');
 const ScopeOverlay = require('./lib/scope-overlay');
 const { explainRigctldFailure } = require('./lib/rigctld-stderr');
 const RigFamily = require('./lib/rig-family');
+const KeepOnTop = require('./lib/keep-on-top');
 const { voicePttRoute } = require('./lib/voice-ptt-route');
 const SpotHideRules = require('./lib/spot-hide-rules');
 const RigFullPower = require('./lib/rig-full-power');
@@ -51576,7 +51577,18 @@ function cloudShackNotice(text, kind) {
       if (rememberVfoPlace()) saveSettings(settings);
       _vfoCompactNow = false;
     });
+    // "Always on top" kept through the moments Windows drops it: the main
+    // window snapping, maximizing or taking focus, monitors changing, sleep
+    // (lib/keep-on-top.js; Casey 2026-12-18).
+    const { powerMonitor } = require('electron');
+    const _vfoKeepOnTopDetach = KeepOnTop.keepOnTop(vfoPopoutWin, () => settings.vfoAlwaysOnTop !== false, [
+      ...(win && !win.isDestroyed() ? KeepOnTop.MAIN_WINDOW_EVENTS.map((e) => [win, e]) : []),
+      ...KeepOnTop.OWN_WINDOW_EVENTS.map((e) => [vfoPopoutWin, e]),
+      ...KeepOnTop.SCREEN_EVENTS.map((e) => [screen, e]),
+      ...KeepOnTop.POWER_EVENTS.map((e) => [powerMonitor, e]),
+    ]);
     vfoPopoutWin.on('closed', () => {
+      _vfoKeepOnTopDetach();
       vfoPopoutWin = null;
       _loggerCatLan.stop('the VFO window closed'); // #770: its PTT was the program's way to the radio
       // Closed by the operator: stays closed next start. Closed by the app
