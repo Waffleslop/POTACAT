@@ -471,6 +471,7 @@ const ScopeOverlay = require('./lib/scope-overlay');
 const { explainRigctldFailure } = require('./lib/rigctld-stderr');
 const RigFamily = require('./lib/rig-family');
 const { voicePttRoute } = require('./lib/voice-ptt-route');
+const SpotHideRules = require('./lib/spot-hide-rules');
 const RigFullPower = require('./lib/rig-full-power');
 const TxAudioInput = require('./lib/tx-audio-input'); // Kenwood TX; vs TX1; per rig (#594)
 const TxChannel = require('./lib/tx-channel'); // transmit on left only or both channels, per rig (#654)
@@ -39246,7 +39247,10 @@ function sendMergedSpots() {
   // with the table's Max Spot Age per source (lib/spot-age.js, #502): net spots
   // never age out, POTA follows the feed unless potaAgeLimit, PSKReporter 15 min.
   if (remoteServer && remoteServer.running) {
-    remoteServer.broadcastSpots(spotsWithinMaxAge(merged));
+    // The operator's own devices get it with the desktop's hide choices
+    // applied (Hide QRT, Hide worked parks, Max distance; #1291); a guest gets
+    // the full list.
+    remoteServer.broadcastSpots(spotsWithinMaxAge(merged), (list) => SpotHideRules.filterForOwner(list, SpotHideRules.rulesFromSettings(settings, workedParks.keys())));
   }
   // Forward to spots pop-out if open, aged like the table (#502)
   if (spotsPopoutWin && !spotsPopoutWin.isDestroyed()) {

@@ -68,7 +68,7 @@ test('SmartSDR / TCI: the table window per source, with the panadapter cap on to
 
 test('every main-process spot surface goes through the shared rule', () => {
   const merged = body(main, 'sendMergedSpots');
-  assert.ok(/remoteServer\.broadcastSpots\(spotsWithinMaxAge\(merged\)\)/.test(merged), 'ECHOCAT');
+  assert.ok(/remoteServer\.broadcastSpots\(spotsWithinMaxAge\(merged\)[,)]/.test(merged), 'ECHOCAT');
   assert.ok(/send\('spots-popout-data', spotsWithinMaxAge\(merged\)\)/.test(merged), 'Spots pop-out push');
   assert.ok(/spotsWithinMaxAge\(spotsForPanadapter\(spots\), sdrCapMin\)/.test(body(main, 'pushSpotsToSmartSdr')), 'SmartSDR');
   assert.ok(/spotsWithinMaxAge\(spotsForPanadapter\(spots\), tciCapMin\)/.test(body(main, 'pushSpotsToTci')), 'TCI');
