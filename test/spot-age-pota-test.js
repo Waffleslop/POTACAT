@@ -40,7 +40,7 @@ test('only POTA is exempt, and only until the operator opts in', () => {
 });
 
 test('ECHOCAT, SmartSDR and TCI all use the shared rule (#502)', () => {
-  assert.ok(/remoteServer\.broadcastSpots\(spotsWithinMaxAge\(merged\)\)/.test(body(main, 'sendMergedSpots')), 'ECHOCAT forward');
+  assert.ok(/remoteServer\.broadcastSpots\(spotsWithinMaxAge\(merged\)[,)]/.test(body(main, 'sendMergedSpots')), 'ECHOCAT forward');
   assert.ok(/spotsWithinMaxAge\(spotsForPanadapter\(spots\), sdrCapMin\)/.test(body(main, 'pushSpotsToSmartSdr')), 'SmartSDR');
   assert.ok(/spotsWithinMaxAge\(spotsForPanadapter\(spots\), tciCapMin\)/.test(body(main, 'pushSpotsToTci')), 'TCI');
 });

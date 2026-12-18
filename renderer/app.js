@@ -2384,6 +2384,8 @@ async function loadPrefs() {
   hideWorked = settings.hideWorked === true;
   dxOnly = settings.dxOnly === true;
   hideWorkedParks = settings.hideWorkedParks === true;
+  // Saved since #1291: ECHOCAT follows it, so main must know it (on by default).
+  hideQrt = settings.hideQrt !== false;
   potaStatsScope = PotaStats.normScope(settings.potaStatsScope);
   if (parksStatsScopeSel) parksStatsScopeSel.value = potaStatsScope;
   hideWorkedCallRef = settings.hideWorkedCallRef === true;
@@ -18147,7 +18149,7 @@ async function commitSpotsPanel() {
     enablePota, enableSota, enableWwff, enableLlota, enableWwbota, enableTiles, enableGma, enableParc,
     enableCluster, enableCwSpots, enableRbn, enablePskr, enableDxe,
     enableDxeSources: { ...enableDxeSources },
-    hideWorked, hideWorkedParks, hideWorkedCallRef, prioritizeNewParks, strictAtno, hideOutOfBand,
+    hideWorked, hideWorkedParks, hideWorkedCallRef, prioritizeNewParks, strictAtno, hideOutOfBand, hideQrt,
     enableDxcc, dxOnly,
   });
 

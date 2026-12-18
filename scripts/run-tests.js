@@ -827,6 +827,7 @@ const TESTS = [
   'test/jtcat-tx-slot-test.js',
   'test/jtcat-mode-change-test.js',
   'test/activation-map-data-test.js',
+  'test/spot-hide-rules-test.js', // #1291: ECHOCAT follows the desktop's Hide QRT, Hide worked parks and Max distance; a guest gets the full list
   'test/log-freq-test.js',
   'test/log-freq-resolution-test.js',
   'test/log-tx-power-test.js',
