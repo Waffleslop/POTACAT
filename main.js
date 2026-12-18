@@ -470,6 +470,7 @@ const SdrConnectProto = require('./lib/sdrconnect-protocol');
 const ScopeOverlay = require('./lib/scope-overlay');
 const { explainRigctldFailure } = require('./lib/rigctld-stderr');
 const RigFamily = require('./lib/rig-family');
+const { voicePttRoute } = require('./lib/voice-ptt-route');
 const RigFullPower = require('./lib/rig-full-power');
 const TxAudioInput = require('./lib/tx-audio-input'); // Kenwood TX; vs TX1; per rig (#594)
 const TxChannel = require('./lib/tx-channel'); // transmit on left only or both channels, per rig (#654)
@@ -32685,7 +32686,11 @@ function connectRemote() {
     }
     // RS-BA1 streaming voice TX: the phone's mic goes to the radio over the
     // LAN, in DATA mode unless the rig says its DATA OFF MOD is LAN.
-    if (icomNetworkVoiceTx(state, 'ECHOCAT phone PTT')) {
+    // Driving a remote shack: the phone keys the shack, never the local
+    // radio's LAN audio route (lib/voice-ptt-route.js).
+    if (voicePttRoute({ remoteMode: isRemoteMode() }) === 'remote') {
+      handleRemotePtt(state, { voice: true });
+    } else if (icomNetworkVoiceTx(state, 'ECHOCAT phone PTT')) {
       handleRemotePtt(state, { ...icomLanVoicePttOpts(), voice: true });
     } else if (yaesuLanVoicePtt(state, 'ECHOCAT phone PTT', 'echocat')) {
       // SCU-LAN10: the phone's mic over the LAN; the radio stays in USB/LSB.
@@ -62342,6 +62347,17 @@ function cloudShackNotice(text, kind) {
   // Icom Network is the exception: the window streams its mic to the radio
   // over the LAN (dax-tx-chunk), in DATA mode unless the rig says its DATA OFF MOD is LAN.
   ipcMain.on('naked-ptt', (_e, state) => {
+    // Driving a remote shack: the press keys the shack, never the local
+    // radio's LAN audio route (lib/voice-ptt-route.js; SQ5ROB).
+    const route = voicePttRoute({ remoteMode: isRemoteMode(), icomLan: icomNetworkVoiceRoute(), yaesuLan: yaesuLanVoiceRoute() });
+    if (route === 'remote') {
+      if (state && _loggerCatLan.pending) {
+        _loggerCatLan.refused('POTACAT is driving a remote shack; a Logger CAT program keys only the radio on this computer');
+        return;
+      }
+      handleRemotePtt(!!state, { audio: false });
+      return;
+    }
     if (icomNetworkVoiceTx(!!state, 'VFO window PTT')) {
       handleRemotePtt(!!state, { ...icomLanVoicePttOpts(), voice: true }); // the window's mic: phone, in DATA or not (#1139)
       return;

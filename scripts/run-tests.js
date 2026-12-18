@@ -170,6 +170,7 @@ const TESTS = [
   'test/hunt-chase-state-test.js',
   'test/remote-audio-answerer-test.js',
   'test/remote-ptt-test.js',
+  'test/voice-ptt-route-test.js', // a voice PTT press while driving a remote shack keys the shack, never the local radio's LAN route (VFO window, ECHOCAT phone)
   'test/echocat-protocol-test.js',
   'test/remote-desktop-e2e-test.js',
   'test/wwbota-test.js',
