@@ -88,7 +88,7 @@ const read = (f) => readSrc(path.join(ROOT, f)).replace(/\r\n/g, '\n');
   const vfo = read('renderer/vfo-popout.html');
 
   await t('the VFO window PTT streams the mic over RS-BA1 and keys in DATA mode (unless DATA OFF MOD = LAN)', () => {
-    const naked = main.slice(main.indexOf("ipcMain.on('naked-ptt'"), main.indexOf("ipcMain.on('naked-ptt'") + 400);
+    const naked = main.slice(main.indexOf("ipcMain.on('naked-ptt'"), main.indexOf("ipcMain.on('naked-ptt'") + 1200);
     assert.ok(/icomNetworkVoiceTx\(!!state, 'VFO window PTT'\)/.test(naked));
     // DATA at the factory setting; the one decision is icomLanVoicePttOpts (test/icom-lan-voice-test.js).
     assert.ok(/handleRemotePtt\(!!state, \{ \.\.\.icomLanVoicePttOpts\(\), voice: true \}\)/.test(naked));
