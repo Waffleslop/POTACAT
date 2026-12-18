@@ -273,6 +273,12 @@ function shareData() {
     p2p,
     // Main counts States (US/Canada park) or Countries from these (#1220).
     contactPlaces: contacts.map((c) => ({ callsign: c.callsign || '', state: c.state || '' })),
+    // Each contact's logged UTC date and time: main takes the image's date and
+    // time span from these, not from when the activation was opened (#1328).
+    contactTimes: contacts.map((c) => {
+      const r = c.qsoData || (Array.isArray(c.qsoDataList) && c.qsoDataList[0]) || {};
+      return { qsoDate: r.qsoDate || '', timeOn: r.timeOn || String(c.timeUtc || '').replace(':', '') };
+    }),
     bands,
     modes,
     park: parkLat != null ? { lat: parkLat, lon: parkLon } : null,

@@ -111,5 +111,37 @@ test('#1220 wiring: the share image and the phone recap use the same rule', () =
   assert.ok(!/states: states/.test(pop), 'the window no longer counts states itself');
 });
 
+// #1328: the share image's date and UTC span come from the contacts' logged
+// times, never from when the activation was opened or resumed.
+test('#1328 activationSpan: date and UTC first-to-last span from the logged records', () => {
+  const { activationSpan } = require('../lib/activation-map-data');
+  const span = activationSpan([
+    { qsoDate: '20261217', timeOn: '1540' },
+    { qsoDate: '20261217', timeOn: '140210' },
+    { qsoDate: '20261217', timeOn: '1505' },
+  ]);
+  assert.deepStrictEqual(span, { date: '2026-12-17', timeSpan: '14:02–15:40 UTC' });
+  assert.deepStrictEqual(activationSpan([{ qsoDate: '2026-12-17', timeOn: '0930' }]), { date: '2026-12-17', timeSpan: '09:30 UTC' }, 'one contact, dashed date');
+  assert.deepStrictEqual(activationSpan([{ qsoDate: '20261217', timeOn: '2350' }, { qsoDate: '20261218', timeOn: '0010' }]),
+    { date: '2026-12-17', timeSpan: '23:50–00:10 UTC' }, 'past midnight: the first contact\'s date');
+  assert.strictEqual(activationSpan([]), null);
+  assert.strictEqual(activationSpan([{ timeOn: '1200' }, { qsoDate: 'junk', timeOn: '1200' }, null]), null, 'no dated record: null (the caller falls back)');
+});
+test('#1328 shareFacts: the logged date and span win over the window\'s opened date', () => {
+  const { shareFacts } = require('../lib/activation-map-data');
+  const f = shareFacts({ date: '2026-12-18', contactTimes: [{ qsoDate: '20261217', timeOn: '1402' }, { qsoDate: '20261217', timeOn: '1540' }] });
+  assert.strictEqual(f.date, '2026-12-17');
+  assert.strictEqual(f.timeSpan, '14:02–15:40 UTC');
+  const none = shareFacts({ date: '2026-12-18' });
+  assert.ok(!('date' in none) && !('timeSpan' in none), 'no times: the window\'s date stands');
+});
+test('#1328 wiring: the window sends each contact\'s logged time; the image shows the span', () => {
+  const root = path.join(__dirname, '..');
+  const pop = readSrc(path.join(root, 'renderer', 'actmap-popout.js'));
+  assert.ok(/contactTimes:/.test(pop) && /qsoDate/.test(pop), 'actmap-popout.js sends contactTimes');
+  const shareJs = readSrc(path.join(root, 'renderer', 'actmap-share.js'));
+  assert.ok(/data\.timeSpan/.test(shareJs), 'actmap-share.js draws the span');
+});
+
 console.log(`\nActivation map data: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
