@@ -46,20 +46,31 @@ t('every Yaesu path in the table is a model POTACAT knows', () => {
   for (const m of Object.keys(YAESU_SSB_MOD_SOURCE_STEPS)) assert.ok(RIG_MODELS[m], m);
 });
 t('Icom voice in USB names DATA OFF MOD; in USB-D it names DATA MOD (IC-7300 MK II has a MOD Input level)', () => {
-  assert.ok(/Connectors > MOD Input > DATA OFF MOD = USB/.test(decideVoiceTxHint({ ...silent, brand: 'Icom', model: 'IC-7300 MK II' }).hint));
+  assert.ok(/Connectors > MOD Input > DATA OFF MOD = MIC,USB/.test(decideVoiceTxHint({ ...silent, brand: 'Icom', model: 'IC-7300 MK II' }).hint));
   assert.ok(/Connectors > MOD Input > DATA MOD = USB/.test(decideVoiceTxHint({ ...silent, brand: 'Icom', model: 'IC-7300 MK II', mode: 'USB-D' }).hint));
 });
 t('original IC-7300: no "MOD Input" step (Full Manual rev 12b p.126: the items sit under Connectors)', () => {
   const v = decideVoiceTxHint({ ...silent, brand: 'Icom', model: 'IC-7300' }).hint;
   const d = decideVoiceTxHint({ ...silent, brand: 'Icom', model: 'IC-7300', mode: 'USB-D' }).hint;
-  assert.ok(/MENU > SET > Connectors > DATA OFF MOD = USB/.test(v), v);
+  assert.ok(/MENU > SET > Connectors > DATA OFF MOD = MIC,USB/.test(v), v);
   assert.ok(/MENU > SET > Connectors > DATA MOD = USB/.test(d), d);
   assert.ok(!/MOD Input/.test(v + d));
 });
 t('IC-7610 names DATA1 MOD for data; IC-7100 goes through SET on the controller', () => {
   assert.ok(/MOD Input > DATA1 MOD = USB/.test(decideVoiceTxHint({ ...silent, brand: 'Icom', model: 'IC-7610', mode: 'USB-D' }).hint));
-  assert.ok(/MOD Input > DATA OFF MOD = USB/.test(decideVoiceTxHint({ ...silent, brand: 'Icom', model: 'IC-7610' }).hint));
+  assert.ok(/MOD Input > DATA OFF MOD = MIC,USB/.test(decideVoiceTxHint({ ...silent, brand: 'Icom', model: 'IC-7610' }).hint));
   assert.ok(/push SET on the controller, then Connectors > DATA OFF MOD = USB/.test(decideVoiceTxHint({ ...silent, brand: 'Icom', model: 'IC-7100' }).hint));
+});
+t('#1329: voice in USB/LSB keeps the handset: DATA OFF MOD = MIC,USB where the manual lists it', () => {
+  // IC-7300 Full Manual rev 12b p.126; IC-7300 MK II Basic Manual rev 2c (default MIC,USB);
+  // IC-7610 CI-V Reference rev 4 (DATA OFF MOD 04 = MIC,USB). "= USB" alone turns the handset off.
+  for (const model of ['IC-7300', 'IC-7300 MK II', 'IC-7610']) {
+    const h = decideVoiceTxHint({ ...silent, brand: 'Icom', model }).hint;
+    assert.ok(/DATA OFF MOD = MIC,USB/.test(h), model + ': ' + h);
+  }
+  // DATA MOD (USB-D) stays USB; the IC-7100's manual has no MIC,USB, so it stays USB.
+  assert.ok(/DATA MOD = USB/.test(decideVoiceTxHint({ ...silent, brand: 'Icom', model: 'IC-7300', mode: 'USB-D' }).hint));
+  assert.ok(/DATA OFF MOD = USB/.test(decideVoiceTxHint({ ...silent, brand: 'Icom', model: 'IC-7100' }).hint));
 });
 t('an Icom with no verified path gets the item name and no menu path', () => {
   for (const model of ['IC-705', 'IC-9700', 'IC-7851', undefined]) {
@@ -84,9 +95,9 @@ t('Icom over the LAN (RS-BA1) names DATA MOD = LAN, not USB (#221)', () => {
   assert.ok(!/MENU > SET|MOD Input >/.test(d.hint), 'the verified menu path stays in the radio setup note');
   assert.ok(/Icom Network Audio \(RS-BA1\)/.test(d.hint) && !/USB Audio CODEC/.test(d.hint), d.hint);
 });
-t('Icom voice over the LAN keeps DATA OFF MOD = USB (LAN is confirmed only for DATA MOD)', () => {
+t('Icom voice over the LAN keeps the USB voice step, not LAN (LAN is confirmed only for DATA MOD)', () => {
   const d = decideVoiceTxHint({ ...silent, brand: 'Icom', model: 'IC-7300 MK II', network: true });
-  assert.ok(/MOD Input > DATA OFF MOD = USB/.test(d.hint), d.hint);
+  assert.ok(/MOD Input > DATA OFF MOD = MIC,USB/.test(d.hint), d.hint);
 });
 t('main.js passes network to both voice hint call sites (#221)', () => {
   const main = readSrc(path.join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n');
