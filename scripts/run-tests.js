@@ -397,6 +397,7 @@ const TESTS = [
   'test/sdr-failure-test.js', // #390: a WebSDR that would not come on says why in the VFO window, with Try again
   'test/kiwisdr-tls-test.js', // KiwiSDR with HTTPS on: https:// entries and a wss:// retry (DL0HC)
   'test/kiwisdr-test.js', // KiwiSDR: settings after AR OK (firmware 1.902), receivers that allow no apps
+  'test/sdr-connect-guard-test.js', // #1339: automatic SDR connects back off, stop after 5 failures or a refusal (Kiwi 24 h lockout)
   'test/listen-source-test.js', // who you hear: the radio, or the SDR where the radio cannot go (Casey 2026-10-30)
   'test/sdr-only-tuning-test.js', // #1100: radio off + SDR connected, a desktop tune moves only the SDR; the VFO window says "Radio off: SDR only"
   'test/k4rvc-preset-flip-test.js', // an Icom's DATA flag folded into the mode the preset rules see; launch applies nothing
