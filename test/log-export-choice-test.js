@@ -203,11 +203,11 @@ test('one Export ADIF button; it opens the choice in the Logbook window (no new 
   for (const id of ['export-from-time', 'export-to-time']) assert.ok(new RegExp('<input type="time" id="' + id + '" step="60"').test(dlg), id);
   assert.ok(/Times are UTC\. Leave a time empty for the whole day\./.test(dlg));
   assert.ok(/id="export-selected-row" class="export-choice hidden"/.test(dlg), 'the selected choice is hidden until rows are selected');
-  assert.ok(!/BrowserWindow|window\.open\(/.test(between(js, '// --- Export ADIF ---', '// --- Resend to Logbook ---')));
+  assert.ok(!/BrowserWindow|window\.open\(/.test(between(js, '// --- Export ADIF ---', '// --- Send menu (#155)')));
 });
 
 test('the window exports rows it already holds, through the one handler', () => {
-  const block = between(js, '// --- Export ADIF ---', '// --- Resend to Logbook ---');
+  const block = between(js, '// --- Export ADIF ---', '// --- Send menu (#155)');
   assert.strictEqual(block.split('window.api.exportAdif(').length - 1, 1, 'one call to the writer');
   assert.ok(/window\.api\.exportAdif\(rows, \{ fileName: LogExportChoice\.fileName\(/.test(block));
   assert.ok(/LogExportChoice\.filterByRange\(filtered, /.test(block), 'the range is taken from the rows shown');
@@ -219,7 +219,7 @@ test('the window exports rows it already holds, through the one handler', () => 
 });
 
 test('main names the file from a checked name and still writes with the ADIF writer', () => {
-  const h = between(mainSrc, "ipcMain.handle('export-adif'", "ipcMain.handle('resend-qsos-to-logbook'");
+  const h = between(mainSrc, "ipcMain.handle('export-adif'", 'async function resendQsosToLogbook(');
   assert.ok(/async \(event, qsos, opts\) =>/.test(h));
   assert.ok(/defaultPath: path\.join\(adifExportDefaultDir\(\), LogExportChoice\.safeFileName\(opts && opts\.fileName\)\)/.test(h));
   assert.ok(/let content = ADIF_HEADER;/.test(h) && /parts\.push\(adifField\(key, value\)\)/.test(h), 'the same writer as before');

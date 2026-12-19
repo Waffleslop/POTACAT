@@ -117,6 +117,22 @@
       background: var(--bg-input); color: var(--text-primary);
       border: 1px solid var(--border-primary); border-radius: 3px; cursor: pointer;
     }
+    /* Send menu (#155): a service not set up is shown greyed, with where to set it up */
+    .qso-send-menu {
+      position: fixed; z-index: 60; min-width: 240px; max-width: 340px; padding: 4px;
+      background: var(--bg-panel); border: 1px solid var(--border-primary);
+      border-radius: 4px; box-shadow: 0 4px 14px rgba(0,0,0,0.5); font-size: 13px;
+    }
+    .qso-send-menu.hidden { display: none; }
+    .qso-send-head { padding: 4px 8px 6px; color: var(--text-secondary); border-bottom: 1px solid var(--border-primary); margin-bottom: 4px; }
+    .qso-send-item {
+      display: block; width: 100%; text-align: left; padding: 6px 8px;
+      background: none; border: none; border-radius: 3px; color: var(--text-primary);
+      font: inherit; cursor: pointer;
+    }
+    .qso-send-item:hover:not(:disabled), .qso-send-item:focus-visible { background: var(--bg-hover); }
+    .qso-send-item:disabled { cursor: default; color: var(--text-secondary); }
+    .qso-send-why { display: block; font-size: 12px; margin-top: 2px; color: var(--text-secondary); white-space: normal; }
     .qso-table td input {
       width: 100%; background: var(--bg-input); border: 1px solid var(--accent-blue);
       color: var(--text-primary); padding: 1px 4px; font-size: inherit;
@@ -272,7 +288,7 @@
     <button class="qso-export-btn" id="qso-import">Import ADIF</button>
     <button class="qso-export-btn" id="qso-dupes" title="Find QSOs logged more than once">Find Duplicates</button>
     <button class="qso-export-btn" id="qso-export">Export ADIF</button>
-    <button class="qso-export-btn" id="qso-resend" title="Resend visible QSOs to configured logbook">Resend to Logbook</button>
+    <button class="qso-export-btn" id="qso-send" title="Send the selected QSOs, or the ones shown, to your logger, LoTW, Club Log, QRZ or Wavelog">Send</button>
   </div>
 
   <!-- New QSO inline form -->
@@ -379,6 +395,8 @@
 
   <!-- Column picker: right-click the header (same gesture as the Spots table) -->
   <div id="qso-col-menu" class="qso-col-menu hidden"></div>
+  <!-- Send menu (#155): the Send button and a row's right-click. -->
+  <div id="qso-send-menu" class="qso-send-menu hidden" role="menu"></div>
 
   <div id="qso-map-splitter"></div>
   <div id="qso-map-container"><div id="qso-map"></div><div id="qso-map-note" class="qso-map-note"></div></div>

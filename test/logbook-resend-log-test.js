@@ -17,9 +17,10 @@ test('the resend lines name the logger, the call and the result', () => {
 
 test('the resend handler logs the start, each QSO and the total', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  const i = src.indexOf("ipcMain.handle('resend-qsos-to-logbook'");
+  // #155: the Logbook's Send > Resend to your logger.
+  const i = src.indexOf('async function resendQsosToLogbook(');
   assert.ok(i > 0);
-  const body = src.slice(i, src.indexOf('\n  });', i));
+  const body = src.slice(i, src.indexOf('\n  }\n', i));
   assert.match(body, /sendCatLog\(LogbookResendLog\.resendStartLine/);
   assert.match(body, /sendCatLog\(LogbookResendLog\.resendQsoLine\(\{ type, index, total, call \}\)\)/);
   assert.match(body, /error: err\.message/);

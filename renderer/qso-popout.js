@@ -249,12 +249,13 @@ function refusalText(prefix, result) {
   return prefix + ': ' + ((result && result.error) || 'unknown error');
 }
 
-function toast(msg) {
+// ms: how long it stays; a long Send result gets longer to read (#155).
+function toast(msg, ms) {
   const el = document.getElementById('qso-toast');
   el.textContent = msg;
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 3000);
+  toastTimer = setTimeout(() => el.classList.remove('show'), ms || 3000);
 }
 
 // --- Stats ---
@@ -289,12 +290,8 @@ function continentOf(call) {
 }
 
 function updateResendLabel() {
-  const btn = document.getElementById('qso-resend');
-  if (selectedIdxs.size > 0) {
-    btn.textContent = `Resend ${selectedIdxs.size} to Logbook`;
-  } else {
-    btn.textContent = 'Resend to Logbook';
-  }
+  const btn = document.getElementById('qso-send');
+  btn.textContent = selectedIdxs.size > 0 ? `Send ${selectedIdxs.size} selected` : 'Send';
 }
 
 function clearSelection() {
@@ -1645,28 +1642,103 @@ exportGoBtn.addEventListener('click', async () => {
   }
 });
 
-// --- Resend to Logbook ---
-document.getElementById('qso-resend').addEventListener('click', async () => {
-  // If rows are selected, resend only those; otherwise resend all filtered
-  const toSend = selectedIdxs.size > 0
-    ? filtered.filter(q => selectedIdxs.has(q.idx))
-    : filtered;
-  if (!toSend.length) { toast('No QSOs to resend'); return; }
-  const label = selectedIdxs.size > 0
-    ? `${toSend.length} selected QSO${toSend.length === 1 ? '' : 's'}`
-    : hasActiveFilters() ? `${toSend.length} filtered QSOs` : `all ${toSend.length} QSOs`;
-  if (!confirm(`Resend ${label} to configured logbook?`)) return;
-  try {
-    const result = await window.api.resendQsosToLogbook(toSend);
-    if (result.success) {
-      toast(`Sent ${result.sent} of ${result.total} QSOs to logbook`);
-      clearSelection();
-    } else {
-      toast('Resend failed: ' + (result.error || 'unknown error'));
+// --- Send menu (#155): the Send button and a row's right-click ---
+// Resend to your logger, LoTW (unsent only), LoTW confirmations, Club Log,
+// QRZ Logbook, Wavelog. It acts on the selected rows, or the rows shown
+// when none are selected. Main decides what is set up (lib/logbook-send.js);
+// a service that is not is shown greyed with where to set it up.
+const sendMenu = document.getElementById('qso-send-menu');
+let sendBusy = false;
+function closeSendMenu() { sendMenu.classList.add('hidden'); }
+document.addEventListener('click', (e) => {
+  if (!sendMenu.contains(e.target) && e.target.id !== 'qso-send') closeSendMenu();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !sendMenu.classList.contains('hidden')) { e.stopImmediatePropagation(); closeSendMenu(); }
+}, true);
+function sendTargets() {
+  const rows = selectedIdxs.size > 0 ? filtered.filter((q) => selectedIdxs.has(q.idx)) : filtered;
+  const n = rows.length;
+  const what = selectedIdxs.size > 0
+    ? `${n} selected QSO${n === 1 ? '' : 's'}`
+    : hasActiveFilters() ? `${n} QSO${n === 1 ? '' : 's'} shown` : `all ${n} QSOs`;
+  return { rows, what };
+}
+async function openSendMenu(x, y) {
+  let items = [];
+  try { items = await window.api.logbookSendMenu(); } catch { items = []; }
+  const { rows, what } = sendTargets();
+  sendMenu.innerHTML = '';
+  const head = document.createElement('div');
+  head.className = 'qso-send-head';
+  head.textContent = sendBusy ? 'Sending... please wait.' : `Send ${what}`;
+  sendMenu.appendChild(head);
+  for (const it of items) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'qso-send-item';
+    b.setAttribute('role', 'menuitem');
+    b.textContent = it.label;
+    // Download works on the whole log; the others need rows.
+    const needsRows = it.id !== 'lotw-download';
+    b.disabled = sendBusy || !it.enabled || (needsRows && !rows.length);
+    if (!it.enabled && it.reason) {
+      const why = document.createElement('span');
+      why.className = 'qso-send-why';
+      why.textContent = it.reason;
+      b.appendChild(why);
     }
-  } catch (err) {
-    toast('Resend failed: ' + err.message);
+    b.addEventListener('click', () => { closeSendMenu(); runSend(it, rows, what); });
+    sendMenu.appendChild(b);
   }
+  sendMenu.classList.remove('hidden');
+  const w = sendMenu.offsetWidth, h = sendMenu.offsetHeight;
+  sendMenu.style.left = Math.max(4, Math.min(x, window.innerWidth - w - 4)) + 'px';
+  sendMenu.style.top = Math.max(4, Math.min(y, window.innerHeight - h - 4)) + 'px';
+}
+async function runSend(it, rows, what) {
+  if (sendBusy) return;
+  const ask = {
+    resend: `Resend ${what} to your logger?`,
+    'lotw-upload': `Upload ${what} to LoTW? Only the ones not yet sent to LoTW are signed and uploaded.`,
+    clublog: `Upload ${what} to Club Log?`,
+    qrz: `Upload ${what} to QRZ Logbook?`,
+    wavelog: `Upload ${what} to Wavelog?`,
+  }[it.id];
+  if (ask && !confirm(ask)) return;
+  sendBusy = true;
+  toast(it.id === 'lotw-download' ? 'Downloading confirmations from LoTW...' : 'Sending...', 120000);
+  try {
+    const identities = it.id === 'lotw-download' ? [] : rows.map((q) => QsoIdentity.of(q));
+    const r = await window.api.logbookSend({ service: it.id, identities });
+    toast((r && r.message) || (r && r.ok ? 'Done.' : 'Send failed.'), 10000);
+    if (r && r.ok && it.id !== 'lotw-download') clearSelection();
+  } catch (err) {
+    toast('Send failed: ' + (err.message || err), 10000);
+  } finally {
+    sendBusy = false;
+  }
+}
+document.getElementById('qso-send').addEventListener('click', (e) => {
+  if (!sendMenu.classList.contains('hidden')) { closeSendMenu(); return; }
+  const r = e.currentTarget.getBoundingClientRect();
+  openSendMenu(r.left, r.bottom + 2);
+});
+// Right-click a row: that row (or the selection it is part of), same menu.
+tbody.addEventListener('contextmenu', (e) => {
+  const tr = e.target.closest('tr');
+  if (!tr || tr.dataset.idx == null || e.target.closest('input')) return;
+  e.preventDefault();
+  const idx = parseInt(tr.dataset.idx, 10);
+  if (!selectedIdxs.has(idx)) {
+    selectedIdxs.clear();
+    selectedIdxs.add(idx);
+    tbody.querySelectorAll('tr.selected').forEach((r) => r.classList.remove('selected'));
+    tr.classList.add('selected');
+    lastClickedIdx = idx;
+    updateResendLabel();
+  }
+  openSendMenu(e.clientX, e.clientY);
 });
 
 // --- Titlebar ---

@@ -539,7 +539,7 @@ check('#838 a logger still refusing after three days is given up, and the log sa
   const out = await d.cloud.drainForwardRetries({ now: Date.now() + CPF.GIVE_UP_MS + 1000 });
   assert.strictEqual(out.waiting, 0);
   assert.strictEqual(d.store().pending[r.uuid], undefined);
-  assert.ok(d.lines.some((l) => /after 3 days; POTACAT stopped trying\. Use Resend to Logbook/.test(l)), d.lines.join('\n'));
+  assert.ok(d.lines.some((l) => /after 3 days; POTACAT stopped trying\. Use Send > Resend to your logger in the Logbook/.test(l)), d.lines.join('\n'));
 });
 
 check('#838 another profile\'s owed retry waits for that profile', async () => {

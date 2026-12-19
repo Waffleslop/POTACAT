@@ -37,7 +37,9 @@ contextBridge.exposeInMainWorld('api', {
   getPark: (ref) => ipcRenderer.invoke('get-park', ref),
   // The grid a station said on FT8/FT4 in the last 30 minutes, or '' (New QSO's Grid box).
   getHeardGrid: (call) => ipcRenderer.invoke('heard-grid', call),
-  resendQsosToLogbook: (qsos) => ipcRenderer.invoke('resend-qsos-to-logbook', qsos),
+  // The Send menu (#155): what is offered, then one service for the chosen rows' identities.
+  logbookSendMenu: () => ipcRenderer.invoke('logbook-send-menu'),
+  logbookSend: (req) => ipcRenderer.invoke('logbook-send', req),
   saveQso: (qsoData) => ipcRenderer.invoke('save-qso', qsoData),
   // One contact as logged (comma lists welcome); main builds its records.
   logContact: (entry) => ipcRenderer.invoke('log-contact', entry),
