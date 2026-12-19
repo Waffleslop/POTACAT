@@ -119,6 +119,8 @@
       b.className = 'jc-conv' + (t.unread ? ' unread' : '') + (t.isGroup ? ' group' : '') +
         (t.id === openId ? ' sel' : '');
       b.type = 'button';
+      b.setAttribute('data-qrz-call', t.call || '');
+      b.title = 'Right-click to open ' + t.call + ' on QRZ.com';
       var preview = t.lastDir === 'out' ? 'you: ' + t.lastText : t.lastText;
       if (!t.lastText && t.hbCount) preview = t.hbCount + ' heartbeats';
       b.innerHTML =
@@ -225,6 +227,11 @@
       (stn && stn.snr !== null && stn.snr !== undefined
         ? '<span class="mono num">' + esc(snrText(stn.snr)) + ' dB</span>' : '') +
       (stn ? '<span style="margin-left:auto;">heard ' + esc(ago(stn.utc)) + ' ago</span>' : '');
+    if (!th.isGroup) {
+      var headCall = headEl.querySelector('b');
+      headCall.setAttribute('data-qrz-call', th.call || '');
+      headCall.title = 'Right-click to open ' + th.call + ' on QRZ.com';
+    }
     // Back to the band-activity view — the transcript replaced it, so give a
     // way home that doesn't require picking another conversation.
     var backBtn = document.createElement('button');
@@ -298,7 +305,8 @@
       var b = document.createElement('button');
       b.className = 'jc-stn';
       b.type = 'button';
-      b.title = 'Start a conversation with ' + h.call + (h.grid ? ' (' + h.grid + ')' : '');
+      b.title = 'Start a conversation with ' + h.call + (h.grid ? ' (' + h.grid + ')' : '') + '. Right-click to open its QRZ page.';
+      b.setAttribute('data-qrz-call', h.call || '');
       b.innerHTML = '<span class="c">' + esc(h.call) + '</span>' +
                     '<span class="s">' + esc(snrText(h.snr)) + '</span>' +
                     '<span class="a">' + esc(ago(h.utc)) + '</span>';
@@ -611,6 +619,7 @@
       '<span class="f">' + esc(from + to) + '</span>' +
       '<span class="x">' + esc(a.text || '') + '</span>' +
       '<span class="n">' + esc(snr) + '</span>';
+    row.querySelector('.f').setAttribute('data-qrz-call', from);
     var empty = trafficList.querySelector('.jc-traffic-empty');
     if (empty) empty.parentNode.removeChild(empty);
     trafficList.insertBefore(row, trafficList.firstChild);
@@ -1009,6 +1018,16 @@
   setInterval(function () { if (lastList.length) renderConvs(lastList); renderHeard(heard); }, 60000);
 
   window.addEventListener('beforeunload', function () { window.api.threadClosed(); });
+
+  // Right-click a callsign (a conversation, a heard station, the thread head,
+  // the sender in band activity) to open its QRZ page (#1343), as a click on a
+  // call does in the spots table. Groups such as @ALLCALL have no page.
+  document.addEventListener('contextmenu', function (e) {
+    var url = window.StationQrz ? StationQrz.qrzUrlForTarget(e.target) : '';
+    if (!url) return;
+    e.preventDefault();
+    if (window.api.openExternal) window.api.openExternal(url);
+  });
 
   // Titlebar buttons.
   el('jc-min').addEventListener('click', function () { window.api.minimizeWindow(); });

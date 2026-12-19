@@ -698,27 +698,12 @@ function _applyPopoutTheme(payload) {
     return [[south, west], [south + 1, west + 2]];
   }
 
-  function cleanQrzName(name) {
-    if (!name) return '';
-    // Title-case if all-caps
-    if (name === name.toUpperCase()) name = name.replace(/\w\S*/g, function(w) { return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase(); });
-    // Drop trailing single-letter initials like "John D."
-    name = name.replace(/\s+[A-Z]\.?$/, '');
-    return name.trim();
-  }
-
+  // The popup and the QRZ name: lib/station-qrz.js, shared with the JTCAT Map
+  // pop-out (#1343). The call is a QRZ link, as on the Spots map (kilrath8954
+  // 2026-10-31: the popup showed only the operator's name and grid).
   function stationPopupHtml(call, grid) {
-    var isMe = call === myCallsign;
     var qrz = qrzCache[call];
-    var nameLine = qrz && qrz.name ? '<div style="color:#aaa;font-size:11px;">' + esc(qrz.name) + '</div>' : '';
-    var qsoBtn = isMe ? '' : '<button class="jp-popup-qso" data-call="' + esc(call) + '" data-grid="' + esc(grid) + '" style="margin-top:4px;padding:3px 10px;border-radius:4px;border:1px solid #4ecca3;background:#4ecca3;color:#000;font-size:11px;font-weight:600;cursor:pointer;">QSO</button>';
-    // The call is a QRZ link, as on the Spots map (kilrath8954 2026-10-31:
-    // the popup showed only the operator's name and grid).
-    var callHtml = isMe ? '<b style="color:#fff;">' + esc(call) + '</b>'
-      : '<a href="#" class="jp-popup-qrz" data-call="' + esc(call) + '" title="Open ' + esc(call) + ' on QRZ.com" style="color:#4fc3f7;font-weight:700;text-decoration:underline;cursor:pointer;">' + esc(call) + '</a>';
-    return '<div style="font-family:monospace;font-size:12px;line-height:1.5;">' +
-      callHtml + ' <span style="color:#666;">[' + esc(grid) + ']</span>' +
-      nameLine + qsoBtn + '</div>';
+    return StationQrz.popupHtml(call, grid, { isMe: call === myCallsign, name: qrz && qrz.name, qsoButton: true });
   }
 
   function fetchQrzName(call) {
@@ -727,9 +712,7 @@ function _applyPopoutTheme(payload) {
     if (!window.api.qrzLookup) return;
     window.api.qrzLookup(call).then(function(data) {
       if (!data) return;
-      var name = cleanQrzName(data.nickname || data.fname || '');
-      if (!name && data.name) name = cleanQrzName(data.fname ? data.fname + ' ' + data.name : data.name);
-      qrzCache[call] = { name: name, fetched: true };
+      qrzCache[call] = { name: StationQrz.nameFromQrz(data), fetched: true };
       // Update popup if station still exists
       var stn = stations[call];
       if (stn && stn.marker) stn.marker.setPopupContent(stationPopupHtml(call, stn.grid));
@@ -774,7 +757,8 @@ function _applyPopoutTheme(payload) {
         qrzA.addEventListener('click', function(ev) {
           ev.preventDefault();
           var c = qrzA.dataset.call;
-          if (c && window.api.openExternal) window.api.openExternal('https://www.qrz.com/db/' + encodeURIComponent(JtcatParser.baseCall(c)));
+          var url = c && QrzLink.qrzUrl(c);
+          if (url && window.api.openExternal) window.api.openExternal(url);
         });
       }
       var btn = el.querySelector('.jp-popup-qso');
@@ -3773,6 +3757,8 @@ function _applyPopoutTheme(payload) {
   var rowMenu = document.getElementById('jp-row-menu');
   var rowMenuBtn = document.getElementById('jp-row-menu-ignore');
   var rowMenuCall = '';
+  // Open the sender's QRZ page (#1343): the spots table's habit, in the decode list.
+  var rowMenuQrz = document.getElementById('jp-row-menu-qrz');
   function closeRowMenu() { if (rowMenu) rowMenu.hidden = true; rowMenuCall = ''; }
   function openRowMenu(e, d) {
     var call = senderCallOf(d && d.text);
@@ -3780,6 +3766,7 @@ function _applyPopoutTheme(payload) {
     e.preventDefault();
     rowMenuCall = call;
     rowMenuBtn.textContent = ignoreCalls.indexOf(call) >= 0 ? 'Answer ' + call + ' again' : 'Never answer ' + call;
+    if (rowMenuQrz) { rowMenuQrz.textContent = 'Open ' + call + ' on QRZ.com'; rowMenuQrz.hidden = !QrzLink.qrzUrl(call); }
     rowMenu.hidden = false;
     rowMenu.style.left = Math.min(e.clientX, window.innerWidth - rowMenu.offsetWidth - 8) + 'px';
     rowMenu.style.top = Math.min(e.clientY, window.innerHeight - rowMenu.offsetHeight - 8) + 'px';
@@ -3790,6 +3777,11 @@ function _applyPopoutTheme(payload) {
     if (ignoreCalls.indexOf(rowMenuCall) >= 0) removeIgnore(rowMenuCall);
     else addIgnore(rowMenuCall);
     closeRowMenu();
+  });
+  if (rowMenuQrz) rowMenuQrz.addEventListener('click', function () {
+    var url = rowMenuCall && QrzLink.qrzUrl(rowMenuCall);
+    closeRowMenu();
+    if (url && window.api.openExternal) window.api.openExternal(url);
   });
   // Prior contacts card (#154): the log's contacts with this station, read-only.
   var rowMenuPrior = document.getElementById('jp-row-menu-prior');

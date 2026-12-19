@@ -467,7 +467,7 @@
     .jp-hunt-filters-pop #jp-ignore-add { width: 140px; text-transform: uppercase; }
     .jp-hunt-filters-pop #jp-auto-skip-min { width: 56px; }
     .jp-row-menu { position: fixed; z-index: 60; background: var(--bg-secondary); border: 1px solid var(--border-primary); border-radius: 8px; padding: 4px; box-shadow: 0 6px 18px rgba(0,0,0,.4); }
-    .jp-row-menu[hidden] { display: none; }
+    .jp-row-menu[hidden], .jp-row-menu button[hidden] { display: none; }
     .jp-row-menu button { display: block; width: 100%; text-align: left; border: 0; background: transparent; color: var(--text-primary); font-size: 14px; padding: 7px 12px; border-radius: 6px; cursor: pointer; }
     .jp-row-menu button:hover, .jp-row-menu button:focus-visible { background: var(--bg-primary); }
     .jp-hf-foot { font-size: 12px; color: var(--text-dim, #888); line-height: 1.4; }
@@ -1355,7 +1355,7 @@
   <div id="jp-session-limit" class="jp-hunt-status jp-session-limit" hidden aria-live="polite"></div>
 
   <!-- Right-click a decode: Never answer its station. -->
-  <div id="jp-row-menu" class="jp-row-menu" role="menu" hidden><button type="button" role="menuitem" id="jp-row-menu-ignore"></button><button type="button" role="menuitem" id="jp-row-menu-prior">Prior contacts</button></div>
+  <div id="jp-row-menu" class="jp-row-menu" role="menu" hidden><button type="button" role="menuitem" id="jp-row-menu-ignore"></button><button type="button" role="menuitem" id="jp-row-menu-prior">Prior contacts</button><button type="button" role="menuitem" id="jp-row-menu-qrz"></button></div>
 
   <!-- Hunt filters popover (plan docs/plan-jtcat-hunt-priorities.md). -->
   <div id="jp-hunt-filters-pop" class="jp-options-pop jp-hunt-filters-pop hidden" role="dialog" aria-label="Hunt filters">
@@ -1594,6 +1594,8 @@
   <script src="../lib/chime-sounds.js"></script>
   <script src="../lib/map-arc.js"></script>
   <script src="jtcat-parser.js"></script>
+  <script src="../lib/qrz-link.js"></script>
+  <script src="../lib/station-qrz.js"></script>
   <script src="cq-target.js"></script>
   <script src="../lib/wspr/stats.js"></script>
   <script src="../lib/wspr/dbm.js"></script>

@@ -22,7 +22,7 @@ function harness() {
   const layer = () => ({ addTo() { return this; }, removeLayer() {} });
   const shape = (kind) => function () {
     const o = { kind, el: { classList: { add() {}, remove() {} }, style: {} },
-      addTo() { return o; }, bindTooltip() { return o; }, setTooltipContent() {}, setBounds() {}, setStyle() {},
+      addTo() { return o; }, bindTooltip() { return o; }, setTooltipContent() {}, bindPopup() { return o; }, setPopupContent() {}, on() { return o; }, setBounds() {}, setStyle() {},
       setLatLngs(ll) { o.latlngs = ll; }, getLatLngs() { return []; }, getElement() { return o.el; } };
     o.latlngs = arguments[0];
     if (kind === 'polyline') polylines.push(o);
@@ -47,6 +47,7 @@ function harness() {
   const sandbox = {
     window: { api, JtcatParser: require('../renderer/jtcat-parser.js'), MapArc: require('../lib/map-arc.js') },
     document: { getElementById: el, addEventListener() {}, documentElement: el() },
+    QrzLink: require('../lib/qrz-link.js'), StationQrz: require('../lib/station-qrz.js'),
     L, setTimeout, Date, Promise, console, JtcatParser: require('../renderer/jtcat-parser.js'),
     MapArc: require('../lib/map-arc.js'),
   };
@@ -148,7 +149,9 @@ function harness() {
   });
   await test('the pop-out loads the shared CQ parser', () => {
     const html = readSrc(path.join(__dirname, '..', 'renderer', 'jtcat-map-popout.html'));
-    assert.ok(/<script src="jtcat-parser\.js"><\/script>\s*\n\s*<script src="jtcat-map-popout\.js">/.test(html));
+    // Before the page script; the QRZ helpers (#1343) may sit between them.
+    const parser = html.indexOf('<script src="jtcat-parser.js"></script>');
+    assert.ok(parser > 0 && parser < html.indexOf('<script src="jtcat-map-popout.js">'));
   });
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

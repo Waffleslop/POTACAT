@@ -281,6 +281,7 @@ const TESTS = [
   'test/ft-mode-filter-test.js',
   'test/spot-mode-filter-test.js', // AM in the spot Mode filter (2026-12-01): its own entry, AMTOR is not AM, old saves keep what they showed
   'test/jtcat-map-popup-test.js',
+  'test/station-qrz-test.js', // #1343: QRZ page from the JTCAT decode list menu, both JTCAT maps (call, name, grid) and a right-click in the JS8 window
   'test/worked-matrix-test.js',
   'test/prior-contacts-test.js', // #154: Prior contacts card from the hunter table and FT8 decode list right-click; check mark hover
   'test/qrz-detail-parse-test.js', // Contact details (Jump 2026-11-23): QRZ address, photo, QSL flags, class, aliases, time zone parsed from a fixture; older cached records refreshed once
