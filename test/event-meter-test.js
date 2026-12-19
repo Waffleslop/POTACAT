@@ -181,6 +181,8 @@ console.log('Wiring (source):');
   const cel = app.slice(app.indexOf('function showSunSavedCelebration('), app.indexOf('function showSunSavedCelebration(') + 1800);
   check(/milestoneBanners === false\) return/.test(cel) && /soundMilestones !== false/.test(cel) && /soundsOn !== false/.test(cel), 'the celebration follows Settings > Sounds (banners, milestone sounds, master switch)');
   check(!/innerHTML = [^;]*(text|message)/.test(cel), 'the celebration sets the feed words as text');
+  const board = app.slice(app.indexOf('function renderEventBoard('), app.indexOf('function renderEventBoard(') + 1200);
+  check(/getElementById\('event-export-btn'\)\.classList\.toggle\('hidden', !!event\.meter\)/.test(board), 'a target counter board hides its Export ADIF: those events stamp no records, so it exported nothing (#1336)');
   const jt = readSrc(path.join(__dirname, '..', 'renderer', 'jtcat-popout.js'));
   check(/jp-event-meter/.test(jt) && /onJtcatEventMeter/.test(jt), 'the JTCAT window shows the line');
 }
