@@ -35876,6 +35876,7 @@ function connectRemote() {
     }
   });
   remoteServer.on('kiwi-disconnect', () => {
+    kiwiAttempt = null; // closed by choice, not a failure
     if (kiwiClient) { kiwiClient.disconnect(); kiwiClient = null; }
     kiwiActive = false;
   });
@@ -48825,6 +48826,7 @@ app.on('open-url', (event, url) => {
 
 // KiwiSDR state (module scope for access from connectRemote and whenReady)
 let kiwiClient = null;
+let kiwiAttempt = null; // the connect the SDR connect guard is watching (#1339); null = closed by choice
 let kiwiActive = false;
 
 // ═══ JTCAT receiving from the WebSDR (GitHub #243, lib/jtcat-rx-source.js) ═══
@@ -48881,6 +48883,11 @@ let kiwiManual = false;
 let kiwiLiveHost = '';
 let kiwiKind = '';
 let kiwiAutoPending = null;   // { hz, mode } waiting for an auto-connect to come up
+// Automatic connects back off, stop after repeated failures, and stop on a
+// refusal, per receiver (#1339: a Kiwi locked an operator out for 24 h).
+const SdrConnectGuard = require('./lib/sdr-connect-guard');
+const sdrConnectGuard = SdrConnectGuard.createSdrConnectGuard();
+const _sdrGuardNoticeAt = new Map(); // receiver -> when the operator was last told it is held back
 
 // The SDR holds the readouts only when it took over a frequency the radio
 // cannot reach (auto): the radio's dial is elsewhere. An SDR the operator
@@ -49058,6 +49065,17 @@ function listenSdrRadioBack() {
 function listenSdrConnectFor(hz, mode, why) {
   const cand = sdrCandidateFor(hz);
   if (!cand) return false;
+  const gate = sdrConnectGuard.allowAuto(cand.host + ':' + cand.port, cand.label);
+  if (!gate.ok) {
+    sendCatLog(`[WebSDR] Not connecting by itself: ${gate.why}`);
+    const key = cand.host + ':' + cand.port;
+    const last = _sdrGuardNoticeAt.get(key) || 0;
+    if (Date.now() - last > 60000 && win && !win.isDestroyed()) {   // once a minute, not on every spot click
+      _sdrGuardNoticeAt.set(key, Date.now());
+      win.webContents.send('app-notice', { text: gate.why, kind: 'warn' });
+    }
+    return false;
+  }
   kiwiAutoPending = { hz, mode: sdrListenMode(mode, hz) };
   sendCatLog(`[WebSDR] ${ListenSource.fmtMhz(hz)} ${why}: connecting ${cand.label} to listen through`);
   require('electron').ipcMain.emit('kiwi-connect', { sender: { send: () => {} } }, { host: cand.host, port: cand.port, auto: true });
@@ -55559,6 +55577,7 @@ function cloudShackNotice(text, kind) {
     const host = hostIn.replace(/^https?:\/\//, '').replace(/\/+$/, '');
     const port = rawPort || 8073;
     if (!host) { sendCatLog('[WebSDR] No host specified'); return; }
+    kiwiAttempt = null; // the receiver being left is not a failed attempt
     if (kiwiClient) kiwiClient.disconnect();
     // Protocol selection: 8073 = KiwiSDR. Any other port is asked first
     // whether it is an rtl_tcp server (an RTL-SDR, or rsp_tcp for an SDRplay):
@@ -55594,6 +55613,20 @@ function cloudShackNotice(text, kind) {
       kiwiClient = new KiwiSdrClient();
     }
     const kiwiFullHost = host + ':' + port;
+    // One attempt, for the connect guard (#1339): audio = it works; an error
+    // or a close before any audio = a failure; a refusal is one even after
+    // audio (a Kiwi plays a short preview, then says no). Counted once.
+    if (!auto) sdrConnectGuard.noteManual(kiwiFullHost);
+    const attempt = { key: kiwiFullHost, gotAudio: false, counted: false };
+    kiwiAttempt = attempt;
+    const attemptFailed = (refusal) => {
+      if (kiwiAttempt !== attempt || attempt.counted) return;
+      if (refusal == null && attempt.gotAudio) return;
+      attempt.counted = true;
+      if (refusal != null) sdrConnectGuard.noteRefusal(attempt.key, refusal);
+      else sdrConnectGuard.noteFailure(attempt.key);
+    };
+    kiwiClient.on('refused', (why) => attemptFailed(why));
     kiwiClient.on('log', (msg) => sendCatLog(`[WebSDR] ${msg}`));
     kiwiClient.on('connected', () => {
       kiwiActive = true;
@@ -55620,6 +55653,7 @@ function cloudShackNotice(text, kind) {
       else { broadcastKiwiStatus(false, { available: true }); listenSdrResume(); }
     });
     let _kiwiAudioCount = 0;
+    kiwiClient.once('audio', () => { attempt.gotAudio = true; sdrConnectGuard.noteSuccess(attempt.key); }); // it works (#1339)
     kiwiClient.on('audio', (pcmFloat, sampleRate) => {
       // JTCAT hears the SDR whether or not it is what the speakers play (#243).
       if (jtcatRxFromWebSdr()) feedJtcatFromWebSdr(pcmFloat, sampleRate);
@@ -55667,6 +55701,7 @@ function cloudShackNotice(text, kind) {
       }
     });
     kiwiClient.on('disconnected', () => {
+      attemptFailed();
       kiwiActive = false;
       const wasLive = listenSdr.live;
       listenSdr.live = false; listenSdr.auto = false; listenSdr.withoutRig = false; kiwiLiveHost = '';
@@ -55684,6 +55719,7 @@ function cloudShackNotice(text, kind) {
       }
     });
     kiwiClient.on('error', (msg) => {
+      attemptFailed();
       sendCatLog(`[WebSDR] Error: ${msg}`);
       listenSdr.live = false; listenSdr.auto = false; listenSdr.withoutRig = false;
       for (const wc of require('electron').webContents.getAllWebContents()) {
@@ -55725,6 +55761,7 @@ function cloudShackNotice(text, kind) {
   });
 
   ipcMain.on('kiwi-disconnect', () => {
+    kiwiAttempt = null; // closed by choice, not a failure
     if (kiwiClient) { kiwiClient.disconnect(); kiwiClient = null; }
     kiwiActive = false;
     kiwiManual = false;
