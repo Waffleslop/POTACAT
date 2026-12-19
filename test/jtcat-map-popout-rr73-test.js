@@ -21,7 +21,7 @@ function harness() {
   const layer = () => ({ addTo() { return this; }, removeLayer() {} });
   const shape = (kind) => function () {
     const o = { kind, el: { classList: { add() {}, remove() {} }, style: {} },
-      addTo() { return o; }, bindTooltip() { return o; }, setTooltipContent() {}, setBounds() {}, setStyle() {},
+      addTo() { return o; }, bindTooltip() { return o; }, setTooltipContent() {}, bindPopup() { return o; }, setPopupContent() {}, on() { return o; }, setBounds() {}, setStyle() {},
       setLatLngs() {}, getLatLngs() { return []; }, getElement() { return o.el; } };
     if (kind === 'rect') rects.push(o);
     return o;
@@ -46,6 +46,7 @@ function harness() {
   const sandbox = {
     window: { api, JtcatParser: parser, MapArc: require('../lib/map-arc.js') },
     document: { getElementById: el, addEventListener() {}, documentElement: el() },
+    QrzLink: require('../lib/qrz-link.js'), StationQrz: require('../lib/station-qrz.js'),
     L, setTimeout, Date, Promise, console, JtcatParser: parser, MapArc: require('../lib/map-arc.js'),
   };
   sandbox.window.window = sandbox.window;

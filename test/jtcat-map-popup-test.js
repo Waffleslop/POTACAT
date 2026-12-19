@@ -19,9 +19,10 @@ function test(name, fn) {
 
 const start = pop.indexOf('  function stationPopupHtml(call, grid) {');
 const end = pop.indexOf('  function fetchQrzName(call) {', start);
+// The popup markup itself lives in lib/station-qrz.js (#1343, shared with the JTCAT Map pop-out).
 const ctx = {
   myCallsign: 'K3SBP', qrzCache: { W1AW: { name: 'Hiram' } },
-  esc: (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+  StationQrz: require('../lib/station-qrz.js'),
 };
 vm.createContext(ctx);
 vm.runInContext(pop.slice(start, end) + '\nthis.html = stationPopupHtml;', ctx);
@@ -33,10 +34,10 @@ test('another station: the call is a QRZ link, with the grid and the QRZ name', 
 });
 test('my own square: no link, no QSO button', () => {
   const h = ctx.html('K3SBP', 'FN20');
-  assert.ok(!h.includes('jp-popup-qrz') && !h.includes('jp-popup-qso') && h.includes('<b style="color:#fff;">K3SBP</b>'));
+  assert.ok(!h.includes('jp-popup-qrz') && !h.includes('jp-popup-qso') && h.includes('>K3SBP</b>'));
 });
-test('the link opens QRZ for the base call', () => {
-  assert.ok(/qrzA\.addEventListener\('click'[\s\S]{0,300}openExternal\('https:\/\/www\.qrz\.com\/db\/' \+ encodeURIComponent\(JtcatParser\.baseCall\(c\)\)\)/.test(pop));
+test('the link opens QRZ for the base call (lib/qrz-link.js)', () => {
+  assert.ok(/qrzA\.addEventListener\('click'[\s\S]{0,300}QrzLink\.qrzUrl\(c\)[\s\S]{0,120}openExternal\(url\)/.test(pop));
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

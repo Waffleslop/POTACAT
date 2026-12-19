@@ -26,6 +26,7 @@
     var stations = {};
     var qsoArcs = {};
     var qsoState = null;
+    var qrzNames = {}; // callsign -> the name QRZ gave ('' while looking up or none)
     var ARC_SEGMENTS = 32;
 
     window.api.getSettings().then(function(s) {
@@ -104,7 +105,7 @@
         if (grid !== existing.grid) {
           existing.grid = grid; existing.lat = pos.lat; existing.lon = pos.lon;
           existing.marker.setBounds(bounds);
-          existing.marker.setTooltipContent(call + ' [' + grid + ']');
+          paintStation(call);
         }
         return;
       }
@@ -112,8 +113,41 @@
       var color = isMe ? '#e94560' : '#4fc3f7';
       var marker = L.rectangle(bounds, {
         fillColor: color, fillOpacity: isMe ? 0.35 : 0.25, color: color, weight: 1,
-      }).addTo(markerLayer).bindTooltip(call + ' [' + grid + ']', { permanent: false });
+      }).addTo(markerLayer).bindTooltip(StationQrz.label(call, grid, ''), { permanent: false });
+      // A click shows the call (a QRZ link), the grid and the name, as the
+      // JTCAT window's map does (#1343). No QSO button here: this window only watches.
+      marker.bindPopup(StationQrz.popupHtml(call, grid, { isMe: isMe }), { className: 'jp-station-popup', closeButton: false });
+      marker.on('popupopen', function() {
+        var el = marker.getPopup().getElement();
+        var a = el && el.querySelector('.jp-popup-qrz');
+        if (!a) return;
+        a.addEventListener('click', function(ev) {
+          ev.preventDefault();
+          var url = QrzLink.qrzUrl(a.dataset.call);
+          if (url && window.api.openExternal) window.api.openExternal(url);
+        });
+      });
       stations[call] = { marker: marker, grid: grid, lat: pos.lat, lon: pos.lon, lastSeen: Date.now() };
+      if (!isMe) fetchQrzName(call);
+    }
+
+    // The hover text and the popup, with the QRZ name once it is known.
+    function paintStation(call) {
+      var stn = stations[call];
+      if (!stn || stn.marker === homeMarker) return;
+      var name = qrzNames[call] || '';
+      stn.marker.setTooltipContent(StationQrz.label(call, stn.grid, name));
+      stn.marker.setPopupContent(StationQrz.popupHtml(call, stn.grid, { isMe: call === myCallsign, name: name }));
+    }
+
+    function fetchQrzName(call) {
+      if (Object.prototype.hasOwnProperty.call(qrzNames, call)) { paintStation(call); return; }
+      qrzNames[call] = '';
+      if (!window.api.qrzLookup) return;
+      window.api.qrzLookup(call).then(function(data) {
+        qrzNames[call] = StationQrz.nameFromQrz(data);
+        if (qrzNames[call]) paintStation(call);
+      }).catch(function() {});
     }
 
     // The short way round, cut at the 180 line (#1187); a multi-line for L.polyline.
