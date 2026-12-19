@@ -12,6 +12,10 @@
  * - lib/sdr-failure.js: the lockout is named in the VFO window.
  * - main.js: the automatic connect asks the guard, and every attempt reports
  *   back to it.
+ * - The operator's log: two presses 0.1 s apart, and the first connect, let
+ *   go of while still connecting, reopened itself over TLS: four connections
+ *   to the Kiwi from two presses. disconnect() now ends it, and the VFO window
+ *   ignores a second press for a receiver still connecting.
  */
 const assert = require('assert');
 const fs = require('fs');
@@ -136,6 +140,35 @@ async function refusalEvents(text) {
   await check('too_busy=0 (the all-clear heartbeat) is no refusal', async () => {
     const seen = await refusalEvents('too_busy=0');
     assert.deepStrictEqual(seen.filter((e) => e[0] === 'refused'), []);
+  });
+
+  console.log('A connect we let go of stays gone (the log in #1339)');
+  await check('disconnect() while still connecting opens no TLS retry: the receiver sees one connection, not two', async () => {
+    // A receiver that takes the TCP connection and never answers the handshake.
+    const net = require('net');
+    let conns = 0;
+    const socks = [];
+    const server = net.createServer((sock) => { conns++; socks.push(sock); sock.on('error', () => {}); });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    const c = new KiwiSdrClient();
+    const logs = [];
+    c.on('log', (m) => logs.push(m));
+    c.on('error', () => {});
+    c.connect('127.0.0.1', server.address().port, '', 'N0CALL');
+    await wait(150);
+    c.disconnect();             // replaced by another connect, as two presses do
+    await wait(400);
+    socks.forEach((s) => s.destroy());
+    server.close();
+    assert.strictEqual(logs.filter((m) => /trying TLS/.test(m)).length, 0, 'logs: ' + JSON.stringify(logs));
+    assert.strictEqual(conns, 1, 'connections the receiver saw');
+  });
+  await check('the VFO window ignores a second press while the same receiver is still connecting', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'vfo-popout.html'), 'utf8');
+    const i = html.indexOf('function kiwiTryConnect(st) {');
+    assert.ok(i > 0);
+    const body = html.slice(i, html.indexOf('window.api.kiwiConnect(', i));
+    assert.match(body, /if \(kiwiTrying && kiwiTrying\.fullHost === st\.fullHost && !kiwiConnected\) return;/);
   });
 
   console.log('The VFO window names the lockout');

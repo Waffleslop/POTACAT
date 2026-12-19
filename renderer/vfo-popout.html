@@ -4938,6 +4938,10 @@ function kiwiShowLine(text, retry) {
 }
 let kiwiTryTimer = null;
 function kiwiTryConnect(st) {
+  // A second press while this receiver is still connecting asks it again on
+  // top of the first try; each one is another connection a receiver counts
+  // against your address (#1339). Main answers both within 20 s.
+  if (kiwiTrying && kiwiTrying.fullHost === st.fullHost && !kiwiConnected) return;
   kiwiTrying = st;
   kiwiFailStation = null;
   kiwiShowLine('Connecting to ' + st.label + '...', false);
