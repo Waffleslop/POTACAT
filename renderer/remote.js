@@ -16608,6 +16608,12 @@ var _paddleHoldTimer = { dit: null, dah: null };
         vfRfGainSlider.value = s.rfgain;
         if (vfRfGainVal) vfRfGainVal.textContent = s.rfgain;
       }
+      // The radio's power range before the value: a value above the HTML
+      // max of 100 is clamped, so a 200 W FTDX101MP stopped at 100 (#1340).
+      if (s.capabilities && vfTxPowerSlider) {
+        if (s.capabilities.minPower != null) vfTxPowerSlider.min = s.capabilities.minPower;
+        if (s.capabilities.maxPower != null) vfTxPowerSlider.max = s.capabilities.maxPower;
+      }
       if (s.txpower !== undefined && vfTxPowerSlider) {
         vfTxPowerSlider.value = s.txpower;
         if (vfTxPowerVal) vfTxPowerVal.textContent = s.txpower;
