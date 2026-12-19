@@ -21452,6 +21452,10 @@ function renderEventBoard(event) {
   renderEventTrackBoardBtn(event);
   renderEventFocusBoardBtn(event);
   renderEventMapBoardBtn(event);
+  // A counter event with a target (event.meter) counts contacts from the log
+  // and stamps none, so the board's export would find nothing (#1336). The
+  // Logbook's Export ADIF > A time range (UTC) exports the day instead.
+  document.getElementById('event-export-btn').classList.toggle('hidden', !!event.meter);
   const board = event.board || (event.tracking && event.tracking.type) || 'regions';
   if (board === 'regions') renderRegionsBoard(event);
   else if (board === 'checklist') renderChecklistBoard(event);
