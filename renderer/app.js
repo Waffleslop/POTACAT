@@ -1370,6 +1370,7 @@ const setLotwEnable = document.getElementById('set-lotw-enable');
 const lotwConfig = document.getElementById('lotw-config');
 const setLotwLocation = document.getElementById('set-lotw-location');
 const setLotwPassword = document.getElementById('set-lotw-password');
+const setLotwAutoUpload = document.getElementById('set-lotw-auto-upload'); // #155, opt-in
 const lotwUploadBtn = document.getElementById('lotw-upload-btn');
 const lotwUploadResult = document.getElementById('lotw-upload-result');
 const setLotwLogin = document.getElementById('set-lotw-login');
@@ -19531,6 +19532,7 @@ async function openSettingsDialog(tab) {
   setSotaPassword.value = s.sotaPassword || '';
   sotaUploadConfig.classList.toggle('hidden', !s.sotaUpload);
   setLotwEnable.checked = s.lotwEnable === true;
+  setLotwAutoUpload.checked = s.lotwAutoUpload === true;
   setLotwPassword.value = s.lotwCertPassword || '';
   setLotwTqslPath.value = s.tqslPath || '';
   setLotwLogin.value = s.lotwLogin || '';
@@ -20424,6 +20426,7 @@ settingsSave.addEventListener('click', async () => {
     sotaUsername: sotaUsernameVal,
     sotaPassword: sotaPasswordVal,
     lotwEnable: setLotwEnable.checked,
+    lotwAutoUpload: setLotwAutoUpload.checked,
     lotwStationLocation: setLotwLocation.value || '',
     lotwCertPassword: setLotwPassword.value || '',
     tqslPath: setLotwTqslPath.value.trim(),

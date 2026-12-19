@@ -357,6 +357,8 @@ const SpotHides = require('./lib/spot-hides'); // hidden spots, one list for eve
 const LogAs = require('./lib/log-as'); // log a QSO for another operator on this machine (KD9WI)
 const LoggerForward = require('./lib/logger-forward'); // external-logger fan-out: live saves + Cloud-pulled phone QSOs (#267)
 const LogbookResendLog = require('./lib/logbook-resend-log'); // session-log lines for Resend to Logbook (#1232)
+const LogbookSend = require('./lib/logbook-send'); // the Logbook's Send menu (#155)
+const LotwAuto = require('./lib/lotw-auto-upload'); // automatic LoTW upload after logging, unsent only (#155)
 const JtcatLatencyLog = require('./lib/jtcat-latency-log'); // session-log lines for JTCAT audio latency (#1232)
 const WatchlistGroups = require('./lib/watchlist-groups'); // state tokens in the watchlist (N0KAH)
 const { normalizeSerialPath, normalizeSettingsSerialPaths } = require('./lib/serial-path'); // "COM Port 10" -> COM10 (KF0TDB)
@@ -20630,6 +20632,9 @@ function qrzBackfillLate(call, redone, written, activeCall) {
   return filled;
 }
 
+// The automatic LoTW upload's quiet timer (#155); set where the LoTW upload lives.
+let lotwAutoTimer = null;
+
 async function saveQsoRecord(qsoData, opts) {
   opts = opts || {};
   const origin = opts.origin || 'local-manual';
@@ -21023,6 +21028,9 @@ async function saveQsoRecord(qsoData, opts) {
   // Logbook (lib/logger-forward.js — the Cloud pull forwards a phone's
   // off-grid QSOs through the same gates, GitHub #267).
   const { logbookError, qrzError } = await LoggerForward.forwardToLoggers(qsoData, ops, loggerForwardDeps());
+
+  // Automatic LoTW upload after logging (#155): restart the quiet time.
+  if (lotwAutoTimer && LotwAuto.autoUploadOn(settings)) lotwAutoTimer.note();
 
   // Expand respot comment macros ({op_firstname}, {rst}, {mycallsign}, {QTH}).
   // wwffRespotComment: the WWFF template when one contact spots POTA and WWFF
@@ -55007,7 +55015,38 @@ function cloudShackNotice(text, kind) {
     return { tqslPath: tqsl, locations, configured: settings.lotwStationLocation || '' };
   });
   let _lotwJttyNoticed = false; // one JTTY-submode notice per session
-  ipcMain.handle('lotw-upload', async (_e, opts) => {
+  // Settings > Logging > Upload to LoTW: the whole log, as before (#155 left it).
+  ipcMain.handle('lotw-upload', (_e, opts) => lotwUpload({
+    location: opts && opts.location, password: opts && opts.password, tqslPath: opts && opts.tqslPath,
+  }));
+  // One TQSL upload at a time: the Settings button, the Logbook's Send menu
+  // and the automatic upload after logging (#155) share this lock.
+  let _lotwUploading = false;
+  async function lotwUpload(opts) {
+    if (_lotwUploading) return { ok: false, busy: true, message: 'A LoTW upload is already running. Try again in a minute.' };
+    _lotwUploading = true;
+    try { return await lotwUploadNow(opts || {}); }
+    finally { _lotwUploading = false; }
+  }
+  // Automatic upload after logging (#155, opt-in): saveQsoRecord notes each
+  // contact; about 60 s after the last one, the QSOs not yet marked sent that
+  // LotwAuto.readyForAutoUpload allows are signed and uploaded.
+  lotwAutoTimer = LotwAuto.createQuietTimer({
+    run: async () => {
+      if (!LotwAuto.autoUploadOn(settings)) return null;
+      const activeRefs = activationParkRefList();
+      const r = await lotwUpload({
+        pick: (all) => all.filter((q) => LotwAuto.readyForAutoUpload(q, { activeRefs })),
+        nothingMessage: 'nothing new to upload.',
+      });
+      if (r && r.busy) return 'retry';
+      if (r && !r.nothing) sendCatLog(`[LoTW] Automatic upload after logging: ${r.ok ? '' : 'FAILED: '}${r.message}`);
+      return null;
+    },
+  });
+  // opts.pick (main only, #155): the records to sign out of the log, e.g. the
+  // Logbook's chosen rows not yet marked sent. Absent = the whole log.
+  async function lotwUploadNow(opts) {
     const { findTqsl, buildTqslArgs, mapTqslExit, TQSL_SETTING_PLACE } = require('./lib/tqsl');
     const { splitForLotw, buildActivationTqslArgs, batchAdif } = require('./lib/lotw-split');
     // Live field values from the Settings dialog win over saved settings so
@@ -55023,6 +55062,10 @@ function cloudShackNotice(text, kind) {
     // append mid-upload can't tear what TQSL reads.
     let allQsos;
     try { allQsos = parseAllRawQsos(logPath); } catch (e) { return { ok: false, message: 'Could not read the QSO log: ' + e.message }; }
+    if (typeof opts.pick === 'function') {
+      allQsos = opts.pick(allQsos);
+      if (!allQsos.length) return { ok: true, nothing: true, message: opts.nothingMessage || 'Nothing to upload: LoTW already has these QSOs.' };
+    }
     // Activations are signed one at a time in TQSL's QTH update mode with NO
     // Station Location, so a park's grid and state come from its own records
     // and never from the home location (lib/lotw-split.js). Blank grid/state
@@ -55123,7 +55166,7 @@ function cloudShackNotice(text, kind) {
       r.skipped = notUploaded.slice(0, 200);
     }
     return r;
-  });
+  }
 
   // One TQSL run over one batch file: exit code → outcome, then stamp the
   // batch's QSOs as sent except the ones TQSL named as skipped.
@@ -55285,7 +55328,13 @@ function cloudShackNotice(text, kind) {
 
   // ── Club Log bulk upload (putlogs.php). The per-QSO realtime push
   // lives in the QSO fan-out next to the SOTA uploader. ──────────────
-  ipcMain.handle('clublog-upload', async (_e, opts) => {
+  ipcMain.handle('clublog-upload', (_e, opts) => clublogUpload({
+    email: opts && opts.email, password: opts && opts.password, callsign: opts && opts.callsign,
+  }));
+  // opts.records (main only, #155): the Logbook's chosen QSOs, sent as one
+  // ADIF batch the same way. Absent = the whole log file, as before.
+  async function clublogUpload(opts) {
+    opts = opts || {};
     const { CLUBLOG_PUTLOGS_URL, buildPutlogsMultipart, mapClublogResponse } = require('./lib/clublog');
     // Live dialog values win over saved settings (same as lotw-upload).
     const email = (opts && opts.email) || settings.clublogEmail;
@@ -55296,12 +55345,15 @@ function cloudShackNotice(text, kind) {
     const api = await getClublogApiKey();
     if (!api) return { ok: false, message: 'Club Log API key unavailable — check your internet connection, or POTACAT\'s application key has not been issued yet.' };
     const logPath = settings.adifLogPath || path.join(app.getPath('userData'), 'potacat_qso_log.adi');
-    if (!fs.existsSync(logPath)) return { ok: false, message: 'No QSO log to upload yet.' };
+    const chosen = Array.isArray(opts.records) ? opts.records : null;
+    if (!chosen && !fs.existsSync(logPath)) return { ok: false, message: 'No QSO log to upload yet.' };
+    if (chosen && !chosen.length) return { ok: false, message: 'No QSOs to upload.' };
     const { contentType, body } = buildPutlogsMultipart({
       email, password, callsign, api,
-      filename: 'potacat.adi', fileContent: fs.readFileSync(logPath),
+      filename: 'potacat.adi',
+      fileContent: chosen ? require('./lib/lotw-split').batchAdif(chosen) : fs.readFileSync(logPath),
     });
-    sendCatLog(`[ClubLog] Bulk upload for ${callsign} (${Math.round(body.length / 1024)} KB)`);
+    sendCatLog(`[ClubLog] Bulk upload for ${callsign}${chosen ? `: ${chosen.length} QSO${chosen.length === 1 ? '' : 's'} from the Logbook` : ''} (${Math.round(body.length / 1024)} KB)`);
     const res = await postToClublog(CLUBLOG_PUTLOGS_URL, contentType, body);
     const r = mapClublogResponse(res.status, res.body, 'bulk');
     sendCatLog(`[ClubLog] ${r.ok ? 'OK' : 'FAILED'} (HTTP ${res.status}): ${r.message}`);
@@ -55310,7 +55362,7 @@ function cloudShackNotice(text, kind) {
     // account (and sends what it held), a 403 pauses it.
     try { if (clublogOutbox) clublogOutbox.noteBulkResult({ email, password, callsign }, r); } catch {}
     return r;
-  });
+  }
 
   ipcMain.handle('get-bug-report-log', () => {
     try {
@@ -59999,8 +60051,11 @@ function cloudShackNotice(text, kind) {
     }
   });
 
-  ipcMain.handle('resend-qsos-to-logbook', async (_e, rawQsos) => {
+  // The Logbook's Send > Resend to your logger (#155; before it, the
+  // Resend to Logbook button).
+  async function resendQsosToLogbook(rawQsos) {
     if (!settings.logbookType) return { success: false, error: 'No logbook configured' };
+    if (!Array.isArray(rawQsos)) rawQsos = [];
     let sent = 0;
     const type = settings.logbookType;
     const total = rawQsos.length;
@@ -60023,6 +60078,57 @@ function cloudShackNotice(text, kind) {
     }
     sendCatLog(LogbookResendLog.resendDoneLine({ type, sent, total }));
     return { success: true, sent, total: rawQsos.length };
+  }
+
+  // ── The Logbook's Send menu (#155, lib/logbook-send.js) ──────────────
+  // What is offered, greyed with a reason when not set up. Computed here so
+  // no key or password goes to the Logbook window.
+  ipcMain.handle('logbook-send-menu', () => {
+    let tqslFound = false;
+    try { tqslFound = !!require('./lib/tqsl').findTqsl(settings.tqslPath); } catch { /* not found */ }
+    return LogbookSend.menuItems(settings, { tqslFound });
+  });
+  // req: { service, identities } — identities: QsoIdentity.of(row) for the
+  // selected rows, or the filtered rows when none are selected.
+  ipcMain.handle('logbook-send', async (_e, req) => {
+    const service = req && req.service;
+    const reason = LogbookSend.notReadyReason(service, settings);
+    if (reason) return { ok: false, message: reason };
+    const identities = Array.isArray(req && req.identities) ? req.identities : [];
+    if (service === 'lotw-download') return lotwDownloadConfirmations({});
+    const logPath = settings.adifLogPath || path.join(app.getPath('userData'), 'potacat_qso_log.adi');
+    let records;
+    try { records = LogbookSend.pickRecords(parseAllRawQsos(logPath), identities); }
+    catch (e) { return { ok: false, message: 'Could not read the QSO log: ' + e.message }; }
+    if (!records.length) return { ok: false, message: 'No QSOs to send.' };
+    if (service === 'lotw-upload') {
+      return lotwUpload({
+        // The same rows, picked again from the log the upload reads, and of
+        // those only the ones not yet marked sent to LoTW.
+        pick: (all) => LotwAuto.unsentOnly(LogbookSend.pickRecords(all, identities)),
+        nothingMessage: 'Nothing to upload: these QSOs are already marked as sent to LoTW.',
+      });
+    }
+    if (service === 'clublog') return clublogUpload({ records });
+    if (service === 'resend') {
+      const r = await resendQsosToLogbook(records);
+      return r.success
+        ? { ok: true, message: `Sent ${r.sent} of ${r.total} QSOs to your logger.` }
+        : { ok: false, message: r.error || 'Resend failed.' };
+    }
+    const target = service === 'qrz' ? 'QRZ Logbook' : 'Wavelog';
+    const tag = service === 'qrz' ? '[QRZ]' : '[Wavelog]';
+    sendCatLog(`${tag} Logbook Send: ${records.length} QSO${records.length === 1 ? '' : 's'} to ${target}`);
+    const sendOne = service === 'qrz'
+      ? (q) => sendToQrzLogbook(rawQsoToQsoData(q))
+      // Through forwardToLogbook, as a live QSO goes to Wavelog (home grid included).
+      : (q) => forwardToLogbook(rawQsoToQsoData(q), { ...settings, logbookType: 'wavelog' });
+    const res = await LogbookSend.sendEach(records, sendOne, {
+      onEach: ({ index, total, call, error }) => sendCatLog(`${tag} Logbook Send ${index}/${total}: ${call} ${error ? 'FAILED: ' + error : 'sent'}`),
+    });
+    const message = LogbookSend.sendEachMessage(target, res);
+    sendCatLog(`${tag} Logbook Send done: ${message}`);
+    return { ok: !res.failed.length, message };
   });
 
   // A passing test while WSJT-X Mode holds the radio says that POTACAT will

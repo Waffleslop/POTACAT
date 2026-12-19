@@ -805,6 +805,8 @@ const TESTS = [
   'test/tqsl-test.js', // TQSL found where it is installed, Flatpak included; the TQSL program field (#343)
   'test/lotw-flags-test.js',
   'test/lotw-split-test.js',
+  'test/lotw-auto-upload-test.js', // #155: automatic LoTW upload after logging, opt-in, 60 s quiet, unsent only; the activation-wait switch
+  'test/logbook-send-test.js', // #155: the Logbook's Send menu (logger, LoTW, Club Log, QRZ, Wavelog), greyed with a reason when not set up
   'test/station-county-test.js', // the operator's own state and county: per park on activations, home only from the home grid
   'test/extra-udp-home-grid-test.js', // #1121: the Extra UDP copy carries the home grid on a home contact, like the logbook forward
   'test/guest-pass-station-location-test.js', // a Guest Pass contact carries the lending station's grid, state and county (#822)
