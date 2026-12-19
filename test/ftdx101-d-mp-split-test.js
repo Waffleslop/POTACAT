@@ -84,6 +84,26 @@ test('setting power: PC is watts on both, clamped at the row top (D PC100, MP PC
   assert.deepStrictEqual(sent(RIG_MODELS.FTDX101MP, 200), ['PC200;']);
 });
 
+test('ECHOCAT Web VFO tab: the power slider takes the radio\'s range before its value (#1340)', () => {
+  // The slider's HTML max is 100. Without the radio's maxPower a 200 W
+  // FTDX101MP could not be set above 100, and a 200 readback showed 100.
+  const src = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'remote.js'), 'utf8');
+  const at = src.indexOf('window.__vfUpdateRig = function');
+  assert.ok(at > 0, '__vfUpdateRig found');
+  const fn = src.slice(at, src.indexOf('\n    };', at));
+  const maxAt = fn.search(/vfTxPowerSlider\.max = s\.capabilities\.maxPower/);
+  const minAt = fn.search(/vfTxPowerSlider\.min = s\.capabilities\.minPower/);
+  const valAt = fn.search(/vfTxPowerSlider\.value = s\.txpower/);
+  assert.ok(maxAt > 0 && minAt > 0, 'min and max come from the shack\'s capabilities');
+  assert.ok(valAt > maxAt && valAt > minAt, 'the range is set before the value, so 200 is not clamped to 100');
+});
+
+test('the shack hands ECHOCAT the row\'s maxPower, so the MP slider tops out at 200', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.ok(/maxPower: caps\.maxPower != null \? caps\.maxPower : 100/.test(main), 'status capabilities carry maxPower');
+  assert.strictEqual(applyFullPower(getModel('FTDX101MP'), { model: 'FTDX101MP' }).maxPower, 200);
+});
+
 test('both rows keep the HF + 6 m band list', () => {
   for (const name of ['FTDX101D', 'FTDX101MP']) {
     const bands = RigBands.nativeBands(name, getModel(name));
