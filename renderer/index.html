@@ -1773,12 +1773,12 @@
       <!-- The operator's own state and county (ADIF MY_STATE / MY_CNTY;
            lib/station-county.js). AE5JE 2026-10-27. -->
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-        <label>Home state: <select id="set-home-state" style="width:70px;"><option value="">—</option></select></label>
+        <label>Home state / province: <select id="set-home-state" style="min-width:70px;"><option value="">—</option></select></label>
         <label>Home county: <select id="set-home-county" style="width:190px;"><option value="">—</option></select></label>
         <button type="button" id="home-county-qrz">Fill from QRZ</button>
         <span class="help-text" id="home-county-status"></span>
       </div>
-      <span class="help-text" style="display:block;margin-bottom:6px;">Written on contacts made from your home grid square and sent to LoTW and your other loggers. Contacts with another grid get no county rather than the wrong one. On an activation, POTACAT uses the county you choose for that park.</span>
+      <span class="help-text" style="display:block;margin-bottom:6px;">Written on contacts made from your home grid square and sent to LoTW and your other loggers. Contacts with another grid get no county rather than the wrong one. In Canada, pick your province or territory; there is no county. On an activation, POTACAT uses the county you choose for that park.</span>
       <label class="checkbox-label"><input type="checkbox" id="set-enable-qrz"> QRZ.com Callsign Lookup</label>
       <div id="qrz-config" class="radio-sub hidden">
         <span class="help-text" style="font-size:12px;">Looks up operator first names from QRZ.com and shows them in the Operator column. A free QRZ account gives names but no grid squares; grid squares need a QRZ XML Data subscription.</span>
@@ -5758,6 +5758,7 @@
   <script src="../lib/rig-bands.js"></script>
   <script src="../lib/qsos-today.js"></script>
   <script src="../lib/event-checklist-score.js"></script>
+  <script src="../lib/home-region.js"></script>
   <script src="../lib/wolf-meter.js"></script>
   <script src="../lib/spot-band-filter.js"></script>
   <script src="../lib/spot-mode-filter.js"></script>

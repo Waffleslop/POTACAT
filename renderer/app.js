@@ -31237,13 +31237,40 @@ function fillStateSelect(sel, states, value) {
   }
   sel.value = value || '';
 }
+// Home state / province: US states, then Canada's provinces and territories
+// (lib/home-region.js). A province has no county, so the county list says so
+// and stays off.
+function fillHomeStateSelect(sel, list, value) {
+  if (!sel) return;
+  sel.innerHTML = '';
+  const o0 = document.createElement('option');
+  o0.value = ''; o0.textContent = '\u2014';
+  sel.appendChild(o0);
+  for (const g of HomeRegion.stateGroups(list)) {
+    const og = document.createElement('optgroup');
+    og.label = g.label;
+    for (const [v, text] of g.options) {
+      const o = document.createElement('option');
+      o.value = v; o.textContent = text;
+      og.appendChild(o);
+    }
+    sel.appendChild(og);
+  }
+  sel.value = value || '';
+}
+function fillHomeCountySelect(sel, list, state, value) {
+  if (!sel) return;
+  const province = HomeRegion.isCanadianProvince(state);
+  fillCountySelect(sel, province ? [] : HomeRegion.countiesFor(list, state), province ? '' : value, province ? 'None in Canada' : '');
+  sel.disabled = province;
+}
 async function homeCountyLoad(s) {
   const list = await countyList();
   const stSel = document.getElementById('set-home-state');
   const cSel = document.getElementById('set-home-county');
   if (!stSel || !cSel) return;
-  fillStateSelect(stSel, Object.keys(list).sort(), s.homeState || '');
-  fillCountySelect(cSel, list[stSel.value] || [], s.homeCounty || '');
+  fillHomeStateSelect(stSel, list, s.homeState || '');
+  fillHomeCountySelect(cSel, list, stSel.value, s.homeCounty || '');
 }
 (function bindHomeCounty() {
   const stSel = document.getElementById('set-home-state');
@@ -31251,7 +31278,7 @@ async function homeCountyLoad(s) {
   const btn = document.getElementById('home-county-qrz');
   const status = document.getElementById('home-county-status');
   if (stSel) stSel.addEventListener('change', async () => {
-    fillCountySelect(cSel, (await countyList())[stSel.value] || [], '');
+    fillHomeCountySelect(cSel, await countyList(), stSel.value, '');
   });
   if (btn) btn.addEventListener('click', async () => {
     status.textContent = 'Looking up…';
@@ -31259,8 +31286,8 @@ async function homeCountyLoad(s) {
     if (!r || !r.ok) { status.textContent = (r && r.error) || 'Could not look it up'; return; }
     const list = await countyList();
     stSel.value = r.state;
-    fillCountySelect(cSel, list[r.state] || [], r.county || '');
-    status.textContent = r.county ? `${r.county}, ${r.state} (from QRZ). Save to keep it.` : `${r.state} from QRZ; QRZ's county "${r.qrzCounty}" is not one LoTW knows: pick it from the list.`;
+    fillHomeCountySelect(cSel, list, r.state, r.county || '');
+    status.textContent = HomeRegion.isCanadianProvince(r.state) ? `${r.state} (from QRZ). Save to keep it.` : r.county ? `${r.county}, ${r.state} (from QRZ). Save to keep it.` : `${r.state} from QRZ; QRZ's county "${r.qrzCounty}" is not one LoTW knows: pick it from the list.`;
   });
 })();
 
