@@ -222,6 +222,7 @@ const TESTS = [
   'test/jtcat-session-limit-test.js', // "Stop Run and Hunt after N minutes" (W5XY): off by default, waits for a contact in progress, no new CQ/call after, phone-started enforced in main
   'test/jtcat-replace-log-test.js',
   'test/jtcat-second-caller-test.js',
+  'test/jtcat-wf-bins-test.js', // #165: finer JTCAT waterfall: FFT size per mode, loudest bin per pixel, two-tone resolution
   'test/jtcat-quiet-freq-test.js', // CQ quiet frequency: main measures the engine audio while no waterfall draws (one rule, lib/jtcat-quiet-freq.js)
   'test/jtcat-auto-tone-passband-test.js', // #1032: the automatic CQ tone stays in 500..2400 Hz (inside every common DATA-mode TX filter); an operator's tone is never bounded
   'test/port-picker-test.js',
