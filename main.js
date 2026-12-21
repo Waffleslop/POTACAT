@@ -33546,6 +33546,7 @@ function connectRemote() {
   remoteServer.on('switch-rig', ({ rigId }) => {
     const rig = (settings.rigs || []).find(r => r.id === rigId);
     if (!rig) return;
+    if (rig.id !== settings.activeRigId) releaseTxBeforeRigSwitch('from a remote device');
     settings.activeRigId = rig.id;
     settings.catTarget = rig.catTarget;
     settings.remoteAudioInput = rig.remoteAudioInput || '';
@@ -36218,6 +36219,50 @@ function txLimitTrip(t) {
   if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message: msg, warn: true, duration: 20000 });
   if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) vfoPopoutWin.webContents.send('tune-blocked', msg);
   try { if (remoteServer && remoteServer.running) remoteServer.sendToClient({ type: 'tune-blocked', reason: msg }); } catch {}
+}
+// A rig switch: release transmit on the OLD radio before it is dropped, when
+// POTACAT has something keyed on it (lib/rig-switch-tx-release.js). Runs while
+// settings and cat still describe the old radio. Same routes as the stuck-TX
+// limit above, without its notices.
+const RigSwitchTxRelease = require('./lib/rig-switch-tx-release');
+function releaseTxBeforeRigSwitch(why) {
+  let signals = {};
+  try {
+    signals = {
+      effectiveTx: !!_isEffectivelyTransmitting(),
+      pttCommanded: !!(cat && cat._pttCommanded),
+      jtcatTx: !!jtcatAnyTxActive(),
+      jtcatTune: !!(jtcatTuneState && jtcatTuneState.active),
+    };
+  } catch (e) { console.error('[PTT] rig switch release signals:', e); }
+  const ct = settings.catTarget || {};
+  const result = RigSwitchTxRelease.releaseForSwitch(signals, {
+    audio: () => {
+      if (jtcatAnyTxActive() || jtcatTuneState.active) jtcatHaltTxNow('rig switch');
+      if (jtcatTuneState.active) stopJtcatTune();
+      sstvHaltTxNow();
+      if (win && !win.isDestroyed()) win.webContents.send('stop-voice-macro');
+      if (typeof freedvEngine !== 'undefined' && freedvEngine) freedvEngine.setTxEnabled(false);
+      if (remoteServer && remoteServer._pttActive) remoteServer.forcePttRelease();
+    },
+    ptt: () => handleRemotePtt(false),
+    cat: () => { if (cat && cat.connected) cat.setTransmit(false); },
+    pins: () => {
+      if (cat && cat.connected && cat._transport && typeof cat._transport.setPin === 'function' && (ct.ptt === 'rts' || ct.ptt === 'dtr')) {
+        cat._transport.setPin({ [ct.ptt]: false });
+      }
+      if (ct.type === 'none' && ct.ptt === 'serial') nocatSerialPtt(false, ct);
+      if (ct.type === 'none' && ct.ptt === 'cm108' && win && !win.isDestroyed()) win.webContents.send('cm108-ptt', { state: false, gpio: Number.isInteger(ct.gpio) ? ct.gpio : 3 });
+    },
+    flex: () => { if (smartSdr && smartSdr.connected) gatedSmartSdrTransmit(false); },
+    lan: () => {
+      if (settings.audioSource === 'icom-network') forceReleaseIcomNetworkTx('rig switch');
+      if (settings.audioSource === 'yaesu-lan') releaseAllYaesuLanTx('rig switch');
+    },
+  });
+  const line = RigSwitchTxRelease.logLine(result, why);
+  if (line) sendCatLog(line);
+  return result;
 }
 // The radio reports TX and POTACAT asserted no PTT: logged loudly with the
 // keying lines' state (the next jcoreyc case leaves evidence). Not unkeyed —
@@ -59171,6 +59216,7 @@ function cloudShackNotice(text, kind) {
     // same helper from its own handler; this path covers the case
     // where the user picks a different rig from the desktop rig list.
     const activeRigChanged = has('activeRigId') && newSettings.activeRigId !== settings.activeRigId;
+    if (activeRigChanged) releaseTxBeforeRigSwitch('Settings > Radio'); // the old radio, before settings change
     // Turning on the N3FJP pull reads the N3FJP log now, not in 5 minutes.
     if (has('n3fjpPull') && newSettings.n3fjpPull && !settings.n3fjpPull) {
       setTimeout(() => { n3fjpPull('turned on').catch(() => {}); }, 3000);
