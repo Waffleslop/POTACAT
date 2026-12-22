@@ -2744,7 +2744,7 @@ function _applyPopoutTheme(payload) {
           // Create or reuse analyser on this slice's context
           if (!entry.analyser) {
             entry.analyser = entry.ctx.createAnalyser();
-            entry.analyser.fftSize = 2048;
+            entry.analyser.fftSize = window.JtcatWfBins.fftSizeFor(modeSelect.value, entry.ctx.sampleRate); // #165
             entry.analyser.smoothingTimeConstant = 0.3;
             // Connect the source to the analyser
             var src = entry.ctx.createMediaStreamSource(entry.stream);
@@ -2840,7 +2840,7 @@ function _applyPopoutTheme(payload) {
       var analyser = null;
       if (entry && entry.ctx && entry.stream) {
         analyser = entry.ctx.createAnalyser();
-        analyser.fftSize = 1024;
+        analyser.fftSize = window.JtcatWfBins.fftSizeFor(modeSelect.value, entry.ctx.sampleRate); // #165
         analyser.smoothingTimeConstant = 0.3;
         var src = entry.ctx.createMediaStreamSource(entry.stream);
         src.connect(analyser);
@@ -2867,9 +2867,10 @@ function _applyPopoutTheme(payload) {
         // AudioContext sample rate is typically 48kHz, so 3kHz = bins * (3000 / (sampleRate/2))
         var nyquist = (p.sampleRate || 48000) / 2;
         var useBins = Math.max(1, Math.floor(bins.length * 3000 / nyquist));
+        // #165: the loudest bin under each pixel, never just the first.
+        var px = window.JtcatWfBins.perPixel(bins, useBins, w);
         for (var x = 0; x < w; x++) {
-          var binIdx = Math.floor(x * useBins / w);
-          var val = bins[binIdx];
+          var val = px[x];
           // Color: dark blue -> cyan -> yellow -> red
           var r, g, b;
           if (wfPalLut) { var li = (val <= 0 ? 0 : val >= 255 ? 255 : val | 0) * 3; r = wfPalLut[li]; g = wfPalLut[li + 1]; b = wfPalLut[li + 2]; }
@@ -6701,7 +6702,7 @@ function _applyPopoutTheme(payload) {
       source.connect(popoutRxGainNode);
 
       popoutAnalyser = popoutAudioCtx.createAnalyser();
-      popoutAnalyser.fftSize = 2048;
+      popoutAnalyser.fftSize = window.JtcatWfBins.fftSizeFor(modeSelect.value, nativeRate); // #165
       popoutAnalyser.smoothingTimeConstant = 0.3;
       popoutRxGainNode.connect(popoutAnalyser);
 
@@ -7183,9 +7184,10 @@ function _applyPopoutTheme(payload) {
         // Draw new line at top row, from the integrated frames
         var lineData = jpWfCtx.createImageData(w, 1);
         var invCount = wfAccumCount > 0 ? 1 / wfAccumCount : 1;
+        // #165: the loudest bin under each pixel, never just the first.
+        var wfPx = window.JtcatWfBins.perPixel(wfAccum, passbandBins, w);
         for (var x = 0; x < w; x++) {
-          var binIdx = Math.floor(x * passbandBins / w);
-          var val = wfAccum[binIdx] * invCount;
+          var val = wfPx[x] * invCount;
           var norm = val / 255;
           var r, g, b;
           if (wfPalLut) { var li = (val <= 0 ? 0 : val >= 255 ? 255 : val | 0) * 3; r = wfPalLut[li]; g = wfPalLut[li + 1]; b = wfPalLut[li + 2]; }
@@ -7256,10 +7258,8 @@ function _applyPopoutTheme(payload) {
       // Send spectrum to main process for remote/ECHOCAT (~10fps)
       popoutSpectrumFrame++;
       if (!remoteShackMode && popoutSpectrumFrame % 6 === 0) {
-        var specBins = new Array(w);
-        for (var sx = 0; sx < w; sx++) {
-          specBins[sx] = freqData[Math.floor(sx * passbandBins / w)];
-        }
+        // #165: the loudest bin under each pixel, as main's own spectrum does.
+        var specBins = window.JtcatWfBins.perPixel(freqData, passbandBins, w, new Array(w));
         window.api.jtcatSpectrum(specBins);
       }
     } catch (err) {
@@ -7267,6 +7267,21 @@ function _applyPopoutTheme(payload) {
     }
     popoutWaterfallAnim = requestAnimationFrame(popoutWaterfallLoop);
   }
+
+  // #165: each mode's waterfall resolution (lib/jtcat-wf-bins.js). A mode
+  // change resizes the live analysers; the remote shack's stand-in analyser
+  // (no audio context) is left alone.
+  function applyWfFftSize() {
+    function fit(an) {
+      if (!an || !an.context || typeof an.fftSize !== 'number') return;
+      var want = window.JtcatWfBins.fftSizeFor(modeSelect.value, an.context.sampleRate);
+      if (an.fftSize !== want) { try { an.fftSize = want; } catch (e) {} }
+    }
+    fit(popoutAnalyser);
+    multiAudioStreams.forEach(function(entry) { fit(entry && entry.analyser); });
+    multiWfPanes.forEach(function(p) { fit(p && p.analyser); });
+  }
+  modeSelect.addEventListener('change', applyWfFftSize);
 
   // TX marker is now drawn on the canvas by popoutWaterfallLoop — hide CSS overlay
   var txMarkerEl = document.getElementById('jp-wf-tx-marker');

@@ -171,6 +171,7 @@ const TESTS = [
   'test/remote-audio-answerer-test.js',
   'test/remote-ptt-test.js',
   'test/rig-switch-tx-release-test.js', // a rig switch releases transmit on the old radio first
+  'test/vfo-remote-mic-loop-test.js', // #1346: the VFO window PTT opens no local mic chain while driving a remote shack
   'test/voice-ptt-route-test.js', // a voice PTT press while driving a remote shack keys the shack, never the local radio's LAN route (VFO window, ECHOCAT phone)
   'test/keep-on-top-test.js', // the VFO window's Always on top survives the main window snapping or maximizing, monitor changes and sleep
   'test/echocat-protocol-test.js',
@@ -223,6 +224,7 @@ const TESTS = [
   'test/jtcat-session-limit-test.js', // "Stop Run and Hunt after N minutes" (W5XY): off by default, waits for a contact in progress, no new CQ/call after, phone-started enforced in main
   'test/jtcat-replace-log-test.js',
   'test/jtcat-second-caller-test.js',
+  'test/jtcat-wf-bins-test.js', // #165: finer JTCAT waterfall: FFT size per mode, loudest bin per pixel, two-tone resolution
   'test/jtcat-quiet-freq-test.js', // CQ quiet frequency: main measures the engine audio while no waterfall draws (one rule, lib/jtcat-quiet-freq.js)
   'test/jtcat-auto-tone-passband-test.js', // #1032: the automatic CQ tone stays in 500..2400 Hz (inside every common DATA-mode TX filter); an operator's tone is never bounded
   'test/port-picker-test.js',
@@ -809,6 +811,7 @@ const TESTS = [
   'test/lotw-split-test.js',
   'test/lotw-auto-upload-test.js', // #155: automatic LoTW upload after logging, opt-in, 60 s quiet, unsent only; the activation-wait switch
   'test/logbook-send-test.js', // #155: the Logbook's Send menu (logger, LoTW, Club Log, QRZ, Wavelog), greyed with a reason when not set up
+  'test/home-region-test.js', // Settings > Station offers Canada's provinces and territories, with no county
   'test/station-county-test.js', // the operator's own state and county: per park on activations, home only from the home grid
   'test/extra-udp-home-grid-test.js', // #1121: the Extra UDP copy carries the home grid on a home contact, like the logbook forward
   'test/guest-pass-station-location-test.js', // a Guest Pass contact carries the lending station's grid, state and county (#822)
