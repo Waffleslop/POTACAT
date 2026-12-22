@@ -52894,7 +52894,9 @@ function cloudShackNotice(text, kind) {
     let r = null;
     try { r = await qrz.lookup(JtcatParser.baseCall(call)); } catch (err) { return { ok: false, error: 'QRZ lookup failed: ' + (err && err.message || err) }; }
     const state = String((r && r.state) || '').trim().toUpperCase();
-    if (!/^[A-Z]{2}$/.test(state) || !usCounties()[state]) return { ok: false, error: `QRZ lists no US state for ${call}` };
+    // A Canadian operator: the province, and no county (Canada has none in ADIF or LoTW).
+    if (require('./lib/home-region').isCanadianProvince(state)) return { ok: true, state, county: '', qrzCounty: '' };
+    if (!/^[A-Z]{2}$/.test(state) || !usCounties()[state]) return { ok: false, error: `QRZ lists no US state or Canadian province for ${call}` };
     const county = StationCounty.knownCounty(usCounties(), state, String((r && r.county) || '').replace(/\s+(County|Parish|Borough|Census Area|Municipality)$/i, ''));
     return { ok: true, state, county, qrzCounty: (r && r.county) || '' };
   });
