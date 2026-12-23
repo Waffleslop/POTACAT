@@ -309,10 +309,24 @@ test('IC-7610 band scope: unlink CI-V USB Port from REMOTE before setting 115200
   const n7300 = resolveSetupNotes({ model: 'IC-7300', radioType: 'icom' });
   assert.ok(n7300.find((x) => x.id === 'icom-scope-baud') && !n7300.find((x) => x.id === 'ic7610-scope-baud'));
   assert.ok(/CI-V USB Port, choose Unlink from \[REMOTE\]; then CI-V USB Baud Rate, choose 115200/.test(icomScopeBaudAction('IC-7610')));
-  assert.ok(!/Unlink/.test(icomScopeBaudAction('IC-7300')) && /CI-V USB Baud Rate, choose 115200/.test(icomScopeBaudAction('IC-7300')));
   const main = readSrc(path.join(__dirname, '..', 'main.js'));
   assert.ok(!main.includes('ICOM_SCOPE_BAUD_ACTION'), 'main has no copy of its own');
   assert.strictEqual(main.split('action: icomScopeBaudAction(icomScopeEntry && icomScopeEntry.name),').length - 1, 2, 'baud and refused both use it');
+});
+
+test('#1356 IC-7300 band scope: unlink CI-V USB Port from REMOTE before setting 115200 (Full Manual rev 12b p.12-10, 12-11)', () => {
+  const { resolveSetupNotes, icomScopeBaudAction } = require('../lib/rig-setup-notes');
+  const n = resolveSetupNotes({ model: 'IC-7300', radioType: 'icom' }).find((x) => x.id === 'icom-scope-baud');
+  assert.ok(n, 'the IC-7300 has its scope-baud note');
+  assert.ok(/CI-V USB Port → Unlink from \[REMOTE\]/.test(n.steps[0]), n.steps[0]);
+  assert.ok(/CI-V USB Baud Rate → 115200/.test(n.steps[1]), n.steps[1]);
+  assert.ok(/not CI-V Baud Rate, which stops at 19200/.test(n.steps[1]), 'tells the two baud items apart: ' + n.steps[1]);
+  assert.ok(/In POTACAT: .*115200/.test(n.steps[2]), n.steps[2]);
+  assert.ok(/CI-V USB Port, choose Unlink from \[REMOTE\]; then CI-V USB Baud Rate, choose 115200/.test(icomScopeBaudAction('IC-7300')));
+  // The MK II has neither item over USB (#821, #1194), and a model with no manual page read keeps the one-step text.
+  assert.ok(!/Unlink/.test(icomScopeBaudAction('IC-7300 MK II')));
+  assert.ok(!resolveSetupNotes({ model: 'IC-7300 MK II', radioType: 'icom' }).find((x) => x.id === 'icom-scope-baud'));
+  assert.ok(!/Unlink/.test(icomScopeBaudAction('IC-705')));
 });
 
 test('#821 IC-7300 MK II band scope: nothing to set on the radio over USB; only POTACAT at 115200 (CI-V Reference Guide rev 0 p.3, p.9)', () => {
