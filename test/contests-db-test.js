@@ -173,6 +173,22 @@ console.log('sponsor dates for the entries fixed 2026-09-26:');
   check(!get('phone-fray').rulesUrl.includes('perluna'), 'Phone Fray off the dead perluna.com domain');
 }
 
+console.log('FT4 Field Day, every date the sponsor lists (ft4fd.com/rules):');
+{
+  const cal = {
+    'ft4-field-day-winter': ['2027-01-02', '2028-01-01'],
+    'ft4-field-day-spring': ['2027-04-24', '2028-04-29'],
+    'ft4-field-day-summer': ['2027-07-03', '2028-07-01'],
+    'ft4-field-day-autumn': ['2027-10-02', '2028-10-07'],
+  };
+  for (const [id, dates] of Object.entries(cal)) {
+    const got = [2027, 2028].map((y) => isoMin(startFor(id, y)));
+    check(got.join() === dates.map((d) => d + 'T12:00Z').join(), `${id}: ${got.join(' ')}`);
+  }
+  const next = resolveOccurrence(get('ft4-field-day-winter'), new Date('2026-12-22T00:00:00Z'));
+  check(isoMin(next.start) === '2027-01-02T12:00Z' && isoMin(next.end) === '2027-01-03T12:00Z', 'the next one runs Jan 2 1200z to Jan 3 1200z 2027');
+}
+
 console.log('ARRL\'s own six-year calendar (contests.arrl.org/calendar.php):');
 {
   const years = [2026, 2027, 2028, 2029, 2030, 2031];
