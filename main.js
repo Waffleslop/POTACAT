@@ -23577,6 +23577,7 @@ function maybeHopBand() {
   ft8Engine.setWsprDial(mhz);
   // The purpose lets the band-change ATU tune skip a receive-only hop (#747).
   tuneRadio(mhz * 1000, 'DIGU', undefined, { purpose: 'wspr-hop' }); // kHz dial; WSPR rides USB/DIGU
+  _jtcatExpectedDialHz = Math.round(mhz * 1e6); // pre-TX dial guard anchor: the hop is JTCAT's own move (#1360)
   settings.wsprDial = mhz;
   sendCatLog(`[JTCAT] WSPR band hop → ${nb} (${mhz.toFixed(4)} MHz) for the next cycle`);
   if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-wspr-hop-band', { band: nb });
