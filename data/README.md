@@ -9,7 +9,7 @@ sponsor's own publication of names, URLs, and date formulas.
 Curated database of recurring amateur radio contests and on-air events:
 worldwide DX, North American and state/provincial QSO parties, weekly and
 monthly sprints, VHF/UHF, digital, special events and parks events. Seeded
-2026-05-30 with 71 entries; 181 as of 2026-09-26.
+2026-05-30 with 71 entries; 184 as of 2026-12-22.
 
 This file is the one catalog everyone edits. The contests feed job on
 api.potacat.com fetches it from `master`, resolves every rule into dates with
