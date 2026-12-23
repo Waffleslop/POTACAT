@@ -30,10 +30,10 @@ test('windowFrameFor: Linux with the setting on gets the system frame', () => {
   assert.deepStrictEqual(WF.windowFrameFor('linux', { linuxNativeFrame: true }), { frame: true });
 });
 test('windowFrameFor: Linux with the setting off (or absent) stays frameless', () => {
-  assert.deepStrictEqual(WF.windowFrameFor('linux', { linuxNativeFrame: false }), { frame: false });
-  assert.deepStrictEqual(WF.windowFrameFor('linux', {}), { frame: false });
-  assert.deepStrictEqual(WF.windowFrameFor('linux', null), { frame: false });
-  assert.deepStrictEqual(WF.windowFrameFor('linux', { linuxNativeFrame: 'yes' }), { frame: false }, 'only a real true turns it on');
+  assert.deepStrictEqual(WF.windowFrameFor('linux', { linuxNativeFrame: false }), { frame: false, roundedCorners: false });
+  assert.deepStrictEqual(WF.windowFrameFor('linux', {}), { frame: false, roundedCorners: false });
+  assert.deepStrictEqual(WF.windowFrameFor('linux', null), { frame: false, roundedCorners: false });
+  assert.deepStrictEqual(WF.windowFrameFor('linux', { linuxNativeFrame: 'yes' }), { frame: false, roundedCorners: false }, 'only a real true turns it on');
 });
 test('windowFrameFor: Windows stays frameless whatever the setting says', () => {
   assert.deepStrictEqual(WF.windowFrameFor('win32', { linuxNativeFrame: true }), { frame: false });
@@ -152,7 +152,7 @@ test('the setting defaults off, loads with === true and saves as linuxNativeFram
   assert.ok(/setLinuxNativeFrame\.checked = s\.linuxNativeFrame === true;/.test(app));
   assert.ok(/linuxNativeFrame: setLinuxNativeFrame\.checked/.test(app));
   assert.ok(!/id="set-linux-native-frame"[^>]*checked/.test(html), 'unchecked in the markup');
-  assert.deepStrictEqual(WF.windowFrameFor('linux', {}), { frame: false });
+  assert.deepStrictEqual(WF.windowFrameFor('linux', {}), { frame: false, roundedCorners: false });
 });
 
 test('with the system frame, the main window title (mode and version) goes to the system title bar', () => {

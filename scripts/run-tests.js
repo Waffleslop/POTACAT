@@ -191,6 +191,7 @@ const TESTS = [
   'test/modem-rx-level-test.js',
   'test/watchlist-groups-test.js',
   'test/cert-san-policy-test.js',
+  'test/clipboard-electron-test.js', // Electron 44's new clipboard API: picture and text copies (the live copy runs in CI only)
   'test/merge-latest-mac-test.js',
   'test/lan-advertise-test.js',
   'test/custom-cat-parity-test.js',
@@ -1272,5 +1273,8 @@ if (require.main === module) {
     if (!list.length) process.exit(0);
   }
   if (o.filters.length) list = list.filter((f) => o.filters.some((s) => f.includes(s)));
+  // Since Electron 42 npm ci no longer downloads the Electron binary; the first
+  // require('electron') does. Do it once here, or parallel tests race to unpack it.
+  try { require('electron'); } catch (e) { console.log('[run-tests] no Electron binary: ' + e.message.split('\n')[0]); }
   runAll(list, { jobs: o.jobs });
 }

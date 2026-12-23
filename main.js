@@ -77,7 +77,7 @@ function logStartupStage(name) {
   if (_startupTiming) console.error(line);
 }
 
-const { app, BrowserWindow, ipcMain, Menu, dialog, Notification, screen, nativeImage, clipboard, powerSaveBlocker, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, dialog, Notification, screen, nativeImage, clipboard, ClipboardItem, powerSaveBlocker, nativeTheme } = require('electron');
 // Desktop-to-desktop, Phase B: every JTCAT pop-out channel in
 // lib/remote-bridge.js OUT is routed through bridgeIpcToShack() first, so in
 // remote mode the SHACK's engine answers it and the local handler never runs.
@@ -51504,8 +51504,12 @@ function cloudShackNotice(text, kind) {
       return { ok: false, error: err.message };
     }
     if (action === 'copy') {
-      clipboard.writeImage(image);
-      return { ok: true };
+      try {
+        await clipboard.write([new ClipboardItem({ 'image/png': new Blob([image.toPNG()], { type: 'image/png' }) })]);
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: err.message };
+      }
     }
     const name = String((opts && opts.filename) || 'activation.png').replace(/[^A-Za-z0-9_+.-]/g, '-').replace(/^\.+/, '') || 'activation.png';
     // Test hook: render checks write straight to a folder, no dialog.
@@ -55045,9 +55049,9 @@ function cloudShackNotice(text, kind) {
   // Reliable clipboard write via main-process Electron API.
   // The renderer's navigator.clipboard.writeText silently fails in some
   // contexts (focus loss, permissions) — main-process clipboard always works.
-  ipcMain.handle('copy-to-clipboard', (_e, text) => {
+  ipcMain.handle('copy-to-clipboard', async (_e, text) => {
     try {
-      clipboard.writeText(String(text || ''));
+      await clipboard.writeText(String(text || ''));
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err.message };

@@ -1,0 +1,73 @@
+name: macOS build (validation)
+
+# Builds the Mac app for both chips and starts it, without making a release.
+# Runs when a pull request changes what goes into the bundle (a new Electron
+# or another dependency, the packaging config), because the test workflow never
+# builds a Mac app. UNSIGNED, and without the separate helper programs (Hamlib,
+# wsprd, Pat, ardopcf, Dire Wolf) that release.yml builds, so the artifact is
+# for checking that the app starts, not for handing to operators.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [master]
+    paths:
+      - package.json
+      - package-lock.json
+      - builder-config.js
+      - .github/workflows/mac-validate.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build-macos-validate:
+    name: mac build ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: # the runners release.yml uses
+          - { runner: macos-15, arch: arm64 }
+          - { runner: macos-15-intel, arch: x64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - name: Build native addons
+        run: npm run build-natives
+      - run: node scripts/check-required-natives.js --expect-arch=${{ matrix.arch }}
+      - run: node scripts/check-freedv-natives.js --expect-arch=${{ matrix.arch }}
+      - run: node scripts/fetch-cloudflared.js --platform=mac --arch=${{ matrix.arch }}
+      - run: npx electron-builder --mac --${{ matrix.arch }} --publish never --config builder-config.js
+      - run: node scripts/check-mac-bundle.js
+      - run: node scripts/check-freedv-natives.js --packaged --expect-arch=${{ matrix.arch }}
+      - name: The app and the updater file agree on the oldest macOS
+        run: |
+          set -e
+          APP=$(find dist -maxdepth 2 -name POTACAT.app | head -1)
+          test "$(plutil -extract LSMinimumSystemVersion raw "$APP/Contents/Info.plist")" = "13.0"
+          cp dist/latest-mac.yml a.yml; cp dist/latest-mac.yml b.yml
+          node scripts/merge-latest-mac.js a.yml b.yml
+          grep -x 'minimumSystemVersion: 22.0.0' a.yml
+      - name: The packaged app starts and stays up
+        run: |
+          set -e
+          APP=$(find dist -maxdepth 2 -name POTACAT.app | head -1)
+          codesign --force --deep --sign - "$APP"
+          "$APP/Contents/MacOS/POTACAT" --headless > app.log 2>&1 &
+          PID=$!
+          sleep 25
+          cat app.log
+          cat "$HOME/Library/Application Support/POTACAT/startup.log" || true
+          kill -0 $PID
+          kill -9 $PID
+      - uses: actions/upload-artifact@v4
+        with:
+          name: potacat-mac-validation-${{ matrix.arch }}
+          path: dist/POTACAT-*.dmg
+          if-no-files-found: error
+          retention-days: 14

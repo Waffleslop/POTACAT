@@ -133,6 +133,10 @@ jobs:
         env:
           LAYOUT_REQUIRED: '1'
         run: xvfb-run -a node test/modem-bridge-test.js
+      - name: Copy a picture and text to the clipboard (real Electron)
+        env:
+          LAYOUT_REQUIRED: '1'
+        run: xvfb-run -a node test/clipboard-electron-test.js
 
   lockfile-check:
     runs-on: ubuntu-latest
