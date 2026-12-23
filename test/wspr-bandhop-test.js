@@ -145,5 +145,52 @@ check('#766 dwell with nothing pending still stays put', () => {
   assert.deepStrictEqual(st.tuned, []);
 });
 
+// #1360: the hop moved the radio but not the dial the pre-TX guard compares it
+// with, so every beacon after a hop was refused ("the radio is on 10.139 MHz but
+// JTCAT is set to 21.095 MHz"). Runs main.js's own maybeHopBand on fakes.
+function runMainHop({ anchorHz, radioHz, tuneMoves = true, scheduler = null, slotMs }) {
+  const vm = require('vm');
+  const path = require('path');
+  const { readSrc } = require('./_src');
+  const main = readSrc(path.join(__dirname, '..', 'main.js'));
+  const at = main.indexOf('function maybeHopBand() {');
+  assert.ok(at > 0, 'maybeHopBand in main.js');
+  const src = main.slice(at, main.indexOf('\n}\n', at) + 3);
+  const bands = require('../lib/wspr/bands');
+  const ctx = {
+    _wsprHopPending: false, _jtcatExpectedDialHz: anchorHz, _currentFreqHz: radioHz,
+    jtcatWsprHopEnabled: true, jtcatWsprHopBands: ['15m', '30m'], jtcatWsprHopDwell: 1,
+    jtcatWsprScheduler: scheduler,
+    ft8Engine: { _mode: 'WSPR', _wsprDialMHz: radioHz / 1e6, _txActive: false, setWsprDial(m) { this._wsprDialMHz = m; } },
+    IdleWsprBand: { hopBandsForRig: (b) => b }, activeRigBands: () => null,
+    wsprBandhop: B, wsprBands: bands, StationClock: { now: () => slotMs },
+    Date: { now: () => slotMs },
+    tuneRadio: (khz) => { if (tuneMoves) ctx._currentFreqHz = Math.round(khz * 1000); },
+    sendCatLog() {}, settings: {}, jtcatPopoutWin: null, win: null,
+  };
+  vm.runInNewContext(src + '\nmaybeHopBand();', ctx);
+  return ctx;
+}
+// The guard's own test (main.js tx-start): apart by more than 2.5 kHz = refused.
+const guardRefuses = (c) => c._jtcatExpectedDialHz > 0 && Math.abs(c._currentFreqHz - c._jtcatExpectedDialHz) > 2500;
+
+check('#1360 after a hop the beacon is not refused: the guard follows the hop', () => {
+  const c = runMainHop({ anchorHz: 21094600, radioHz: 21094600, slotMs: 0 });
+  assert.strictEqual(c._currentFreqHz, 10138700, 'the radio hopped 15m to 30m');
+  assert.strictEqual(c._jtcatExpectedDialHz, 10138700);
+  assert.strictEqual(guardRefuses(c), false);
+});
+
+check('#1360 the guard still refuses when the radio did not follow the hop', () => {
+  const c = runMainHop({ anchorHz: 21094600, radioHz: 21094600, tuneMoves: false, slotMs: 0 });
+  assert.strictEqual(guardRefuses(c), true);
+});
+
+check('#1360 a held hop leaves the guard where it was', () => {
+  const c = runMainHop({ anchorHz: 21094600, radioHz: 21094600, scheduler: fakeSched(true), slotMs: 0 });
+  assert.strictEqual(c._currentFreqHz, 21094600);
+  assert.strictEqual(c._jtcatExpectedDialHz, 21094600);
+});
+
 console.log(`\nWSPR band-hop: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
