@@ -935,6 +935,10 @@
       </div>
       <button class="sheet-link-btn" id="sdr-add-sheet-btn">Add or edit SDRs</button>
 
+      <span class="lbl">Tuning</span>
+      <label class="settings-toggle">Snap VFO tuning to selected step size <input type="checkbox" id="s-tune-snap"></label>
+      <div class="settings-note">Tuning up or down stops on whole steps: with a 1 kHz step, 14.150.300 goes up to 14.151.000. Typed frequencies and spots stay exact.</div>
+
       <span class="lbl">Window</span>
       <label class="settings-toggle">Always on top <input type="checkbox" id="s-always-on-top" checked></label>
     </div>
@@ -2041,6 +2045,13 @@ stepSelect.addEventListener('change', () => {
 });
 if (window.api.onTuneStep) window.api.onTuneStep(applyStepHz);
 if (window.api.tuneStepGet) window.api.tuneStepGet().then(applyStepHz).catch(() => {});
+// Snap to the step (#1290): shared the same way, off unless switched on.
+let tuneSnap = false;
+const sTuneSnap = document.getElementById('s-tune-snap');
+function applySnap(on) { tuneSnap = on === true; sTuneSnap.checked = tuneSnap; }
+sTuneSnap.addEventListener('change', () => { tuneSnap = sTuneSnap.checked; window.api.setTuneSnap(tuneSnap); });
+if (window.api.onTuneSnap) window.api.onTuneSnap(applySnap);
+if (window.api.tuneSnapGet) window.api.tuneSnapGet().then(applySnap).catch(() => {});
 
 // --- VFO Dial (canvas) ---
 const canvas = document.getElementById('vfo-dial');
@@ -2146,7 +2157,7 @@ function processDelta(delta) {
     const dir = vfoAccum > 0 ? 1 : -1;
     vfoAccum -= dir * STEP_ANGLE;
     const stepHz = STEPS[stepIdx].hz * dir;
-    currentFreqHz = Math.max(0, currentFreqHz + stepHz);
+    currentFreqHz = Math.max(0, window.VfoStepKeys.moveHz(currentFreqHz, stepHz, STEPS[stepIdx].hz, tuneSnap));
     tuneFromPopout(currentFreqHz / 1000);
   }
   updateDisplay();
@@ -2194,7 +2205,7 @@ function handleFreqWheel(e) {
 // (#256). Returns false when nothing tuned (locked, or no dial known yet).
 function stepTune(dir) {
   if (vfoLocked || !currentFreqHz) return false; // no dial known yet: never step from 0
-  const next = window.VfoStepKeys.stepFreqHz(currentFreqHz, STEPS[stepIdx].hz, dir);
+  const next = window.VfoStepKeys.stepFreqHz(currentFreqHz, STEPS[stepIdx].hz, dir, tuneSnap);
   if (!next) return false;
   currentFreqHz = next;
   vfoAngle += dir * STEP_ANGLE;

@@ -1081,6 +1081,7 @@
   let scopeState = null;
   let scopeLatest = null;
   let scopeSubscribedSent = false;
+  let tuneSnap = false;         // step tuning lands on multiples of the step (S2C tune-snap, #1290)
   let scopeTuneStepHz = 1000;   // the shack's synced tuning step (S2C tune-step)
   const scopeLsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } };
   const scopeLsSet = (k, v) => { try { localStorage.setItem(k, String(v)); } catch { /* private mode */ } };
@@ -1425,7 +1426,7 @@
       if (e.ctrlKey || e.metaKey) { scopeZoom(e.deltaY > 0 ? +1 : -1); return; }
       if (!scopeAxisNow().known || !scopeDialHz()) return;
       const step = V.wheelStepHz(scopeTuneStepHz, e.deltaY, e.shiftKey);
-      if (step) scopeTuneDial(scopeDialHz() + step);
+      if (step) scopeTuneDial(window.VfoStepKeys.moveHz(scopeDialHz(), step, scopeTuneStepHz, tuneSnap));
     }, { passive: false });
   }
   function scopeTuneAt(clientX, el) {
@@ -2433,6 +2434,10 @@
         // The shack's tuning step (VFO + scope, one value); kept for the
         // scope's wheel/step tuning (docs/scope-improvements-plan.md 12a).
         if (Number(msg.hz) > 0) scopeTuneStepHz = Number(msg.hz);
+        break;
+      case 'tune-snap':
+        tuneSnap = msg.on === true;
+        document.getElementById('echo-tune-snap').checked = tuneSnap;
         break;
       case 'rx-level-state': {
         var rlRow = document.getElementById('so-rx-level-row');
@@ -4582,7 +4587,7 @@
     const step = STEP_SIZES[dpStepIdx];
     const base = dpInput ? parseFloat(dpInput) : currentFreqKhz;
     if (!base || isNaN(base)) return;
-    const newFreq = Math.round((base + step) * 100) / 100;
+    const newFreq = window.VfoStepKeys.moveKhz(base, step, step, tuneSnap);
     dpInput = newFreq.toString();
     updateDpDisplay();
     dpTune(newFreq);
@@ -4592,7 +4597,7 @@
     const step = STEP_SIZES[dpStepIdx];
     const base = dpInput ? parseFloat(dpInput) : currentFreqKhz;
     if (!base || isNaN(base)) return;
-    const newFreq = Math.round((base - step) * 100) / 100;
+    const newFreq = window.VfoStepKeys.moveKhz(base, -step, step, tuneSnap);
     if (newFreq < 100) return;
     dpInput = newFreq.toString();
     updateDpDisplay();
@@ -4794,7 +4799,7 @@
     if (steps !== 0) {
       vfoAccum -= steps * stepRad;
       var step = STEP_SIZES[vfoStepIdx];
-      var newFreq = Math.round((currentFreqKhz + steps * step) * 100) / 100;
+      var newFreq = window.VfoStepKeys.moveKhz(currentFreqKhz, steps * step, step, tuneSnap);
       if (newFreq >= 100) {
         dpTune(newFreq);
         updateVfoFreqDisplay();
@@ -6240,6 +6245,11 @@
 
   // Beam heading toggle on the VFO operator card. Hidden by default; users
   // who want to swing a beam to a station can flip it on (KM4CFT request).
+  // One switch for the shack and every device: the shack's answer sets it (#1290).
+  document.getElementById('echo-tune-snap').addEventListener('change', function() {
+    tuneSnap = this.checked;
+    sendToServer({ type: 'set-tune-snap', on: tuneSnap });
+  });
   var echoShowBearing = document.getElementById('echo-show-bearing');
   if (echoShowBearing) {
     echoShowBearing.checked = showVfoBearing;
@@ -16129,7 +16139,7 @@ var _paddleHoldTimer = { dit: null, dah: null };
       while (Math.abs(dragAccumRad) >= stepRad) {
         const dir = dragAccumRad > 0 ? 1 : -1;
         const step = STEP_SIZES[dpStepIdx];
-        const next = Math.round((currentFreqKhz + dir * step) * 100) / 100;
+        const next = window.VfoStepKeys.moveKhz(currentFreqKhz, dir * step, step, tuneSnap);
         if (next >= 100) dpTune(next);
         dragAccumRad -= dir * stepRad;
       }
@@ -16149,7 +16159,7 @@ var _paddleHoldTimer = { dit: null, dah: null };
     // dpTune keeps the VFO lock and the range check.
     function vfStepTune(dir) {
       if (!currentFreqKhz) return false;
-      const hz = window.VfoStepKeys.stepFreqHz(Math.round(currentFreqKhz * 1000), Math.round(STEP_SIZES[dpStepIdx] * 1000), dir);
+      const hz = window.VfoStepKeys.stepFreqHz(Math.round(currentFreqKhz * 1000), Math.round(STEP_SIZES[dpStepIdx] * 1000), dir, tuneSnap);
       if (!hz || hz < 100000) return false;
       dpTune(hz / 1000);
       if (vfoLocked) return false; // dpTune said so; the hold ends
