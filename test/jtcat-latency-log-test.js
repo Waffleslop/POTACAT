@@ -19,9 +19,9 @@ test('the engine says what the latency was before an automatic change', () => {
   const evts = [];
   e.on('audio-latency-changed', (d) => evts.push(d));
   e.on('decode', () => {});
-  for (let i = 0; i < 3; i++) decodeCycle(e, 1.88);
+  for (let i = 0; i < 3; i++) decodeCycle(e, 0.88);
   assert.strictEqual(evts.length, 1);
-  assert.deepStrictEqual(evts[0], { ms: 1880, auto: true, from: 200, reason: 'decodes' });
+  assert.deepStrictEqual(evts[0], { ms: 880, auto: true, from: 200, reason: 'decodes' });
 });
 
 test('a clock-step reset says so, with the old value', () => {
@@ -44,7 +44,9 @@ test('the log lines read plainly', () => {
   assert.strictEqual(L.latencyChangeLine({ ms: -150 }),
     'JTCAT audio latency (auto): unknown -> -150 ms, measured from decodes');
   assert.strictEqual(L.latencyStartLine({ manual: true, ms: 300 }), 'JTCAT audio latency: pinned at +300 ms (manual)');
-  assert.strictEqual(L.latencyStartLine({ manual: false, ms: 1880 }), 'JTCAT audio latency (auto): starting at +1880 ms (saved)');
+  assert.strictEqual(L.latencyStartLine({ manual: false, ms: 880 }), 'JTCAT audio latency (auto): starting at +880 ms (saved)');
+  assert.strictEqual(L.latencyStartLine({ manual: false, ms: 1880 }),
+    'JTCAT audio latency (auto): starting at 0 ms; the saved +1880 ms is past the 1000 ms limit');
   assert.strictEqual(L.latencyStartLine({ manual: false }), 'JTCAT audio latency (auto): starting at 0 ms');
 });
 

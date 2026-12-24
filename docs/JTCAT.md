@@ -228,6 +228,19 @@ Departures from WSJT-X (do not "fix"):
   Compact always wins and only that choice is saved. Compact is body.jp-compact: shorter chrome, same text sizes. The layout
   never moves or resizes the window (test/jtcat-auto-compact-test.js).
 
+## Receive audio delay ("audio latency"; #1232, #1233)
+- The engine's `_audioLatencyMs` is receive only: it is subtracted from the DT shown and from the time of MSK144
+  ping audio (`_adjustedNow`). `_tick` (when a decode runs, when TX keys), the slot on a decode and every TX path
+  read the wall clock. The "timing:" console line prints the adjusted time, so a large value reads there as an
+  early cycle; the cycle itself is not early.
+- Automatic (default) uses the median DT of recent cycles, up to +-1000 ms (lib/jtcat-latency.js AUTO_LIMIT_MS,
+  where the figure is derived). Past that the last plausible value stays, the CAT log says so and the window tells
+  the operator once. The same rule applies to a saved value at start. Late audio itself still costs the last symbols of
+  each signal: the snapshot ends 800 ms before the slot does, whatever this value is.
+- Options > Receive audio > Receive audio delay: Automatic, or set by hand up to +-3000 ms (no limit check: an
+  operator with a slow but healthy sound path pins it). Hidden while driving a remote shack.
+  Test: test/jtcat-latency-limit-test.js.
+
 ## Tests
 lib/ft8-engine-test.js, lib/psk-engine-test.js, test/jtty-*.js, test/jtcat-*.js,
 test/jtcat-chimes-test.js (the chimes: triggers, non-triggers, rate limit, wiring),
