@@ -1,60 +1,47 @@
 {
   "targets": [
     {
+      # The RADE and Opus libraries come from CMakeLists.txt, built first by
+      # scripts/build-rade.js into rade_lib/.
       "target_name": "rade_native",
       "sources": [
-        "rade_addon.c",
-        "rade_src/rade_api_nopy.c",
-        "rade_src/rade_enc.c",
-        "rade_src/rade_dec.c",
-        "rade_src/rade_enc_data.c",
-        "rade_src/rade_dec_data.c",
-        "rade_src/rade_dsp.c",
-        "rade_src/rade_ofdm.c",
-        "rade_src/rade_bpf.c",
-        "rade_src/rade_acq.c",
-        "rade_src/rade_tx.c",
-        "rade_src/rade_rx.c",
-        "rade_src/kiss_fft.c",
-        "rade_src/kiss_fftr.c"
+        "rade_addon.c"
       ],
       "include_dirs": [
-        "rade_src",
-        "opus_include"
+        "rade_src"
       ],
       "defines": [
-        "HAVE_CONFIG_H",
-        "IS_BUILDING_RADE_API=1",
-        "RADE_EXPORT=",
-        "RADE_PYTHON_FREE=1",
-        "_USE_MATH_DEFINES",
-        # glibc math.h hides M_PI under strict -std=c11 without a feature macro
-        "_DEFAULT_SOURCE"
+        "RADE_STATIC",
+        "NAPI_VERSION=6"
       ],
       "conditions": [
         ["OS=='win'", {
           "libraries": [
-            "<(module_root_dir)/opus_lib/win64/opus.lib",
-            "-lmsvcrt"
+            "<(module_root_dir)/rade_lib/rade.lib",
+            "<(module_root_dir)/rade_lib/opus.lib"
           ],
           "msvs_settings": {
             "VCCLCompilerTool": {
-              "Optimization": 2,
-              "DisableSpecificWarnings": ["4244", "4267", "4996"]
+              "Optimization": 2
             }
           }
         }],
         ["OS=='mac'", {
           "libraries": [
-            "<(module_root_dir)/opus_lib/macos/libopus.a",
+            "<(module_root_dir)/rade_lib/librade.a",
+            "<(module_root_dir)/rade_lib/libopus.a",
             "-lm"
           ]
         }],
         ["OS=='linux'", {
           "libraries": [
-            "<(module_root_dir)/opus_lib/linux/libopus.a",
+            "<(module_root_dir)/rade_lib/librade.a",
+            "<(module_root_dir)/rade_lib/libopus.a",
             "-lm"
-          ]
+          ],
+          # Our Opus stays inside this addon: another copy in the same process
+          # (Electron's, @discordjs/opus) must never stand in for it.
+          "ldflags": ["-Wl,--exclude-libs,ALL"]
         }]
       ],
       "cflags": ["-std=c11", "-O2"],

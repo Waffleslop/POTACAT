@@ -2544,7 +2544,9 @@
         var syncEl = document.getElementById('echo-freedv-sync');
         var snrEl = document.getElementById('echo-freedv-snr');
         if (syncEl) syncEl.style.background = msg.sync ? '#4ecca3' : '#f0a500';
-        if (snrEl) snrEl.textContent = 'SNR: ' + (msg.snr != null ? msg.snr.toFixed(1) : '--');
+        if (snrEl) {
+          snrEl.textContent = msg.tuneHint ? 'Tune ' + msg.tuneHint + ' 50 Hz' : 'SNR: ' + (msg.snr != null ? msg.snr.toFixed(1) : '--');
+        }
         break;
       }
 

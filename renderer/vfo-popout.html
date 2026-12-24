@@ -1525,7 +1525,7 @@ modeBadge.addEventListener('click', (e) => {
     btn.className = 'mode-btn' + (currentMode.toUpperCase() === m || (m === 'RADE' && currentMode.toUpperCase().includes('FREEDV')) ? ' active' : '');
     btn.textContent = m;
     btn.addEventListener('click', () => {
-      const catMode = m === 'RADE' ? 'FREEDV-RADEV1' : m;
+      const catMode = m === 'RADE' ? 'FREEDV-RADEV2' : m;
       window.api.setMode(catMode);
       currentMode = m;
       _modeSuppressUntil = Date.now() + 2000;

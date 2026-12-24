@@ -55,6 +55,23 @@ function overLoopback(codec, handle, nSpeech, speechRate) {
   return { modem: modem.length, synced, speechOut };
 }
 
+// FreedvEngine.stop() terminates the worker, often before it has closed its
+// handle: the addon must close it, or a few stops use up the slots.
+async function stoppedWorkers(file, openArg) {
+  const { Worker } = require('worker_threads');
+  for (let i = 0; i < 6; i++) {
+    const said = await new Promise((resolve, reject) => {
+      const w = new Worker(`const { parentPort } = require('worker_threads');
+        try { require(${JSON.stringify(file)}).open(${openArg}); parentPort.postMessage('open'); } catch (e) { parentPort.postMessage(e.message); }
+        setInterval(() => {}, 1000);`, { eval: true });
+      w.on('error', reject);
+      w.on('message', (m) => w.terminate().then(() => resolve(m)));
+    });
+    if (said !== 'open') return `worker ${i + 1}: ${said}`;
+  }
+  return '';
+}
+
 function archOf(file) {
   try {
     const out = execFileSync('file', ['-b', file], { encoding: 'utf8' });
@@ -64,7 +81,7 @@ function archOf(file) {
   } catch { return null; } // no `file` (Windows): skip the arch check
 }
 
-function checkBase(base) {
+async function checkBase(base) {
   let bad = 0;
   const say = (ok, msg) => { console.log(`${ok ? '  ok  ' : '  FAIL'} ${msg}`); if (!ok) bad++; };
   console.log(`[check-freedv-natives] ${base}`);
@@ -89,13 +106,17 @@ function checkBase(base) {
         addon.close(h);
         say(r.synced && r.speechOut > 0, `freedv 700D loopback: ${r.modem} modem samples, sync ${r.synced}, ${r.speechOut} speech samples back`);
       } else {
-        const h = addon.open();
-        if (h == null) throw new Error('open() failed');
-        const info = addon.getInfo(h);
-        const r = overLoopback(addon, h, info.nSpeech, info.speechRate);
-        addon.close(h);
-        say(r.synced && r.speechOut > 0, `rade V1 loopback: ${r.modem} modem samples, sync ${r.synced}, ${r.speechOut} speech samples back`);
+        for (const version of [1, 2]) {
+          const h = addon.open(version);
+          if (h == null) throw new Error(`open(${version}) failed`);
+          const info = addon.getInfo(h);
+          const r = overLoopback(addon, h, info.nSpeech, info.speechRate);
+          addon.close(h);
+          say(info.version === version && r.synced && r.speechOut > 0, `rade V${version} loopback: ${r.modem} modem samples, sync ${r.synced}, ${r.speechOut} speech samples back`);
+        }
       }
+      const stuck = await stoppedWorkers(file, name === 'freedv' ? addon.MODE_700D : 2);
+      say(!stuck, `${name}: six workers stopped with a handle open, the next still opens one${stuck ? ' (' + stuck + ')' : ''}`);
     } catch (e) { say(false, `${name}: ${e.message}`); }
   }
   return bad;
@@ -120,10 +141,12 @@ function packagedBases() {
 
 const bases = packaged ? packagedBases() : [path.join(ROOT, 'lib')];
 if (!bases.length) { console.error('::error::no packaged app (app.asar.unpacked) found under dist/'); process.exit(1); }
-let bad = 0;
-for (const b of bases) bad += checkBase(b);
-if (bad) {
-  console.error(`::error::FreeDV/RADE addons failed ${bad} check(s): this build would ship without working FreeDV`);
-  process.exit(1);
-}
-console.log('[check-freedv-natives] FreeDV and RADE present, load, and decode a loopback over');
+(async () => {
+  let bad = 0;
+  for (const b of bases) bad += await checkBase(b);
+  if (bad) {
+    console.error(`::error::FreeDV/RADE addons failed ${bad} check(s): this build would ship without working FreeDV`);
+    process.exit(1);
+  }
+  console.log('[check-freedv-natives] FreeDV and RADE present, load, and decode a loopback over');
+})();

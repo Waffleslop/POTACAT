@@ -108,7 +108,7 @@ t('every stop unmutes ECHOCAT and says so in freedv-status', () => {
   assert.ok(main.includes("stopFreedvEngine('tuned to a non-FreeDV mode')"));
 });
 t('ECHOCAT freedv-start starts FreeDV here; freedv-remote-start is gone', () => {
-  assert.ok(main.includes("startFreedvEngine(freedvCodecFor(mode), 'from ECHOCAT')"));
+  assert.ok(main.includes("startFreedvHere(mode, 'from ECHOCAT')"));
   assert.ok(!main.includes('freedv-remote-start'));
   assert.ok(!main.includes('freedv-remote-stop'));
 });

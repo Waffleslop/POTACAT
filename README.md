@@ -255,7 +255,7 @@ click **Approve**. That's the entire pairing flow. Leave the house and the stati
   up to a map of every receiver that actually heard you — then spend your real operating time on
   the band that was working.
 - **🖼️ More digital modes.** SSTV send and receive, PSK31 with a live keyboard, FreeDV digital
-  voice receive on Windows, macOS and Linux (including RADE), and the Mercury HF data modem for chat
+  voice receive on Windows, macOS and Linux (RADE V2 and V1 and the older modes), and the Mercury HF data modem for chat
   and file transfer. No extra software to babysit.
 - **📖 Logs everywhere you do.** Local ADIF always, forwarded live to Log4OM, DXKeeper, Ham Radio
   Deluxe, N3FJP / ACLog, Logger32, MacLoggerDX, HamRS, RUMlogNG, Wavelog and World Radio League,
@@ -452,7 +452,7 @@ sudo apt install build-essential python3 libudev-dev cmake libhamlib-utils
 ```
 
 `build-natives` needs a C/C++ toolchain — Xcode Command Line Tools on macOS, Visual Studio Build
-Tools on Windows. Skipping it still runs, but FT8 falls back to a slower WASM decoder with fewer
+Tools on Windows (its CMake is found by itself). RADE also needs CMake: `brew install cmake` on macOS. Skipping it still runs, but FT8 falls back to a slower WASM decoder with fewer
 features, and JS8 and FreeDV are unavailable.
 
 **To package installers:**

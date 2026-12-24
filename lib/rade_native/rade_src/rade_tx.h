@@ -2,7 +2,7 @@
 
   rade_tx.h
 
-  RADAE transmitter - encodes features to IQ samples.
+  RADE transmitter - encodes features to IQ samples.
 
 \*---------------------------------------------------------------------------*/
 
@@ -71,6 +71,8 @@ typedef struct {
     float eoo_bits[RADE_NC * (RADE_NS - 1) * 2];  /* Nseoo * 2 */
     int n_eoo_bits;
 
+    /* CPU architecture for Opus math functions */
+    int arch;
 } rade_tx_state;
 
 /*---------------------------------------------------------------------------*\

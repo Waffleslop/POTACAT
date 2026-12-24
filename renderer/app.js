@@ -28969,9 +28969,10 @@ function stopFreedv() {
   if (freedvAudioCtx) { freedvAudioCtx.close().catch(() => {}); freedvAudioCtx = null; }
   if (freedvAudioStream) { freedvAudioStream.getTracks().forEach(t => t.stop()); freedvAudioStream = null; }
   stopFreedvTx();
-  // Hide sync indicator
+  // Hide sync indicator and tuning hint
   const syncEl = document.getElementById('freedv-sync-indicator');
   if (syncEl) syncEl.classList.add('hidden');
+  showFreedvTuneHint(0);
 }
 
 async function startFreedvTx() {
@@ -29004,10 +29005,21 @@ function stopFreedvTx() {
   if (freedvMicStream) { freedvMicStream.getTracks().forEach(t => t.stop()); freedvMicStream = null; }
 }
 
+// RADE V2 corrects about 31 Hz by itself. Further off (up to about 94 Hz) it
+// hears the station and says which way, but decodes nothing: 50 Hz that way
+// brings it in range. The signal is too high in the audio: tune up (USB).
+function showFreedvTuneHint(mistune) {
+  const el = document.getElementById('freedv-tune-hint');
+  if (!el) return;
+  el.textContent = mistune ? `FreeDV: tune ${mistune > 0 ? 'up' : 'down'} 50 Hz` : '';
+  el.classList.toggle('hidden', !mistune);
+}
+
 // Sync indicator in status bar (appears only when FreeDV is active)
 window.api.onFreedvSync((data) => {
   const syncEl = document.getElementById('freedv-sync-indicator');
   if (!syncEl) return;
+  showFreedvTuneHint(freedvActive && !data.sync ? data.mistune : 0);
   if (freedvActive) {
     syncEl.classList.remove('hidden');
     syncEl.style.background = data.sync ? '#4ecca3' : '#f0a500';

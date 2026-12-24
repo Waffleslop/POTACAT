@@ -1011,6 +1011,13 @@ button:hover {
   color: var(--accent-green);
 }
 
+/* RADE V2 hears a station it is too far off frequency to decode. */
+#freedv-tune-hint {
+  background: var(--warn-subtle);
+  color: var(--warn);
+  white-space: nowrap;
+}
+
 /* Floating S-Meter / SWR box — draggable */
 .meter-box {
   position: absolute;

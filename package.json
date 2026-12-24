@@ -49,6 +49,7 @@
       "preload.js",
       "preload-*.js",
       "lib/**/*",
+      "!lib/rade_native/{rade_src,opus_src,rade_lib,rade_build_tmp}/**/*",
       "renderer/**/*",
       "assets/icon.png",
       "assets/icon.ico",
