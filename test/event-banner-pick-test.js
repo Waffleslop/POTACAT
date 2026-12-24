@@ -39,7 +39,7 @@ const fnStatus = grab(/function _contestsStatus\(c, now\) \{[\s\S]*?\n\}/, '_con
 // the factory supplies it. Date is stubbed so "now" is fixed.
 // eslint-disable-next-line no-new-func
 const makePick = new Function('activeEvents', 'Date',
-  fnEntries + '\n' + fnSpan + '\n' + fnPick + '\nreturn pickBannerEvent;');
+  'const eventBannerClosedIds = new Set();\n' + fnEntries + '\n' + fnSpan + '\n' + fnPick + '\nreturn pickBannerEvent;');
 // eslint-disable-next-line no-new-func
 const contestsStatus = new Function(fnParse + '\n' + fnStatus + '\nreturn _contestsStatus;')();
 
@@ -189,5 +189,101 @@ console.log('\nthe badge opens the event\'s settings; "Show this banner" is save
   check((main.match(/bannerHidden: !!\(eventStates\[ev\.id\] && eventStates\[ev\.id\]\.bannerHidden\),/g) || []).length === 2, 'both event payloads carry it (push and get-active-events)');
 }
 
-console.log(`\n${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+// #1367: the x hid every banner until a restart, whatever the Banner box said,
+// and America250's last week named all 50 states (975 characters, old calls).
+// Runs the shipped functions and the x's own handler against a stub page.
+async function closeAndReturn() {
+  console.log('\n#1367 — the x, the Banner box, and a 50-state week:');
+  const between = (a, b) => { const i = src.indexOf(a); const j = src.indexOf(b, i); if (i < 0 || j < 0) { check(false, 'found in app.js: ' + a); return ''; } return src.slice(i, j); };
+  const code = [
+    grab(/const W1AW_STATE_DISTRICT = \{[\s\S]*?\n\};/, 'W1AW_STATE_DISTRICT'),
+    grab(/function joinWithAmpersand\(parts\) \{[\s\S]*?\n\}/, 'joinWithAmpersand'),
+    fnEntries, fnSpan, fnPick,
+    between('// The banner\'s x, for this session', '// Total span of an event\'s schedule'),
+    grab(/function updateEventBanner\(\) \{[\s\S]*?\n\}/, 'updateEventBanner'),
+    grab(/function findBannerEvent\(\) \{[\s\S]*?\n\}/, 'findBannerEvent'),
+    grab(/document\.getElementById\('event-dismiss'\)\.addEventListener\([\s\S]*?\n\}\);/, 'the x handler'),
+  ].join('\n');
+  function page(iso, events) {
+    const clock = { now: new RealDate(iso).getTime() };
+    class PageDate extends RealDate {
+      constructor(...a) { if (a.length) super(...a); else super(clock.now); }
+      static now() { return clock.now; }
+    }
+    const els = {};
+    const el = (id) => (els[id] = els[id] || {
+      style: {}, on: {}, hidden: false, textContent: '',
+      classList: { add(c) { if (c === 'hidden') els[id].hidden = true; }, remove(c) { if (c === 'hidden') els[id].hidden = false; }, toggle() {} },
+      addEventListener(k, fn) { els[id].on[k] = fn; },
+    });
+    const find = (id) => events.find((e) => e.id === id);
+    let ui;
+    const api = {
+      setEventSnooze: async (d) => { find(d.eventId).snoozeUntil = d.snoozeUntil; ui.updateEventBanner(); },
+      setEventOptIn: async (d) => { for (const k of ['optedIn', 'dismissed']) if (d[k] !== undefined) find(d.eventId)[k] = d[k]; ui.updateEventBanner(); },
+      setEventBanner: async (d) => { find(d.eventId).bannerHidden = !d.shown; ui.updateEventBanner(); },
+    };
+    // eslint-disable-next-line no-new-func
+    ui = new Function('activeEvents', 'Date', 'document', 'window', 'populateSettingsEvents', 'updateSpotsEventsSection',
+      code + '\nreturn { updateEventBanner, eventBannerIsOn, setEventBannerOn, eventBannerSubject };')(
+      events, PageDate, { getElementById: el }, { api }, () => {}, () => {});
+    ui.updateEventBanner();
+    return {
+      ui, clock, find,
+      x: () => el('event-dismiss').on.click(),
+      shown: () => (el('event-banner').hidden ? null : el('event-message').textContent),
+    };
+  }
+  const state = (region, regionName, pattern, start = '2026-12-23T00:00:00Z', end = '2026-12-31T23:59:59Z') => ({ region, regionName, start, end, patterns: [pattern] });
+  const lastWeek = (extra) => ({
+    id: 'was', name: 'WAS', board: 'regions', callsignPatterns: ['W1AW/*'], tracking: { total: 50, label: 'States' },
+    schedule: [state('CT', 'Connecticut', 'W1AW/1', '2026-01-07T00:00:00Z', '2026-01-13T23:59:59Z'), state('AL', 'Alabama', 'W1AW/4AL'), ...Array.from({ length: 49 }, (_, i) => state('S' + i, 'State ' + i, 'W1AW/7S' + i))], ...extra,
+  });
+  const twelve = (extra) => ({ id: 'twelve', name: 'Twelve Days', board: 'counter', schedule: [{ region: 'ALL', regionName: 'Twelve Days', start: '2026-12-14T00:00:00Z', end: '2026-12-25T23:59:59Z' }], ...extra });
+  const NOW = '2026-12-23T23:30:00Z';
+
+  let p = page(NOW, [lastWeek({ optedIn: true })]);
+  check(/^50 states \(calls like W1AW\/4AL\) through /.test(p.shown()), '50 states read as a count with a current call: ' + p.shown());
+  await p.x();
+  check(p.shown() === null && !p.ui.eventBannerIsOn(p.find('was')), 'x on a tracked event in its last week: hidden, and its Banner box reads off');
+  await p.ui.setEventBannerOn(p.find('was'), true);
+  check(p.shown() !== null && p.ui.eventBannerIsOn(p.find('was')), 'one tick of Banner brings it back without a restart');
+
+  p = page(NOW, [lastWeek()]);
+  await p.x();
+  check(p.shown() === null && p.find('was').dismissed === true, 'x on an untracked event dismisses it');
+  await p.ui.setEventBannerOn(p.find('was'), true);
+  check(p.shown() !== null, 'and Banner undoes the dismissal');
+
+  p = page(NOW, [lastWeek({ optedIn: true }), twelve({ optedIn: true })]);
+  check(/^Twelve Days/.test(p.shown()), 'the shorter event has the banner');
+  await p.x();
+  check(p.shown() === null && !p.ui.eventBannerIsOn(p.find('was')), 'its x still hides them all, and every Banner box says so');
+  await p.ui.setEventBannerOn(p.find('was'), true);
+  check(/^50 states/.test(p.shown()), 'ticking the other event shows that event, not the closed one');
+
+  const weekly = lastWeek({ optedIn: true, schedule: [state('ME', 'Maine', 'W1AW/1', '2026-12-16T00:00:00Z', '2026-12-22T23:59:59Z'), state('AZ', 'Arizona', 'W1AW/7AZ')] });
+  p = page('2026-12-20T12:00:00Z', [weekly]);
+  check(p.shown().startsWith('Maine (W1AW/1) through '), 'a one-state week names it with its call');
+  await p.x();
+  check(p.shown() === null && p.find('was').snoozeUntil > 0 && !p.ui.eventBannerIsOn(p.find('was')), 'x with a later start snoozes, box off');
+  p.clock.now = new RealDate('2026-12-22T12:00:00Z').getTime(); p.ui.updateEventBanner();
+  check(p.shown() === null, 'still hidden later that week');
+  p.clock.now = new RealDate('2026-12-23T00:01:00Z').getTime(); p.ui.updateEventBanner();
+  check(p.shown() !== null && p.shown().startsWith('Arizona (W1AW/7AZ)'), 'the next start goes live in the same session: back, with its own call');
+  p = page('2026-12-20T12:00:00Z', [weekly]);
+  p.find('was').snoozeUntil = new RealDate('2026-12-23T00:00:00Z').getTime(); p.ui.updateEventBanner();
+  await p.ui.setEventBannerOn(p.find('was'), true);
+  check(p.shown() !== null, 'Banner also ends a snooze');
+
+  const subj = p.ui.eventBannerSubject;
+  const bare = (region, regionName) => ({ region, regionName });
+  check(subj({ callsignPatterns: ['W1AW/*'] }, [bare('IN', 'Indiana'), bare('UT', 'Utah')]) === 'Indiana (W1AW/9) & Utah (W1AW/7)', 'no patterns in the schedule: the call district, as before');
+  check(subj({ callsignPatterns: ['W2S/*'] }, [bare('X', 'Somewhere')]) === 'Somewhere \u2014 W2S/*', 'another event keeps its call after the names');
+  check(!/shown: cb\.checked/.test(src) && /cb\.addEventListener\('change', \(\) => setEventBannerOn\(ev, cb\.checked\)\)/.test(src) && /cb\.checked = on;/.test(src), 'the Banner boxes use it');
+}
+
+closeAndReturn().catch((e) => check(false, '#1367 threw: ' + (e && e.stack))).then(() => {
+  console.log('\n' + passed + ' passed, ' + failed + ' failed');
+  process.exit(failed ? 1 : 0);
+});
