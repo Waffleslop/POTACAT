@@ -246,6 +246,10 @@ contextBridge.exposeInMainWorld('api', {
   // from the main renderer so JTCAT can color-match decode rows that match
   // what's in the filtered spot table.
   onJtcatSpotsHighlight: (cb) => ipcRenderer.on('jtcat-spots-highlight', (_e, data) => cb(data)),
+  // Receive audio delay (Options > Receive audio, #1233): { manual, ms, refusedMs }
+  latencyGet: () => ipcRenderer.invoke('jtcat-latency-get'),
+  latencySet: (payload) => ipcRenderer.send('jtcat-set-audio-latency-ms', payload),
+  onLatencyState: (cb) => ipcRenderer.on('jtcat-latency-state', (_e, st) => cb(st)),
   // Focus main window (for QSO editing)
   focusMain: () => ipcRenderer.send('jtcat-popout-focus-main'),
   // Window controls

@@ -130,6 +130,7 @@ const TESTS = [
   'test/jtcat-qso-card-test.js',     // QSO logged is a centred card in theme colours
   'test/ft8-engine-rebaseline-test.js',
   'test/jtcat-latency-log-test.js',
+  'test/jtcat-latency-limit-test.js',
   'test/logbook-resend-log-test.js',
   'test/guest-pass-test.js',
   'test/pass-code-log-test.js',

@@ -360,6 +360,7 @@ const LogbookResendLog = require('./lib/logbook-resend-log'); // session-log lin
 const LogbookSend = require('./lib/logbook-send'); // the Logbook's Send menu (#155)
 const LotwAuto = require('./lib/lotw-auto-upload'); // automatic LoTW upload after logging, unsent only (#155)
 const JtcatLatencyLog = require('./lib/jtcat-latency-log'); // session-log lines for JTCAT audio latency (#1232)
+const JtcatLatency = require('./lib/jtcat-latency'); // how far the automatic value may go, and what the window says (#1233)
 const WatchlistGroups = require('./lib/watchlist-groups'); // state tokens in the watchlist (N0KAH)
 const { normalizeSerialPath, normalizeSettingsSerialPaths } = require('./lib/serial-path'); // "COM Port 10" -> COM10 (KF0TDB)
 const { TcpTransport, SerialTransport, calloutTwin } = require('./lib/transport');
@@ -1817,6 +1818,18 @@ let jtcatPopoutWin = null;   // pop-out JTCAT window
 let jtcatWorkAreaWatched = false; // #857: the screen listeners below are attached once
 // #857: the work-area height of the display the JTCAT window is on, for its
 // Automatic layout (lib/jtcat-layout.js). Sent on a move or a display change.
+// The receive audio delay as the JTCAT window shows it (Options > Receive audio, #1233).
+function jtcatLatencyState() {
+  return JtcatLatency.stateFor({
+    manual: !!settings.jtcatAudioLatencyManual,
+    savedMs: settings.jtcatAudioLatencyMs,
+    engineMs: ft8Engine ? ft8Engine._audioLatencyMs : undefined, // JTTY, PSK31 and JS8 have none
+    refusedMs: ft8Engine ? ft8Engine._audioLatencyRefusedMs : undefined,
+  });
+}
+function sendJtcatLatencyState() {
+  if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-latency-state', jtcatLatencyState());
+}
 function sendJtcatWorkArea() {
   if (!jtcatPopoutWin || jtcatPopoutWin.isDestroyed()) return;
   try {
@@ -25451,7 +25464,16 @@ function startJtcat(mode) {
           win.webContents.send('jtcat-audio-latency', { ms, auto: true });
         }
       }
+      sendJtcatLatencyState();
     });
+    // Measured past the automatic limit, or back inside it (#1233).
+    ft8Engine.removeAllListeners('audio-latency-refused');
+    ft8Engine.on('audio-latency-refused', (evt) => {
+      const line = JtcatLatencyLog.latencyRefusedLine(evt);
+      if (line) sendCatLog(line);
+      sendJtcatLatencyState();
+    });
+    sendJtcatLatencyState();
   }
 
   // Remove any stale listeners from a previous startJtcat() cycle
@@ -61074,6 +61096,7 @@ function cloudShackNotice(text, kind) {
   });
   ipcMain.on('jtcat-set-rx-freq', (_e, hz) => { if (ft8Engine) ft8Engine.setRxFreq(hz); });
 
+  ipcMain.handle('jtcat-latency-get', () => jtcatLatencyState());
   ipcMain.on('jtcat-set-audio-latency-ms', (_e, payload) => {
     // Payload can be a number (legacy: pin to N ms, manual mode) or
     // { ms, auto } object (new: explicit manual/auto flag). When auto is
@@ -61082,10 +61105,10 @@ function cloudShackNotice(text, kind) {
     let ms = 0;
     let auto = false;
     if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
-      ms = parseInt(payload.ms, 10) || 0;
+      ms = JtcatLatency.clampManual(payload.ms);
       auto = !!payload.auto;
     } else {
-      ms = parseInt(payload, 10) || 0;
+      ms = JtcatLatency.clampManual(payload);
     }
     if (auto) {
       settings.jtcatAudioLatencyManual = false;
@@ -61103,6 +61126,7 @@ function cloudShackNotice(text, kind) {
       }
       sendCatLog(`[JTCAT] Soundcard latency: pinned to ${ms} ms (manual)`);
     }
+    sendJtcatLatencyState();
   });
 
   ipcMain.on('jtcat-set-hold-tx-freq', (_e, enabled) => {

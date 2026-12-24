@@ -6011,6 +6011,7 @@ function _applyPopoutTheme(payload) {
   function enterRemoteShackMode() {
     if (remoteShackMode) return;
     remoteShackMode = true;
+    document.getElementById('jp-latency-row').classList.add('hidden'); // the shack's sound path, not this PC's (#1233)
     popoutAnalyser = {
       get frequencyBinCount() { return remoteWfBins ? remoteWfBins.length * 2 : 320; },
       getByteFrequencyData: function(arr) {
@@ -7444,6 +7445,44 @@ function _applyPopoutTheme(payload) {
     }, 8000);
   }
   if (layoutSelect) layoutSelect.addEventListener('change', function() { setJpLayoutChoice(layoutSelect.value, true); });
+
+  // --- Options > Receive audio: the receive audio delay (#1233) -------------
+  // lib/jtcat-latency.js has the limit and the words; main holds the value.
+  var latencyMode = document.getElementById('jp-latency-mode');
+  var latencyMs = document.getElementById('jp-latency-ms');
+  var latencyUse = document.getElementById('jp-latency-use');
+  var latencyStatus = document.getElementById('jp-latency-status');
+  var latencyState = null;
+  var latencyTold = false; // the notice shows once per opening of this window
+  function renderJpLatency(st) {
+    if (!st || remoteShackMode) return;
+    latencyState = st;
+    latencyMode.value = st.manual ? 'manual' : 'auto';
+    latencyMs.value = String(st.ms);
+    latencyMs.disabled = !st.manual;
+    latencyStatus.textContent = JtcatLatency.statusText(st);
+    var refused = !st.manual && typeof st.refusedMs === 'number';
+    latencyUse.classList.toggle('hidden', !refused);
+    if (refused) latencyUse.textContent = 'Use ' + JtcatLatency.clampManual(st.refusedMs) + ' ms';
+    var note = JtcatLatency.notice(st);
+    // A WebSDR is late by its internet connection: nothing on this PC to check.
+    if (note && !latencyTold && !(rxSourceSelect && rxSourceSelect.value === 'websdr')) {
+      latencyTold = true;
+      showJtcatWarnToast(note.message, note.sub);
+    }
+  }
+  latencyMode.addEventListener('change', function() {
+    var manual = latencyMode.value === 'manual';
+    window.api.latencySet({ ms: manual && latencyState ? latencyState.ms : 0, auto: !manual });
+  });
+  latencyMs.addEventListener('change', function() {
+    window.api.latencySet({ ms: JtcatLatency.clampManual(latencyMs.value), auto: false });
+  });
+  latencyUse.addEventListener('click', function() {
+    if (latencyState && typeof latencyState.refusedMs === 'number') window.api.latencySet({ ms: latencyState.refusedMs, auto: false });
+  });
+  window.api.onLatencyState(renderJpLatency);
+  window.api.latencyGet().then(renderJpLatency);
 
   // --- Options > Sounds: the two JTCAT chimes -------------------------------
   // The sound lists are lib/chime-sounds.js (each chime has its own, so the two
