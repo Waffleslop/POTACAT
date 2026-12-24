@@ -83,6 +83,16 @@ test('ports derive control/data/broadcast correctly', () => {
   assert.deepStrictEqual(p, { control: 8400, data: 8401, broadcast: 8100 });
 });
 
+test('one port setting reaches the launch, the ini and the connection (#1057)', () => {
+  const s = { mercuryBasePort: 8400 };
+  assert.ok(buildMercuryArgs(s, 'm.ini').join(' ').includes('-p 8400'));
+  assert.ok(/arq_tcp_base_port = 8400/.test(buildMercuryIni(s)));
+  assert.strictEqual(mercuryPorts(s).control, 8400);
+  // The data port is one up, so 65535 cannot be the base.
+  assert.deepStrictEqual(mercuryPorts({ mercuryBasePort: 65535 }), { control: 8300, data: 8301, broadcast: 8100 });
+  assert.strictEqual(mercuryPorts({ mercuryBasePort: 65534 }).data, 65535);
+});
+
 // ---- CLI args ----
 test('args omit radio-control flags entirely (POTACAT keeps PTT)', () => {
   const args = buildMercuryArgs({ mercurySoundSystem: 'wasapi', mercuryInputDevice: 'IN', mercuryOutputDevice: 'OUT' }, '/tmp/m.ini');

@@ -3595,6 +3595,11 @@
         <label style="margin-left:8px;">TX gain (dB):
           <input type="number" id="set-mercury-txgain" min="-20" max="20" step="0.5" value="0" style="width:60px;">
         </label>
+        <label style="margin-left:8px;">Port:
+          <input type="number" id="set-mercury-port" min="1" max="65534" step="1" value="8300" style="width:80px;">
+        </label>
+        <span class="help-text" style="display:block;">Port: Mercury uses this port and the next one up (8300 and 8301). VARA HF starts on 8300 too, so if you run both on this computer, choose another port here, for example 8400. POTACAT starts Mercury on this port; there is no need to edit mercury.ini.</span>
+        <span class="help-text" id="mercury-port-note" role="status" style="display:block;font-weight:700;color:var(--text-primary);"></span>
         <label class="checkbox-label" style="margin-top:8px;">
           <input type="checkbox" id="set-mercury-listen"> Listen for incoming calls
         </label>

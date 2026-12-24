@@ -59135,7 +59135,8 @@ function cloudShackNotice(text, kind) {
       .some((k) => has(k) && newSettings[k] !== settings[k]);
     const mercuryChanged = (has('enableMercury') && newSettings.enableMercury !== settings.enableMercury) ||
       (has('mercuryPath') && newSettings.mercuryPath !== settings.mercuryPath) ||
-      (has('mercuryBasePort') && newSettings.mercuryBasePort !== settings.mercuryBasePort) ||
+      // By the port in force: the first Save writes 8300 where nothing was saved, and that is no change (#1057).
+      (has('mercuryBasePort') && mercuryProcess.mercuryPorts(newSettings).control !== mercuryProcess.mercuryPorts(settings).control) ||
       (has('mercuryBroadcastPort') && newSettings.mercuryBroadcastPort !== settings.mercuryBroadcastPort) ||
       (has('mercurySoundSystem') && newSettings.mercurySoundSystem !== settings.mercurySoundSystem) ||
       (has('mercuryInputDevice') && newSettings.mercuryInputDevice !== settings.mercuryInputDevice) ||
