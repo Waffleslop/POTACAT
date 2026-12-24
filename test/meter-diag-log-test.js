@@ -74,6 +74,50 @@ test('requests with no replies show up as "0 replies" in the summary (the frozen
   assert.match(sums[0], / requests, 0 replies in the last 5 s; last reply REP -> 7$/);
 });
 
+test('a meter that never answers is said so, not five requests and then silence', () => {
+  const clock = { t: 0 };
+  const r = rig(clock);
+  for (let i = 0; i < 30; i++) { clock.t += 1000; r.codec.getSmeter(); }
+  assert.strictEqual(r.written.length, 30);
+  const sums = r.diag().filter((l) => / in the last /.test(l));
+  assert.strictEqual(sums.length, 2, r.diag().join('\n'));
+  assert.strictEqual(sums[0], 'meter diag: S-meter (15 02) 10 requests, 0 replies in the last 10 s; no reply yet this connection');
+});
+
+test('a meter that stops after one reply is said so, with that reply', () => {
+  const clock = { t: 0 };
+  const r = rig(clock);
+  r.codec.getAlc();
+  r.codec.onData(meterReply(0x13, 12));
+  for (let i = 0; i < 20; i++) { clock.t += 1000; r.codec.getAlc(); }
+  const sums = r.diag().filter((l) => / in the last /.test(l));
+  assert.ok(sums.length >= 1, r.diag().join('\n'));
+  assert.strictEqual(sums[0], 'meter diag: ALC (15 13) 10 requests, 0 replies in the last 10 s; last reply FE FE E0 94 15 13 00 12 FD -> 12');
+});
+
+test('a refusal (IC-7300MK2 CI-V guide: NG is FE FE E0 <radio> FA FD) heard while the meter is unanswered is counted', () => {
+  const clock = { t: 0 };
+  const r = rig(clock);
+  const NG = Buffer.from([0xFE, 0xFE, 0xE0, 0x94, 0xFA, 0xFD]);
+  const errors = [];
+  r.codec.on('error', (e) => errors.push(e.message));
+  for (let i = 0; i < 14; i++) { clock.t += 1000; r.codec.getSmeter(); r.codec.onData(NG); }
+  const sum = r.diag().find((l) => / in the last /.test(l));
+  assert.strictEqual(sum, 'meter diag: S-meter (15 02) 10 requests, 0 replies in the last 10 s, 10 refusals (FA) from the radio while it was unanswered; no reply yet this connection');
+  assert.strictEqual(errors.length, 14, 'each NG is still handled as before');
+});
+
+test('a healthy meter: requests and replies agree, and no refusal is blamed on it', () => {
+  const clock = { t: 0 };
+  const r = rig(clock);
+  const NG = Buffer.from([0xFE, 0xFE, 0xE0, 0x94, 0xFA, 0xFD]);
+  r.codec.on('error', () => {});
+  for (let i = 0; i < 40; i++) { clock.t += 1000; r.codec.getSmeter(); r.codec.onData(meterReply(0x02, 42)); r.codec.onData(NG); }
+  const sums = r.diag().filter((l) => / in the last /.test(l));
+  assert.ok(sums.length >= 3);
+  for (const l of sums) assert.match(l, /^meter diag: S-meter \(15 02\) (\d+) requests, \1 replies in the last 10 s; last reply /);
+});
+
 test('meters are counted apart; a lazy hex is only built when logged', () => {
   let built = 0;
   const clock = { t: 0 };
