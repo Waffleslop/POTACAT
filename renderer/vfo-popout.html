@@ -1619,7 +1619,7 @@ function applyVfoTxPower(p) {
   vfoTxPwrRange.max = v.max;
   vfoTxPwrRange.step = v.step;
   vfoTxPwrRange.disabled = vfoTxPwrSelect.disabled = !v.enabled;
-  vfoTxPwrSec.title = v.enabled ? 'Radio TX power: ' + v.min + '–' + Math.round(v.max * v.realFactor) + ' W' + (v.realNote ? '. ' + v.realNote : '')
+  vfoTxPwrSec.title = v.enabled ? 'Radio TX power: ' + v.min + '–' + (v.realFactor === 1 ? v.max : Math.round(v.max * v.realFactor)) + ' W' + (v.realNote ? '. ' + v.realNote : '')
     : 'Radio TX power (read-only: no live CAT or SmartSDR power control)';
   const want = v.choices.join('|');
   if (v.useSelect && vfoTxPwrSelect.dataset.choices !== want && document.activeElement !== vfoTxPwrSelect) {
@@ -3650,7 +3650,7 @@ if (window.api.onFwdPower) window.api.onFwdPower((w) => {
     return;
   }
   if (w > fwdPwrMaxSeen) fwdPwrMaxSeen = w;
-  const fullScale = (Number(currentTxPower) > 0) ? Math.max(Number(currentTxPower), w) : fwdPwrMaxSeen;
+  const fullScale = (Number(currentTxPower) > 0) ? Math.max(Number(currentTxPower) * vfoTxPwrRealFactor, w) : fwdPwrMaxSeen;
   const level = Math.min(1, w / fullScale);
   const color = level < 0.9 ? '#4ecca3' : '#ffd740';
   fwdPwrBar.style.width = (level * 100) + '%';

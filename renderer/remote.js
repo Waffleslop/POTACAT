@@ -2416,7 +2416,7 @@
       case 'power':
         // Power SETTING readback — yields to live measured watts for 3s
         // after any fwd-power frame so the two can share one bar honestly.
-        if (Date.now() - echoFwdLiveAt > 3000) updateEchoPower(msg.value);
+        if (Date.now() - echoFwdLiveAt > 3000) updateEchoPower(txPowerShown(msg.value));
         break;
 
       case 'fwd-power':

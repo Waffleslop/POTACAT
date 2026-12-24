@@ -53,18 +53,19 @@ function station(model, { hz = M20, capW = 0, ampW = 0 } = {}) {
     if (m) smartSdr._parseTransmitStatus(`S1|transmit rfpower=${m[1]}`);
   };
   const names = ['effectiveTxFreqHz', 'passPowerState', 'setRadioTxPowerRaw', 'gatedSmartSdrTxPower',
-    'flexSettableW', 'txPowerRealFactor', 'txPowerRealW', 'txPowerFollowDial'];
+    'flexSettableW', 'flexScaleFollowModel', 'txPowerRealFactor', 'txPowerRealW', 'txPowerFollowDial'];
   const pe = capW ? { interceptCatCommand: ({ watts }) => (watts > capW ? { allowed: false, clampTo: capW } : { allowed: true }) } : null;
   _run = _run || new Function('d', `
     const { smartSdr, FlexPower, AmpDrive, getActiveRigModel, passEnforcement } = d;
-    let _currentFreqHz = d.hz, _currentSplit = false, _currentFreqOther = 0, _currentTxPower = 0, _txPowerFactorShown = 1;
+    let _currentFreqHz = d.hz, _currentSplit = false, _currentFreqOther = 0, _currentTxPower = 0, _txPowerFactorShown = 1, _flexFullScaleW = null;
+    const sendCatPower = (w) => { _currentTxPower = w; };
     let _lastPowerReadback = null, cat = null, win = null, _bandPowerSetW = 0, broadcasts = 0;
     const detectRigType = () => 'flex', broadcastRigState = () => { broadcasts++; }, sendCatLog = () => {}, isRemoteMode = () => false;
     const activeAmpDriveLimitW = () => d.ampW, remoteRig = {};
     smartSdr.on('power', (w) => { _currentTxPower = w; _lastPowerReadback = { watts: w, at: Date.now() }; });
     ${names.map(fnSrc).join('\n')}
     return { gated: gatedSmartSdrTxPower, raw: setRadioTxPowerRaw, state: passPowerState, settable: flexSettableW, real: txPowerRealW,
-      level: () => _currentTxPower, dial: (hz) => { _currentFreqHz = hz; txPowerFollowDial(); }, broadcasts: () => broadcasts };`);
+      level: () => _currentTxPower, dial: (hz) => { _currentFreqHz = hz; txPowerFollowDial(); }, broadcasts: () => broadcasts, followModel: flexScaleFollowModel };`);
   const api = _run({ smartSdr, FlexPower, AmpDrive, getActiveRigModel: () => model, passEnforcement: pe, hz, ampW });
   return { ...api, smartSdr, sent, last: () => sent[sent.length - 1], pct: () => smartSdr._lastRfPower };
 }
@@ -189,6 +190,31 @@ test('no other Flex model changes: every level, limit and reading is what it was
 
 test('a Full power (W) override cannot change the Aurora scale', () => {
   assert.strictEqual(applyFullPower(AURORA, { fullPowerW: 200 }), AURORA);
+});
+
+test('the model set to Aurora while connected: the reading is taken again at once', () => {
+  const generic = RIG_MODELS[OTHERS[0]];
+  const s = station(generic);
+  s.followModel();
+  s.gated(100);
+  assert.strictEqual(s.level(), 100);
+  FlexPower.setModelSource(() => AURORA);
+  s.followModel();
+  assert.strictEqual(s.level(), 500, 'the radio is at 100 %, which is 500 W, not 100');
+  s.smartSdr._parseTransmitStatus('S1|transmit rfpower=10');
+  s.followModel();
+  assert.strictEqual(s.level(), 50);
+  assert.ok(/function broadcastRigState\(\) \{\n  flexScaleFollowModel\(\);/.test(main));
+});
+
+test('APRS minus and plus: only levels an Aurora can take, never 0; other radios as before', () => {
+  const W = require('../lib/aprs-window-state');
+  const v = { shown: true, enabled: true, min: 0, max: 500, step: 5, watts: 5 };
+  assert.strictEqual(W.powerStep(v, -1), null);
+  const up = [];
+  for (let w = 5; w != null; w = W.powerStep({ ...v, watts: w }, 1)) up.push(w);
+  assert.ok(up.length > 5 && up.every((w) => w % 5 === 0) && up[up.length - 1] === 500, up.join());
+  assert.strictEqual(W.powerStep({ ...v, max: 100, step: 1 }, -1), 3);
 });
 
 test('one place converts: nothing else in main.js or lib writes rfpower or tunepower', () => {

@@ -3429,7 +3429,7 @@ function sstvTxPowerBegin() {
   try { const m = getActiveRigModel(); if (m && Number(m.maxPower) > 0) limitW = Number(m.maxPower); } catch {}
   const ampW = activeAmpDriveLimitW();
   if (ampW > 0 && (!limitW || ampW < limitW)) limitW = ampW;
-  const p = sstvTxPower.begin({ wantW: want, currentW: _currentTxPower, canSet: ctl.canSet, capW, limitW, rigId: settings.activeRigId || null });
+  const p = sstvTxPower.begin({ wantW: flexSettableW(want) || want, currentW: _currentTxPower, canSet: ctl.canSet, capW, limitW, rigId: settings.activeRigId || null });
   if (p.action === 'set') {
     sendCatLog(`[SSTV] TX power ${p.watts} W for this picture (Transmit power for SSTV${p.capped ? ', capped by the Guest Pass' : ''}); ${p.restoreW} W goes back when it ends`);
   } else if (p.why === 'no-power-control') {
@@ -4041,6 +4041,17 @@ function txPowerRealFactor() {
 function txPowerRealW(level) {
   const f = txPowerRealFactor();
   return f === 1 ? level : Math.round(Number(level) * f * 10) / 10;
+}
+// The rig's model picked or changed while the radio is connected: the same percent
+// is other watts now, and the radio will not report it again by itself.
+let _flexFullScaleW = null;
+function flexScaleFollowModel() {
+  if (isRemoteMode() || detectRigType() !== 'flex') return;
+  const full = FlexPower.currentToWatts(100);
+  const was = _flexFullScaleW;
+  if (full === was) return;
+  _flexFullScaleW = full;
+  if (was != null && smartSdr && smartSdr.connected && Number.isFinite(smartSdr._lastRfPower)) sendCatPower(FlexPower.currentToWatts(smartSdr._lastRfPower));
 }
 // Crossing the edge of 6 m changes the watts shown, not the level.
 let _txPowerFactorShown = 1;
@@ -6201,6 +6212,7 @@ function sendCatAlc(val) {
 
 // Broadcast full rig control state to renderer and ECHOCAT
 function broadcastRigState() {
+  flexScaleFollowModel(); // first: every surface and restore below reads the level
   const rigType = detectRigType();
   const caps = getRigCapabilities(rigType);
   rigBandsBroadcast(); // deduped: only a change in the active rig's bands goes out
@@ -36167,7 +36179,7 @@ function logFlexTxRfSummary() {
 let _jtcatLowPowerNoticedWatts = 0;
 function jtcatNoteTxPowerForMode(mode, message, freqHz, engineHz) {
   const w = _currentTxPower;
-  const setTo = w > 0 ? `RF power set to ${w} W` : 'RF power unknown (no readback from the radio)';
+  const setTo = w > 0 ? `RF power set to ${w} W${txPowerRealFactor() === 1 ? '' : ` (${txPowerRealW(w)} W on 6 m)`}` : 'RF power unknown (no readback from the radio)';
   // The engine's own TX offset, when it differs from the frame's: a mismatch
   // is how a reverted operator move shows up in a pasted log.
   const eng = Number.isFinite(engineHz) && engineHz !== freqHz ? ` (engine TX freq ${engineHz} Hz)` : '';
@@ -59580,6 +59592,7 @@ function cloudShackNotice(text, kind) {
     // routes that way, but settings-only save paths (e.g. UI flows that don't
     // call connect-cat) still need it. Casey w/ 8600 + AetherSDR 2026-05-23
     // — desktop rig editor left smartSdr disconnected, tunes ignored.
+    flexScaleFollowModel(); // the rig's model may have changed under a live link (#1347)
     if (smartSdrChanged || wsjtxChanged || cwKeyerChanged || remoteChanged || activeRigChanged) {
       connectSmartSdr(); // needsSmartSdr() decides whether to actually connect
     }
