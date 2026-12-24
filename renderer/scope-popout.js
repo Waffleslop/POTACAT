@@ -338,6 +338,10 @@ window.api.onPopoutTheme(_applyPopoutTheme);
 let tuneStepHz = 1000;
 if (window.api.onTuneStep) window.api.onTuneStep((hz) => { if (hz > 0) tuneStepHz = hz; });
 if (window.api.tuneStepGet) window.api.tuneStepGet().then((hz) => { if (hz > 0) tuneStepHz = hz; }).catch(() => {});
+// Snap to the step (#1290), switched in the VFO window: the wheel and the arrow keys here follow it.
+let tuneSnap = false;
+if (window.api.onTuneSnap) window.api.onTuneSnap((on) => { tuneSnap = on === true; });
+if (window.api.tuneSnapGet) window.api.tuneSnapGet().then((on) => { tuneSnap = on === true; }).catch(() => {});
 
 // ─── Interaction ───────────────────────────────────────────────────────────
 function tuneToFraction(frac) {
@@ -418,7 +422,7 @@ function wheelTune(e) {
   if (e.ctrlKey || e.metaKey) { zoomStep(e.deltaY > 0 ? +1 : -1); return; }
   if (!axis.known || !centerHz) return;
   const step = V.wheelStepHz(tuneStepHz, e.deltaY, e.shiftKey);
-  if (step) tuneDial(centerHz + step);
+  if (step) tuneDial(window.VfoStepKeys.moveHz(centerHz, step, tuneStepHz, tuneSnap));
 }
 // The waterfall: the same drag (pan only — no passband handle there) and wheel.
 let wfSuppressClick = false;
@@ -610,7 +614,7 @@ document.addEventListener('keydown', (e) => {
   if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
     if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && axis.known && centerHz) {
       e.preventDefault();
-      tuneDial(centerHz + (e.key === 'ArrowRight' ? 1 : -1) * tuneStepHz * (e.shiftKey ? 10 : 1));
+      tuneDial(window.VfoStepKeys.moveHz(centerHz, (e.key === 'ArrowRight' ? 1 : -1) * tuneStepHz * (e.shiftKey ? 10 : 1), tuneStepHz, tuneSnap));
       return;
     }
     if (e.key === 'PageUp') { e.preventDefault(); zoomStep(-1); return; }

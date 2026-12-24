@@ -996,6 +996,7 @@ const GLOBAL_KEYS = new Set([
   'firstRunState',     // lib/first-run.js: the step reached, the radio answer, a kept draft, local milestone markers
   'onboardingEventsSent', // lib/onboarding-events.js: which anonymous onboarding events this install has sent (once each)
   'yaesuScopeFps',     // band-scope helper frame rate — a display/machine property
+  'tuneSnap',          // step tuning lands on multiples of tuneStepHz (#1290, applyTuneSnap); default off
   'tuneStepHz',        // VFO knob/wheel + band scope tuning step, one synced value (applyTuneStep)
   'yaesuScopeHelperPath', // explicit yaesu-scope binary on THIS machine
   'piAccess',          // easter egg unlock (legacy — now-public features)
@@ -32891,6 +32892,7 @@ function connectRemote() {
     try { remoteServer.broadcastRxLevelState(currentRxLevel()); } catch { /* ignore */ }
     // The synced tuning step (VFO + scope), so the device's step starts right.
     try { remoteServer.broadcastTuneStep(currentTuneStepHz()); } catch { /* ignore */ }
+    try { remoteServer.broadcastTuneSnap(settings.tuneSnap === true); } catch { /* ignore */ }
     // Send worked parks for new-to-me filter
     if (workedParks.size > 0) {
       remoteServer.sendWorkedParks([...workedParks.keys()]);
@@ -33819,9 +33821,11 @@ function connectRemote() {
   });
   // A device moved the tuning step: the same writer as the desktop windows.
   remoteServer.on('set-tune-step', ({ hz }) => { applyTuneStep(hz, 'remote'); });
+  remoteServer.on('set-tune-snap', ({ on }) => { applyTuneSnap(on); });
   // A guest's step is not the owner's: send the real one back.
   remoteServer.on('tune-step-refused', () => {
     try { remoteServer.broadcastTuneStep(currentTuneStepHz()); } catch { /* ignore */ }
+    try { remoteServer.broadcastTuneSnap(settings.tuneSnap === true); } catch { /* ignore */ }
   });
 
   // A device's measurement of the shack clock. The reply goes to the asker,
@@ -37969,6 +37973,22 @@ function applyTuneStep(hz, origin) {
     try { remoteServer.broadcastTuneStep(v); } catch { /* ignore */ }
   }
   return true;
+}
+
+/** "Snap VFO tuning to selected step size" (#1290), off by default. One value
+ *  for the VFO window, the Band Scope and ECHOCAT, like the step itself. */
+function applyTuneSnap(on) {
+  const v = on === true;
+  if (v !== (settings.tuneSnap === true)) {
+    settings.tuneSnap = v;
+    saveSettings(settings);
+  }
+  for (const w of [vfoPopoutWin, scopePopoutWin]) {
+    if (w && !w.isDestroyed()) w.webContents.send('tune-snap', v);
+  }
+  if (remoteServer && remoteServer.running) {
+    try { remoteServer.broadcastTuneSnap(v); } catch { /* ignore */ }
+  }
 }
 
 // Apply per-rig TX EQ defaults if the rig profile has any. No-op when
@@ -58226,6 +58246,8 @@ function cloudShackNotice(text, kind) {
   // The synced tuning step, from the VFO window or the Band Scope window.
   ipcMain.on('tune-step-set', (_e, hz) => { applyTuneStep(hz, 'desktop'); });
   ipcMain.handle('tune-step-get', () => currentTuneStepHz());
+  ipcMain.on('tune-snap-set', (_e, on) => { applyTuneSnap(on); });
+  ipcMain.handle('tune-snap-get', () => settings.tuneSnap === true);
 
   // Shack-side TX drive — ONE choke point (mirrors tx-eq-set): clamp, persist
   // globally AND onto the active rig so it follows a rig switch, push live to
