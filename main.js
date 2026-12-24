@@ -538,6 +538,7 @@ const PacketLinkClose = require('./lib/packet-link-close');
 const PacketRigMode = require('./lib/packet-rig-mode');
 const AprsListen = require('./lib/aprs-listen');           // APRS phase 2: when "Listen on my radio" may start, and why not
 const AprsRxFilter = require('./lib/aprs-rx-filter');      // #840: 30 m listening widens a narrow Flex receive filter and puts it back
+const { createIdleKeyDown } = require('./lib/idle-key-down'); // CW and TCI key-downs end Idle Mode too (#1354)
 const IdleRadioUse = require('./lib/idle-radio-use');      // Idle Mode yields to anyone using the radio, APRS listening included
 const IdleRadioReturn = require('./lib/idle-radio-return'); // #1051: every idle mode puts the radio back where it found it
 const RadioTuneRoute = require('./lib/radio-tune-route'); // the path tuneRadio drives the radio on: TCI, Flex Direct, CAT, or none
@@ -27175,7 +27176,10 @@ function stopJtcat() {
   jtcatRr73WatchClear(); // #1243: no RR73 resend without an engine
   jtcatSessionLimitClear(); // Run and Hunt end with the engine (startJtcat and jtcat-start-multi reset them after this)
   if (smartSdrAudio) { try { smartSdrAudio.cancelTx(); } catch {} }
-  if (settings.audioSource === 'icom-network') {
+  if (!idleKeyDown.mayUnkey()) {
+    // Idle Mode's window closing after the operator's CW or TCI key-down ended
+    // it: no PTT of ours is up, and a release would cut what they are sending (#1354).
+  } else if (settings.audioSource === 'icom-network') {
     forceReleaseIcomNetworkTx('JTCAT stop');
   } else {
     if (_icomNetworkTransport) { try { _icomNetworkTransport.cancelTx(); } catch {} }
@@ -29563,6 +29567,15 @@ function tciRigJtcatTx(data, mode) {
   const lead = Math.round(Math.max(0, 500 - (data.offsetMs || 0)) * TciRig.AUDIO_RATE / 1000);
   const waveform = new Float32Array(lead + pcm.length);
   waveform.set(pcm, lead);
+  // #1354: an over sent in the window Idle Mode opened makes that window the
+  // operator's (lib/idle-jtcat-adopt.js): idle ends, and the window and its
+  // engine stay, or the teardown would cut this over.
+  if (autoIdleJtcatActive) {
+    autoIdleJtcatOpenedPopout = false;
+    autoIdlePrevJtcatMode = null;
+  }
+  autoIdleJs8OpenedPopout = false;
+  idleRxOperatorTook('a transmit started');
   const engine = ft8Engine;
   const err = tciRig.startTx(waveform, (result, peakW) => {
     sendCatLog(`[TCI TX] ${mode} over ${result}${peakW > 0 ? `, ${peakW} W forward` : ''}`);
@@ -29592,6 +29605,7 @@ function tciRigVoicePtt(state) {
   if (!tciRig) return state ? 'The TCI server is not connected' : '';
   if (!state) { tciRig.stopVoiceTx('PTT released'); return ''; }
   if (tciRig.voiceTxActive) return '';
+  idleKeyDown.beforeKey('a transmit started'); // as handleRemotePtt does for every other radio (#1354)
   const why = tciTxGate('voice', VoiceDataMode.voiceEmission(_currentMode) || undefined); // voice in DIGU is phone (#1139)
   if (why) return why;
   // A JTCAT over in flight makes the link busy, so lib/tci-tx.js refuses; an
@@ -30805,6 +30819,7 @@ function connectWinKeyer() {
     if (win && !win.isDestroyed()) {
       win.webContents.send('cw-echo', { char });
     }
+    idleCwPress(); // the WinKeyer's own paddle: its first decoded character (#1354)
     // The WinKeyer decodes your paddle but is on a USB port, not wired to a
     // network Flex — so paddle CW would never reach the air. Relay each
     // decoded character to the Flex's cwx keyer. (Macros already route
@@ -31319,6 +31334,7 @@ function sendCwTextToRadio(text, opts) {
   if (text && ownTxPrivilegeRefused('CW')) return;
   if (text) _lastCwKeyMs = Date.now();
   if (text) text = expandCwGreeting(text);
+  if (text) idleKeyDown.beforeKey('CW text was sent'); // before any backend keys (#1354)
   // A CW keystroke must never crash the app. Every backend below touches
   // serial/spawn/native code that can throw synchronously; without this a
   // single bad send (KM4CFT's FT-891 key-port path, 2026-07-21) took the whole
@@ -32245,6 +32261,7 @@ function buildPaddleKeyRig() {
     // (LZ3AW's TinyMidi paddle: "stops transmitting after a few seconds").
     if (down && cat && typeof cat.noteTransmitting === 'function') cat.noteTransmitting(2000);
     _cwOwnKeyFor(2000); // this keying is POTACAT's: txNoteRadioPtt must not call it unsolicited (#1117)
+    if (down) idleKeyDown.beforeKey('the CW key was used'); // the presses end it earlier (idleCwPress); this is the backstop
     if (down) cwKeyPortPath(true); // #1197: a key port that is the CAT port says so once, then keys as blank
     // FlexRadio via SmartSDR TCP API — only when Flex is the active CAT rig
     if (detectRigType() === 'flex' && smartSdr && smartSdr.connected) {
@@ -38153,7 +38170,7 @@ function keyboardPaddleInput(w, input) {
   if (w === win) return;                       // its page handles the keys
   if (!settings.enableCwKeyer || !keyer) return; // off, or a WinKeyer (no software keyer)
   const pressed = input.type === 'keyDown';
-  if (pressed) noteOwnerActivity('cw');
+  if (pressed) { noteOwnerActivity('cw'); idleCwPress(); }
   if (side === 'dit') keyer.paddleDit(pressed); else keyer.paddleDah(pressed);
 }
 
@@ -46719,6 +46736,31 @@ function idleRxRestore() {
   return idleReturn.end({ nowHz: _currentFreqHz, nowMode: _currentMode, connected: radioTuneRoute() !== '', rigId: settings.activeRigId || null });
 }
 
+// #1354: the key-downs that never reach handleRemotePtt (CW text, the paddle
+// and key, a TCI rig's voice) end Idle Mode before they key (lib/idle-key-down.js).
+const idleKeyDown = createIdleKeyDown({
+  idleActive: () => autoSstvActive,
+  idleOnAir: () => jtcatAnyTxActive() || !!jtcatTuneState.active || wsprBeaconArmed(),
+  // The full halt repeats its PTT release for 2 s on an Icom network radio, so
+  // it runs only for an over that is really up; an armed beacon is just disarmed.
+  haltIdleTx: (why) => {
+    if (jtcatAnyTxActive() || jtcatTuneState.active) jtcatHaltTxNow(`Idle Mode ended: ${why}`);
+    else setWsprBeacon(false, { immediate: true, why: `stopped: ${why}` });
+  },
+  endIdle: (why) => idleRxOperatorTook(why),
+  pttUp: () => _remoteTxState || jtcatAnyTxActive(),
+});
+/**
+ * A CW paddle or key pressed. Idle Mode ends here, ahead of the keyer, so the
+ * work of ending it is over before the first element's timing starts. A press
+ * the licence class or a Guest Pass refuses keys nothing and ends nothing.
+ */
+function idleCwPress() {
+  if (!autoSstvActive || !passTxAllowed('CW')) return;
+  idleKeyDown.beforeKey('the CW key was used');
+}
+onRemoteServer((rs) => { rs.on('cw-press', idleCwPress); });
+
 /** #1051: the operator took the radio (a transmit, a knob turn): idle ends, the radio stays. */
 function idleRxOperatorTook(why) {
   if (!autoSstvActive) return;
@@ -53524,8 +53566,9 @@ function cloudShackNotice(text, kind) {
     sstvQuietCancel('closed');
     // SAFETY: always release PTT. If a TX was in progress when the popout/app
     // closed, the Flex would otherwise keep keyed after we stopped feeding it
-    // audio — an FCC problem (silent carrier).
-    try { handleRemotePtt(false); } catch {}
+    // audio — an FCC problem (silent carrier). The one exception: Idle Mode's
+    // window closing under the operator's CW or TCI over, with no PTT up (#1354).
+    if (idleKeyDown.mayUnkey()) { try { handleRemotePtt(false); } catch {} }
     if (sstvEngine) {
       sstvEngine.stop();
       sstvEngine = null;
@@ -62546,10 +62589,12 @@ function cloudShackNotice(text, kind) {
   // Paddle events go through IambicKeyer, which generates key events -> xmit 1/0
   ipcMain.on('cw-paddle-dit', (_e, pressed) => {
     if (pressed) noteOwnerActivity('cw');
+    if (pressed && keyer) idleCwPress();
     if (keyer) keyer.paddleDit(pressed);
   });
   ipcMain.on('cw-paddle-dah', (_e, pressed) => {
     if (pressed) noteOwnerActivity('cw');
+    if (pressed && keyer) idleCwPress();
     if (keyer) keyer.paddleDah(pressed);
   });
   ipcMain.on('cw-set-wpm', (e, wpm) => {
