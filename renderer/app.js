@@ -12137,7 +12137,7 @@ function getFiltered() {
       if (_clusterSpotterCqZoneSet && s.spotterCqZone != null && !_clusterSpotterCqZoneSet.has(s.spotterCqZone)) return false;
       if (_clusterSpotterItuZoneSet && s.spotterItuZone != null && !_clusterSpotterItuZoneSet.has(s.spotterItuZone)) return false;
     }
-    if (hideOutOfBand && Privileges.isOutOfPrivilege(parseFloat(s.frequency), s.mode, licenseClass)) return false;
+    if (hideOutOfBand && Privileges.isSpotOutOfPrivilege(parseFloat(s.frequency), s.mode, licenseClass)) return false;
     if (hideWorked && isWorkedSpot(s)) return false;
     if (hideWorkedCallRef && isWorkedSpotStrict(s)) return false;
     if (hideWorkedParks && s.source === 'pota' && s.reference && workedParksSet.has(s.reference)) return false;
@@ -13458,7 +13458,7 @@ function updateMapMarkers(filtered) {
     `;
 
     // Pin color matches source: POTA green, SOTA orange, DXC purple, etc.
-    const oop = Privileges.isOutOfPrivilege(parseFloat(s.frequency), s.mode, licenseClass);
+    const oop = Privileges.isSpotOutOfPrivilege(parseFloat(s.frequency), s.mode, licenseClass);
     const worked = hasWorkedOnBandMode(s);
     const isExpedition = isDxpeditionVisible(s.callsign);
     const sourceIcon = sourceIcons[s.source] || sourceIcons.pota;
@@ -15950,7 +15950,7 @@ function enrichSpotsForPopout(filtered) {
     expeditionNote: expeditionNote(s.callsign),
     expeditionEntity: (expeditionMeta.get(s.callsign.toUpperCase()) || {}).entity || '',
     isNewPark: (s.source === 'pota' || s.source === 'wwff') && isAtnoRef(s.reference),
-    isOop: Privileges.isOutOfPrivilege(parseFloat(s.frequency), s.mode, licenseClass),
+    isOop: Privileges.isSpotOutOfPrivilege(parseFloat(s.frequency), s.mode, licenseClass),
     isWatched: watchlistMatch(watchlist, s.callsign, s.band, s.mode, s.locationDesc),
     opName: qrzDisplayName(qrzData.get(JtcatParser.baseCall(s.callsign.toUpperCase()))),
   }));
@@ -16209,7 +16209,7 @@ function render() {
       if (s.comments && /POTA.?CAT/i.test(s.comments)) tr.classList.add('potacat-respot');
 
       // License privilege check
-      if (Privileges.isOutOfPrivilege(parseFloat(s.frequency), s.mode, licenseClass)) {
+      if (Privileges.isSpotOutOfPrivilege(parseFloat(s.frequency), s.mode, licenseClass)) {
         tr.classList.add('out-of-privilege');
       }
 
