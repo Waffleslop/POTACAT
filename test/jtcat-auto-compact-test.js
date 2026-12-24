@@ -218,7 +218,8 @@ test('wiring: moving to another display or a work-area change re-evaluates', () 
   // keys re-pick themselves. The window height is not an input.
   const zoom = js.slice(js.indexOf('// --- Zoom (Ctrl+/Ctrl-) ---'), js.indexOf('// --- VFO Lock'));
   assert.ok(zoom.length > 100, 'the zoom block');
-  assert.strictEqual((zoom.match(/window\.api\.setZoom\(/g) || []).length, 3, 'three zoom keys');
+  assert.strictEqual((zoom.match(/setJpZoom\(window\.api\.getZoom\(\) [+-] JtcatZoom\.STEP\)|setJpZoom\(1\)/g) || []).length, 3, 'three zoom keys');
+  assert.strictEqual((zoom.match(/window\.api\.setZoom\(/g) || []).length, 2, 'one setter for the keys, one for the remembered zoom (#684)');
   assert.ok(/scheduleJpLayout\(\)/.test(zoom), 'the zoom keys re-pick the layout');
   const sched = extract(js, 'scheduleJpLayout');
   assert.ok(/applyJpLayout\(\)/.test(sched) && !/requestAnimationFrame/.test(sched), 'picks at once: a withheld frame must not swallow a pick');

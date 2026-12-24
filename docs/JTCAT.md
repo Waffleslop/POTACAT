@@ -227,6 +227,9 @@ Departures from WSJT-X (do not "fix"):
   display or a display changes ('jtcat-work-area'); a resize alone never switches. An explicit Full or
   Compact always wins and only that choice is saved. Compact is body.jp-compact: shorter chrome, same text sizes. The layout
   never moves or resizes the window (test/jtcat-auto-compact-test.js).
+- The zoom (Ctrl and plus / minus / 0, 50 to 200 %) is remembered in this computer's localStorage (#684,
+  lib/jtcat-zoom.js). A window that opens smaller than it was gets less of it, so the page keeps the room it had or
+  760 x 480, whichever is less; the saved zoom is kept (test/jtcat-zoom-test.js).
 
 ## Tests
 lib/ft8-engine-test.js, lib/psk-engine-test.js, test/jtty-*.js, test/jtcat-*.js,
