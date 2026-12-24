@@ -1101,6 +1101,11 @@ function tearDownKiwiGraph() {
     try { kiwiGain.disconnect(); } catch {}
     kiwiGain = null;
   }
+  if (sidetoneGain && sidetoneCtx === kiwiCtx) {
+    try { sidetoneGain.disconnect(); } catch {}
+    sidetoneGain = null;
+    sidetoneCtx = null;
+  }
   if (kiwiDest) {
     try { kiwiDest.disconnect(); } catch {}
     kiwiDest = null;
@@ -1324,7 +1329,9 @@ window.api.onSmartSdrAudioFallback(() => {
 // gives the iOS user audible feedback with no dependence on rig-specific
 // sidetone routing — Flex, Yaesu, Icom, Kenwood all get it.
 //
-// Two mix targets, picked at play time by ensureSidetoneNode():
+// Three mix targets, picked at play time by ensureSidetoneNode():
+//   0. The phone is listening to an SDR → mix into kiwiDest, after the
+//      kiwiGain TX-mute. The sender stays on the SDR (#1224).
 //   1. Flex DAX-free path active → mix into smartDest (the synthetic
 //      VITA-49 stream). Connect directly to smartDest, i.e. AFTER the
 //      smartGain TX-mute, so the sidetone survives while leaking RX audio
@@ -1404,14 +1411,30 @@ function rigSenderTrack() {
   return localStream && localStream.getAudioTracks()[0];
 }
 
+// Is the SDR what the phone hears now? kiwiActive says it was chosen; a direct
+// radio stream that took the sender since then is still what plays, so the
+// sidetone belongs there.
+function sidetoneGoesToSdr() {
+  if (!kiwiActive || !pc || !audioSender) return false;
+  const onSmart = smartActive && smartStream && audioSender.track &&
+    audioSender.track === smartStream.getAudioTracks()[0];
+  return !onSmart;
+}
+
 // Returns the gain node the sidetone oscillators connect into, or null if
-// there's no audio bridge to mix into. Prefers the Flex DAX-free synthetic
+// there's no audio bridge to mix into. While the phone listens to an SDR that
+// is the SDR's own stream, and the sender is left alone: building the rig mix
+// here moved the phone from the SDR to the radio on the first CW text of a
+// session (#1224). Otherwise prefers the Flex DAX-free synthetic
 // stream when that path is live; otherwise builds/uses the local mix graph
 // and swaps the WebRTC sender onto it (once — replaceTrack is seamless, no
 // renegotiation, and the sender stays on the mixed stream for the session).
 function ensureSidetoneNode() {
   let ctx = null, dest = null;
-  if (smartCtx && smartDest && smartActive) {
+  if (sidetoneGoesToSdr()) {
+    if (!ensureKiwiTrack()) return null;
+    ctx = kiwiCtx; dest = kiwiDest;
+  } else if (smartCtx && smartDest && smartActive) {
     ctx = smartCtx; dest = smartDest;
   } else if (pc && audioSender && localStream) {
     const mixTrack = ensureLocalMixTrack();
@@ -1458,7 +1481,7 @@ window.api.onCwSidetonePlay((payload) => {
   if (ctx.state === 'suspended') ctx.resume().catch(() => {});
   console.log('[CW sidetone] playing: "' + payload.text + '" @ ' +
     (payload.wpm || 20) + ' WPM ' + (payload.pitch || 600) + ' Hz via ' +
-    (ctx === smartCtx ? 'smartsdr-direct' : 'local-mix'));
+    (ctx === kiwiCtx ? 'sdr' : ctx === smartCtx ? 'smartsdr-direct' : 'local-mix'));
 
   const wpm = Math.max(5, Math.min(60, payload.wpm | 0)) || 20;
   const pitchHz = Math.max(300, Math.min(1200, payload.pitch | 0)) || SIDETONE_PITCH_DEFAULT_HZ;

@@ -437,6 +437,7 @@ const TESTS = [
   'test/qsos-today-test.js', // #1239: QSOs today in the main toolbar, the phone's count rules
   'test/jtcat-card-today-count-test.js', // the JTCAT QSO logged card shows the TODAY pill's count, this QSO included (design A, 2026-12-10)
   'test/cw-sidetone-stop-test.js', // #1270: the CW copy sent to the phone stops on every CW stop
+  'test/cw-sidetone-listen-source-test.js', // #1224: the CW copy never moves the phone off the SDR it listens to
   'test/pota-stats-test.js', // #1268: POTA Stats follows the band and mode filters, with an All contacts choice
   'test/remote-tune-pick-test.js', // #1273: a spot picked on ECHOCAT moves the desktop table's outline, only when certain
   'test/ft710-atas-tune-test.js', // #1241: FT-710 ATU button tunes an ATAS when TUNER TYPE SELECT says so
