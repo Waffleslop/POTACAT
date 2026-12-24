@@ -6254,6 +6254,7 @@ function _applyPopoutTheme(payload) {
   var JP_WSPR_CAP_WATTS = 1; // main.js JTCAT_WSPR_MAX_WATTS
 
   function jpRfFormat(w) {
+    w = Number(w) * (jpRfCaps.powerRealFactor || 1); // an Aurora on 6 m shows real watts
     var d = jpRfCaps.powerDecimals || 0;
     // A TCI rig's level is its drive in percent, not watts.
     return (d > 0 ? Number(w).toFixed(d) : String(Math.round(Number(w)))) + (jpRfCaps.powerUnit === '%' ? '%' : ' W');
@@ -6287,6 +6288,7 @@ function _applyPopoutTheme(payload) {
     if (!p || !jpRfGroup) return;
     jpRfCaps = {
       powerUnit: p.powerUnit === '%' ? '%' : 'W',
+      powerRealFactor: p.powerRealFactor || 1,
       minPower: p.minPower != null ? p.minPower : 0,
       maxPower: p.maxPower != null ? p.maxPower : 100,
       powerStep: p.powerStep != null ? p.powerStep : 1,

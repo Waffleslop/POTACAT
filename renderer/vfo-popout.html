@@ -1604,6 +1604,7 @@ const vfoTxPwrRange = document.getElementById('vfo-txpower');
 const vfoTxPwrSelect = document.getElementById('vfo-txpower-select');
 const vfoTxPwrVal = document.getElementById('vfo-txpower-val');
 let vfoTxPwrDecimals = 0;
+let vfoTxPwrRealFactor = 1; // an Aurora on 6 m shows real watts (lib/flex-power.js)
 let vfoTxPwrInputAt = 0;
 const vfoTxPwrSend = RigPowerView.createPowerSender((w) => window.api.rigControl({ action: 'set-tx-power', value: w }));
 function applyVfoTxPower(p) {
@@ -1611,13 +1612,14 @@ function applyVfoTxPower(p) {
   vfoTxPwrSec.style.display = v.shown ? '' : 'none';
   if (!v.shown) return;
   vfoTxPwrDecimals = v.decimals;
+  vfoTxPwrRealFactor = v.realFactor;
   vfoTxPwrRange.hidden = v.useSelect;
   vfoTxPwrSelect.hidden = !v.useSelect;
   vfoTxPwrRange.min = v.min;
   vfoTxPwrRange.max = v.max;
   vfoTxPwrRange.step = v.step;
   vfoTxPwrRange.disabled = vfoTxPwrSelect.disabled = !v.enabled;
-  vfoTxPwrSec.title = v.enabled ? 'Radio TX power: ' + v.min + '–' + v.max + ' W'
+  vfoTxPwrSec.title = v.enabled ? 'Radio TX power: ' + v.min + '–' + Math.round(v.max * v.realFactor) + ' W' + (v.realNote ? '. ' + v.realNote : '')
     : 'Radio TX power (read-only: no live CAT or SmartSDR power control)';
   const want = v.choices.join('|');
   if (v.useSelect && vfoTxPwrSelect.dataset.choices !== want && document.activeElement !== vfoTxPwrSelect) {
@@ -1642,7 +1644,7 @@ function applyVfoTxPower(p) {
 function vfoTxPwrInput(el) {
   vfoTxPwrInputAt = Date.now();
   const w = parseFloat(el.value);
-  vfoTxPwrVal.textContent = RigPowerView.formatWatts(w, vfoTxPwrDecimals);
+  vfoTxPwrVal.textContent = RigPowerView.formatWatts(w, vfoTxPwrDecimals, 'W', vfoTxPwrRealFactor);
   vfoTxPwrSend(w);
 }
 vfoTxPwrRange.addEventListener('input', () => vfoTxPwrInput(vfoTxPwrRange));
