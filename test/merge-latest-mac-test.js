@@ -8,7 +8,7 @@
 // v1.10.12 x64 manifest and its arm64 twin.
 // Run: node test/merge-latest-mac-test.js
 const assert = require('assert');
-const { parseChannelYml, serializeChannelYml, mergeChannelData } =
+const { parseChannelYml, serializeChannelYml, mergeChannelData, darwinVersionFor, main } =
   require('../scripts/merge-latest-mac');
 
 let pass = 0, fail = 0;
@@ -94,6 +94,40 @@ test('unrecognized lines refuse loudly instead of merging blind', () => {
   assert.throws(() => parseChannelYml(X64 + 'stagingPercentage: 10\n'),
     /unrecognized channel-file line/);
   assert.throws(() => parseChannelYml('version: 1.0.0\nfiles:\n'), /no files/);
+});
+
+// Electron 44 dropped macOS 12, so an older Mac must keep the version it has.
+test('macOS versions map to the Darwin versions os.release() reports', () => {
+  assert.deepStrictEqual(['11.0', '12', '13.0', '15.0', '26.0'].map(darwinVersionFor),
+    ['20.0.0', '21.0.0', '22.0.0', '24.0.0', '25.0.0']);
+  for (const bad of [undefined, '', '10.15', '20.0']) assert.throws(() => darwinVersionFor(bad), /no Darwin version/);
+});
+
+test('the merged file keeps macOS 12 off the update, and the real updater agrees', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'potacat-mac-yml-'));
+  const a = path.join(dir, 'latest-mac.yml');
+  const b = path.join(dir, 'latest-mac-arm64.yml');
+  fs.writeFileSync(a, X64);
+  fs.writeFileSync(b, ARM64);
+  main(a, b);
+  const text = fs.readFileSync(a, 'utf8');
+  fs.rmSync(dir, { recursive: true, force: true });
+  assert.ok(/^minimumSystemVersion: 22\.0\.0$/m.test(text), text);
+  const info = require('js-yaml').load(text); // what electron-updater reads it with
+  const { AppUpdater } = require('electron-updater/out/AppUpdater');
+  const supported = (release) => {
+    const real = os.release;
+    os.release = () => release;
+    try { return AppUpdater.prototype.checkIfUpdateSupported.call({ _logger: { info() {}, warn(m) { throw new Error(m); } } }, info); }
+    finally { os.release = real; }
+  };
+  assert.strictEqual(supported('20.6.0'), false, 'macOS 11');
+  assert.strictEqual(supported('21.6.0'), false, 'macOS 12');
+  assert.strictEqual(supported('22.0.0'), true, 'macOS 13');
+  assert.strictEqual(supported('25.1.0'), true, 'macOS 26');
 });
 
 console.log(`\nmerge-latest-mac: ${pass} passed, ${fail} failed`);

@@ -29,11 +29,26 @@
 // version/path/sha512/releaseDate, rewrites primary, DELETES secondary.
 // Refuses on version mismatch (a stale artifact must fail the release).
 
+//
+// It also stamps minimumSystemVersion, so an older Mac is never offered an
+// update it cannot run: electron-updater compares it with os.release(), the
+// DARWIN KERNEL version (macOS 13 is Darwin 22), not the macOS version, and
+// electron-builder does not write it. The macOS version comes from
+// package.json build.mac.minimumSystemVersion.
+
 const fs = require('fs');
+
+/** macOS version ("13.0") to the os.release() form electron-updater compares ("22.0.0"). */
+function darwinVersionFor(macos) {
+  const major = parseInt(String(macos), 10);
+  if (major >= 11 && major <= 15) return (major + 9) + '.0.0';
+  if (major >= 26) return (major - 1) + '.0.0'; // macOS 26 is Darwin 25
+  throw new Error('no Darwin version known for macOS ' + JSON.stringify(macos));
+}
 
 /** Parse the fixed electron-builder channel-file shape. Throws on surprises. */
 function parseChannelYml(text) {
-  const out = { version: null, files: [], path: null, sha512: null, releaseDate: null };
+  const out = { version: null, files: [], path: null, sha512: null, releaseDate: null, minimumSystemVersion: null };
   let cur = null;
   const lines = String(text).split(/\r?\n/);
   for (const line of lines) {
@@ -53,6 +68,7 @@ function parseChannelYml(text) {
     if ((m = line.match(/^path:\s*(\S+)\s*$/))) { out.path = m[1]; cur = null; continue; }
     if ((m = line.match(/^sha512:\s*(\S+)\s*$/))) { out.sha512 = m[1]; cur = null; continue; }
     if ((m = line.match(/^releaseDate:\s*'([^']+)'\s*$/))) { out.releaseDate = m[1]; cur = null; continue; }
+    if ((m = line.match(/^minimumSystemVersion:\s*'?([\d.]+)'?\s*$/))) { out.minimumSystemVersion = m[1]; cur = null; continue; }
     throw new Error('unrecognized channel-file line (refusing to merge blind): ' + JSON.stringify(line));
   }
   if (!out.version) throw new Error('channel file has no version');
@@ -74,6 +90,7 @@ function serializeChannelYml(data) {
   lines.push('path: ' + data.path);
   lines.push('sha512: ' + data.sha512);
   lines.push("releaseDate: '" + data.releaseDate + "'");
+  if (data.minimumSystemVersion) lines.push('minimumSystemVersion: ' + data.minimumSystemVersion);
   return lines.join('\n') + '\n';
 }
 
@@ -96,13 +113,14 @@ function main(primaryPath, secondaryPath) {
   const primary = parseChannelYml(fs.readFileSync(primaryPath, 'utf8'));
   const secondary = parseChannelYml(fs.readFileSync(secondaryPath, 'utf8'));
   const merged = mergeChannelData(primary, secondary);
+  merged.minimumSystemVersion = darwinVersionFor(require('../package.json').build.mac.minimumSystemVersion);
   fs.writeFileSync(primaryPath, serializeChannelYml(merged));
   fs.unlinkSync(secondaryPath);
   console.log('[merge-latest-mac] ' + primaryPath + ' now lists ' + merged.files.length +
-    ' files for v' + merged.version + ' (' + merged.files.map((f) => f.url).join(', ') + ')');
+    ' files for v' + merged.version + ', Darwin ' + merged.minimumSystemVersion + ' or later' + ' (' + merged.files.map((f) => f.url).join(', ') + ')');
 }
 
-module.exports = { parseChannelYml, serializeChannelYml, mergeChannelData };
+module.exports = { parseChannelYml, serializeChannelYml, mergeChannelData, darwinVersionFor, main };
 
 if (require.main === module) {
   const [primary, secondary] = process.argv.slice(2);
