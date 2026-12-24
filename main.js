@@ -478,6 +478,7 @@ const SpotHideRules = require('./lib/spot-hide-rules');
 const RigFullPower = require('./lib/rig-full-power');
 const TxAudioInput = require('./lib/tx-audio-input'); // Kenwood TX; vs TX1; per rig (#594)
 const TxChannel = require('./lib/tx-channel'); // transmit on left only or both channels, per rig (#654)
+const FlexPower = require('./lib/flex-power'); // an Aurora's rfpower is a percent of 500 W, 200 W on 6 m (#1347)
 const AmpDrive = require('./lib/amp-drive-limit'); // per-rig amplifier drive limit (B10 row 10)
 const { decideBandPowerReapply } = require('./lib/band-power-reapply');
 const AtuWizard = require('./lib/atu-wizard');
@@ -3092,7 +3093,7 @@ function atuWizardRadio() {
   const slice = () => (smartSdr && smartSdr.ourSliceIndex != null ? smartSdr.ourSliceIndex : getFlexSliceIndex());
   return {
     setMemoriesEnabled: (on) => { if (smartSdr) smartSdr.setAtuMemories(on); },
-    setTunePower: (w) => { if (smartSdr) smartSdr.setTunePower(w); },
+    setTunePower: (w) => { if (smartSdr) smartSdr.setTunePower(flexRfpowerFor(w)); },
     // filterHz narrows the listen (a digital dial is heard in CW on the exact carrier frequency).
     tune: (khz, mode, filterHz) => { if (smartSdr) smartSdr.tuneSlice(slice(), khz / 1000, mode, filterHz > 0 ? filterHz : undefined); },
     bypass: () => { if (smartSdr) smartSdr.setAtu(false); },
@@ -3406,7 +3407,7 @@ function sstvCommandTxPower(watts) {
     return false;
   }
   // Every surface's TX Pwr shows the level now; the radio's readback confirms it.
-  _currentTxPower = watts;
+  _currentTxPower = flexSettableW(watts);
   broadcastRigState();
   return true;
 }
@@ -4018,10 +4019,35 @@ function activeAmpDriveLimitW() {
 AmpDrive.setLimitSource(() => {
   const watts = activeAmpDriveLimitW();
   if (!watts) return { watts: 0, fullW: 0 };
-  let fullW = 0;
-  try { const m = getActiveRigModel(); fullW = m && Number(m.maxPower) > 0 ? Number(m.maxPower) : 0; } catch { fullW = 0; }
-  return { watts, fullW };
+  let fullW = 0, percentOfW = false;
+  try { const m = getActiveRigModel(); fullW = m && Number(m.maxPower) > 0 ? Number(m.maxPower) : 0; percentOfW = !!(m && m.flexPower); } catch { fullW = 0; }
+  return { watts, fullW, percentOfW };
 });
+
+// ── Flex RF power, watts <-> rfpower (lib/flex-power.js, #1347) ─────────────
+// The rest of the app speaks watts. Every model but the Aurora passes through.
+function flexPowerFreqs() { return { rxHz: _currentFreqHz, txHz: effectiveTxFreqHz() }; }
+function flexRfpowerFor(watts) {
+  // A Guest Pass cap has to hold on every band the guest tunes to.
+  const capW = passLease && passEnforcement ? Number((passEnforcement.getSessionStatus() || {}).maxPowerW) || 0 : 0;
+  return FlexPower.toRfpower(watts, getActiveRigModel(), flexPowerFreqs(), capW);
+}
+function flexWattsOf(rfpower) { return FlexPower.toWatts(rfpower, getActiveRigModel(), flexPowerFreqs()); }
+/** The watts a Flex will really be at once asked for `watts` (an Aurora moves in whole percents). */
+function flexSettableW(watts) {
+  if (!smartSdr || !smartSdr.connected || detectRigType() !== 'flex') return watts;
+  return flexWattsOf(flexRfpowerFor(watts));
+}
+// An Aurora keeps its percent across the edge of 6 m, where the same percent
+// is other watts: say the new watts, once per crossing.
+let _flexFullWSeen = 0;
+function flexPowerFollowDial() {
+  if (isRemoteMode()) return;
+  const full = FlexPower.fullWatts(getActiveRigModel(), flexPowerFreqs());
+  if (full === _flexFullWSeen) return;
+  _flexFullWSeen = full;
+  if (full && smartSdr && smartSdr.connected && Number.isFinite(smartSdr._lastRfPower)) sendCatPower(flexWattsOf(smartSdr._lastRfPower));
+}
 
 /**
  * The active rig's sound card jack and voice tick box (lib/rig-audio-jack.js,
@@ -5231,6 +5257,7 @@ function sendCatFrequency(hz) {
     bandspreadPopoutWin.webContents.send('bandspread-popout-freq', hz / 1000);
   }
   if (!(sdrHoldsDial() && hz === listenSdr.hz)) _currentFreqHz = hz;   // a listen-frequency fan-out never becomes the radio's dial
+  flexPowerFollowDial();
   sendVfoState();
   broadcastRemoteRadioStatus();
   sendN1mmRadioInfo();
@@ -5980,7 +6007,9 @@ function passPowerState() {
   const rb = _lastPowerReadback;
   if (!rb || !(rb.watts > 0)) return { currentWatts: 0, powerAgeMs: Infinity };
   const flexLive = detectRigType() === 'flex' && smartSdr && smartSdr.connected;
-  return { currentWatts: rb.watts, powerAgeMs: flexLive ? 0 : Date.now() - rb.at };
+  // Live, not as reported: the same percent is more watts once an Aurora leaves 6 m.
+  const watts = flexLive && Number.isFinite(smartSdr._lastRfPower) ? flexWattsOf(smartSdr._lastRfPower) : rb.watts;
+  return { currentWatts: watts, powerAgeMs: flexLive ? 0 : Date.now() - rb.at };
 }
 
 // Can the connected radio report its RF power at all? The pass refuses every
@@ -6012,7 +6041,8 @@ function setRadioTxPowerRaw(watts) {
   const rigType = detectRigType();
   if (rigType === 'flex') {
     if (!smartSdr || !smartSdr.connected) return false;
-    smartSdr.setTxPower(w);
+    smartSdr.setTxPower(flexRfpowerFor(w));
+    w = flexSettableW(w);
   } else if (cat && cat.connected) {
     if (typeof cat.setTxPowerWatts === 'function') cat.setTxPowerWatts(w);
     else if (rigType === 'rigctld') cat.setTxPower(w / 100);
@@ -6101,7 +6131,7 @@ function passApplyPowerCap(max, why) {
   if (done) {
     const set = typeof done === 'number' ? done : cap;
     sendCatLog(set < cap
-      ? `[pass] RF power set to ${set} W, this radio's full power; the pass allows up to ${cap} W (${why})`
+      ? `[pass] RF power set to ${set} W, ${(getActiveRigModel() || {}).flexPower ? 'the radio\'s own step at or under the cap on every band' : 'this radio\'s full power'}; the pass allows up to ${cap} W (${why})`
       : `[pass] RF power set to ${cap} W — the pass's cap (${why})`);
     passAskRadioPower(600);
     return true;
@@ -23638,7 +23668,8 @@ function wsprPowerRange() {
     link: l.link, fullScaleW: l.fullScaleW,
     // SmartSDR's rfpower is a percent and every POTACAT caller passes it
     // watts (a 100 W Flex: 1 % = 1 W), so the beacon does the same.
-    maxW: l.link === 'flex' ? 100 : (model && Number(model.maxPower) > 0 ? Number(model.maxPower) : 0),
+    // An Aurora is the exception: 1 % is 5 W (2 W on 6 m).
+    maxW: l.link === 'flex' ? (FlexPower.fullWatts(model, flexPowerFreqs()) || 100) : (model && Number(model.maxPower) > 0 ? Number(model.maxPower) : 0),
     minW: model && Number(model.minPower) > 0 ? Number(model.minPower) : 0,
     powerScale: model && model.powerScale,
   });
@@ -27443,7 +27474,7 @@ function connectSmartSdr() {
   // rfpower — phone VFO showed 0W until the user moved the slider, and even
   // then only the optimistic echo. Everything downstream (renderer, VFO
   // popout, phone status broadcast) already flows from sendCatPower.
-  smartSdr.on('power', sendCatPower);
+  smartSdr.on('power', (rfpower) => sendCatPower(flexWattsOf(rfpower)));
   // Keep the radio's transmit block (deltas merged): the TX filter edges
   // (lo/hi) decide whether an audio tone can modulate at all — K3SBP's 8600
   // made 4 W from FT8 at 1290 Hz and nothing from a 1500 Hz Tune tone at the
@@ -30051,6 +30082,8 @@ function passLeaseBegin() {
   // end. Every key-down re-checks the report (passPowerState).
   const cap = Number(passEnforcement.getSessionStatus().maxPowerW) || 0;
   passLease.ownerPower = (_lastPowerReadback && _lastPowerReadback.watts > 0) ? _lastPowerReadback.watts : null;
+  // An Aurora's own percent: the owner's watts from 20 m would come back as a higher percent on 6 m.
+  passLease.ownerRfpower = FlexPower.fullWatts(getActiveRigModel()) && smartSdr && smartSdr.connected && detectRigType() === 'flex' && Number.isFinite(smartSdr._lastRfPower) ? smartSdr._lastRfPower : null;
   if (cap > 0) passApplyPowerCap(cap, 'lease start');
   if (remoteServer && remoteServer.setLeaseCall) remoteServer.setLeaseCall(who.call || null);
   js8PushThreads();
@@ -30063,6 +30096,7 @@ function passLeaseEnd() {
   if (was && was.txDrive != null && was.txDrive !== currentTxDrive()) { try { ipcMain.emit('tx-drive-set', null, was.txDrive); } catch {} }
   // The owner's RF power, the way it was before the pass capped it. Raw: the
   // pass is in 'ended' here and the gated setter would refuse.
+  if (was && was.ownerPower > 0 && was.ownerRfpower != null && FlexPower.fullWatts(getActiveRigModel())) was.ownerPower = flexWattsOf(was.ownerRfpower);
   if (was && was.ownerPower > 0 && was.ownerPower !== _currentTxPower) {
     if (setRadioTxPowerRaw(was.ownerPower)) sendCatLog(`[pass] RF power back to ${was.ownerPower} W (the owner's level before the pass)`);
   }
@@ -33691,7 +33725,7 @@ function connectRemote() {
   remoteServer.on('set-txpower', ({ value: asked }) => {
     if (tciRigTarget()) { applyRigControl({ action: 'set-tx-power', value: asked }, 'echocat'); return; }
     const value = AmpDrive.clampW(asked, activeAmpDriveLimitW()); // amplifier drive limit
-    _currentTxPower = value;
+    _currentTxPower = flexSettableW(value);
     // The operator has taken the level over — a WSPR restore must not undo it.
     if (!wsprBeaconArmed()) wsprForgetPreCapPower();
     else wsprNoteOperatorPower(value, 'echocat');
@@ -47793,7 +47827,7 @@ function gatedSmartSdrTxPower(value) {
       }
     }
   }
-  if (smartSdr && smartSdr.connected) smartSdr.setTxPower(actual);
+  if (smartSdr && smartSdr.connected) smartSdr.setTxPower(flexRfpowerFor(actual));
   return true;
 }
 
@@ -56217,7 +56251,7 @@ function cloudShackNotice(text, kind) {
         } else if (cat && cat.connected) {
           gatedSetTxPower(value, { rigType });
         }
-        _currentTxPower = value;
+        _currentTxPower = flexSettableW(value);
         // The operator has taken the level over — a WSPR restore must not undo it.
         if (!wsprBeaconArmed()) wsprForgetPreCapPower();
         // ...and while the beacon is armed it is the beacon's level from now on (#268).
