@@ -21256,7 +21256,56 @@ function getEventForCallsign(callsign) {
   return null;
 }
 
-let eventBannerSessionDismissed = false; // dismissal persists across mode switches within session
+// The banner's x, for this session (it persists across mode switches). The time
+// hides the banner for every event; the ids are the events closed with it. An
+// event that goes live after the x, or a Banner box ticked back on, lifts it (#1367).
+let eventBannerClosedAt = 0;
+const eventBannerClosedIds = new Set();
+
+// What the Banner box shows: is this event's banner allowed to appear? The x
+// counts as off (for every event, while it hides them all), or the box says on
+// while nothing shows and there is nothing to tick.
+function eventBannerIsOn(ev) {
+  return !eventBannerClosedAt && !ev.bannerHidden && !eventBannerClosedIds.has(ev.id)
+    && !(ev.dismissed && !ev.optedIn)
+    && !(ev.snoozeUntil && Date.now() < ev.snoozeUntil);
+}
+
+// The Banner box, ticked or cleared. Ticking undoes the x in every form it takes.
+async function setEventBannerOn(ev, on) {
+  if (on) {
+    eventBannerClosedAt = 0;
+    eventBannerClosedIds.delete(ev.id);
+    if (ev.snoozeUntil) await window.api.setEventSnooze({ eventId: ev.id, snoozeUntil: 0 });
+    if (ev.dismissed) await window.api.setEventOptIn({ eventId: ev.id, dismissed: false });
+  }
+  await window.api.setEventBanner({ eventId: ev.id, shown: on });
+}
+
+// The regions an event banner names. A few concurrent states are each named
+// with their own call, from the schedule when it gives one ("W1AW/7AZ"), else
+// the state's call district. More than EVENT_BANNER_MAX_NAMES (all 50 states in
+// America250's last week) is a count; the Board has the list (#1367).
+const EVENT_BANNER_MAX_NAMES = 4;
+function eventBannerSubject(ev, entries) {
+  const callPattern = (ev.callsignPatterns || [])[0] || '';
+  const callOf = (e) => {
+    const own = (e.patterns || []).find((p) => !String(p).endsWith('*'));
+    if (own) return own;
+    const d = callPattern === 'W1AW/*' ? W1AW_STATE_DISTRICT[e.region] : undefined;
+    return d !== undefined ? `W1AW/${d}` : '';
+  };
+  if (entries.length > EVENT_BANNER_MAX_NAMES) {
+    const label = ((ev.tracking && ev.tracking.label) || 'regions').toLowerCase();
+    const sample = entries.map(callOf).find(Boolean);
+    return `${entries.length} ${label}${sample ? ` (calls like ${sample})` : ''}`;
+  }
+  if (callPattern === 'W1AW/*') {
+    return joinWithAmpersand(entries.map((e) => (callOf(e) ? `${e.regionName} (${callOf(e)})` : e.regionName)));
+  }
+  const names = joinWithAmpersand(entries.map((e) => e.regionName));
+  return callPattern ? `${names} \u2014 ${callPattern.replace('/*', '/')}*` : names;
+}
 
 // Total span of an event's schedule (first start to last end). America250's
 // 49 weekly cohorts span the year; 13 Colonies is 159 h, Route 66 216 h.
@@ -21300,6 +21349,7 @@ function pickBannerEvent() {
     // "Show this banner" off (the badge's menu, or Spots > Events & Awards):
     // gone for good, tracked or not, until switched back on.
     if (ev.bannerHidden) continue;
+    if (eventBannerClosedIds.has(ev.id)) continue; // its x was pressed this session
     // Entries are resolved as an ARRAY — America250 WAS runs multiple
     // concurrent states per week, and the banner shows all of them.
     const current = getActiveScheduleEntries(ev);
@@ -21338,12 +21388,16 @@ function updateEventBanner() {
   const progressBtn = document.getElementById('event-progress-btn');
   const badge = document.getElementById('event-badge');
 
-  if (eventBannerSessionDismissed) {
-    banner.classList.add('hidden');
-    return;
-  }
-
   const pick = pickBannerEvent();
+  if (eventBannerClosedAt) {
+    // Closed with the x: only an event that has gone live since brings it back.
+    const newlyLive = pick && !pick.isUpcoming && pick.entries.some((e) => +new Date(e.start) > eventBannerClosedAt);
+    if (!newlyLive) {
+      banner.classList.add('hidden');
+      return;
+    }
+    eventBannerClosedAt = 0;
+  }
   if (!pick || !pick.entries.length) {
     banner.classList.add('hidden');
     return;
@@ -21361,21 +21415,7 @@ function updateEventBanner() {
   const startStr = new Date(Math.min(...activeEntries.map(e => +new Date(e.start))))
     .toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
-  // Subject = every concurrent region. For W1AW/* each state is paired with
-  // its own resolved callsign (Indiana (W1AW/9) & Utah (W1AW/7)); for other
-  // patterns the shared call is appended once after the joined names.
-  const callPattern = (activeEvent.callsignPatterns || [])[0] || '';
-  let subject = '';
-  let subjectCallText = '';
-  if (callPattern === 'W1AW/*') {
-    subject = joinWithAmpersand(activeEntries.map(e => {
-      const d = W1AW_STATE_DISTRICT[e.region];
-      return d !== undefined ? `${e.regionName} (W1AW/${d})` : e.regionName;
-    }));
-  } else {
-    subject = joinWithAmpersand(activeEntries.map(e => e.regionName));
-    if (callPattern) subjectCallText = ` \u2014 ${callPattern.replace('/*', '/')}*`;
-  }
+  const subject = eventBannerSubject(activeEvent, activeEntries);
   const trackingLabel = (activeEvent.tracking && activeEvent.tracking.label) || 'items';
   const board = activeEvent.board || (activeEvent.tracking && activeEvent.tracking.type) || 'regions';
   const isRegions = board === 'regions';
@@ -21388,13 +21428,13 @@ function updateEventBanner() {
     const total = _score ? _score.total : (activeEvent.meter ? activeEvent.meter.target : (activeEvent.tracking ? activeEvent.tracking.total : 0));
     if (isUpcoming) {
       if (isRegions) {
-        message.textContent = `${subject}${subjectCallText} starts ${startStr}`;
+        message.textContent = `${subject} starts ${startStr}`;
       } else {
         message.textContent = `${activeEvent.name} starts ${startStr}`;
       }
     } else {
       if (isRegions) {
-        message.textContent = `${subject}${subjectCallText} through ${endStr}`;
+        message.textContent = `${subject} through ${endStr}`;
       } else {
         message.textContent = `${activeEvent.name} active through ${endStr}`;
       }
@@ -21412,13 +21452,13 @@ function updateEventBanner() {
   } else {
     if (isUpcoming) {
       if (isRegions) {
-        message.textContent = `${activeEvent.name} \u2014 ${subject}${subjectCallText} starts ${startStr}`;
+        message.textContent = `${activeEvent.name} \u2014 ${subject} starts ${startStr}`;
       } else {
         message.textContent = `${activeEvent.name} starts ${startStr}`;
       }
     } else {
       if (isRegions) {
-        message.textContent = `${activeEvent.name} \u2014 ${subject}${subjectCallText} active through ${endStr}`;
+        message.textContent = `${activeEvent.name} \u2014 ${subject} active through ${endStr}`;
       } else {
         message.textContent = `${activeEvent.name} active through ${endStr}`;
       }
@@ -22099,7 +22139,7 @@ document.getElementById('event-watchlist-btn').addEventListener('click', async (
 document.getElementById('event-dismiss').addEventListener('click', async () => {
   const ev = findBannerEvent();
   if (!ev) return;
-  eventBannerSessionDismissed = true;
+  eventBannerClosedAt = Date.now();
   document.getElementById('event-banner').classList.add('hidden');
   // Snooze until the event's next start, so an upcoming event stays hidden for
   // the whole countdown and the banner returns as LIVE when it begins. If the
@@ -22113,6 +22153,11 @@ document.getElementById('event-dismiss').addEventListener('click', async () => {
     await window.api.setEventSnooze({ eventId: ev.id, snoozeUntil: nextStart });
   } else if (!ev.optedIn) {
     await window.api.setEventOptIn({ eventId: ev.id, dismissed: true });
+  } else {
+    // Tracked, with no later start: closed for this session only.
+    eventBannerClosedIds.add(ev.id);
+    populateSettingsEvents();      // the Banner boxes show it as off
+    updateSpotsEventsSection();
   }
 });
 
@@ -22201,12 +22246,13 @@ document.getElementById('event-export-btn').addEventListener('click', async () =
 function eventBannerToggle(ev, style) {
   const lab = document.createElement('label');
   lab.style.cssText = 'display:inline-flex;align-items:center;gap:4px;cursor:pointer;color:var(--text-secondary);' + (style || '');
-  lab.title = ev.bannerHidden ? 'The banner for this event is off: tick to show it again' : 'Show this event in the banner at the top';
+  const on = eventBannerIsOn(ev);
+  lab.title = !on ? 'The banner for this event is off: tick to show it again' : 'Show this event in the banner at the top';
   const cb = document.createElement('input');
   cb.type = 'checkbox';
-  cb.checked = !ev.bannerHidden;
+  cb.checked = on;
   cb.style.margin = '0';
-  cb.addEventListener('change', () => window.api.setEventBanner({ eventId: ev.id, shown: cb.checked }));
+  cb.addEventListener('change', () => setEventBannerOn(ev, cb.checked));
   lab.append(cb, document.createTextNode('Banner'));
   return lab;
 }
