@@ -2,7 +2,7 @@
 
   rade_rx.h
 
-  RADAE receiver - demodulates IQ samples to features.
+  RADE receiver - demodulates IQ samples to features.
   Includes acquisition, synchronization, and tracking.
 
 \*---------------------------------------------------------------------------*/
@@ -103,6 +103,8 @@ typedef struct {
     /* Test mode: disable unsync after this many seconds (0 = disabled) */
     float disable_unsync;
 
+    /* Architecture (for Opus math functions) */
+    int arch;
 } rade_rx_state;
 
 /*---------------------------------------------------------------------------*\

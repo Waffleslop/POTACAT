@@ -643,6 +643,7 @@ const DialSnap = require('./lib/dial-snap');
 const RigAudioJack = require('./lib/rig-audio-jack'); // #153: sound card on the data jack or the mic jack, per rig; the one DATA-mode rule
 const CwSideband = require('./lib/cw-sideband'); // #753: CW or CW-R (CW-U or CW-L) per rig; the one CW sideband rule
 const FreedvPtt = require('./lib/freedv-ptt'); // FreeDV mode: voice PTT refused until FreeDV transmit exists
+const FreedvModes = require('./lib/freedv-modes'); // which codec a FreeDV spot or button means, its sideband, the RADE V2 tuning hint
 const FreedvStatus = require('./lib/freedv-status'); // freedv-status to ECHOCAT: state, modes, sync, SNR, plain reason
 const FreedvDisplayMode = require('./lib/freedv-display-mode'); // #716: FREEDV-<codec> on every surface while the engine runs
 const DataModePicker = require('./lib/data-mode-picker'); // DIGU / DIGL in a mode picker: which radios have them, the badge
@@ -35265,7 +35266,7 @@ function connectRemote() {
     stopFreedvEngine('from ECHOCAT');
   });
   remoteServer.on('freedv-set-mode', ({ mode }) => {
-    if (freedvEngine) { freedvEngine.setMode(freedvCodecFor(mode)); pushFreedvStatus(); }
+    if (freedvEngine) startFreedvEngine(freedvCodecFor(mode), 'from ECHOCAT');
   });
   remoteServer.on('freedv-set-tx', ({ enabled }) => {
     // FreeDV cannot transmit yet: this keyed CAT PTT directly, around the
@@ -36967,7 +36968,7 @@ function _setCwTxLockout(durationMs) {
 }
 
 /** The running FreeDV codec for lib/freedv-display-mode.js, null when FreeDV is off. */
-function freedvDisplayCodec() { return freedvEngine ? (freedvEngine.mode || 'RADEV1') : null; }
+function freedvDisplayCodec() { return freedvEngine ? (freedvEngine.mode || FreedvModes.DEFAULT_CODEC) : null; }
 
 /** Apply FreeDV audio mute state to ECHOCAT WebRTC — called on state change and audio (re)connect */
 /** Send full radio state to VFO popout */
@@ -37106,7 +37107,7 @@ function applyFreedvAudioMute() {
 // window, and ECHOCAT. Each wires the same things: decoded speech to this
 // window AND onto the ECHOCAT audio track (the phone heard silence before),
 // the raw radio audio to ECHOCAT muted while it runs, and freedv-status.
-let _freedvLastSync = { sync: false, snr: null };
+let _freedvLastSync = { sync: false, snr: null, mistune: 0 };
 let _freedvLastError = null;
 let _freedvStatusSent = null;
 let _freedvStatusSentAt = 0;
@@ -37126,6 +37127,7 @@ function freedvStatusNow() {
     mode: freedvEngine ? (freedvEngine.mode || null) : null,
     sync: _freedvLastSync.sync,
     snr: _freedvLastSync.snr,
+    mistune: _freedvLastSync.mistune,
     error: _freedvLastError,
   });
 }
@@ -37153,13 +37155,19 @@ let _freedvDiagTimer = null;
 function startFreedvEngine(codecMode, why) {
   if (freedvEngine) {
     if (codecMode && String(freedvEngine.mode || '').toUpperCase() !== String(codecMode).toUpperCase()) {
+      // A V2 station clicked while V1 runs (or the other way round): neither
+      // decodes the other.
       freedvEngine.setMode(codecMode);
+      sendCatLog(`[FreeDV] Codec ${codecMode}${why ? ' ' + why : ''}`);
+      _freedvLastError = null;
+      _freedvLastSync = { sync: false, snr: null, mistune: 0 };
+      if (win && !win.isDestroyed()) win.webContents.send('freedv-sync', _freedvLastSync);
       pushFreedvStatus();
     }
     return;
   }
   _freedvLastError = null;
-  _freedvLastSync = { sync: false, snr: null };
+  _freedvLastSync = { sync: false, snr: null, mistune: 0 };
   freedvEngine = new FreedvEngine();
   pushActivityState();
   _freedvDiag.reset(Date.now());
@@ -37178,8 +37186,8 @@ function startFreedvEngine(codecMode, why) {
   });
   freedvEngine.on('sync', (data) => {
     if (win && !win.isDestroyed()) win.webContents.send('freedv-sync', data);
-    if (remoteServer && remoteServer.running) remoteServer.sendToClient({ type: 'freedv-sync', ...data }); // ECHOCAT Web
-    _freedvLastSync = { sync: !!(data && data.sync), snr: data ? data.snr : null };
+    if (remoteServer && remoteServer.running) remoteServer.sendToClient({ type: 'freedv-sync', sync: data.sync, snr: data.snr, tuneHint: FreedvModes.tuneHint(data.mistune) }); // ECHOCAT Web
+    _freedvLastSync = { sync: !!(data && data.sync), snr: data ? data.snr : null, mistune: data ? data.mistune : 0 };
     const syncLine = _freedvDiag.sync(data, Date.now());
     if (syncLine) sendCatLog(syncLine);
     pushFreedvStatus();
@@ -37192,6 +37200,7 @@ function startFreedvEngine(codecMode, why) {
   freedvEngine.on('error', (data) => {
     sendCatLog(`[FreeDV] Error: ${data.message}`);
     _freedvLastError = data && data.message ? data.message : 'FreeDV stopped with an error.';
+    if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message: _freedvLastError, warn: true, duration: 10000 });
     pushFreedvStatus(true);
   });
   freedvEngine.start(codecMode);
@@ -37216,18 +37225,11 @@ function stopFreedvEngine(why) {
   if (win && !win.isDestroyed()) win.webContents.send('freedv-auto-stop');
   _freedvAudioMuted = false;
   applyFreedvAudioMute();
-  _freedvLastSync = { sync: false, snr: null };
+  _freedvLastSync = { sync: false, snr: null, mistune: 0 };
   pushFreedvStatus(true);
 }
 // FreeDV mode names from a spot or ECHOCAT to the engine's codec name.
-function freedvCodecFor(m) {
-  const u = String(m || '').toUpperCase();
-  if (u.includes('RADE')) return 'RADEV1';
-  if (u.includes('700D')) return '700D';
-  if (u.includes('700C')) return '700C';
-  if (u.includes('1600')) return '1600';
-  return '700E';
-}
+function freedvCodecFor(m) { return FreedvModes.codecFor(m); }
 
 function broadcastRemoteRadioStatus() {
   if (!remoteServer || !remoteServer.running) return;
@@ -48034,8 +48036,10 @@ function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose } = {}) {
   // FreeDV: auto-start/stop engine based on spot mode
   const isFreedvMode = m.startsWith('FREEDV') || m === 'DV';
   if (isFreedvMode && settings.enableFreedv) {
-    // Start FreeDV engine if not already running (one start for every surface)
-    if (!freedvEngine) startFreedvEngine(freedvCodecFor(m), `for mode ${m}`);
+    // Start FreeDV, or move the running decoder to this station's codec
+    // (one start for every surface)
+    const freedvCodec = freedvCodecFor(m);
+    startFreedvEngine(freedvCodec, `for mode ${m}`);
     // Override mode for the radio. Two independent dimensions:
     //
     //  freedvUseDataMode (default true): DATA sideband (DIGU/DIGL,
@@ -48053,23 +48057,20 @@ function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose } = {}) {
     //              voice SSB convention. (IU7RAL fix.)
     //    'upper' → always USB-side, regardless of band
     //    'lower' → always LSB-side, regardless of band
+    //  RADE V2 is USB on every band whatever this says (lib/freedv-modes.js).
     //
     //  Operators on FTDX3000 / older Yaesus often want
     //  forceSideband='upper' so 40m FreeDV lands in plain USB (4 kHz
     //  IF instead of the band's natural LSB 2.4 kHz DATA path).
     //  (AB9AI report on v1.5.10.)
     const useData = settings.freedvUseDataMode !== false;
-    const forceSb = settings.freedvForceSideband || '';
-    let upperSideband;
-    if (forceSb === 'upper') upperSideband = true;
-    else if (forceSb === 'lower') upperSideband = false;
-    else upperSideband = SsbSideband.ssbSideband(freqHz) === 'USB';
+    const upperSideband = FreedvModes.upperSideband({ codec: freedvCodec, force: settings.freedvForceSideband || '', freqHz });
     if (useData) {
       mode = upperSideband ? 'DIGU' : 'DIGL';
     } else {
       mode = upperSideband ? 'USB' : 'LSB';
     }
-  } else if (!isFreedvMode && freedvEngine) {
+  } else if (freedvEngine && !FreedvModes.staysOnTune({ mode: m, fromHz: _currentFreqHz, toHz: freqHz })) {
     // Tuned away from FreeDV: stop the engine (unmutes ECHOCAT audio)
     stopFreedvEngine('tuned to a non-FreeDV mode');
   }
@@ -61804,7 +61805,7 @@ function cloudShackNotice(text, kind) {
   });
 
   ipcMain.on('freedv-set-mode', (_e, mode) => {
-    if (freedvEngine) freedvEngine.setMode(mode);
+    if (freedvEngine) startFreedvEngine(freedvCodecFor(mode), 'from this window');
   });
 
   let _freedvRxCount = 0;

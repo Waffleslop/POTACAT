@@ -89,12 +89,14 @@ function checkBase(base) {
         addon.close(h);
         say(r.synced && r.speechOut > 0, `freedv 700D loopback: ${r.modem} modem samples, sync ${r.synced}, ${r.speechOut} speech samples back`);
       } else {
-        const h = addon.open();
-        if (h == null) throw new Error('open() failed');
-        const info = addon.getInfo(h);
-        const r = overLoopback(addon, h, info.nSpeech, info.speechRate);
-        addon.close(h);
-        say(r.synced && r.speechOut > 0, `rade V1 loopback: ${r.modem} modem samples, sync ${r.synced}, ${r.speechOut} speech samples back`);
+        for (const version of [1, 2]) {
+          const h = addon.open(version);
+          if (h == null) throw new Error(`open(${version}) failed`);
+          const info = addon.getInfo(h);
+          const r = overLoopback(addon, h, info.nSpeech, info.speechRate);
+          addon.close(h);
+          say(info.version === version && r.synced && r.speechOut > 0, `rade V${version} loopback: ${r.modem} modem samples, sync ${r.synced}, ${r.speechOut} speech samples back`);
+        }
       }
     } catch (e) { say(false, `${name}: ${e.message}`); }
   }

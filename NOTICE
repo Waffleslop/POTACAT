@@ -108,6 +108,19 @@ or in the LICENSES/ directory of the distribution where applicable.
     Source: https://www.boost.org (vendored subset under
     third_party/js8call/boost/)
 
+  rade_c (RADE V1 and V2, FreeDV's neural digital voice modems)
+    Copyright (c) 2026 Peter B Marks; Copyright (c) 2024 David Rowe
+    License: BSD-2-Clause (LICENSES/rade_c-BSD-2-Clause.txt)
+    Source: https://github.com/freedv/rade_c (v2.0.0, vendored under
+    lib/rade_native/rade_src; see lib/rade_native/VENDORED.md)
+
+  Opus (the LPCNet and FARGAN vocoders RADE uses)
+    Copyright (c) Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Amazon,
+    Mozilla and other contributors
+    License: BSD-3-Clause (LICENSES/opus-BSD-3-Clause.txt)
+    Source: https://opus-codec.org (1.6.1, vendored under
+    lib/rade_native/opus_src; see lib/rade_native/VENDORED.md)
+
   Additional bundled libraries (Electron, Leaflet, serialport, ws, sharp,
   kiss_fft, etc.) retain their respective licenses; see package.json and the
   node_modules / vendored source trees.

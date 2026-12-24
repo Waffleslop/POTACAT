@@ -172,7 +172,7 @@
       <button class="mp-btn" data-mode="RTTY">RTTY</button>
       <button class="mp-btn" data-mode="PSK31">PSK31</button>
       <button class="mp-btn" data-mode="JTTY">JTTY</button>
-      <button class="mp-btn" data-mode="FREEDV-RADEV1">RADE</button>
+      <button class="mp-btn" data-mode="FREEDV-RADEV2">RADE</button>
     </div>
 
     <!-- Dial pad / VFO dial overlay -->
@@ -637,7 +637,7 @@
           <input type="checkbox" id="echo-enable-freedv"> Enable FreeDV Digital Voice
         </label>
         <div style="display:flex;align-items:center;gap:6px;padding:2px 0;">
-          <span style="font-size:11px;color:var(--text-dim);">Squelch:</span>
+          <span style="font-size:11px;color:var(--text-dim);" title="For 700D, 700E and 1600. RADE is quiet by itself when there is no signal.">Squelch (not RADE):</span>
           <input type="range" id="echo-freedv-squelch" min="-5" max="20" value="2" style="width:80px;">
           <span id="echo-freedv-squelch-val" style="font-size:11px;min-width:28px;">2 dB</span>
           <span id="echo-freedv-sync" style="width:10px;height:10px;border-radius:50%;background:#555;display:inline-block;margin-left:8px;" title="FreeDV Sync"></span>

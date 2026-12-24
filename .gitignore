@@ -9,9 +9,8 @@ dist/
 *.png
 !assets/*.png
 !icon/POTACAT-icon-1024-AppStore.png
-lib/rade_native/opus_build_tmp/
-lib/rade_native/opus_lib/macos/
-lib/rade_native/opus_lib/linux/
+lib/rade_native/rade_build_tmp/
+lib/rade_native/rade_lib/
 # cloudflared binaries are fetched per-build by scripts/fetch-cloudflared.js
 resources/cloudflared/
 # GPLv3 wsprd binaries/DLLs live here for dev/CI; never commit the binaries

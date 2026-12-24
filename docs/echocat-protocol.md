@@ -237,7 +237,7 @@ The `status` message is a kitchen-sink snapshot. The canonical fields are:
 | Field | Type | Notes |
 |---|---|---|
 | `freq` | number | Hz. **Not `frequency`.** |
-| `mode` | string | "USB", "LSB", "CW", "PKTUSB", "FREEDV-RADEV1", … |
+| `mode` | string | "USB", "LSB", "CW", "PKTUSB", "FREEDV-RADEV2", "FREEDV-RADEV1", … |
 | `band` | string | "20m", "40m", … (derived from freq) |
 | `modeData` | boolean | Added 2026-11-23. The radio's DATA flag where it reports it apart from the mode (an Icom in USB or LSB with `1A 06` on): `true` = the radio is in USB-D / LSB-D although `mode` says USB / LSB, so show DIGU / DIGL. Sent only with a `mode`, never while transmitting; absent = keep the last value (every other radio names its data mode in `mode`: PKTUSB, DIGU, ...). Older desktops never send it. |
 | `catConnected` | boolean | true when CAT or SmartSDR is up |
@@ -539,13 +539,13 @@ and non-private respectively. The predicate is the thread store's own
 
 | Message | Dir | Purpose |
 |---|---|---|
-| `freedv-start` | C→S | Start the FreeDV engine on the shack (`mode` optional). If FreeDV is off in settings the shack replies with `freedv-status` instead. |
+| `freedv-start` | C→S | Start the FreeDV engine on the shack (`mode` optional; without one the shack uses its default, RADE V2 since 2026-12-24). If FreeDV is off in settings the shack replies with `freedv-status` instead. |
 | `freedv-stop` | C→S | Stop. The radio audio returns to the track. |
-| `freedv-set-mode` | C→S | RADE V1 / 700D / etc. |
+| `freedv-set-mode` | C→S | `RADEV2`, `RADEV1`, `700D`, … (what `freedv-status` lists in `modes`). RADE V1 and V2 do not decode each other: use the mode of the station's spot (`FREEDV-RADEV2`, `FREEDV-RADEV1`). A bare `RADE` is V2. RADE V2 is upper sideband on every band; the shack sets that itself on a tune. |
 | `freedv-set-tx` | C→S | TX enable: `on` (the server also reads `enabled`). FreeDV cannot transmit yet: `on: true` is refused with `ptt-refused { kind: 'freedv', message }` and `tune-blocked { reason }`. |
-| `freedv-set-squelch` | C→S | `{ enabled, threshold }` (dB). |
-| `freedv-sync` | S→C | `{ sync, snr }` on every engine change. ECHOCAT Web uses it; the phone uses `freedv-status`. |
-| `freedv-status` | S→C | `{ state: 'off'\|'starting'\|'running'\|'unavailable', mode, modes[], rx, tx, sync, snr (float dB or null), reason, reasonCode, callsign, callsignAt }`. After every auth-ok and on change; sync/SNR at most 4 per second (a sync flip or a 1 dB SNR move). `reason` is a sentence to show as is; `reasonCode` (`disabled`, `no-decoder`, `too-slow`, `tx-not-built`) is for placement and tests. `tx` is false and `callsign` null until FreeDV transmit exists. Capability `freedv-remote-rx`: decoded FreeDV speech is on the audio track while FreeDV runs (the raw radio audio is muted), at about the level of SSB receive audio. |
+| `freedv-set-squelch` | C→S | `{ enabled, threshold }` (dB). The threshold is for 700D, 700E, 700C and 1600; RADE goes by sync alone. |
+| `freedv-sync` | S→C | `{ sync, snr, tuneHint }` on every engine change (`snr` null while RADE is not synced). ECHOCAT Web uses it; the phone uses `freedv-status`. |
+| `freedv-status` | S→C | `{ state: 'off'\|'starting'\|'running'\|'unavailable', mode, modes[], rx, tx, sync, snr (float dB or null), tuneHint, reason, reasonCode, callsign, callsignAt }`. After every auth-ok and on change; sync/SNR at most 4 per second (a sync flip or a 1 dB SNR move). `reason` is a sentence to show as is; `reasonCode` (`disabled`, `no-decoder`, `too-slow`, `tx-not-built`) is for placement and tests. `tuneHint` (ADDED 2026-12-24, additive) is `'up'` or `'down'` while the shack hears a RADE V2 station it is too far off frequency to decode (about 31 to 94 Hz): show "Tune up 50 Hz" or "Tune down 50 Hz"; null otherwise. `tx` is false and `callsign` null until FreeDV transmit exists. Capability `freedv-remote-rx`: decoded FreeDV speech is on the audio track while FreeDV runs (the raw radio audio is muted), at about the level of SSB receive audio. |
 | `set-freedv` | C→S | Master FreeDV on/off toggle. |
 | `freedv-enabled` | S→C | Server tells client whether the FreeDV master toggle is on (sent at startup + on changes). |
 

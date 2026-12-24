@@ -1,6 +1,6 @@
 name: FreeDV natives
 
-# FreeDV (codec2) and RADE V1 must build, load and decode a loopback over on
+# FreeDV (codec2) and RADE V1 and V2 must build, load and decode a loopback over on
 # every OS a release ships for (#642). Until 1.14.6 every Mac and Linux
 # release shipped with no FreeDV at all: the release job's build-natives step
 # is continue-on-error, so a broken codec2/Opus build passed in silence.
@@ -12,6 +12,7 @@ on:
       - 'lib/freedv_native/**'
       - 'lib/rade_native/**'
       - 'lib/freedv-worker.js'
+      - 'lib/freedv-modes.js'
       - 'scripts/build-natives.js'
       - 'scripts/build-rade.js'
       - 'scripts/check-freedv-natives.js'
@@ -58,11 +59,11 @@ jobs:
       - name: Build freedv_native (codec2)
         working-directory: lib/freedv_native
         run: npx node-gyp rebuild --arch=${{ matrix.arch }}
-      - name: Build rade_native (Opus + RADE V1)
+      - name: Build rade_native (Opus + RADE V1 and V2)
         run: node scripts/build-rade.js --arch=${{ matrix.arch }}
       - name: Both addons load and decode a loopback over
         shell: bash
         run: node scripts/check-freedv-natives.js --expect-arch=${{ matrix.arch }}
-      - name: RADE V1 native test (fails if the addon is missing)
+      - name: RADE V1 and V2 native test (fails if the addon is missing)
         shell: bash
         run: POTACAT_REQUIRE_RADE_NATIVE=1 node test/rade-native-test.js

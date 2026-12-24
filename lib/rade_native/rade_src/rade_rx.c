@@ -2,7 +2,7 @@
 
   rade_rx.c
 
-  RADAE receiver - demodulates IQ samples to features.
+  RADE receiver - demodulates IQ samples to features.
 
 \*---------------------------------------------------------------------------*/
 
@@ -33,6 +33,9 @@
   SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
 
+#include "config.h"
+#include "cpu_support.h"
+
 #include "rade_rx.h"
 #include "rade_dec_data.h"
 #include <string.h>
@@ -53,6 +56,7 @@ int rade_rx_init(rade_rx_state *rx, const RADEDec *dec_model, int bottleneck, in
     rx->coarse_mag = 1;
     rx->time_offset = -16;  /* Default fine timing offset */
     rx->verbose = 2;
+    rx->arch = opus_select_arch();
 
     /* Initialize OFDM demodulator */
     rade_ofdm_init(&rx->ofdm, bottleneck);
@@ -173,7 +177,7 @@ int rade_rx_process(rade_rx_state *rx, float *features_out, float *eoo_out, cons
     if (rx->nin > 0)
     {
         memmove(rx->rx_buf, &rx->rx_buf[rx->nin], sizeof(RADE_COMP) * (buf_size - rx->nin));
-        memcpy(&rx->rx_buf[buf_size - rx->nin - 1], rx_samples, sizeof(RADE_COMP) * rx->nin);
+        memcpy(&rx->rx_buf[buf_size - rx->nin], rx_samples, sizeof(RADE_COMP) * rx->nin);
     }
 
     /* State machine processing */
@@ -233,8 +237,8 @@ int rade_rx_process(rade_rx_state *rx, float *features_out, float *eoo_out, cons
         rx->rx_phase = rx_phase;
 
         /* Normalize phase to prevent drift */
-        //float phase_mag = rade_cabs(rx->rx_phase);
-        //rx->rx_phase = rade_cscale(rx->rx_phase, 1.0f / phase_mag);
+        float phase_mag = rade_cabs(rx->rx_phase);
+        rx->rx_phase = rade_cscale(rx->rx_phase, 1.0f / phase_mag);
 
         /* Demodulate OFDM frame */
         float z_hat[RADE_NZMF * RADE_LATENT_DIM];
@@ -243,8 +247,10 @@ int rade_rx_process(rade_rx_state *rx, float *features_out, float *eoo_out, cons
         rade_ofdm_demod_frame(&rx->ofdm, z_hat, rx_corrected,
                               rx->time_offset, endofover, rx->coarse_mag, &snr_est);
 
-        /* Update SNR estimate with moving average */
-        rx->snrdB_3k_est = 0.9f * rx->snrdB_3k_est + 0.1f * snr_est;
+        /* Update SNR estimate with moving average.  The EOO frame has no
+           SNR estimate (snr_est stays 0), so skip it, as Python does. */
+        if (!endofover)
+            rx->snrdB_3k_est = 0.9f * rx->snrdB_3k_est + 0.1f * snr_est;
 
         valid_output = !endofover;
 
@@ -256,7 +262,6 @@ int rade_rx_process(rade_rx_state *rx, float *features_out, float *eoo_out, cons
             int num_used_features = RADE_NUM_FEATURES;
             int nb_total_features = RADE_NB_TOTAL_FEATURES;
             int num_features = rx->num_features;
-            int arch = 0;
 
             /* Zero output buffer */
             int n_features_out = rade_rx_n_features_out(rx);
@@ -268,7 +273,7 @@ int rade_rx_process(rade_rx_state *rx, float *features_out, float *eoo_out, cons
                 float dec_features[RADE_FRAMES_PER_STEP * RADE_NUM_FEATURES_AUX];
 
                 rade_core_decoder(&rx->dec_state, &rx->dec_model,
-                                 dec_features, &z_hat[c * latent_dim], arch);
+                                 dec_features, &z_hat[c * latent_dim], rx->arch);
 
                 /* Copy decoded features to output (with padding) */
                 for (int i = 0; i < dec_stride; i++) {
