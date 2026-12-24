@@ -231,11 +231,12 @@ test('renderer/app.js has no table or filter of its own; every spot check goes t
   assert.ok(!/PRIVILEGE_RANGES/.test(APP), 'no PRIVILEGE_RANGES');
   assert.ok(!/^function isOutOfPrivilege\b/m.test(APP), 'no own isOutOfPrivilege');
   assert.ok(!/^const (CW_DIGI_MODES|PHONE_MODES)\b/m.test(APP), 'no own privilege mode lists');
-  const calls = APP.match(/isOutOfPrivilege\(/g) || [];
-  const shared = APP.match(/Privileges\.isOutOfPrivilege\(/g) || [];
-  assert.strictEqual(calls.length, shared.length, 'every call is Privileges.isOutOfPrivilege');
+  // The spot check, not the transmit lookup: FreeDV spots are phone there (#1231).
+  const calls = APP.match(/is(?:Spot)?OutOfPrivilege\(/g) || [];
+  const shared = APP.match(/Privileges\.isSpotOutOfPrivilege\(/g) || [];
+  assert.strictEqual(calls.length, shared.length, 'every call is Privileges.isSpotOutOfPrivilege');
   assert.ok(shared.length >= 4, 'filter, map pin, table row, ECHOCAT push: ' + shared.length);
-  assert.ok(/if \(hideOutOfBand && Privileges\.isOutOfPrivilege\(parseFloat\(s\.frequency\), s\.mode, licenseClass\)\) return false;/.test(APP), 'the Hide out-of-privilege filter');
+  assert.ok(/if \(hideOutOfBand && Privileges\.isSpotOutOfPrivilege\(parseFloat\(s\.frequency\), s\.mode, licenseClass\)\) return false;/.test(APP), 'the Hide out-of-privilege filter');
 });
 test('renderer/bandspread-popout.js has no table of its own; the overlay reads Privileges.PRIVILEGE_MAP', () => {
   assert.ok(!/^const PRIVILEGE_MAP\b/m.test(BS), 'no own table');

@@ -87,7 +87,7 @@ test('Technician: CW only on 80, 40 and 15 m; US Advanced has its own table', ()
 test('renderer/app.js (the spot filter) uses the shared tables', () => {
   const src = readSrc(path.join(__dirname, '..', 'renderer', 'app.js'));
   assert.ok(!/const PRIVILEGE_RANGES = /.test(src), 'no copy of the table');
-  assert.ok(/Privileges\.isOutOfPrivilege\(/.test(src), 'calls the shared module');
+  assert.ok(/Privileges\.isSpotOutOfPrivilege\(/.test(src), 'calls the shared module');
   const html = readSrc(path.join(__dirname, '..', 'renderer', 'index.html'));
   assert.ok(html.includes('<script src="../lib/privileges.js"></script>'), 'index.html loads it');
 });
