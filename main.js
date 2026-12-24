@@ -35260,13 +35260,13 @@ function connectRemote() {
     // Starts FreeDV here (it only stopped it before: the window it signalled
     // never listened). Off in settings: freedv-status says so instead.
     if (!settings.enableFreedv) { pushFreedvStatus(true); return; }
-    startFreedvEngine(freedvCodecFor(mode), 'from ECHOCAT');
+    startFreedvHere(mode, 'from ECHOCAT');
   });
   remoteServer.on('freedv-stop', () => {
     stopFreedvEngine('from ECHOCAT');
   });
   remoteServer.on('freedv-set-mode', ({ mode }) => {
-    if (freedvEngine) startFreedvEngine(freedvCodecFor(mode), 'from ECHOCAT');
+    if (freedvEngine) startFreedvHere(mode, 'from ECHOCAT');
   });
   remoteServer.on('freedv-set-tx', ({ enabled }) => {
     // FreeDV cannot transmit yet: this keyed CAT PTT directly, around the
@@ -37109,6 +37109,7 @@ function applyFreedvAudioMute() {
 // the raw radio audio to ECHOCAT muted while it runs, and freedv-status.
 let _freedvLastSync = { sync: false, snr: null, mistune: 0 };
 let _freedvLastError = null;
+let _freedvAnchorHz = 0; // the dial FreeDV was started on or last tuned to (FreedvModes.staysOnTune)
 let _freedvStatusSent = null;
 let _freedvStatusSentAt = 0;
 let _freedvStatusTimer = null;
@@ -37215,8 +37216,21 @@ function startFreedvEngine(codecMode, why) {
   if (win && !win.isDestroyed()) win.webContents.send('freedv-auto-start', codecMode);
   pushFreedvStatus(true);
 }
+// FreeDV asked for by name (ECHOCAT, a window), not by a tune: put the radio in
+// that codec's sideband too, as a mode button does. RADE V2 is USB on every
+// band and hears nothing in the LSB that RADE V1 uses on 40 and 80 m.
+function startFreedvHere(mode, why) {
+  const codec = freedvCodecFor(mode);
+  if (_currentFreqHz && settings.enableFreedv && !isRemoteMode()) {
+    _lastTuneFreq = 0; // the same dial: only the mode changes
+    tuneRadio(_currentFreqHz / 1000, 'FREEDV-' + codec);
+  }
+  startFreedvEngine(codec, why); // nothing more to do when the tune started it
+  if (!_freedvAnchorHz) _freedvAnchorHz = _currentFreqHz || 0;
+}
 function stopFreedvEngine(why) {
   if (!freedvEngine) return;
+  _freedvAnchorHz = 0;
   try { freedvEngine.stop(); } catch {}
   freedvEngine = null;
   if (_freedvDiagTimer) { clearInterval(_freedvDiagTimer); _freedvDiagTimer = null; }
@@ -48040,6 +48054,7 @@ function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose } = {}) {
     // (one start for every surface)
     const freedvCodec = freedvCodecFor(m);
     startFreedvEngine(freedvCodec, `for mode ${m}`);
+    _freedvAnchorHz = freqHz;
     // Override mode for the radio. Two independent dimensions:
     //
     //  freedvUseDataMode (default true): DATA sideband (DIGU/DIGL,
@@ -48070,7 +48085,7 @@ function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose } = {}) {
     } else {
       mode = upperSideband ? 'USB' : 'LSB';
     }
-  } else if (freedvEngine && !FreedvModes.staysOnTune({ mode: m, fromHz: _currentFreqHz, toHz: freqHz })) {
+  } else if (freedvEngine && !FreedvModes.staysOnTune({ mode: m, anchorHz: _freedvAnchorHz, toHz: freqHz })) {
     // Tuned away from FreeDV: stop the engine (unmutes ECHOCAT audio)
     stopFreedvEngine('tuned to a non-FreeDV mode');
   }
@@ -61797,7 +61812,7 @@ function cloudShackNotice(text, kind) {
   // --- FreeDV Digital Voice IPC ---
 
   ipcMain.on('freedv-start', (_e, mode) => {
-    startFreedvEngine(freedvCodecFor(mode), 'from this window');
+    startFreedvHere(mode, 'from this window');
   });
 
   ipcMain.on('freedv-stop', () => {
@@ -61805,7 +61820,7 @@ function cloudShackNotice(text, kind) {
   });
 
   ipcMain.on('freedv-set-mode', (_e, mode) => {
-    if (freedvEngine) startFreedvEngine(freedvCodecFor(mode), 'from this window');
+    if (freedvEngine) startFreedvHere(mode, 'from this window');
   });
 
   let _freedvRxCount = 0;

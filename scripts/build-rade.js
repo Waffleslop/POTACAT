@@ -41,10 +41,10 @@ function works(file) {
   try { execFileSync(file, ['--version'], { stdio: 'pipe' }); return true; } catch { return false; }
 }
 
-// CMake on the PATH, or on Windows the one Visual Studio brings along.
+// CMake on the PATH. On Windows first the one Visual Studio brings along: one
+// on the PATH may be MinGW's, which does not build with Visual Studio by default.
 function findCmake() {
-  if (works('cmake')) return 'cmake';
-  if (process.platform !== 'win32') return null;
+  if (process.platform !== 'win32') return works('cmake') ? 'cmake' : null;
   const pf86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
   const pf = process.env.ProgramFiles || 'C:\\Program Files';
   const candidates = [path.join(pf, 'CMake', 'bin', 'cmake.exe')];
@@ -55,7 +55,7 @@ function findCmake() {
       candidates.unshift(path.join(dir, 'Common7', 'IDE', 'CommonExtensions', 'Microsoft', 'CMake', 'CMake', 'bin', 'cmake.exe'));
     }
   } catch { /* no Visual Studio installer: the candidates above are all there is */ }
-  return candidates.find((c) => fs.existsSync(c) && works(c)) || null;
+  return candidates.find((c) => fs.existsSync(c) && works(c)) || (works('cmake') ? 'cmake' : null);
 }
 
 // The target arch and every source the libraries are built from.
@@ -103,6 +103,7 @@ function buildLibraries() {
   fs.rmSync(BUILD_DIR, { recursive: true, force: true });
   fs.rmSync(LIB_DIR, { recursive: true, force: true });
 
+  if (process.platform === 'win32') delete process.env.CMAKE_GENERATOR; // -A below is for Visual Studio, the default
   const args = ['-S', ROOT, '-B', BUILD_DIR, '-DCMAKE_BUILD_TYPE=Release'];
   if (process.platform === 'win32') args.push('-A', WIN_ARCH);
   if (process.platform === 'darwin' && MAC_ARCH) args.push(`-DCMAKE_OSX_ARCHITECTURES=${MAC_ARCH}`);

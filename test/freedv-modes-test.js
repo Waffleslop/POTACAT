@@ -48,14 +48,14 @@ t('the tuning hint: too high in the audio means tune up', () => {
   for (const v of [0, undefined, null]) assert.strictEqual(M.tuneHint(v), null);
 });
 t('tuning the signal in keeps FreeDV on; leaving it does not', () => {
-  const at = (mode, toHz) => M.staysOnTune({ mode, fromHz: 7174000, toHz });
+  const at = (mode, toHz) => M.staysOnTune({ mode, anchorHz: 7174000, toHz });
   assert.strictEqual(at('', 7174050), true, 'a VFO wheel step names no mode');
   assert.strictEqual(at(undefined, 7171500), true);
   assert.strictEqual(at('', 7190000), false, 'a move away');
   assert.strictEqual(at('', 14236000), false, 'a band button');
   assert.strictEqual(at('LSB', 7174050), false, 'a mode was chosen');
   assert.strictEqual(at('FREEDV-RADEV2', 14236000), true);
-  assert.strictEqual(M.staysOnTune({ mode: '', fromHz: null, toHz: 7174000 }), false, 'dial unknown');
+  assert.strictEqual(M.staysOnTune({ mode: '', anchorHz: 0, toHz: 7174000 }), false, 'dial unknown');
 });
 
 // --- the engine's squelch ---
@@ -106,9 +106,43 @@ t('a tune moves a running decoder to the station\'s codec and takes the sideband
   const tune = fn('tuneRadio');
   assert.ok(/const freedvCodec = freedvCodecFor\(m\);\n    startFreedvEngine\(freedvCodec,/.test(tune), 'no "only when not running" guard');
   assert.ok(tune.includes('FreedvModes.upperSideband({ codec: freedvCodec, force: settings.freedvForceSideband || \'\', freqHz })'));
-  assert.ok(tune.includes('} else if (freedvEngine && !FreedvModes.staysOnTune({ mode: m, fromHz: _currentFreqHz, toHz: freqHz })) {'));
+  assert.ok(tune.includes('} else if (freedvEngine && !FreedvModes.staysOnTune({ mode: m, anchorHz: _freedvAnchorHz, toHz: freqHz })) {'));
+  assert.ok(/startFreedvEngine\(freedvCodec, `for mode \$\{m\}`\);\n    _freedvAnchorHz = freqHz;/.test(tune), 'a FreeDV tune sets the anchor');
   const start = fn('startFreedvEngine');
   assert.ok(start.indexOf('freedvEngine.setMode(codecMode)') < start.indexOf('new FreedvEngine()'));
+});
+t('the wheel cannot walk away from the station with FreeDV still on', () => {
+  let on = true, steps = 0;
+  for (let hz = 14236000; on && hz <= 14300000; hz += 1000) { on = M.staysOnTune({ mode: '', anchorHz: 14236000, toHz: hz }); steps++; }
+  assert.strictEqual(on, false);
+  assert.strictEqual(steps, 5, 'off at the first step past 3 kHz');
+  assert.ok(fn('stopFreedvEngine').includes('_freedvAnchorHz = 0;'));
+});
+// startFreedvHere from main.js, run against a stub radio.
+const startHere = ({ freqHz, enabled = true, remote = false }) => {
+  const calls = [];
+  const ctx = {
+    _currentFreqHz: freqHz, _lastTuneFreq: freqHz, _freedvAnchorHz: 0, settings: { enableFreedv: enabled }, freedvCodecFor: M.codecFor,
+    isRemoteMode: () => remote, tuneRadio: (khz, mode) => calls.push(['tune', khz, mode]), startFreedvEngine: (codec) => calls.push(['start', codec]),
+  };
+  const vm = require('vm');
+  vm.createContext(ctx);
+  vm.runInContext(fn('startFreedvHere') + '\n}', ctx);
+  return { ctx, calls, go: (m) => ctx.startFreedvHere(m, 'test') };
+};
+t('FreeDV started or switched by name moves the radio to that codec\'s sideband', () => {
+  const r = startHere({ freqHz: 7177000 });
+  r.go('RADEV2');
+  assert.deepStrictEqual(r.calls, [['tune', 7177, 'FREEDV-RADEV2'], ['start', 'RADEV2']]);
+  assert.strictEqual(r.ctx._lastTuneFreq, 0, 'the repeat-tune limiter lets a mode change through');
+  assert.strictEqual(r.ctx._freedvAnchorHz, 7177000);
+  const off = startHere({ freqHz: 0 });
+  off.go('');
+  assert.deepStrictEqual(off.calls, [['start', 'RADEV2']], 'no dial: the decoder alone');
+  for (const how of ["remoteServer.on('freedv-start'", "remoteServer.on('freedv-set-mode'", "ipcMain.on('freedv-start'", "ipcMain.on('freedv-set-mode'"]) {
+    const at = main.indexOf(how);
+    assert.ok(at > 0 && main.slice(at, at + 420).includes('startFreedvHere(mode,'), how);
+  }
 });
 t('the RADE buttons are RADE V2', () => {
   assert.ok(read('renderer/vfo-popout.html').includes("m === 'RADE' ? 'FREEDV-RADEV2' : m"));

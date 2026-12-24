@@ -13,6 +13,7 @@ on:
       - 'lib/rade_native/**'
       - 'lib/freedv-worker.js'
       - 'lib/freedv-modes.js'
+      - 'lib/freedv-engine.js'
       - 'scripts/build-natives.js'
       - 'scripts/build-rade.js'
       - 'scripts/check-freedv-natives.js'
