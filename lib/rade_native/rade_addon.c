@@ -56,8 +56,18 @@ struct rade_handle {
   int was_synced;
 };
 
-static struct rade_handle handles[MAX_HANDLES];
-static int rade_initialized = 0;
+/* The handles belong to the environment that opened them (the FreeDV worker
+   thread), not to the process: lib/freedv-engine.js terminates the worker, often
+   before it has read the message that closes its handle, and free_all() then
+   closes it. With one table for the process each such stop lost a slot, and
+   after two of them RADE would not start again until POTACAT was restarted. */
+struct addon { struct rade_handle handles[MAX_HANDLES]; };
+
+static struct addon *get_addon(napi_env env) {
+  void *data = NULL;
+  napi_get_instance_data(env, &data);
+  return (struct addon *)data;
+}
 
 static void free_handle(struct rade_handle *h) {
   if (h->r) rade_close(h->r);
@@ -70,15 +80,23 @@ static void free_handle(struct rade_handle *h) {
   memset(h, 0, sizeof(*h));
 }
 
+static void free_all(napi_env env, void *data, void *hint) {
+  (void)env; (void)hint;
+  struct addon *a = (struct addon *)data;
+  for (int i = 0; i < MAX_HANDLES; i++) free_handle(&a->handles[i]);
+  free(a);
+}
+
 /* The open handle named by args[0], or NULL with an exception pending. */
 static struct rade_handle *get_handle(napi_env env, napi_value arg) {
+  struct addon *a = get_addon(env);
   int32_t slot = -1;
   if (napi_get_value_int32(env, arg, &slot) != napi_ok ||
-      slot < 0 || slot >= MAX_HANDLES || !handles[slot].r) {
+      slot < 0 || slot >= MAX_HANDLES || !a->handles[slot].r) {
     napi_throw_error(env, NULL, "Invalid RADE handle");
     return NULL;
   }
-  return &handles[slot];
+  return &a->handles[slot];
 }
 
 /* An Int16Array argument of exactly `want` samples, or NULL with an exception pending. */
@@ -118,19 +136,15 @@ static napi_value Open(napi_env env, napi_callback_info info) {
     }
   }
 
-  if (!rade_initialized) {
-    rade_initialize();
-    rade_initialized = 1;
-  }
-
+  struct addon *a = get_addon(env);
   int slot = -1;
-  for (int i = 0; i < MAX_HANDLES; i++) if (!handles[i].r) { slot = i; break; }
+  for (int i = 0; i < MAX_HANDLES; i++) if (!a->handles[i].r) { slot = i; break; }
   if (slot < 0) {
     napi_throw_error(env, NULL, "No free RADE handle slots");
     return NULL;
   }
 
-  struct rade_handle *h = &handles[slot];
+  struct rade_handle *h = &a->handles[slot];
   char no_model[1] = "";      /* the weights are built in */
   int flags = RADE_USE_C_ENCODER | RADE_USE_C_DECODER | RADE_VERBOSE_0;
   if (version == 2) flags |= RADE_MODE_V2;
@@ -339,6 +353,13 @@ static void set_function(napi_env env, napi_value exports, const char *name, nap
 }
 
 static napi_value Init(napi_env env, napi_value exports) {
+  struct addon *a = (struct addon *)calloc(1, sizeof(*a));
+  if (!a || napi_set_instance_data(env, a, free_all, NULL) != napi_ok) {
+    free(a);
+    napi_throw_error(env, NULL, "Out of memory loading RADE");
+    return NULL;
+  }
+  rade_initialize();
   set_function(env, exports, "open", Open);
   set_function(env, exports, "close", Close);
   set_function(env, exports, "tx", Tx);

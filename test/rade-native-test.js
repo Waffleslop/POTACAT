@@ -274,6 +274,23 @@ function throughEngine(modes, modem) {
     rade.close(v1);
   });
 
+  await test('a worker stopped with its handle open gives the slot back', async () => {
+    // FreedvEngine.stop() terminates the worker, often before it has closed its
+    // handle. Two such stops used to use up both slots of the process.
+    const { Worker } = require('worker_threads');
+    const addon = require.resolve('../lib/rade_native/build/Release/rade_native.node');
+    for (let i = 0; i < 5; i++) {
+      const said = await new Promise((resolve, reject) => {
+        const w = new Worker(`const { parentPort } = require('worker_threads');
+          try { require(${JSON.stringify(addon)}).open(2); parentPort.postMessage('open'); } catch (e) { parentPort.postMessage(e.message); }
+          setInterval(() => {}, 1000);`, { eval: true });
+        w.on('error', reject);
+        w.on('message', (m) => w.terminate().then(() => resolve(m)));
+      });
+      assert.strictEqual(said, 'open', `worker ${i + 1}`);
+    }
+  });
+
   console.log('Through the worker and the engine');
   await test('a weak V2 station is heard: no SNR squelch on RADE', async () => {
     const got = await throughEngine(['RADEV2'], inNoise(overs[2].modem, overs[2].speechSamples, -1, 0.3));

@@ -11,7 +11,8 @@
         "rade_src"
       ],
       "defines": [
-        "RADE_STATIC"
+        "RADE_STATIC",
+        "NAPI_VERSION=6"
       ],
       "conditions": [
         ["OS=='win'", {

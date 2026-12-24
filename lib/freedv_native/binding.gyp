@@ -71,6 +71,7 @@
       ],
       "defines": [
         "CODEC2_MODE_EN_WB=0",
+        "NAPI_VERSION=6",
         "_USE_MATH_DEFINES",
         # glibc math.h hides M_PI under strict -std=c99 without a feature macro
         "_DEFAULT_SOURCE",

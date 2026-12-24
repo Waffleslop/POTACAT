@@ -19,9 +19,24 @@
 
 #define MAX_HANDLES 4
 
-static struct freedv *handles[MAX_HANDLES] = {0};
+/* The handles belong to the environment that opened them (the FreeDV worker
+   thread), not to the process: lib/freedv-engine.js terminates the worker, often
+   before it has closed its handle, and free_handles() then closes it. Same as
+   lib/rade_native/rade_addon.c. */
+static struct freedv **get_handles(napi_env env) {
+  void *data = NULL;
+  napi_get_instance_data(env, &data);
+  return (struct freedv **)data;
+}
 
-static int find_free_slot(void) {
+static void free_handles(napi_env env, void *data, void *hint) {
+  struct freedv **handles = (struct freedv **)data;
+  (void)env; (void)hint;
+  for (int i = 0; i < MAX_HANDLES; i++) if (handles[i]) freedv_close(handles[i]);
+  free(handles);
+}
+
+static int find_free_slot(struct freedv **handles) {
   for (int i = 0; i < MAX_HANDLES; i++) {
     if (!handles[i]) return i;
   }
@@ -30,6 +45,7 @@ static int find_free_slot(void) {
 
 /* open(mode: number) → handle: number */
 static napi_value Open(napi_env env, napi_callback_info info) {
+  struct freedv **handles = get_handles(env);
   size_t argc = 1;
   napi_value args[1];
   napi_get_cb_info(env, info, &argc, args, NULL, NULL);
@@ -37,7 +53,7 @@ static napi_value Open(napi_env env, napi_callback_info info) {
   int32_t mode;
   napi_get_value_int32(env, args[0], &mode);
 
-  int slot = find_free_slot();
+  int slot = find_free_slot(handles);
   if (slot < 0) {
     napi_throw_error(env, NULL, "No free FreeDV handle slots");
     return NULL;
@@ -62,6 +78,7 @@ static napi_value Open(napi_env env, napi_callback_info info) {
 
 /* close(handle: number) */
 static napi_value Close(napi_env env, napi_callback_info info) {
+  struct freedv **handles = get_handles(env);
   size_t argc = 1;
   napi_value args[1];
   napi_get_cb_info(env, info, &argc, args, NULL, NULL);
@@ -83,6 +100,7 @@ static napi_value Close(napi_env env, napi_callback_info info) {
 
 /* tx(handle: number, speechIn: Int16Array) → Int16Array */
 static napi_value Tx(napi_env env, napi_callback_info info) {
+  struct freedv **handles = get_handles(env);
   size_t argc = 2;
   napi_value args[2];
   napi_get_cb_info(env, info, &argc, args, NULL, NULL);
@@ -126,6 +144,7 @@ static napi_value Tx(napi_env env, napi_callback_info info) {
 
 /* getNin(handle: number) → number */
 static napi_value GetNin(napi_env env, napi_callback_info info) {
+  struct freedv **handles = get_handles(env);
   size_t argc = 1;
   napi_value args[1];
   napi_get_cb_info(env, info, &argc, args, NULL, NULL);
@@ -145,6 +164,7 @@ static napi_value GetNin(napi_env env, napi_callback_info info) {
 
 /* rx(handle: number, demodIn: Int16Array) → { speech, nout, sync, snr } */
 static napi_value Rx(napi_env env, napi_callback_info info) {
+  struct freedv **handles = get_handles(env);
   size_t argc = 2;
   napi_value args[2];
   napi_get_cb_info(env, info, &argc, args, NULL, NULL);
@@ -209,6 +229,7 @@ static napi_value Rx(napi_env env, napi_callback_info info) {
 
 /* getInfo(handle: number) → { speechRate, modemRate, nSpeech, nNomModem, nMaxModem, nMaxSpeech } */
 static napi_value GetInfo(napi_env env, napi_callback_info info) {
+  struct freedv **handles = get_handles(env);
   size_t argc = 1;
   napi_value args[1];
   napi_get_cb_info(env, info, &argc, args, NULL, NULL);
@@ -258,6 +279,12 @@ static napi_value InitConstants(napi_env env, napi_value exports) {
 }
 
 static napi_value Init(napi_env env, napi_value exports) {
+  struct freedv **handles = (struct freedv **)calloc(MAX_HANDLES, sizeof(*handles));
+  if (!handles || napi_set_instance_data(env, handles, free_handles, NULL) != napi_ok) {
+    free(handles);
+    napi_throw_error(env, NULL, "Out of memory loading FreeDV");
+    return NULL;
+  }
   InitConstants(env, exports);
 
   napi_value fn;
