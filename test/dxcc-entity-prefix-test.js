@@ -53,6 +53,32 @@ t('except where cty.dat gives the area its own entity', () => {
   assert.strictEqual(op('UA3ABC/9'), 'Asiatic Russia');
   assert.strictEqual(op('UA9ABC/3'), 'European Russia');
 });
+// ARRL America250's last week: the calls as the event feed lists them (#1366).
+const STATE_CALLS = ('4AL 7AZ 5AR 0CO 1CT 3DE 4FL 4GA 7ID 9IL 9IN 0IA 0KS 4KY 5LA 1ME 3MD 1MA 8MI 0MN 5MS 0MO 7MT 0NE '
+  + '7NV 1NH 2NJ 5NM 2NY 4NC 0ND 8OH 5OK 7OR 3PA 1RI 4SC 0SD 4TN 5TX 7UT 1VT 4VA 7WA 8WV 9WI 7WY').split(' ');
+t('W1AW/<area><state> is the United States for every state (#1366)', () => {
+  const calls = [...STATE_CALLS.map((s) => 'W1AW/' + s), 'W1AW/6', 'W1AW/KL7', 'W1AW/KH6'];
+  assert.strictEqual(new Set(calls).size, 50);
+  for (const c of calls) {
+    const want = { 'W1AW/KL7': 'Alaska', 'W1AW/KH6': 'Hawaii' }[c] || 'United States';
+    assert.strictEqual(op(c), want, c);
+  }
+  assert.strictEqual(op('W1AW/7OR/P'), 'United States');
+  assert.strictEqual(op('7OR/W1AW'), 'United States');
+});
+t('W1AW/7OR is logged as the United States, DXCC 291, call whole (#1366)', () => {
+  const r = log('W1AW/7OR');
+  assert.deepStrictEqual([r.callsign, r.country, r.dxcc, r.cont], ['W1AW/7OR', 'United States', '291', 'NA']);
+  // Not the home station's state and grid: W1AW's QRZ record is Connecticut.
+  const q = log('W1AW/7OR', { name: 'ARRL', country: 'United States', state: 'CT', grid: 'FN31' });
+  assert.deepStrictEqual([q.name, q.country, q.state || '', q.gridsquare || ''], ['ARRL', 'United States', '', '']);
+});
+t('only a US call with a state of that area is read so (#1366)', () => {
+  assert.strictEqual(op('IK2HKT/7OR'), 'Yemen', 'not a US-issued call');
+  assert.strictEqual(op('W1AW/4OR'), op('4OR'), 'Oregon is not in area 4');
+  assert.strictEqual(op('W1AW/7O'), 'Yemen', 'the real prefix');
+  assert.strictEqual(op('W1AW/9A'), 'Croatia');
+});
 t('exact calls in cty.dat win over prefixes', () => {
   // =AL7AB is listed under United States, =KG7ITH under American Samoa.
   assert.strictEqual(resolveCallsign('AL7AB', db).name, 'United States');

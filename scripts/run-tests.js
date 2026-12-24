@@ -442,6 +442,7 @@ const TESTS = [
   'test/ft710-atas-tune-test.js', // #1241: FT-710 ATU button tunes an ATAS when TUNER TYPE SELECT says so
   'test/wsjtx-qdatetime-test.js', // QSO Logged dates are valid UTC; an invalid one never goes out as 1899 (ik4idf Logger32); comments capped at 50 UTF-8 bytes for Logger32, cut between characters (#520, #754)
   'test/kg4-us-calls-test.js', // #342 KG4 + two letters is Guantanamo, else US
+  'test/us-state-zones-test.js', // #1366 W1AW/7OR is CQ 3 / ITU 6, never the home call's zones; blank where the call does not say
   'test/dxcc-entity-prefix-test.js', // #522 KL7 is Alaska, KH8 American Samoa, 6W/IK2HKT Senegal with CALL whole; cty.dat's entity beats QRZ's country
   'test/operating-entity-test.js', // W1AW/KL7 is Alaska; the log takes QRZ's DXCC entity, not its mailing country
   'test/hound-log-call-test.js', // a hound calls the fox's base call but logs the full call (level_death 6W/IK2HKT)

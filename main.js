@@ -20495,11 +20495,11 @@ async function logContact(entry, opts) {
       const op = ctyDb ? resolveOperatingCall(c, ctyDb) : null;
       if (!op || !op.entity) return null;
       if (op.away && !quiet) sendCatLog(`[QSO] ${c}: operating from ${op.entity.name}${op.home ? ` (home ${op.home.name})` : ''} — country from the call, QRZ's home address not used`);
-      const zones = op.away ? null : resolveZones(c, ctyDb);
+      const zones = resolveZones(c, ctyDb) || {}; // null = the call does not say (W1AW/7): logged blank (#1366)
       return {
         name: op.entity.name, away: op.away, cont: op.entity.continent || '',
-        cqz: (zones && zones.cqZone) || op.entity.cqZone || '',
-        ituz: (zones && zones.ituZone) || op.entity.ituZone || '',
+        cqz: zones.cqZone || '',
+        ituz: zones.ituZone || '',
         dxcc: dxccCodeForEntity(op.entity.name) || '',
       };
     },
@@ -40158,7 +40158,7 @@ function contactPrefixInfo(call) {
   const area = getCallAreaCoords(call, ent.name);
   return {
     entity: ent.name, dxcc: dxccCodeForEntity(ent.name) || null,
-    cqZone: z.cqZone != null ? z.cqZone : ent.cqZone, ituZone: z.ituZone != null ? z.ituZone : ent.ituZone,
+    cqZone: z.cqZone, ituZone: z.ituZone,
     lat: area ? area.lat : ent.lat, lon: area ? area.lon : ent.lon, source: area ? 'callarea' : 'cty',
   };
 }
