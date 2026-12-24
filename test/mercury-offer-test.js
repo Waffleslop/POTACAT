@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 
 const MercuryOffer = require('../lib/mercury-offer');
+const M = MercuryOffer;
 const root = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 
@@ -85,6 +86,46 @@ test('the settings copy no longer points at More > Mercury HF Data', () => {
   const block = html.slice(fs0, html.indexOf('</fieldset>', fs0));
   assert.ok(!/Open it from More &rarr; Mercury HF Data/.test(block));
   assert.ok(/experimental/i.test(block), 'Mercury is called experimental');
+});
+
+test('port: 8300 by default, a usable number is kept, anything else keeps the saved one', () => {
+  assert.strictEqual(M.portChoice(undefined), 8300);
+  assert.strictEqual(M.portChoice('8400'), 8400);
+  assert.strictEqual(M.portChoice(1), 1);
+  assert.strictEqual(M.portChoice(65534), 65534, 'its data port is 65535');
+  for (const bad of ['', '0', '-5', '84.5', '65535', '99999', 'abc', '8400x']) {
+    assert.strictEqual(M.portChoice(bad, 8400), 8400, bad);
+    assert.strictEqual(M.portChoice(bad), 8300, bad);
+  }
+});
+
+test('port note: silent when fine, plain when the port cannot work', () => {
+  const hf = (port, extra) => ({ others: [{ name: 'VARA HF', on: true, host: '', port, ...extra }] });
+  assert.strictEqual(M.portNote('8300', {}), '');
+  assert.strictEqual(M.portNote('8400', hf(8300)), '');
+  assert.ok(/VARA HF is set to port 8300/.test(M.portNote('8300', hf('8300'))));
+  assert.ok(M.portNote('8299', hf(8300)), 'Mercury data port 8300 is VARA');
+  assert.ok(M.portNote('8301', hf(8300)), 'VARA data port 8301 is Mercury');
+  assert.strictEqual(M.portNote('8302', hf(8300)), '');
+  assert.strictEqual(M.portNote('8300', hf(8300, { on: false })), '', 'VARA not in use');
+  assert.strictEqual(M.portNote('8300', hf(8300, { host: '192.168.1.50' })), '', 'VARA on another computer');
+  assert.ok(M.portNote('8300', hf(8300, { host: '127.0.0.1' })));
+  assert.ok(/8100/.test(M.portNote('8100', {})) && /8100/.test(M.portNote('8099', {})), 'its own third port');
+  assert.ok(/keeps using 8400/.test(M.portNote('', { saved: 8400 })));
+});
+
+test('the Port box is in Settings, loaded, saved and used', () => {
+  const html = read('renderer/index.html');
+  const fs0 = html.indexOf('<legend>Mercury (HF data)</legend>');
+  const block = html.slice(fs0, html.indexOf('</fieldset>', fs0));
+  assert.ok(/<input type="number" id="set-mercury-port" min="1" max="65534" step="1" value="8300"/.test(block), 'box beside the other Mercury settings');
+  assert.ok(/id="mercury-port-note"/.test(block));
+  const app = read('renderer/app.js');
+  assert.ok(/mercurySavedPort = window\.MercuryOffer\.portChoice\(s\.mercuryBasePort\)/.test(app), 'loaded');
+  assert.ok(/mercuryBasePort: window\.MercuryOffer\.portChoice\(setMercuryPort\.value, mercurySavedPort\)/.test(app), 'saved');
+  const main = read('main.js');
+  assert.ok(/mercuryPorts\(newSettings\)\.control !== mercuryProcess\.mercuryPorts\(settings\)\.control/.test(main), 'a new port restarts Mercury');
+  assert.ok(!/controlPort: 8300|dataPort: 8301/.test(main), 'no port written into main');
 });
 
 console.log(passed + ' passed');

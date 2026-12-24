@@ -1493,6 +1493,22 @@ const setMercuryOut = document.getElementById('set-mercury-out');
 const setMercuryBw = document.getElementById('set-mercury-bw');
 const setMercuryTxGain = document.getElementById('set-mercury-txgain');
 const setMercuryListen = document.getElementById('set-mercury-listen');
+const setMercuryPort = document.getElementById('set-mercury-port');
+const mercuryPortNote = document.getElementById('mercury-port-note');
+let mercurySavedPort = 8300;      // the port in use: kept when the box holds nothing usable
+let mercuryBroadcastPort = 8100;  // Mercury's own third port
+// Says when the typed port will not work or VARA on this computer has it (lib/mercury-offer.js, #1057).
+function paintMercuryPortNote() {
+  if (!setMercuryPort || !mercuryPortNote) return;
+  mercuryPortNote.textContent = window.MercuryOffer.portNote(setMercuryPort.value, {
+    saved: mercurySavedPort,
+    broadcastPort: mercuryBroadcastPort,
+    others: [
+      { name: 'VARA HF', on: !!(setVaraHfEnable && setVaraHfEnable.checked), host: setVaraHfHost && setVaraHfHost.value, port: setWinlinkVaraPort && setWinlinkVaraPort.value },
+      { name: 'VARA FM', on: !!(setVaraFmEnable && setVaraFmEnable.checked), host: setVaraFmHost && setVaraFmHost.value, port: setVaraFmPort && setVaraFmPort.value },
+    ],
+  });
+}
 // Winlink (Pat) settings
 const setWinlinkEnable = document.getElementById('set-winlink-enable');
 const winlinkConfig = document.getElementById('winlink-config');
@@ -6538,6 +6554,9 @@ if (setMercuryEnable) {
   setMercuryEnable.addEventListener('change', () => {
     mercuryConfig.classList.toggle('hidden', !setMercuryEnable.checked);
   });
+  for (const el of [setMercuryPort, setWinlinkVaraPort, setVaraHfEnable, setVaraHfHost, setVaraFmEnable, setVaraFmHost, setVaraFmPort]) {
+    if (el) el.addEventListener('input', paintMercuryPortNote);
+  }
   // --- Winlink ---
   if (setWinlinkEnable) {
     setWinlinkEnable.addEventListener('change', () => winlinkConfig.classList.toggle('hidden', !setWinlinkEnable.checked));
@@ -19651,6 +19670,10 @@ async function openSettingsDialog(tab) {
     setMercuryBw.value = String(window.MercuryOffer.bandwidthChoice(s.mercuryBw));
     setMercuryTxGain.value = (s.mercuryTxGainDb != null ? s.mercuryTxGainDb : 0);
     setMercuryListen.checked = s.mercuryListen === true;
+    mercurySavedPort = window.MercuryOffer.portChoice(s.mercuryBasePort);
+    mercuryBroadcastPort = s.mercuryBroadcastPort || 8100;
+    setMercuryPort.value = mercurySavedPort;
+    paintMercuryPortNote();
     mercuryConfig.classList.toggle('hidden', !s.enableMercury);
   }
   // CW Keyer
@@ -20567,6 +20590,7 @@ settingsSave.addEventListener('click', async () => {
       mercuryBw: window.MercuryOffer.bandwidthChoice(setMercuryBw.value),
       mercuryTxGainDb: parseFloat(setMercuryTxGain.value) || 0,
       mercuryListen: setMercuryListen.checked,
+      mercuryBasePort: window.MercuryOffer.portChoice(setMercuryPort.value, mercurySavedPort),
     } : {}),
     enableCwKeyer: cwKeyerEnabled,
     cwKeyerType: cwKeyerTypeVal,
