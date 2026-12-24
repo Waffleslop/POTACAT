@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const P = require('../lib/sculan10-protocol');
 const { Sculan10Transport } = require('../lib/sculan10-transport');
+const { attachCatWireLog } = require('../lib/cat-wire-log');
 
 let pass = 0, fail = 0;
 const queue = [];
@@ -318,8 +319,13 @@ test('handshake against a fake unit: login, every setup step in order with the s
   const u = await fakeUnit();
   const c = client();
   try {
+    const wire = [];
+    attachCatWireLog(c.t, { enabled: () => true, log: (l) => wire.push(l), semicolonCat: true });
     c.t.connect({ host: '127.0.0.1', basePort: u.base, username: 'defaultuser', password: 'defaultuser', ...FAST });
     assert.ok(await until(() => c.connects === 1), 'connected: ' + c.logs.join(' | '));
+    assert.deepStrictEqual(wire, [], 'the login is not in the verbose CAT log (#1352)');
+    c.t.write('FA;');
+    assert.deepStrictEqual(wire, ['CAT > FA;']);
     assert.deepStrictEqual(u.events, ['auth', 'setup:cat:51', 'init:cat', 'setup:audio:52', 'init:audio', 'setup:scope:53', 'init:scope']);
     assert.strictEqual(c.t.sessionId, 0x22);
     assert.ok(await until(() => Object.values(u.keepalives).every((n) => n >= 8)), JSON.stringify(u.keepalives));

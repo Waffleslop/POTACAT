@@ -4,6 +4,7 @@
 const assert = require('assert');
 const dgram = require('dgram');
 const { RsBa1Transport, passcodeBytes, streamIdFromLocalAddress, selectLocalAddressForTarget, resampleMonoFloat32 } = require('../lib/rsba1-transport');
+const { attachCatWireLog } = require('../lib/cat-wire-log');
 
 const CONTROL_SIZE = 0x10;
 const PING_SIZE = 0x15;
@@ -552,6 +553,8 @@ async function main() {
     await withServer({ username: 'alice', password: 'secret', frequencyHz: 7074000 }, async (server) => {
       const transport = new RsBa1Transport();
       const errors = [];
+      const wire = [];
+      attachCatWireLog(transport, { enabled: () => true, log: (l) => wire.push(l) });
       transport.on('error', (err) => errors.push(err));
       transport.connect({
         host: '127.0.0.1',
@@ -562,9 +565,11 @@ async function main() {
 
       await waitFor(transport, 'connect');
       assert.strictEqual(transport.connected, true);
+      assert.deepStrictEqual(wire, [], 'the login is not in the verbose CAT log (#1352)');
 
       const dataPromise = waitFor(transport, 'data');
       transport.write(Buffer.from([0xfe, 0xfe, 0x94, 0xe0, 0x03, 0xfd]));
+      assert.deepStrictEqual(wire, ['CAT > FE FE 94 E0 03 FD']);
       const [frame] = await dataPromise;
       assert.deepStrictEqual([...frame], [0xfe, 0xfe, 0xe0, 0x94, 0x03, 0x00, 0x40, 0x07, 0x07, 0x00, 0xfd]);
       assert.strictEqual(server.civClient.port > 0, true);

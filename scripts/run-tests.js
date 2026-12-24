@@ -382,6 +382,7 @@ const TESTS = [
   'test/aprs-rf-timer-test.js', // APRS: the timed radio beacon, 2 m only, off by default, 10 min floor, never on a pick or open, a skipped round waits a full interval, the same gate as the click
   'test/log-comment-test.js',
   'test/raw-cat-command-test.js',
+  'test/cat-wire-log-test.js', // #1352: the verbose CAT log shows the bytes sent and a radio's "?;"; nothing when it is off; no login or password
   'test/rigctld-stderr-test.js',
   'test/sdr-list-sync-test.js',
   'test/settings-secrets-test.js',

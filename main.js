@@ -346,6 +346,7 @@ const sotaUploader = new SotaUploader();
 const { CatClient, RigctldClient, CivClient, listSerialPorts } = require('./lib/cat');
 // New rig abstraction layer
 const { RigController } = require('./lib/rig-controller');
+const { attachCatWireLog } = require('./lib/cat-wire-log');
 const { RIG_CONTROLS } = require('./lib/rig-controls');
 const { voiceTapOverSummary } = require('./lib/voice-tap-stats');
 const _rigGainSteps = require('./lib/rig-gain-steps'); // preamp/ATT ladders (KB2UXB)
@@ -10664,6 +10665,11 @@ async function connectCat() {
     transport.connect({ path: target.path, baudRate: target.baudRate || 9600, dtrOff: holdSerialLinesLow(model, target), connectDelay: model.connectDelay, serialHandshake: hs.handshake, stopBits: model.serialStopBits });
   }
 
+  // Verbose CAT log: the bytes sent, and a "?;" refusal (#1352). Flex over TCP and the K4 return above; CatClient logs its own.
+  if (transport) attachCatWireLog(transport, {
+    enabled: () => settings.verboseLog === true, log: sendCatLog,
+    semicolonCat: codec instanceof KenwoodCodec,
+  });
   bindRigStateEvents(cat);
 
   // Apply user command overrides from settings (Kenwood/Yaesu codec)

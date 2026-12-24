@@ -126,6 +126,8 @@ test('K4 network: commands are framed (FE FD FC FB, length, 00 00 00 + ASCII, FB
   const server = net.createServer((s) => { socks.push(s); s.on('data', (d) => chunks.push(d)); });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const c = new CatClient(); live.push(c);
+  const logs = [];
+  c._debug = true; c.on('log', (l) => logs.push(l));
   try {
     c.connect({ type: 'k4-network', host: '127.0.0.1', port: server.address().port, password: 'pw' });
     for (let i = 0; i < 100 && !c.connected; i++) await sleep(20);
@@ -133,6 +135,7 @@ test('K4 network: commands are framed (FE FD FC FB, length, 00 00 00 + ASCII, FB
     c._stopPolling();
     await sleep(50);
     assert.ok(Buffer.concat(chunks).toString('ascii').startsWith(require('crypto').createHash('sha384').update('pw').digest('hex')), 'SHA-384 auth blob first');
+    assert.ok(!logs.some((l) => l.includes(require('crypto').createHash('sha384').update('pw').digest('hex').slice(0, 16))), 'the login hash is not in the CAT log (#1352)');
     chunks.length = 0;
     c.setTransmit(true); c.setTransmit(false);
     await sleep(100);
