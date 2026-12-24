@@ -7500,20 +7500,37 @@ function _applyPopoutTheme(payload) {
   // end #857
 
   // --- Zoom (Ctrl+/Ctrl-) ---
-  document.addEventListener('keydown', function(e) {
-    if (e.ctrlKey && (e.key === '=' || e.key === '+')) {
-      e.preventDefault();
-      var z = window.api.getZoom();
-      window.api.setZoom(Math.min(z + 0.1, 2.0));
-    } else if (e.ctrlKey && e.key === '-') {
-      e.preventDefault();
-      var z = window.api.getZoom();
-      window.api.setZoom(Math.max(z - 0.1, 0.5));
-    } else if (e.ctrlKey && e.key === '0') {
-      e.preventDefault();
-      window.api.setZoom(1.0);
-    } else return;
+  // Remembered across restarts (#684) in localStorage, like the Logbook, log
+  // and JS8 windows. lib/jtcat-zoom.js has the range and what a smaller window
+  // gets of a zoom chosen in a larger one.
+  function setJpZoom(z) {
+    var now = window.api.getZoom() || 1;
+    var w = window.innerWidth * now, h = window.innerHeight * now; // the window at 100 %
+    z = JtcatZoom.clamp(z);
+    window.api.setZoom(z);
+    try { localStorage.setItem(JtcatZoom.KEY, JtcatZoom.toSaved(z, w, h)); } catch (e) { /* not remembered */ }
     scheduleJpLayout(); // #857: the work area in CSS px changed with the zoom
+  }
+  (function restoreJpZoom() {
+    var saved = null;
+    try { saved = localStorage.getItem(JtcatZoom.KEY); } catch (e) { /* nothing saved */ }
+    if (!saved) return;
+    var now = window.api.getZoom() || 1;
+    window.api.setZoom(JtcatZoom.fromSaved(saved, window.innerWidth * now, window.innerHeight * now));
+    scheduleJpLayout();
+  })();
+  document.addEventListener('keydown', function(e) {
+    if (!e.ctrlKey) return;
+    if (e.key === '=' || e.key === '+') {
+      e.preventDefault();
+      setJpZoom(window.api.getZoom() + JtcatZoom.STEP);
+    } else if (e.key === '-') {
+      e.preventDefault();
+      setJpZoom(window.api.getZoom() - JtcatZoom.STEP);
+    } else if (e.key === '0') {
+      e.preventDefault();
+      setJpZoom(1);
+    }
   });
 
   // --- VFO Lock: tune-blocked toast ---
