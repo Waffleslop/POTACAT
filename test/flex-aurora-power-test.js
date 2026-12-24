@@ -34,11 +34,12 @@ function fnSrc(name) {
 
 let _run = null; // compiled once
 /** main.js's own power functions over a real SmartSdrClient, with a radio that obeys rfpower. */
-function station(model, { hz = M20, capW = 0, ampW = 0, pct = null, split = false, other = 0 } = {}) {
+function station(model, { hz = M20, capW = 0, ampW = 0, pct = null, split = false, other = 0, tuned = null } = {}) {
   const sent = [];
   const smartSdr = new SmartSdrClient();
   smartSdr.connected = true;
   smartSdr._lastRfPower = pct;
+  if (tuned && tuned.api) smartSdr._tuneAsked = tuned;
   smartSdr._send = (s) => { sent.push(s); const m = /rfpower=(-?\d+)/.exec(s); if (m) smartSdr._lastRfPower = Number(m[1]); };
   const names = ['effectiveTxFreqHz', 'passPowerState', 'setRadioTxPowerRaw', 'gatedSmartSdrTxPower',
     'flexPowerFreqs', 'flexRfpowerFor', 'flexWattsOf', 'flexSettableW', 'flexPowerFollowDial'];
@@ -46,16 +47,18 @@ function station(model, { hz = M20, capW = 0, ampW = 0, pct = null, split = fals
     interceptCatCommand: ({ watts }) => (watts > capW ? { allowed: false, clampTo: capW } : { allowed: true }) } : null;
   _run = _run || new Function('d', `
     const { smartSdr, FlexPower, AmpDrive, getActiveRigModel, passEnforcement, passLease } = d;
+    const FLEX_TUNE_PENDING_MS = 3000, _lastTuneFreq = d.cat.hz, _lastTuneTime = d.cat.at;
     let _currentFreqHz = d.hz, _currentSplit = d.split, _currentFreqOther = d.other, _currentTxPower = 0, _flexFullWSeen = 0;
     let _lastPowerReadback = { watts: 1, at: 0 }, cat = null, win = null, _bandPowerSetW = 0; const said = [];
     const detectRigType = () => 'flex', broadcastRigState = () => {}, sendCatLog = () => {}, isRemoteMode = () => false;
     const activeAmpDriveLimitW = () => d.ampW, sendCatPower = (w) => { said.push(w); };
     ${names.map(fnSrc).join('\n')}
-    return { gated: gatedSmartSdrTxPower, raw: setRadioTxPowerRaw, state: passPowerState, settable: flexSettableW, watts: flexWattsOf,
+    return { gated: gatedSmartSdrTxPower, raw: setRadioTxPowerRaw, state: passPowerState, settable: flexSettableW, watts: flexWattsOf, rfpowerFor: flexRfpowerFor,
       dial: (hz) => { _currentFreqHz = hz; flexPowerFollowDial(); }, said };`);
   const api = _run({
     smartSdr, FlexPower: require('../lib/flex-power'), AmpDrive, getActiveRigModel: () => model,
-    passEnforcement: pe, passLease: pe ? {} : null, hz, split, other, ampW });
+    passEnforcement: pe, passLease: pe ? {} : null, hz, split, other, ampW,
+    cat: tuned && !tuned.api ? tuned : { hz: 0, at: 0 } });
   AmpDrive.setLimitSource(() => ({ watts: ampW, fullW: model.maxPower, percentOfW: !!model.flexPower }));
   return { ...api, sent, last: () => sent[sent.length - 1], pct: () => smartSdr._lastRfPower };
 }
@@ -125,6 +128,31 @@ test('Aurora: a Guest Pass cap is never exceeded, asked on any band and moved to
   }
 });
 
+test('Aurora: a power sent right behind a tune off 6 m is for the new band (a VFO profile)', () => {
+  for (const api of [true, false]) {
+    const s = station(AURORA, { hz: M6, tuned: { hz: M20, at: Date.now(), api } });
+    s.gated(100);
+    assert.strictEqual(s.last(), 'transmit set rfpower=20', 'not 50 %, which is 250 W on 20 m');
+    const old = station(AURORA, { hz: M6, tuned: { hz: M20, at: Date.now() - 4000, api } });
+    old.gated(100);
+    assert.strictEqual(old.last(), 'transmit set rfpower=50', 'still on 6 m: that tune never took');
+    const up = station(AURORA, { hz: M20, tuned: { hz: M6, at: Date.now(), api } });
+    up.gated(100);
+    assert.strictEqual(up.last(), 'transmit set rfpower=20', 'towards 6 m it waits for the dial');
+  }
+  const c = new SmartSdrClient();
+  c._send = () => {};
+  c.tuneSlice(0, 14.074, 'USB');
+  assert.strictEqual(c._tuneAsked.hz, M20);
+});
+
+test('Aurora: the ATU wizard\'s one tune power holds on every band of its run', () => {
+  const s = station(AURORA, { hz: M6 });
+  for (let w = 1; w <= 25; w++) assert.ok(s.rfpowerFor(w, { everyBand: true }) * 5 <= w, w + ' W');
+  assert.strictEqual(s.rfpowerFor(25, { everyBand: true }), 5);
+  for (const k of OTHERS) assert.strictEqual(station(RIG_MODELS[k], { hz: M6 }).rfpowerFor(10, { everyBand: true }), 10, k);
+});
+
 test('Aurora: the key-down check judges the watts of the band it is on now', () => {
   const s = station(AURORA, { hz: M6, pct: 25 });
   assert.strictEqual(s.state().currentWatts, 50);
@@ -156,7 +184,7 @@ test('a Full power (W) override cannot change the Aurora scale the limits use', 
 
 test('main.js: the readback, the tune power and the WSPR range go through the scale', () => {
   assert.ok(/smartSdr\.on\('power', \(rfpower\) => sendCatPower\(flexWattsOf\(rfpower\)\)\);/.test(main));
-  assert.ok(/smartSdr\.setTunePower\(flexRfpowerFor\(w\)\)/.test(main));
+  assert.ok(/smartSdr\.setTunePower\(flexRfpowerFor\(w, \{ everyBand: true \}\)\)/.test(main));
   assert.ok(/maxW: l\.link === 'flex' \? \(FlexPower\.fullWatts\(model, flexPowerFreqs\(\)\) \|\| 100\)/.test(main));
   assert.ok(/percentOfW = !!\(m && m\.flexPower\)/.test(main));
   // The only raw rfpower write left puts the radio's own percent back.

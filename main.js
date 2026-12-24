@@ -3093,7 +3093,7 @@ function atuWizardRadio() {
   const slice = () => (smartSdr && smartSdr.ourSliceIndex != null ? smartSdr.ourSliceIndex : getFlexSliceIndex());
   return {
     setMemoriesEnabled: (on) => { if (smartSdr) smartSdr.setAtuMemories(on); },
-    setTunePower: (w) => { if (smartSdr) smartSdr.setTunePower(flexRfpowerFor(w)); },
+    setTunePower: (w) => { if (smartSdr) smartSdr.setTunePower(flexRfpowerFor(w, { everyBand: true })); }, // set once for the whole run
     // filterHz narrows the listen (a digital dial is heard in CW on the exact carrier frequency).
     tune: (khz, mode, filterHz) => { if (smartSdr) smartSdr.tuneSlice(slice(), khz / 1000, mode, filterHz > 0 ? filterHz : undefined); },
     bypass: () => { if (smartSdr) smartSdr.setAtu(false); },
@@ -4026,8 +4026,20 @@ AmpDrive.setLimitSource(() => {
 
 // ── Flex RF power, watts <-> rfpower (lib/flex-power.js, #1347) ─────────────
 // The rest of the app speaks watts. Every model but the Aurora passes through.
-function flexPowerFreqs() { return { rxHz: _currentFreqHz, txHz: effectiveTxFreqHz() }; }
-function flexRfpowerFor(watts) {
+// A tune is known here before the dial reads back. A power sent right behind one
+// (a VFO profile) is for the band being tuned to: until then 6 m counts only
+// when both the dial and the tune are on it, or 100 W for 20 m went out as 250 W.
+const FLEX_TUNE_PENDING_MS = 3000;
+function flexPowerFreqs() {
+  const freqs = { rxHz: _currentFreqHz, txHz: effectiveTxFreqHz() };
+  const now = Date.now();
+  const asked = [smartSdr && smartSdr._tuneAsked, { hz: _lastTuneFreq, at: _lastTuneTime }];
+  for (const t of asked) if (t && t.hz > 0 && now - t.at < FLEX_TUNE_PENDING_MS && !FlexPower.onSixM(t.hz)) freqs.rxHz = t.hz;
+  return freqs;
+}
+/** everyBand: the watts are a limit for a run that changes bands, so they must hold on all of them. */
+function flexRfpowerFor(watts, { everyBand = false } = {}) {
+  if (everyBand) return FlexPower.toRfpower(watts, getActiveRigModel(), {}, 0);
   // A Guest Pass cap has to hold on every band the guest tunes to.
   const capW = passLease && passEnforcement ? Number((passEnforcement.getSessionStatus() || {}).maxPowerW) || 0 : 0;
   return FlexPower.toRfpower(watts, getActiveRigModel(), flexPowerFreqs(), capW);
