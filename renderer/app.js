@@ -24314,7 +24314,7 @@ function logFormPower() {
   if (rigCurrentCaps.powerUnit === '%') return LogTxPower.txPowerForLog({ fixedW: fixedLogPower, enteredW: lastLogPower });
   return LogTxPower.txPowerForLog({
     fixedW: fixedLogPower, // the amplifier's power, when the operator set one (#837)
-    knownW: rigKnownPower > 0 ? rigKnownPower : radioPower, // main's level is the newer (a set lands there first)
+    knownW: (rigKnownPower > 0 ? rigKnownPower : radioPower) * (rigCurrentCaps.powerRealFactor || 1), // main's level is the newer (a set lands there first)
     enteredW: lastLogPower,
     defaultW: defaultPower,
   });
@@ -27235,7 +27235,7 @@ function rigFormatPower(watts) {
   const decimals = Math.max(0, parseInt(rigCurrentCaps.powerDecimals || 0, 10));
   // A TCI rig's level is its drive in percent, not watts.
   const unit = rigCurrentCaps.powerUnit === '%' ? '%' : 'W';
-  const numeric = Number(watts);
+  const numeric = Number(watts) * (rigCurrentCaps.powerRealFactor || 1); // an Aurora on 6 m shows real watts
   if (!Number.isFinite(numeric)) return watts + unit;
   return numeric.toFixed(decimals) + unit;
 }

@@ -479,6 +479,7 @@ const SpotHideRules = require('./lib/spot-hide-rules');
 const RigFullPower = require('./lib/rig-full-power');
 const TxAudioInput = require('./lib/tx-audio-input'); // Kenwood TX; vs TX1; per rig (#594)
 const TxChannel = require('./lib/tx-channel'); // transmit on left only or both channels, per rig (#654)
+const FlexPower = require('./lib/flex-power'); // an Aurora's rfpower is a percent of 500 W (#1347)
 const AmpDrive = require('./lib/amp-drive-limit'); // per-rig amplifier drive limit (B10 row 10)
 const { decideBandPowerReapply } = require('./lib/band-power-reapply');
 const AtuWizard = require('./lib/atu-wizard');
@@ -3206,10 +3207,10 @@ function atuWizardRestoreOperatorState(why) {
     if (Number.isFinite(saved.filterLo) && Number.isFinite(saved.filterHi) && saved.filterHi > saved.filterLo) {
       setTimeout(() => { try { if (smartSdr && smartSdr.connected) smartSdr.setSliceFilter(slice, saved.filterLo, saved.filterHi); } catch { /* radio gone */ } }, 250);
     }
-    if (Number.isFinite(saved.rfpower)) smartSdr.setTxPower(saved.rfpower);
-    if (Number.isFinite(saved.tunePower)) smartSdr.setTunePower(saved.tunePower);
+    if (Number.isFinite(saved.rfpower)) smartSdr.setTxPower(FlexPower.currentToWatts(saved.rfpower)); // saved as the radio said it
+    if (Number.isFinite(saved.tunePower)) smartSdr.setTunePower(FlexPower.currentToWatts(saved.tunePower));
     _atuWizardRestorePending = { rfpower: saved.rfpower, tunePower: saved.tunePower, since: Date.now() };
-    sendCatLog(`[ATU wizard] restoring the operator's settings (${why}): ${saved.freqHz ? (saved.freqHz / 1e6).toFixed(4) + ' MHz ' : ''}${saved.mode || ''}${Number.isFinite(saved.rfpower) ? `, RF power ${saved.rfpower} W` : ''}${Number.isFinite(saved.tunePower) ? `, tune power ${saved.tunePower} W` : ''} — waiting for the radio to confirm`);
+    sendCatLog(`[ATU wizard] restoring the operator's settings (${why}): ${saved.freqHz ? (saved.freqHz / 1e6).toFixed(4) + ' MHz ' : ''}${saved.mode || ''}${Number.isFinite(saved.rfpower) ? `, RF power ${FlexPower.currentToWatts(saved.rfpower)} W` : ''}${Number.isFinite(saved.tunePower) ? `, tune power ${FlexPower.currentToWatts(saved.tunePower)} W` : ''} — waiting for the radio to confirm`);
     atuWizardOnTransmitStatus();   // the readback may already match
   } catch (err) { sendCatLog(`[ATU wizard] restore failed: ${err.message}`); }
 }
@@ -3407,7 +3408,7 @@ function sstvCommandTxPower(watts) {
     return false;
   }
   // Every surface's TX Pwr shows the level now; the radio's readback confirms it.
-  _currentTxPower = watts;
+  _currentTxPower = flexSettableW(watts);
   broadcastRigState();
   return true;
 }
@@ -3429,7 +3430,7 @@ function sstvTxPowerBegin() {
   try { const m = getActiveRigModel(); if (m && Number(m.maxPower) > 0) limitW = Number(m.maxPower); } catch {}
   const ampW = activeAmpDriveLimitW();
   if (ampW > 0 && (!limitW || ampW < limitW)) limitW = ampW;
-  const p = sstvTxPower.begin({ wantW: want, currentW: _currentTxPower, canSet: ctl.canSet, capW, limitW, rigId: settings.activeRigId || null });
+  const p = sstvTxPower.begin({ wantW: flexSettableW(want) || want, currentW: _currentTxPower, canSet: ctl.canSet, capW, limitW, rigId: settings.activeRigId || null });
   if (p.action === 'set') {
     sendCatLog(`[SSTV] TX power ${p.watts} W for this picture (Transmit power for SSTV${p.capped ? ', capped by the Guest Pass' : ''}); ${p.restoreW} W goes back when it ends`);
   } else if (p.why === 'no-power-control') {
@@ -4019,10 +4020,49 @@ function activeAmpDriveLimitW() {
 AmpDrive.setLimitSource(() => {
   const watts = activeAmpDriveLimitW();
   if (!watts) return { watts: 0, fullW: 0 };
-  let fullW = 0;
-  try { const m = getActiveRigModel(); fullW = m && Number(m.maxPower) > 0 ? Number(m.maxPower) : 0; } catch { fullW = 0; }
-  return { watts, fullW };
+  let fullW = 0, percentOfW = false;
+  try { const m = getActiveRigModel(); fullW = m && Number(m.maxPower) > 0 ? Number(m.maxPower) : 0; percentOfW = !!(m && m.flexPower); } catch { fullW = 0; }
+  return { watts, fullW, percentOfW };
 });
+
+// ── An Aurora's power (lib/flex-power.js, #1347) ────────────────────────────
+// Every power in here is a level on the 500 W scale, on 6 m too; SmartSdrClient
+// turns it into the radio's percent. Only what a person reads is real watts.
+FlexPower.setModelSource(() => getActiveRigModel());
+/** The level a Flex takes for these watts (an Aurora moves in whole percents, 5 W). */
+function flexSettableW(watts) {
+  return smartSdr && smartSdr.connected && detectRigType() === 'flex' ? FlexPower.currentToWatts(FlexPower.currentToRfpower(watts)) : watts;
+}
+function txPowerRealFactor() {
+  // Driving a remote shack: its radio, and it says so in its capabilities.
+  if (isRemoteMode()) return Number(((remoteRig.seen && remoteRig.capabilities()) || {}).powerRealFactor) || 1;
+  return FlexPower.realFactor(getActiveRigModel(), effectiveTxFreqHz());
+}
+/** The watts the radio really makes at this level, for screens, logs and reports. */
+function txPowerRealW(level) {
+  const f = txPowerRealFactor();
+  return f === 1 ? level : Math.round(Number(level) * f * 10) / 10;
+}
+// The rig's model picked or changed while the radio is connected: the same percent
+// is other watts now, and the radio will not report it again by itself.
+let _flexFullScaleW = null;
+function flexScaleFollowModel() {
+  if (isRemoteMode() || detectRigType() !== 'flex') return;
+  const full = FlexPower.currentToWatts(100);
+  const was = _flexFullScaleW;
+  if (full === was) return;
+  _flexFullScaleW = full;
+  if (was != null && smartSdr && smartSdr.connected && Number.isFinite(smartSdr._lastRfPower)) sendCatPower(FlexPower.currentToWatts(smartSdr._lastRfPower));
+}
+// Crossing the edge of 6 m changes the watts shown, not the level.
+let _txPowerFactorShown = 1;
+function txPowerFollowDial() {
+  if (isRemoteMode()) return;
+  const f = txPowerRealFactor();
+  if (f === _txPowerFactorShown) return;
+  _txPowerFactorShown = f;
+  broadcastRigState();
+}
 
 /**
  * The active rig's sound card jack and voice tick box (lib/rig-audio-jack.js,
@@ -4232,6 +4272,9 @@ function getRigCapabilities(rigType) {
       allowOffNoWake: activeRig ? activeRig.allowPowerOffNoWake : undefined,
     });
   }
+  // An Aurora on 6 m: the level is on the 500 W scale, the watts shown are x 0.4 (#1347).
+  const realFactor = txPowerRealFactor();
+  if (realFactor !== 1) caps.powerRealFactor = realFactor; else delete caps.powerRealFactor;
   // The rig's amplifier drive limit: every power slider stops there.
   const ampLimitW = AmpDrive.limitW(activeRig);
   if (ampLimitW > 0 && caps.powerUnit === '%') {
@@ -5232,6 +5275,7 @@ function sendCatFrequency(hz) {
     bandspreadPopoutWin.webContents.send('bandspread-popout-freq', hz / 1000);
   }
   if (!(sdrHoldsDial() && hz === listenSdr.hz)) _currentFreqHz = hz;   // a listen-frequency fan-out never becomes the radio's dial
+  txPowerFollowDial();
   sendVfoState();
   broadcastRemoteRadioStatus();
   sendN1mmRadioInfo();
@@ -6014,6 +6058,7 @@ function setRadioTxPowerRaw(watts) {
   if (rigType === 'flex') {
     if (!smartSdr || !smartSdr.connected) return false;
     smartSdr.setTxPower(w);
+    w = flexSettableW(w);
   } else if (cat && cat.connected) {
     if (typeof cat.setTxPowerWatts === 'function') cat.setTxPowerWatts(w);
     else if (rigType === 'rigctld') cat.setTxPower(w / 100);
@@ -6168,6 +6213,7 @@ function sendCatAlc(val) {
 
 // Broadcast full rig control state to renderer and ECHOCAT
 function broadcastRigState() {
+  flexScaleFollowModel(); // first: every surface and restore below reads the level
   const rigType = detectRigType();
   const caps = getRigCapabilities(rigType);
   rigBandsBroadcast(); // deduped: only a change in the active rig's bands goes out
@@ -6277,6 +6323,7 @@ function jtcatPopoutRigPowerPayload() {
     powerStep: caps.powerStep != null ? caps.powerStep : 1,
     powerDecimals: caps.powerDecimals != null ? caps.powerDecimals : 0,
     powerChoices: Array.isArray(caps.powerChoices) ? caps.powerChoices : null,
+    powerRealFactor: caps.powerRealFactor || 1, // an Aurora on 6 m: show watts x 0.4 (lib/flex-power.js)
   };
 }
 let _winlinkRigPowerSig = '';
@@ -15614,7 +15661,7 @@ function aprsRfPlan() {
   const timing = DirewolfProcess.packetTiming(settings);
   const drainMs = winlinkIpAudioRoute() ? WINLINK_UNKEY_DRAIN_IP_MS : WINLINK_UNKEY_DRAIN_BRIDGE_MS;
   const cap = b.ok ? AprsRfBeacon.capFor({ band, packet: b.packet, txDelayMs: timing.txDelayMs, txTailMs: timing.txTailMs, drainMs }) : null;
-  const powerW = Number(_currentTxPower) > 0 ? Math.round(Number(_currentTxPower) * 10) / 10 : 0;
+  const powerW = Number(_currentTxPower) > 0 ? Math.round(Number(txPowerRealW(_currentTxPower)) * 10) / 10 : 0;
   return { band, bandLabel: AprsRfBeacon.BAND_LABEL[band], hz, mhz: aprsRfMhz(hz), mode: AprsListen.modeLabel(band), powerW, b, timing, cap, txNarrow: aprsRfTxNarrow(band) };
 }
 
@@ -15630,7 +15677,7 @@ function aprsRfPayload() {
     allowed: !no, reason: no ? no.reason : '', why: no ? no.sentence : '',
     band, bandLabel: AprsRfBeacon.BAND_LABEL[band] || '', mode: AprsListen.modeLabel(band),
     mhz: aprsListen.freq ? aprsRfMhz(aprsListen.freq.hz) : '',
-    powerW: Number(_currentTxPower) > 0 ? Math.round(Number(_currentTxPower)) : 0,
+    powerW: Number(_currentTxPower) > 0 ? Math.round(Number(txPowerRealW(_currentTxPower))) : 0,
     preview, sending: _aprsRfSending, phase: aprsRf ? aprsRf.state().phase : 'idle', keyed: _aprsRfKeyed,
     // The meters the radio has reported (the VFO window's rule): no SWR reading = "No SWR from this radio".
     meters: vfoMetersAvailable(), lastPeak: aprsRfUi.lastPeak,
@@ -15711,7 +15758,7 @@ function aprsRfPhoneState() {
     return {
       ready: r.ready, setup: r.setup, sentence: r.ready ? '' : (r.sentence || ''),
       band, mhz: s.aprsHz ? aprsRfMhz(s.aprsHz) : '', modeLabel: band ? AprsListen.modeLabel(band) : '',
-      powerW: Number(_currentTxPower) > 0 ? Math.round(Number(_currentTxPower)) : 0, airSeconds,
+      powerW: Number(_currentTxPower) > 0 ? Math.round(Number(txPowerRealW(_currentTxPower))) : 0, airSeconds,
       sending: _aprsRfSending || aprsRfInFlight(), lastAt: aprsRfUi.lastAt, lastResult: aprsRfUi.lastResult || '',
       lastSentence: aprsRfUi.sentence && Date.now() - aprsRfUi.sentenceAt < APRS_RF_SENTENCE_MS ? aprsRfUi.sentence : '',
     };
@@ -20818,7 +20865,7 @@ async function saveQsoRecord(qsoData, opts) {
       typed: qsoData.txPower,
       fixedW: LogTxPower.fixedLogPower(ops),
       // A TCI rig's level is a drive percent: it logs the watts it measured.
-      knownW: tciRigTarget() ? tciMeasuredWattsForLog() : _currentTxPower,
+      knownW: tciRigTarget() ? tciMeasuredWattsForLog() : txPowerRealW(_currentTxPower),
       defaultW: LogTxPower.operatorDefaultPower(ops),
     });
     if (tp) qsoData.txPower = tp;
@@ -23602,7 +23649,7 @@ function wsprDbmAuto() {
 function wsprReportedDbm() {
   // A radio whose power POTACAT cannot read, with no level entered: report
   // 1 W (30 dBm), the value the beacon has always reported by default.
-  return WsprDbm.reportedDbm({ auto: wsprDbmAuto(), manualDbm: settings.wsprDbm, beaconWatts: wsprBeaconWatts() || 1 });
+  return WsprDbm.reportedDbm({ auto: wsprDbmAuto(), manualDbm: settings.wsprDbm, beaconWatts: txPowerRealW(wsprBeaconWatts()) || 1 });
 }
 
 // Random TX audio offset within the 200 Hz WSPR sub-band. Tone-0 base is kept
@@ -23644,7 +23691,8 @@ function wsprPowerRange() {
     link: l.link, fullScaleW: l.fullScaleW,
     // SmartSDR's rfpower is a percent and every POTACAT caller passes it
     // watts (a 100 W Flex: 1 % = 1 W), so the beacon does the same.
-    maxW: l.link === 'flex' ? 100 : (model && Number(model.maxPower) > 0 ? Number(model.maxPower) : 0),
+    // An Aurora's level goes to 500 W (lib/flex-power.js).
+    maxW: l.link === 'flex' ? (model && model.flexPower ? model.flexPower.fullW : 100) : (model && Number(model.maxPower) > 0 ? Number(model.maxPower) : 0),
     minW: model && Number(model.minPower) > 0 ? Number(model.minPower) : 0,
     powerScale: model && model.powerScale,
   });
@@ -23889,7 +23937,7 @@ function wsprBeaconTransmit(call, grid, dbm) {
   const framePower = wsprSetFramePower();
   _wsprFrameRf.commanded = framePower.commanded;
   // The level the radio is at for this frame: the one just set, else its own.
-  const setW = framePower.commanded ? framePower.watts : (_currentTxPower > 0 ? _currentTxPower : 0);
+  const setW = txPowerRealW(framePower.commanded ? framePower.watts : (_currentTxPower > 0 ? _currentTxPower : 0));
   // A fixed report below the radio's level scales the drive toward it (power
   // ~ amplitude^2); Auto reports what the radio is set to and keeps full drive.
   const amp = WsprDbm.driveScale({ auto: wsprDbmAuto(), reportedDbm: dbm, beaconWatts: setW });
@@ -24377,7 +24425,7 @@ function jtcatShowLogReview() {
   // Parks read from the activator's own spot comment are named in the review bar, before Save.
   item.meta.nferNote = NferRefs.nferNote(_nferLogged.get(item.meta.relogKey));
   _logPopoutQuiet = !!(jtcatFullAutoCq || jtcatAutoCqMode !== 'off' || jtcatHuntFallbackMode);
-  ipcMain.emit('log-popout-open', null, { ...LogReview.prefillFor(item, jtcatLogReviews.waiting), power: _currentTxPower || undefined });
+  ipcMain.emit('log-popout-open', null, { ...LogReview.prefillFor(item, jtcatLogReviews.waiting), power: txPowerRealW(_currentTxPower) || undefined });
   _logPopoutQuiet = false;
 }
 
@@ -33697,7 +33745,7 @@ function connectRemote() {
   remoteServer.on('set-txpower', ({ value: asked }) => {
     if (tciRigTarget()) { applyRigControl({ action: 'set-tx-power', value: asked }, 'echocat'); return; }
     const value = AmpDrive.clampW(asked, activeAmpDriveLimitW()); // amplifier drive limit
-    _currentTxPower = value;
+    _currentTxPower = flexSettableW(value);
     // The operator has taken the level over — a WSPR restore must not undo it.
     if (!wsprBeaconArmed()) wsprForgetPreCapPower();
     else wsprNoteOperatorPower(value, 'echocat');
@@ -36107,7 +36155,7 @@ function logFlexTxRfSummary() {
   // The commanded level beside the measured one: "peak 1.0 W" alone reads as a
   // drive/antenna/meter question; "peak 1.0 W ... RF power set to 1 W" says the
   // radio did exactly what it was told (K3SBP's weeks at the WSPR cap).
-  const setTo = _currentTxPower > 0 ? `; RF power set to ${_currentTxPower} W` : '';
+  const setTo = _currentTxPower > 0 ? `; RF power set to ${_currentTxPower} W${txPowerRealFactor() === 1 ? '' : ` (${txPowerRealW(_currentTxPower)} W on 6 m)`}` : '';
   const rawW = rf.peakRawW || 0;
   const raw = rf.peakW < 1 ? ` [meter peak ${rawW > 0 ? (10 * Math.log10(rawW) + 30).toFixed(1) + ' dBm = ' + rawW.toPrecision(2) + ' W' : 'nothing'}]` : '';
   const kv = _flexTransmitKv || {};
@@ -36137,7 +36185,7 @@ function logFlexTxRfSummary() {
 let _jtcatLowPowerNoticedWatts = 0;
 function jtcatNoteTxPowerForMode(mode, message, freqHz, engineHz) {
   const w = _currentTxPower;
-  const setTo = w > 0 ? `RF power set to ${w} W` : 'RF power unknown (no readback from the radio)';
+  const setTo = w > 0 ? `RF power set to ${w} W${txPowerRealFactor() === 1 ? '' : ` (${txPowerRealW(w)} W on 6 m)`}` : 'RF power unknown (no readback from the radio)';
   // The engine's own TX offset, when it differs from the frame's: a mismatch
   // is how a reverted operator move shows up in a pasted log.
   const eng = Number.isFinite(engineHz) && engineHz !== freqHz ? ` (engine TX freq ${engineHz} Hz)` : '';
@@ -53751,7 +53799,7 @@ function cloudShackNotice(text, kind) {
     const rig = (settings.rigs || []).find((r) => r && r.id === settings.activeRigId);
     let rigLabel = '';
     try { const m = getActiveRigModel(); rigLabel = (rig && rig.name) || (m && m.name) || ''; } catch {}
-    const watts = Number(_currentTxPower) || 0;
+    const watts = Number(txPowerRealW(_currentTxPower)) || 0;
     return {
       myCall: onAirCall(),
       grid: settings.grid || '',
@@ -53798,7 +53846,7 @@ function cloudShackNotice(text, kind) {
       timeOn: at ? `${pad(at.getUTCHours())}${pad(at.getUTCMinutes())}${pad(at.getUTCSeconds())}` : undefined,
       // ADIF has no SSTV submode: the picture mode goes in the comment.
       notes: sstvMode ? 'SSTV ' + String(sstvMode).slice(0, 30) : '',
-      power: _currentTxPower || undefined,
+      power: txPowerRealW(_currentTxPower) || undefined,
     });
   });
 
@@ -56223,7 +56271,7 @@ function cloudShackNotice(text, kind) {
         } else if (cat && cat.connected) {
           gatedSetTxPower(value, { rigType });
         }
-        _currentTxPower = value;
+        _currentTxPower = flexSettableW(value);
         // The operator has taken the level over — a WSPR restore must not undo it.
         if (!wsprBeaconArmed()) wsprForgetPreCapPower();
         // ...and while the beacon is armed it is the beacon's level from now on (#268).
@@ -59551,6 +59599,7 @@ function cloudShackNotice(text, kind) {
     // routes that way, but settings-only save paths (e.g. UI flows that don't
     // call connect-cat) still need it. Casey w/ 8600 + AetherSDR 2026-05-23
     // — desktop rig editor left smartSdr disconnected, tunes ignored.
+    flexScaleFollowModel(); // the rig's model may have changed under a live link (#1347)
     if (smartSdrChanged || wsjtxChanged || cwKeyerChanged || remoteChanged || activeRigChanged) {
       connectSmartSdr(); // needsSmartSdr() decides whether to actually connect
     }

@@ -1623,6 +1623,9 @@
   const rcSquelchVal = document.getElementById('rc-squelch-val');
   const rcTxPowerSlider = document.getElementById('rc-txpower-slider');
   const rcTxPowerVal = document.getElementById('rc-txpower-val');
+  // An Aurora on 6 m makes 0.4 of the slider's level: show the real watts (lib/flex-power.js).
+  let txPowerRealFactor = 1;
+  function txPowerShown(w) { return txPowerRealFactor === 1 ? w : Math.round(Number(w) * txPowerRealFactor); }
   const rcVfoA = document.getElementById('rc-vfo-a');
   const rcVfoB = document.getElementById('rc-vfo-b');
   const rcVfoSwap = document.getElementById('rc-vfo-swap');
@@ -2413,7 +2416,7 @@
       case 'power':
         // Power SETTING readback — yields to live measured watts for 3s
         // after any fwd-power frame so the two can share one bar honestly.
-        if (Date.now() - echoFwdLiveAt > 3000) updateEchoPower(msg.value);
+        if (Date.now() - echoFwdLiveAt > 3000) updateEchoPower(txPowerShown(msg.value));
         break;
 
       case 'fwd-power':
@@ -3545,9 +3548,10 @@
       rcSquelchSlider.value = s.squelch;
       rcSquelchVal.textContent = s.squelch;
     }
+    if (s.capabilities) txPowerRealFactor = Number(s.capabilities.powerRealFactor) || 1;
     if (s.txpower !== undefined) {
       rcTxPowerSlider.value = s.txpower;
-      rcTxPowerVal.textContent = s.txpower;
+      rcTxPowerVal.textContent = txPowerShown(s.txpower);
     }
     if (s.micGain !== undefined && s.micGain !== null) applyMicGainState(s.micGain);
     if (s.capabilities) {
@@ -6120,7 +6124,7 @@
 
   // TX Power slider
   rcTxPowerSlider.addEventListener('input', () => {
-    rcTxPowerVal.textContent = rcTxPowerSlider.value;
+    rcTxPowerVal.textContent = txPowerShown(rcTxPowerSlider.value);
   });
   rcTxPowerSlider.addEventListener('change', () => {
     if (ws && ws.readyState === WebSocket.OPEN) {
@@ -16481,7 +16485,7 @@ var _paddleHoldTimer = { dit: null, dah: null };
     }
     if (vfTxPowerSlider) {
       vfTxPowerSlider.addEventListener('input', () => {
-        vfTxPowerVal.textContent = vfTxPowerSlider.value;
+        vfTxPowerVal.textContent = txPowerShown(vfTxPowerSlider.value);
       });
       vfTxPowerSlider.addEventListener('change', () => {
         if (ws && ws.readyState === WebSocket.OPEN) {
@@ -16618,7 +16622,7 @@ var _paddleHoldTimer = { dit: null, dah: null };
       }
       if (s.txpower !== undefined && vfTxPowerSlider) {
         vfTxPowerSlider.value = s.txpower;
-        if (vfTxPowerVal) vfTxPowerVal.textContent = s.txpower;
+        if (vfTxPowerVal) vfTxPowerVal.textContent = txPowerShown(s.txpower);
       }
     };
     window.__vfRenderVoiceMacros = renderVfVoice;
