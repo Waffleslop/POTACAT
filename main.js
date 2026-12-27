@@ -42883,9 +42883,9 @@ async function icomScopeCapture(seconds = 30) {
   let message;
   if (sum.sweeps) {
     message = `Recorded ${sum.sweeps} sweeps of ${sum.points.join('/')} points (${sum.mode} mode, `
-      + `${FreqDots.hzMhz(sum.centerHz)}, ${Math.round(sum.spanHz / 1000)} kHz wide). Thank you. Please send this file to POTACAT.`;
+      + `${FreqDots.hzMhz(sum.centerHz)}, ${Math.round(sum.spanHz / 1000)} kHz wide). Thank you. ${IcomScope.CAPTURE_SEND_NOTE}`;
   } else if (dataFrames) {
-    message = `The radio sent ${dataFrames} scope frames but no complete sweep. Please send this file to POTACAT anyway; it is exactly what we need to see.`;
+    message = `The radio sent ${dataFrames} scope frames but no complete sweep, which is exactly what we need to see. ${IcomScope.CAPTURE_SEND_NOTE}`;
   } else if (scopeWas || outputWas) {
     message = 'The radio answered the scope settings but sent no scope data. Open the scope screen on the radio and record again.';
   } else if (naks >= 4) {

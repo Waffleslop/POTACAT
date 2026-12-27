@@ -353,6 +353,16 @@ check('main.js: the Icom source is wired into the one scope state', () => {
   // The recording refuses to run under a live scope (it turns the output off when it ends).
   assert.ok(/if \(icomScopeOn\) return \{ ok: false, message: 'The band scope is open/.test(main));
 });
+check('a recording says where to send it, and the button when it is useful (#1395)', () => {
+  assert.ok(/Discord/.test(S.CAPTURE_SEND_NOTE) && /attach the file/.test(S.CAPTURE_SEND_NOTE));
+  const fn = main.slice(main.indexOf('async function icomScopeCapture('), main.indexOf('const hamrsBridge = '));
+  assert.strictEqual((fn.match(/\$\{IcomScope\.CAPTURE_SEND_NOTE\}/g) || []).length, 2, 'both messages that ask for the file name the place');
+  assert.ok(!/send this file to POTACAT/.test(fn));
+  const html = readSrc(path.join(ROOT, 'renderer/index.html'));
+  assert.ok(/id="discord-link"[^>]*>Discord</.test(html), 'the link the note points at');
+  const help = /id="icom-scope-capture-result"[^>]*>([^<]*)</.exec(html)[1];
+  assert.ok(/Band Scope is missing, blank or wrong/.test(help) && !/Helps POTACAT add/.test(help));
+});
 check('main.js never writes the waveform (27 00) or the Fixed edge table (27 1E)', () => {
   assert.ok(!/sendScope\(\[\s*0x00\b/.test(main) && !/SUB\.DATA/.test(main));
   assert.ok(!/0x1E/i.test(main.slice(main.indexOf('// ═══ An Icom\'s own scope over CI-V'), main.indexOf('function startSdrScope('))));
