@@ -147,6 +147,16 @@ async function runArdop({ root, epA, epB, hostPortBase, logDir, bw = 500, bytes 
     A.send('DISCONNECT');
     await Promise.all([A.waitFor(/^DISCONNECTED/, 30000), B.waitFor(/^DISCONNECTED/, 30000)]).catch((e) => { res.disconnectError = e.message; });
     step('disconnected');
+    // On POTACAT's audio, ardopcf never touches the PC's sound devices (the
+    // Windows source used to open every one at each start).
+    if (process.platform === 'win32') {
+      for (const m of [A, B]) {
+        if (/Capture Devices|Playback Devices/.test(m.out) || !/sound devices are not listed or opened/.test(m.out)) {
+          throw new Error(`${m.name}: ardopcf went through the PC's sound devices at start`);
+        }
+      }
+      step('no sound device listed or opened');
+    }
     res.ok = !!(res.abIntact && res.baIntact);
   } catch (e) {
     res.error = e.message;

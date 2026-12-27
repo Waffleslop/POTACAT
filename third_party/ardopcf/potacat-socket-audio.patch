@@ -23,7 +23,49 @@
  	header[Index].dwBufferLength = n * 2;
  	waveOutPrepareHeader(hWaveOut, &header[Index], sizeof(WAVEHDR));
  	waveOutWrite(hWaveOut, &header[Index], sizeof(WAVEHDR));
-@@ -614,6 +623,8 @@
+@@ -566,6 +575,13 @@
+ {
+ 	int i;
+ 
++	if (sa_active()) {
++		CaptureDevices = calloc(1, 1);
++		PlaybackDevices = calloc(1, 1);
++		ZF_LOGI("Socket audio: sound devices are not listed or opened");
++		return;
++	}
++
+ 	ZF_LOGI("Capture Devices");
+ 
+ 	CaptureCount = waveInGetNumDevs();
+@@ -575,8 +591,7 @@
+ 
+ 	for (i = 0; i < CaptureCount; i++)
+ 	{
+-		waveInOpen(&hWaveIn, i, &wfx, 0, 0, CALLBACK_NULL);  // WAVE_MAPPER
+-		waveInGetDevCaps((UINT_PTR)hWaveIn, &pwic, sizeof(WAVEINCAPS));
++		waveInGetDevCaps((UINT_PTR)i, &pwic, sizeof(WAVEINCAPS));  // POTACAT: by number, the device is not opened
+ 
+ 		if (CaptureDevices)
+ 			strcat(CaptureDevices, ",");
+@@ -595,8 +610,7 @@
+ 
+ 	for (i = 0; i < PlaybackCount; i++)
+ 	{
+-		waveOutOpen(&hWaveOut, i, &wfx, 0, 0, CALLBACK_NULL);  // WAVE_MAPPER
+-		waveOutGetDevCaps((UINT_PTR)hWaveOut, &pwoc, sizeof(WAVEOUTCAPS));
++		waveOutGetDevCaps((UINT_PTR)i, &pwoc, sizeof(WAVEOUTCAPS));  // POTACAT: by number, the device is not opened
+ 
+ 		if (PlaybackDevices[0])
+ 			strcat(PlaybackDevices, ",");
+@@ -604,7 +618,6 @@
+ 		ZF_LOGI("%i %s", i, pwoc.szPname);
+ 		memcpy(&PlaybackNames[i][0], pwoc.szPname, MAXPNAMELEN);
+ 		_strupr(&PlaybackNames[i][0]);
+-		waveOutClose(hWaveOut);
+ 	}
+ }
+ 
+@@ -614,6 +627,8 @@
  	int i, ret;
  	if (strcmp(PlaybackDevice, "NOSOUND") == 0)
  		return TRUE;
@@ -32,7 +74,7 @@
  
  	header[0].dwFlags = WHDR_DONE;
  	header[1].dwFlags = WHDR_DONE;
-@@ -711,6 +722,17 @@
+@@ -711,6 +726,17 @@
  {
  	if (strcmp(PlaybackDevice, "NOSOUND") == 0)
  		return;
@@ -50,7 +92,7 @@
  	// Process any captured samples
  	// Ideally call at least every 100 mS, more than 200 will loose data
  
-@@ -817,6 +839,10 @@
+@@ -817,6 +843,10 @@
  }
  void CloseSound()
  {
@@ -61,7 +103,7 @@
  	waveInClose(hWaveIn);
  	waveOutClose(hWaveOut);
  }
-@@ -850,7 +876,10 @@
+@@ -850,7 +880,10 @@
  	SendtoCard(buffer[Index], Number);
  
  	// Wait for all sound output to complete

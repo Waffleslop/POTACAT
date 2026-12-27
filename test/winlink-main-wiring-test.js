@@ -146,6 +146,19 @@ test('the macOS modem builds: ardopcf against the ALSA stand-in, Dire Wolf with 
   assert.ok(/'scripts\/gen-direwolf-patch\.py'/.test(helpers) && /'helpers\/alsa-stub\/\*\*'/.test(helpers), 'and reruns when the patch generator or stub changes');
 });
 
+test('ardopcf never opens the PC\'s sound devices to list them, and skips the list on POTACAT\'s audio', () => {
+  // Upstream opened every device at each start, the recording ones for good,
+  // even on tcp:. The Windows loopback run checks the built modem.
+  const ap = read('third_party/ardopcf/potacat-socket-audio.patch');
+  const gen = read('scripts/gen-ardopcf-patch.py');
+  assert.ok(/ \tint i;\n \n\+\tif \(sa_active\(\)\) \{\n\+\t\tCaptureDevices = calloc\(1, 1\);\n\+\t\tPlaybackDevices = calloc\(1, 1\);\n[^\n]*\n\+\t\treturn;/.test(ap), 'skipped, with valid empty lists');
+  for (const kind of ['In', 'Out']) {
+    assert.ok(ap.includes(`-\t\twave${kind}Open(&hWave${kind}, i, `), `wave${kind}Open is gone from the list`);
+    assert.ok(ap.includes(`+\t\twave${kind}GetDevCaps((UINT_PTR)i, `) && gen.includes(`wave${kind}GetDevCaps((UINT_PTR)i, `), 'the name is asked for by number');
+  }
+  assert.ok(/sound devices are not listed or opened/.test(ap) && /sound devices are not listed or opened/.test(read('test/modem-loopback/ardop.js')), 'the loopback run looks for the same line');
+});
+
 test('the Linux ardopcf build compiles with GCC 14 and newer', () => {
   const script = read('scripts/build-winlink-helpers.sh');
   assert.ok(/make ardopcf CFLAGS="-g -MMD -std=gnu17 -Wno-int-conversion" \)/.test(script), 'rawhid.c\'s int conversions are an error since GCC 14');

@@ -30,6 +30,12 @@ its loopback host port — never linked.
   over Flex Direct, Icom Network or its own sound device, so no DAX program
   or virtual cable is needed (K3SBP 2026-10-22: DAX TX took no audio at all).
   The backend has no platform audio code, so a macOS ardopcf becomes possible.
+- **No sound device is opened to list it** (same patch). Upstream's Windows
+  `GetSoundDevices()` runs on every start, whatever device it is given: it
+  opened every recording and playback device on the PC to read its name, and
+  never closed the recording ones. On `tcp:<port>` the list is now skipped; a
+  listing run (choosing sound devices, setting up VARA) asks Windows for each
+  name by number, which opens nothing.
 - **POTACAT never gives it a PTT or CAT flag** (`-p/-c/-g/-k/-u`): it only
   reports PTT to its host, Pat keys through POTACAT's rigctld shim, and
   POTACAT keys the radio. `lib/ardop-process.js` refuses those flags.
