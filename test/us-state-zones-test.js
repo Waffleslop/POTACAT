@@ -67,9 +67,20 @@ t('plain and foreign calls are as before', () => {
   assert.deepStrictEqual(z('JA1ABC/0'), z('JA1ABC'));
   assert.strictEqual(z(''), null);
 });
-t('usAreaState reads a digit with a state of that area only', () => {
+t('usAreaState reads a digit with a state, whatever the digit; nothing else', () => {
   assert.strictEqual(usAreaState('7OR'), 'OR');
-  for (const p of ['4OR', '9TL', '7O', 'OR', 'KL7', '']) assert.strictEqual(usAreaState(p), '', p);
+  assert.strictEqual(usAreaState('5SC'), 'SC', 'typed for 4SC');
+  for (const p of ['9TL', '7AK', '4PR', '7O', 'OR', 'KL7', '']) assert.strictEqual(usAreaState(p), '', p);
+});
+t('W1AW with any digit and state is the United States, that state; no cty.dat prefix looks like one', () => {
+  for (const s of STATES) for (let d = 0; d <= 9; d++) {
+    const r = resolveOperatingCall(`W1AW/${d}${s}`, db);
+    assert.deepStrictEqual([r.entity.name, r.state, r.away], ['United States', s, true], `${d}${s}`);
+    assert.strictEqual(db.prefixMap[`${d}${s}`], undefined, `${d}${s} is a cty.dat prefix`);
+  }
+  assert.strictEqual(resolveOperatingCall('W1AW/KL7', db).state, 'AK');
+  assert.strictEqual(resolveOperatingCall('W1AW/KH6', db).state, 'HI');
+  for (const c of ['W1AW', 'W1AW/7', 'W1AW/KP4', 'K1ABC/VE7', 'KL7XX', 'IK2HKT/6W']) assert.ok(!resolveOperatingCall(c, db).state, c);
 });
 t('a US call in a state is the United States even for an Alaska call', () => {
   assert.strictEqual(resolveOperatingCall('KL7XX/7OR', db).entity.name, 'United States');
@@ -93,6 +104,33 @@ t('the log record: zones of the place, blank where unknown, never W1AW\'s own fr
   assert.deepStrictEqual(log('W1AW/7'), ['W1AW/7', 'United States', '291', 'NA', '', '']);
   assert.deepStrictEqual(log('W1AW/KH6'), ['W1AW/KH6', 'Hawaii', '110', 'OC', '31', '61']);
   assert.deepStrictEqual(log('W1AW'), ['W1AW', 'United States', '291', 'NA', '5', '8']);
+});
+t('the log record: the state the call names, never the home state of W1AW from QRZ', () => {
+  const qrz = { name: 'ARRL', state: 'CT', county: 'Hartford', grid: 'FN31', qth: 'NEWINGTON' };
+  const log = (call, extra, info) => {
+    const r = expandContact({ callsign: call, mode: 'CW', qsoDate: '20261224', timeOn: '1200', ...extra },
+      { entityFor, callInfo: () => info || qrz, parkInfo: () => ({ states: ['MI'], grid: 'EN82' }) })[0];
+    return [r.country, r.state, r.gridsquare, r.county, r.qth];
+  };
+  for (const s of STATES) assert.deepStrictEqual(log(`W1AW/${US_CALL_DISTRICT[s]}${s}`), ['United States', s, '', '', ''], s);
+  assert.deepStrictEqual(log('W1AW/5SC'), ['United States', 'SC', '', '', '']);
+  assert.deepStrictEqual(log('W1AW/KL7'), ['Alaska', 'AK', '', '', '']);
+  assert.deepStrictEqual(log('W1AW/KH6'), ['Hawaii', 'HI', '', '', '']);
+  for (const c of ['W1AW/0', 'W1AW/4', 'W1AW/7']) assert.deepStrictEqual(log(c), ['United States', '', '', '', ''], c);
+  assert.deepStrictEqual(log('W1AW/1').slice(0, 3), ['United States', 'CT', 'FN31'], 'Connecticut is in area 1');
+  assert.deepStrictEqual(log('K3ABC/4', {}, { state: 'FL', grid: 'EL98' }).slice(0, 3), ['United States', 'FL', 'EL98'], 'moved to Florida');
+  assert.deepStrictEqual(log('W1AW').slice(0, 3), ['United States', 'CT', 'FN31']);
+  assert.strictEqual(log('W1AW/4SC', { state: 'NC' })[1], 'NC', 'a state the operator typed stands');
+  assert.strictEqual(log('W1AW/4SC', { hunted: [{ sig: 'POTA', ref: 'US-0346' }] })[1], 'MI', 'a park contact is logged at the park');
+});
+t('the activator form never puts the QRZ home state of a slash call in the State box (it is logged as typed)', () => {
+  const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8').replace(/\r\n/g, '\n');
+  const src = app.match(/function qrzHomeState\(info, call\) \{[\s\S]*?\n\}/);
+  assert.ok(src, 'qrzHomeState found');
+  const home = new Function(src[0] + '\nreturn qrzHomeState;')();
+  assert.deepStrictEqual(['W1AW/7OR', 'W1AW/4', 'W1AW', 'K3SBP'].map((c) => home({ state: 'CT' }, c)), ['', '', 'CT', 'CT']);
+  assert.ok(!/activatorStateInput\.value = info\.state/.test(app), 'every fill goes through it');
+  assert.ok(!/contact\.state = info\.state/.test(app), 'and the live activation list');
 });
 t('spots and Logbook rows show the same, and a logged zone stands', () => {
   const zonesOf = zoneResolver((c) => resolveZones(c, db));

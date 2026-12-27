@@ -5381,7 +5381,7 @@ async function saveBannerQso() {
           if (info) {
             contact.name = qrzDisplayName(info);
             if (info.grid) contact.grid = info.grid;
-            if (info.state) contact.state = info.state;
+            contact.state = qrzHomeState(info, contact.callsign) || contact.state;
             renderActivatorLog();
           }
         }).catch(() => {});
@@ -17483,7 +17483,7 @@ logSaveBtn.addEventListener('click', async () => {
             if (info) {
               contact.name = qrzDisplayName(info);
               if (info.grid) contact.grid = info.grid;
-              if (info.state) contact.state = info.state;
+              contact.state = qrzHomeState(info, contact.callsign) || contact.state;
               renderActivatorLog();
             }
           }).catch(() => {});
@@ -24231,7 +24231,7 @@ window.api.onWsjtxActivatorQso((contact) => {
     if (info) {
       contact.name = qrzDisplayName(info);
       if (info.grid) contact.grid = info.grid;
-      if (!contact.state && info.state) contact.state = info.state;
+      if (!contact.state) contact.state = qrzHomeState(info, contact.callsign);
       renderActivatorLog();
       if (actmapPopoutOpen && info.grid) {
         window.api.actmapPopoutContact({
@@ -29861,6 +29861,14 @@ const activatorCallsignInput = document.getElementById('activator-callsign');
 if (activatorCallsignInput) activatorCallsignInput.addEventListener('input', () => { try { window.api.reportLogCallsign(activatorCallsignInput.value.trim().toUpperCase(), 'main:activator'); } catch {} });
 const activatorOpNameEl = document.getElementById('activator-op-name');
 const activatorStateInput = document.getElementById('activator-state');
+/**
+ * QRZ's state for the activator form, for a call signed from home only: QRZ
+ * answers W1AW/7OR and W1AW/4 with W1AW's own Connecticut, and a state in this
+ * box is logged as typed. Blank here, main works it out (logContact, #1366).
+ */
+function qrzHomeState(info, call) {
+  return String(call || '').includes('/') ? '' : (info && info.state) || '';
+}
 const activatorLogBtn = document.getElementById('activator-log-btn');
 const activatorClearBtn = document.getElementById('activator-clear-btn');
 const activatorAtuBtn = document.getElementById('activator-atu-btn');
@@ -31692,7 +31700,7 @@ async function activatorLogContactNow(s) {
       if (info) {
         contact.name = qrzDisplayName(info);
         if (info.grid) contact.grid = info.grid;
-        if (!contact.state && info.state) contact.state = info.state;
+        if (!contact.state) contact.state = qrzHomeState(info, contact.callsign);
         renderActivatorLog();
         // Update pop-out map with precise grid location
         if (actmapPopoutOpen && info.grid) {
@@ -31980,7 +31988,7 @@ if (activatorCallsignInput) {
         window.api.qrzLookup(val).then(info => {
           if (info && activatorCallsignInput.value.trim().toUpperCase() === val) {
             activatorOpNameEl.textContent = qrzDisplayName(info);
-            if (activatorStateInput) activatorStateInput.value = info.state || '';
+            if (activatorStateInput) activatorStateInput.value = qrzHomeState(info, val);
           }
         }).catch(() => {});
       }
@@ -32552,7 +32560,7 @@ function fillActivatorFromSpot(s) {
     window.api.qrzLookup(s.callsign).then(info => {
       if (info) {
         activatorOpNameEl.textContent = qrzDisplayName(info) || '';
-        if (info.state && activatorStateInput) activatorStateInput.value = info.state;
+        if (info.state && activatorStateInput) activatorStateInput.value = qrzHomeState(info, s.callsign);
       }
     }).catch(() => {});
   }
@@ -32728,7 +32736,7 @@ if (activatorCallsignInput) {
       const info = await window.api.qrzLookup(val);
       if (info && activatorCallsignInput.value.trim().toUpperCase() === val) {
         activatorOpNameEl.textContent = qrzDisplayName(info);
-        if (activatorStateInput) activatorStateInput.value = info.state || '';
+        if (activatorStateInput) activatorStateInput.value = qrzHomeState(info, val);
       }
     }, 400);
   });
