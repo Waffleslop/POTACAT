@@ -21227,6 +21227,7 @@ async function saveQsoRecord(qsoData, opts) {
 // --- WSJT-X integration ---
 function sendWsjtxStatus(s) {
   _wsjtxHeard = WsjtxModeNotice.isHeard(wsjtx && wsjtx.lastHeardAt, Date.now());
+  s = { ...s, listenError: (wsjtx && wsjtx.listenError) || null }; // the port could not be opened (#1392)
   if (win && !win.isDestroyed()) win.webContents.send('wsjtx-status', { ...s, heard: _wsjtxHeard });
 }
 
@@ -21263,6 +21264,12 @@ function connectWsjtx() {
 
   wsjtx.on('error', (err) => {
     console.error('WSJT-X UDP error:', err.message);
+    // The port never opened: say so in WSJT-X Mode's status and in the log that
+    // Report a Bug sends (#1392).
+    if (wsjtx && wsjtx.listenError) {
+      sendCatLog(WsjtxModeNotice.listenErrorLog(wsjtx.listenError));
+      sendWsjtxStatus({ connected: false, listening: false });
+    }
   });
 
   wsjtx.on('wsjtx-status', (status) => {

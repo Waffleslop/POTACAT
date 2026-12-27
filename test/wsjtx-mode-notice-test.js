@@ -175,7 +175,7 @@ test('panel: the chip and the CAT pill open it; Turn off and Keep it on', () => 
 
 test('start notice: an in-app card after 30 s, Keep it on until next start', () => {
   assert.ok(/<div id="wsjtx-mode-card" class="station-setup-card wsjtx-mode-card hidden" role="alert">/.test(html));
-  assert.ok(/W\.startNotice\(\{ mode: enableWsjtx, heard: wsjtxHeard, everHeard: wsjtxEverHeard, kept: wsjtxNoticeKept \}\)/.test(app));
+  assert.ok(/W\.startNotice\(\{ mode: enableWsjtx, heard: wsjtxHeard, everHeard: wsjtxEverHeard, kept: wsjtxNoticeKept, listenError: wsjtxListenError \}\)/.test(app));
   assert.ok(/WsjtxModeNotice\.START_NOTICE_DELAY_MS\) \|\| 30000\);/.test(app));
   assert.ok(/getElementById\('wsjtx-card-keep'\)\.addEventListener\('click', \(\) => \{\n\s*wsjtxNoticeKept = true;/.test(app));
   assert.ok(/if \(wsjtxHeard\) wsjtxEverHeard = true;/.test(app));
@@ -198,7 +198,7 @@ test('Station Setup: a top line with Turn off when the mode is on', () => {
 });
 
 test('bug report: the WSJT-X line leads the header and says whether WSJT-X was heard', () => {
-  assert.ok(/window\.WsjtxModeNotice\.reportLine\(\{ mode: true, heard: wsjtxHeard, port: s\.wsjtxPort \}\)/.test(app));
+  assert.ok(/window\.WsjtxModeNotice\.reportLine\(\{ mode: true, heard: wsjtxHeard, port: s\.wsjtxPort, listenError: wsjtxListenError \}\)/.test(app));
   assert.ok(/'## POTACAT Bug Report',\n\s*'',\n\s*\.\.\.\(md\.wsjtxMode \? \[md\.wsjtxMode\] : \[\]\),\n\s*'\*\*Version:\*\* v' \+ md\.version,/.test(app));
   assert.ok(!app.includes('WSJT-X integration is ON'));
 });
@@ -214,6 +214,81 @@ test('ECHOCAT Web: chip and explain-only note from the status fields', () => {
   const block = remoteCss.slice(remoteCss.indexOf('/* WSJT-X Mode at the shack (#547)')).replace(/\/\*[\s\S]*?\*\//g, '');
   assert.ok(!/#[0-9a-fA-F]{3,8}\b|rgba?\(/.test(block), 'token colours only');
   assert.ok(/:root\[data-ds\] \{\n\s*--wsjtx-warn: var\(--ds-warn\);/.test(block), 'the design-system warning token in the six themes');
+});
+
+// A port that could not be opened is said in the status and the log (#1392).
+// A fake socket: whether a second bind fails differs between Windows and Linux.
+function withFakeSocket(fn) {
+  const dgram = require('dgram');
+  const { EventEmitter } = require('events');
+  const real = dgram.createSocket;
+  const made = [];
+  dgram.createSocket = () => {
+    const s = new EventEmitter();
+    s.bind = (port, cb) => { s.bound = cb; };
+    s.close = () => {};
+    s.send = () => {};
+    made.push(s);
+    return s;
+  };
+  try { return fn(made); } finally { dgram.createSocket = real; }
+}
+const busy = Object.assign(new Error('bind EADDRINUSE 0.0.0.0:2237'), { code: 'EADDRINUSE' });
+
+test('client: a failed bind is kept as listenError; a later error or a reopen is not one', () => {
+  withFakeSocket((made) => {
+    const c = new WsjtxClient();
+    const errors = [];
+    c.on('error', (e) => errors.push(e));
+    assert.strictEqual(c.listenError, null);
+    c.connect(2237);
+    made[0].emit('error', busy);
+    assert.deepStrictEqual(c.listenError, { port: 2237, code: 'EADDRINUSE', message: 'bind EADDRINUSE 0.0.0.0:2237' });
+    assert.strictEqual(errors.length, 1, 'still emitted');
+    c.connect(2238);
+    assert.strictEqual(c.listenError, null, 'cleared when the port is opened again');
+    made[1].bound();
+    made[1].emit('error', new Error('send failed'));
+    assert.strictEqual(c.listenError, null, 'an error after the port opened is not a port that never opened');
+    c.disconnect();
+  });
+});
+
+test('words: the chip, panel, start notice, log and bug report say the port could not be opened', () => {
+  const e = { port: 2237, code: 'EADDRINUSE', message: 'bind EADDRINUSE 0.0.0.0:2237' };
+  assert.strictEqual(W.chip({ listenError: null }).label, 'WSJT-X Mode');
+  assert.strictEqual(W.chip({ listenError: e }).label, 'WSJT-X Mode: port error');
+  const p = W.panel({ heard: false, port: 2237, listenError: e });
+  assert.strictEqual(p.state, 'Could not open UDP port 2237: another program is using it');
+  assert.ok(/turn WSJT-X Mode off and on/.test(p.hint) && /another port here, and the same one in WSJT-X/.test(p.hint));
+  assert.strictEqual(p.primary, 'off');
+  const n = W.startNotice({ mode: true, listenError: e });
+  assert.ok(/could not open UDP port 2237/.test(n.line) && !/isn't running/.test(n.title), 'never blames WSJT-X');
+  assert.strictEqual(W.startNotice({ mode: false, listenError: e }), null);
+  assert.ok(/^\[WSJT-X\] Could not open UDP port 2237: bind EADDRINUSE/.test(W.listenErrorLog(e)));
+  assert.ok(/the port could NOT be opened \(bind EADDRINUSE/.test(W.reportLine({ mode: true, port: 2237, listenError: e })));
+  assert.ok(!/could NOT be opened/.test(W.reportLine({ mode: true, port: 2237 })));
+});
+
+test('main and the window: a failed port reaches the log and the status', () => {
+  const conn = main.slice(main.indexOf('function connectWsjtx('), main.indexOf('function disconnectWsjtx('));
+  const body = /wsjtx\.on\('error', \(err\) => \{([\s\S]*?)\n  \}\);/.exec(conn)[1];
+  const run = (listenError) => {
+    const log = [], status = [];
+    new Function('err', 'wsjtx', 'console', 'sendCatLog', 'sendWsjtxStatus', 'WsjtxModeNotice', body)(
+      busy, { listenError }, { error() {} }, (m) => log.push(m), (s) => status.push(s), W);
+    return { log, status };
+  };
+  const bad = run({ port: 2237, code: 'EADDRINUSE', message: busy.message });
+  assert.strictEqual(bad.log.length, 1);
+  assert.ok(/Could not open UDP port 2237/.test(bad.log[0]));
+  assert.deepStrictEqual(bad.status, [{ connected: false, listening: false }]);
+  assert.deepStrictEqual(run(null), { log: [], status: [] }, 'a bad packet is not a port error');
+  const send = main.slice(main.indexOf('function sendWsjtxStatus('), main.indexOf('function refreshWsjtxHeard('));
+  assert.ok(/listenError: \(wsjtx && wsjtx\.listenError\) \|\| null/.test(send), 'every status carries it, so turning the mode off clears it');
+  assert.ok(/wsjtxListenError = listenError \|\| null;/.test(app));
+  assert.ok(/W\.chip\(\{ listenError: wsjtxListenError \}\)/.test(app));
+  assert.strictEqual((app.match(/listenError: wsjtxListenError/g) || []).length, 4, 'chip, panel, start notice, bug report');
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

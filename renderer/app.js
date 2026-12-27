@@ -1780,6 +1780,7 @@ const catPopoverWsjtxPanel = document.getElementById('cat-popover-wsjtx-panel');
 // holds the rule and every word.
 let wsjtxConnected = false;
 let wsjtxHeard = false;       // from main, with every wsjtx-status
+let wsjtxListenError = null;  // from main: why the UDP port could not be opened (#1392)
 let wsjtxEverHeard = false;   // this run: the start notice never shows after it
 let wsjtxNoticeKept = false;  // "Keep it on" on the start notice, until next start
 let wsjtxWatchPort = 2237;    // the UDP port the panel names
@@ -1791,7 +1792,7 @@ function updateCatPopoverWsjtxWarning() {
   if (!catPopoverWsjtxPanel || !W) return;
   catPopoverWsjtxPanel.classList.toggle('hidden', !enableWsjtx);
   if (!enableWsjtx) return;
-  const p = W.panel({ heard: wsjtxHeard, port: catPopoverWsjtxPortInput.value || wsjtxWatchPort });
+  const p = W.panel({ heard: wsjtxHeard, port: catPopoverWsjtxPortInput.value || wsjtxWatchPort, listenError: wsjtxListenError });
   document.getElementById('wsjtx-panel-title').textContent = p.title;
   document.getElementById('wsjtx-panel-line').textContent = p.line;
   const stateEl = document.getElementById('wsjtx-panel-state');
@@ -2152,7 +2153,7 @@ const wsjtxModeCard = document.getElementById('wsjtx-mode-card');
 function updateWsjtxModeCard() {
   const W = wsjtxModeWords();
   if (!wsjtxModeCard || !W) return;
-  const n = W.startNotice({ mode: enableWsjtx, heard: wsjtxHeard, everHeard: wsjtxEverHeard, kept: wsjtxNoticeKept });
+  const n = W.startNotice({ mode: enableWsjtx, heard: wsjtxHeard, everHeard: wsjtxEverHeard, kept: wsjtxNoticeKept, listenError: wsjtxListenError });
   if (!n || !wsjtxModeCard.dataset.due) { wsjtxModeCard.classList.add('hidden'); return; }
   document.getElementById('wsjtx-card-title').textContent = n.title;
   document.getElementById('wsjtx-card-text').textContent = n.line;
@@ -4772,7 +4773,7 @@ function updateWsjtxStatusVisibility() {
   const W = (typeof WsjtxModeNotice !== 'undefined') ? WsjtxModeNotice : null;
   wsjtxStatusEl.classList.toggle('hidden', !enableWsjtx);
   if (W) {
-    const c = W.chip();
+    const c = W.chip({ listenError: wsjtxListenError });
     wsjtxStatusEl.textContent = c.label;
     wsjtxStatusEl.title = c.title;
   }
@@ -24165,7 +24166,7 @@ window.api.onClusterStatus((s) => {
 });
 
 // --- WSJT-X listeners ---
-window.api.onWsjtxStatus(({ connected, heard }) => {
+window.api.onWsjtxStatus(({ connected, heard, listenError }) => {
   if (!connected) {
     wsjtxDecodes = [];
     wsjtxState = null;
@@ -24173,6 +24174,7 @@ window.api.onWsjtxStatus(({ connected, heard }) => {
   wsjtxConnected = !!connected;
   // "Heard" (a Heartbeat/Status in the last 60 s) is main's decision (#547).
   wsjtxHeard = !!heard;
+  wsjtxListenError = listenError || null;
   if (wsjtxHeard) wsjtxEverHeard = true;
   updateWsjtxStatusVisibility();
 });
@@ -24720,7 +24722,7 @@ catLogClearBtn.addEventListener('click', () => {
     try { if (window.api.settingsSaveStatus) settingsSaved = await window.api.settingsSaveStatus(); } catch {}
     // WSJT-X Mode leads the header (#547): it explains a log with no CAT lines.
     const wsjtxModeLine = (window.WsjtxModeNotice && s.enableWsjtx)
-      ? window.WsjtxModeNotice.reportLine({ mode: true, heard: wsjtxHeard, port: s.wsjtxPort }) : '';
+      ? window.WsjtxModeNotice.reportLine({ mode: true, heard: wsjtxHeard, port: s.wsjtxPort, listenError: wsjtxListenError }) : '';
     const md = {
       version: window._appVersion || s.appVersion || 'unknown',
       platform: window.api.platform,
