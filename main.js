@@ -20362,6 +20362,7 @@ function announceActivationContact(records, targets) {
         rstSent: first.rstSent,
         rstRcvd: first.rstRcvd,
         name: list[0].name || '',
+        state: list[0].state || '', // as logged: the renderer never guesses one for a slash call (#1366)
         myParks: [...new Set(list.map((r) => r.mySigInfo))],
         theirParks: [...new Set(list.map((r) => r.sigInfo).filter(Boolean))],
         qsoData: list[0],
@@ -20504,6 +20505,7 @@ async function logContact(entry, opts) {
       const zones = resolveZones(c, ctyDb) || {}; // null = the call does not say (W1AW/7): logged blank (#1366)
       return {
         name: op.entity.name, away: op.away, cont: op.entity.continent || '',
+        state: op.state || '', usArea: op.usArea || '', // the state or call area the call itself names (#1366)
         cqz: zones.cqZone || '',
         ituz: zones.ituZone || '',
         dxcc: dxccCodeForEntity(op.entity.name) || '',
@@ -59886,6 +59888,7 @@ function cloudShackNotice(text, kind) {
       stateKeys: WorkedRoster.stateKeys,
       parkStateOf, // park contact: the park decides, QRZ is not consulted
       baseCall: JtcatParser.baseCall,
+      placeOf: (c) => (ctyDb ? resolveOperatingCall(c, ctyDb) : null), // W1AW/4SC is SC, never QRZ's CT (#1366)
     };
     const wantCalls = new Set();
     for (const rec of raw) {
@@ -59928,7 +59931,7 @@ function cloudShackNotice(text, kind) {
     if (filled) loadWorkedQsos();
     const remaining = left.length;
     const more = skippedForBudget > 0;
-    sendCatLog(`[WAS] Filled STATE on ${filled} QSO${filled === 1 ? '' : 's'} (${fromPark} from the park, ${filled - fromPark} from QRZ; ${live} QRZ lookups); ${remaining} still without a state` + (skippedForBudget ? ` — ${skippedForBudget} calls not looked up yet, press again` : '') + (left.length ? ': ' + left.join('; ') : ''));
+    sendCatLog(`[WAS] Filled STATE on ${filled} QSO${filled === 1 ? '' : 's'} (${fromPark} from the park, ${filled - fromPark} from the call or QRZ; ${live} QRZ lookups); ${remaining} still without a state` + (skippedForBudget ? ` — ${skippedForBudget} calls not looked up yet, press again` : '') + (left.length ? ': ' + left.join('; ') : ''));
     const text = StateBackfill.resultText({ filled, remaining, left, more });
     return { ok: true, filled, fromPark, remaining, left, live, more, text };
   }

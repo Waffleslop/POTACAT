@@ -73,9 +73,9 @@ t('W1AW/7OR is logged as the United States, DXCC 291, call whole (#1366)', () =>
   const q = log('W1AW/7OR', { name: 'ARRL', country: 'United States', state: 'CT', grid: 'FN31' });
   assert.deepStrictEqual([q.name, q.country, q.state || '', q.gridsquare || ''], ['ARRL', 'United States', '', '']);
 });
-t('only a US call with a state of that area is read so (#1366)', () => {
+t('only a US call with a digit and a state is read so (#1366)', () => {
   assert.strictEqual(op('IK2HKT/7OR'), 'Yemen', 'not a US-issued call');
-  assert.strictEqual(op('W1AW/4OR'), op('4OR'), 'Oregon is not in area 4');
+  assert.strictEqual(op('W1AW/4OR'), 'United States', 'a wrong digit is still Oregon, not Montenegro');
   assert.strictEqual(op('W1AW/7O'), 'Yemen', 'the real prefix');
   assert.strictEqual(op('W1AW/9A'), 'Croatia');
 });

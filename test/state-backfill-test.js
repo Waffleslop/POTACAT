@@ -56,6 +56,18 @@ test('US, Alaska and Canada calls are candidates and take QRZ\'s state', () => {
   assert.strictEqual(SB.wantsLookup({ CALL: 'W1AW' }, ctx), true);
 });
 
+test('#1366: a call that names its state is filled from the call, and QRZ\'s home state never fills another call area', () => {
+  const place = { 'W1AW/4SC': { state: 'SC' }, 'W1AW/4': { usArea: '4' }, 'W1AW/1': { usArea: '1' } };
+  const c = { ...ctx, placeOf: (call) => place[call] || null };
+  const qrz = new Map([['W1AW', { state: 'CT' }]]);
+  assert.strictEqual(SB.wantsLookup({ CALL: 'W1AW/4SC' }, c), false);
+  assert.strictEqual(SB.decide({ CALL: 'W1AW/4SC' }, c, qrz).state, 'SC');
+  assert.strictEqual(SB.decide({ CALL: 'W1AW/4' }, c, qrz).state, '');
+  assert.match(SB.decide({ CALL: 'W1AW/4' }, c, qrz).reason, /QRZ lists CT, not in call area 4/);
+  assert.strictEqual(SB.decide({ CALL: 'W1AW/1' }, c, qrz).state, 'CT');
+  assert.match(read('main.js'), /placeOf: \(c\) => \(ctyDb \? resolveOperatingCall\(c, ctyDb\)/, 'main.js gives it the call\'s place');
+});
+
 test('a park contact takes the park\'s state, and is left (named) when the park spans states', () => {
   assert.deepStrictEqual(SB.decide({ CALL: 'K1ABC', SIG_INFO: 'US-0001' }, ctx, new Map()), { state: 'NJ', fromPark: true, call: 'K1ABC', ent: 'United States' });
   const d = SB.decide({ CALL: 'K1ABC', SIG_INFO: 'US-0002' }, ctx, new Map());
