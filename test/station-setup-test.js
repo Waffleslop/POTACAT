@@ -396,6 +396,28 @@ t('voice transmit: waits for the data test, then offers the voice tone; 0 W name
   assert.ok(main.includes('&& !opts.noDataSwap && !yaesuVoice'), 'handleRemotePtt honours it');
 });
 
+// #1402: a radio POTACAT cannot read power from (FT-991A) could never pass this
+// step: it asked "did the power meter move?" with no way to say yes.
+t('voice transmit: where power cannot be read, the operator can say the meter moved, and is told what to check if it did not', () => {
+  const voice = (model, voiceTest, brand) => step(evalRig({ model, brand, live: { txTest: { result: 'ok' }, voiceTest } }), 'voice-tx');
+  for (const result of ['unmeasured', 'unconfirmed']) {
+    const v = voice('FT-991/991A', { result });
+    assert.strictEqual(v.state, 'needs');
+    const yes = v.actions.find((a) => a.id === 'voice-test-confirm');
+    assert.ok(yes && yes.label === 'Yes, the meter moved', result + ' offers the answer');
+    const words = v.instructions.map((i) => i.steps.join(' ')).join(' ');
+    assert.ok(/(If it did not|the meter did not move): [^]*106 SSB MIC SELECT = REAR[^]*109 SSB PORT SELECT = USB/.test(words), result + ' names the radio menus');
+  }
+  const ok = voice('FT-991/991A', { result: 'ok', watts: 0, byOperator: true });
+  assert.strictEqual(ok.state, 'ok');
+  assert.match(ok.detail, /You confirmed/);
+  // A measured result is not the operator's to overrule.
+  for (const result of ['no-power', 'not-keyed']) assert.ok(!voice('FT-710', { result }).actions.some((a) => a.id === 'voice-test-confirm'), result);
+  const main = readSrc(path.join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n');
+  const c = main.slice(main.indexOf("case 'voice-test-confirm': {"), main.indexOf("case 'check-clock'"));
+  assert.ok(/r\.voiceTest = \{ result: 'ok', watts: 0, swr: 0, byOperator: true, at: Date\.now\(\) \};/.test(c), 'main records the answer');
+});
+
 // #755: the transmit test keys in the DATA mode FT8 uses and says so in one line.
 t('the transmit step shows what the test switched and put back', () => {
   const note = 'For the test POTACAT switched the radio from USB to its DATA mode, the one FT8 uses, and put it back to USB.';
