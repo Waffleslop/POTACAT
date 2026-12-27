@@ -132,6 +132,31 @@ t('the activator form never puts the QRZ home state of a slash call in the State
   assert.ok(!/activatorStateInput\.value = info\.state/.test(app), 'every fill goes through it');
   assert.ok(!/contact\.state = info\.state/.test(app), 'and the live activation list');
 });
+t('the live activation list shows the state that was logged: main sends it, QRZ\'s home state does not replace it', () => {
+  const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8').replace(/\r\n/g, '\n');
+  const mainSrc = main.slice(main.indexOf('function announceActivationContact('), main.indexOf('\n}\n', main.indexOf('function announceActivationContact(')) + 2);
+  const a0 = app.indexOf('window.api.onWsjtxActivatorQso(');
+  const listSrc = app.slice(a0, app.indexOf('\n});\n', a0) + 4);
+  const home = app.match(/function qrzHomeState\(info, call\) \{[\s\S]*?\n\}/)[0];
+  const shown = (call, state, qrzState) => {
+    let sent = null, handler = null;
+    const win = { isDestroyed: () => false, webContents: { send: (ch, m) => { sent = m; } } };
+    const announce = { activationRecords: (r) => r, groupByCall: (r) => [{ callsign: r[0].callsign, records: r }] };
+    new Function('ActivationAnnounce', 'liveActivationMyRefs', 'win', 'remoteServer', mainSrc + '\nreturn announceActivationContact;')(announce, () => [], win, null)(
+      [{ callsign: call, state, frequency: '14074', timeOn: '1200', mode: 'FT8', mySigInfo: 'US-0001' }], { window: true });
+    const list = [];
+    // QRZ answers at once (a thenable), so the row can be read straight after.
+    const api = { onWsjtxActivatorQso: (fn) => { handler = fn; }, qrzLookup: () => ({ then: (fn) => { fn({ state: qrzState }); return { catch() {} }; } }) };
+    new Function('window', 'activationActive', 'activatorContacts', 'renderActivatorLog', 'updateActivatorCounter', 'actmapPopoutOpen', 'activatorParkRefs', 'qrzDisplayName',
+      home + '\n' + listSrc)({ api }, true, list, () => {}, () => {}, false, [], () => 'X');
+    handler(sent);
+    return list[0].state;
+  };
+  assert.strictEqual(shown('K3ABC/P', 'PA', 'PA'), 'PA');
+  assert.strictEqual(shown('W1AW/4SC', 'SC', 'CT'), 'SC');
+  assert.strictEqual(shown('W1AW/4', '', 'CT'), '');
+  assert.strictEqual(shown('K3SBP', '', 'PA'), 'PA', 'a home call logged before QRZ answered');
+});
 t('spots and Logbook rows show the same, and a logged zone stands', () => {
   const zonesOf = zoneResolver((c) => resolveZones(c, db));
   const [s] = stampSpotZones([{ callsign: 'W1AW/7' }], zonesOf);

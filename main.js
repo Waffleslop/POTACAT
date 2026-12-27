@@ -20362,6 +20362,7 @@ function announceActivationContact(records, targets) {
         rstSent: first.rstSent,
         rstRcvd: first.rstRcvd,
         name: list[0].name || '',
+        state: list[0].state || '', // as logged: the renderer never guesses one for a slash call (#1366)
         myParks: [...new Set(list.map((r) => r.mySigInfo))],
         theirParks: [...new Set(list.map((r) => r.sigInfo).filter(Boolean))],
         qsoData: list[0],
