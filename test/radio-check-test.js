@@ -14,7 +14,7 @@ function t(name, fn) {
 }
 console.log('Radio check: two Station Setup steps, nothing transmits');
 
-const TX_ACTIONS = ['tx-test', 'tx-test-current-power', 'tune-tone', 'voice-test', 'tx-test-confirm', 'tx-device-test', 'ptt-flow-fix'];
+const TX_ACTIONS = ['tx-test', 'tx-test-current-power', 'tune-tone', 'voice-test', 'tx-test-confirm', 'voice-test-confirm', 'tx-device-test', 'ptt-flow-fix'];
 
 function payload(live, rig) {
   return SS.evaluateChecklist({
