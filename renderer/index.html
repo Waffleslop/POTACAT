@@ -1176,6 +1176,7 @@
           <span class="was-swatch was-swatch-confirmed"></span>Confirmed
         </span>
         <span class="was-tools">
+          <button type="button" id="slash-repair-btn" class="event-overlay-btn hidden" title="Contacts with calls like W1AW/4AL that POTACAT logged with the wrong country or state. Shows every change before it makes one.">Fix W1AW/ contacts</button>
           <button type="button" id="was-backfill-btn" class="event-overlay-btn" title="Older QSOs with no state get the state QRZ lists for the call, or the park's state for a park contact. A log edit you can undo in the Logbook.">Fill missing states from QRZ</button>
           <span id="was-backfill-status" class="was-backfill-status"></span>
         </span>
@@ -5139,6 +5140,27 @@
     </div>
   </dialog>
 
+  <!-- Contacts with W1AW/4AL-style calls logged with the wrong country or state
+       (#1366, lib/slash-call-repair.js). Every change is shown first; nothing
+       is written until Fix. renderer/slash-repair.js. -->
+  <dialog id="slash-repair-dialog" aria-labelledby="slash-repair-title">
+    <h3 id="slash-repair-title">Fix W1AW/ contacts</h3>
+    <p class="slash-repair-text">POTACAT logged these with the wrong country or state. Untick any you want to keep as they are.</p>
+    <div class="slash-repair-scroll">
+      <div id="slash-repair-rows"></div>
+      <div id="slash-repair-left" class="hidden">
+        <h4>Not changed: check these yourself</h4>
+        <p class="slash-repair-text">The park and the call don't agree, so the park may be the wrong part. You can edit or delete them in the Logbook.</p>
+        <ul id="slash-repair-left-list"></ul>
+      </div>
+    </div>
+    <p id="slash-repair-status" class="slash-repair-text" role="status">Your log is backed up first.</p>
+    <div class="dialog-buttons">
+      <button type="button" id="slash-repair-cancel" class="btn">Cancel</button>
+      <button type="button" id="slash-repair-go" class="btn btn-primary">Fix</button>
+    </div>
+  </dialog>
+
   <!-- Event announcement from the events feed (lib/event-announce.js). Every
        word comes from the feed and is set with textContent. Shown once per
        install per announce id; both buttons mark it seen. -->
@@ -5828,6 +5850,7 @@
   <script src="../lib/jtcat-capture-gate.js"></script>
   <script src="../lib/diagnostic-snapshot.js"></script>
   <script src="was-view.js"></script>
+  <script src="slash-repair.js"></script>
   <script src="../lib/chime-sounds.js"></script>
   <script src="jtcat-parser.js"></script>
   <script src="remote-ptt.js"></script>

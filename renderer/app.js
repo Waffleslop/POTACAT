@@ -15029,6 +15029,7 @@ initWasFilters();
 
 function renderWasView() {
   if (!wasEls.body || !window.WasView) return;
+  if (window.SlashRepair) window.SlashRepair.refresh();
   window.WasView.render(wasEls, workedRoster, { modeValue: wasEls.modeSelect.value, countValue: wasEls.countSelect.value });
 }
 
