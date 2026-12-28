@@ -109,6 +109,7 @@ contextBridge.exposeInMainWorld('api', {
   // renderer — only display fields.
   connectionTargetsList: () => ipcRenderer.invoke('connection-targets-list'),
   connectionTargetsRename: (id, name) => ipcRenderer.invoke('connection-targets-rename', id, name),
+  connectionTargetsSetMirror: (id, on) => ipcRenderer.invoke('connection-targets-set-mirror', id, on),
   connectionTargetsRemove: (id) => ipcRenderer.invoke('connection-targets-remove', id),
   // Pass null to switch back to the local rig.
   connectionTargetsActivate: (id) => ipcRenderer.invoke('connection-targets-activate', id),
