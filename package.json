@@ -8,7 +8,7 @@
     "email": "casey@potacat.com"
   },
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=22.12.0"
   },
   "main": "main.js",
   "scripts": {
@@ -130,6 +130,7 @@
       ],
       "category": "public.app-category.utilities",
       "identity": null,
+      "minimumSystemVersion": "13.0",
       "extendInfo": {
         "NSMicrophoneUsageDescription": "POTACAT needs microphone access for ECHOCAT remote audio.",
         "NSCameraUsageDescription": "POTACAT does not use the camera but WebRTC requires this permission."
@@ -234,7 +235,7 @@
   },
   "devDependencies": {
     "cmake-js": "^8.0.0",
-    "electron": "^39.0.0",
+    "electron": "^45.8.2",
     "electron-builder": "^26.7.0",
     "png-to-ico": "^3.0.1",
     "sharp": "^0.34.5"

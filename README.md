@@ -112,6 +112,7 @@ Every release ships Windows, macOS and Linux binaries in both **Intel/AMD (x86-6
 
 - **Windows** — 64-bit Intel/AMD. There is no ARM Windows build.
 - **macOS** —  → About This Mac. "Apple M1/M2/M3/M4" is arm64; "Intel" is x86-64.
+  macOS 13 (Ventura) or later is required.
 - **Linux** — run `uname -m`. `x86_64` takes the amd64 build, `aarch64` the arm64 one.
 
 The `*-mac.zip` and `latest*.yml` files on the Releases page are what the in-app auto-updater
