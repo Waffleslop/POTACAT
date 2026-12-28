@@ -119,9 +119,10 @@ console.log('groups are loaded at startup (renderer/app.js):');
   check(/hydrateWatchlistGroups\(s\)/.test(body('openSettingsDialog')), 'the Settings dialog uses the same helper');
   // eslint-disable-next-line no-new-func
   const run = new Function('buildGroupLookup', `
-    let watchlistGroups = [{}, {}, {}], watchlistGroupLookup = null;
+    let watchlistGroups = [{}, {}, {}], watchlistGroupLookup = null, shackView = null;
     const window = { WatchlistGroups: { buildGroupLookup } };
     const document = { documentElement: { style: { setProperty() {} } } };
+    ${body('shownWatchlistGroups')}
     ${body('rebuildWatchlistGroupLookup')}
     ${body('hydrateWatchlistGroups')}
     return (s) => { hydrateWatchlistGroups(s); return { watchlistGroups, watchlistGroupLookup }; };`)(buildGroupLookup);

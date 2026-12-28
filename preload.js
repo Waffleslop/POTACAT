@@ -109,6 +109,11 @@ contextBridge.exposeInMainWorld('api', {
   // renderer — only display fields.
   connectionTargetsList: () => ipcRenderer.invoke('connection-targets-list'),
   connectionTargetsRename: (id, name) => ipcRenderer.invoke('connection-targets-rename', id, name),
+  connectionTargetsSetMirror: (id, on) => ipcRenderer.invoke('connection-targets-set-mirror', id, on),
+  // #1405: the remote shack's buttons, CW macros and watchlist while driving it; null = this computer's own.
+  shackMirrorGet: () => ipcRenderer.invoke('shack-mirror-get'),
+  shackMirrorEdit: (kind, targetId, payload) => ipcRenderer.invoke('shack-mirror-edit', kind, targetId, payload),
+  onShackMirror: (cb) => ipcRenderer.on('shack-mirror', (_e, v) => cb(v)),
   connectionTargetsRemove: (id) => ipcRenderer.invoke('connection-targets-remove', id),
   // Pass null to switch back to the local rig.
   connectionTargetsActivate: (id) => ipcRenderer.invoke('connection-targets-activate', id),
