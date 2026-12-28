@@ -371,6 +371,8 @@ contextBridge.exposeInMainWorld('api', {
   onWorkedRoster: (cb) => ipcRenderer.on('worked-roster', (_e, roster) => cb(roster)),
   getWorkedRoster: () => ipcRenderer.invoke('worked-roster-get'),
   wasBackfillStates: () => ipcRenderer.invoke('was-backfill-states'),
+  slashRepairPreview: () => ipcRenderer.invoke('slash-repair-preview'),
+  slashRepairApply: (ids) => ipcRenderer.invoke('slash-repair-apply', ids),
   // Map tints (lib/worked-overlay.js): main owns the state (settings) and
   // the dial's band/mode, every map window draws from the same push.
   workedOverlayGet: () => ipcRenderer.invoke('worked-overlay-get'),

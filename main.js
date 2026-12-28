@@ -616,6 +616,7 @@ const _nferQsoPark = { popout: '', remote: '' }; // the POTA park the QSO under 
 const _nferLogged = new Map(); // relog key -> parks added from a comment, for the logged card
 const WorkedBefore = require('./lib/worked-before'); // JTCAT worked-before policy: rework window + activator exception
 const WorkedRoster = require('./lib/worked-roster'); // states + DXCC entities worked/confirmed by band and mode (WAS, map overlays)
+const SlashCallRepair = require('./lib/slash-call-repair'); // W1AW/4AL-style contacts logged with the wrong country or state: preview, then fix (#1366)
 const StateBackfill = require('./lib/state-backfill'); // "Fill missing states from QRZ": which QSOs, what state, the answer naming those left (#389)
 const GridState = require('./lib/grid-state'); // a decode's US state / province from its grid (certain or straddling), QRZ second
 const QrzLogbookText = require('./lib/qrz-logbook-text'); // #1296: the legend QRZ button's logbook sentence
@@ -59950,6 +59951,52 @@ function cloudShackNotice(text, kind) {
     return { ok: true, filled, fromPark, remaining, left, live, more, text };
   }
   ipcMain.handle('was-backfill-states', () => wasBackfillStates());
+
+  // Contacts with W1AW/4AL-style calls logged with the wrong country or state
+  // (#1366). The preview only reads; the fix copies the log beside itself first
+  // and changes only the contacts the operator left ticked, through
+  // lib/qso-log.js so the cloud copy follows. lib/slash-call-repair.js decides.
+  const slashRepairCtx = {
+    placeOf: (c) => (ctyDb ? resolveOperatingCall(c, ctyDb) : null),
+    zonesOf: (c) => (ctyDb ? resolveZones(c, ctyDb) : null),
+    dxccOf: dxccCodeForEntity,
+  };
+  function slashRepairLog() {
+    const logPath = qsoLogPath();
+    return ctyDb && fs.existsSync(logPath) && !isSqliteFile(logPath) ? logPath : null;
+  }
+  let slashRepairSeen = { key: '', result: null }; // the view asks on every redraw: an unchanged log is read once
+  ipcMain.handle('slash-repair-preview', () => {
+    const logPath = slashRepairLog();
+    if (!logPath) return { rows: [], left: [] };
+    // Opening the view must not re-read a big log that has no such call.
+    if (settings.adifLogPath && workedQsos && workedQsos.size && ![...workedQsos.keys()].some(SlashCallRepair.isCandidateCall)) return { rows: [], left: [] };
+    try {
+      const st = fs.statSync(logPath);
+      const key = [logPath, st.size, st.mtimeMs].join('|');
+      if (slashRepairSeen.key !== key) slashRepairSeen = { key, result: SlashCallRepair.preview(parseAllRawQsos(logPath), slashRepairCtx, QsoLog.fingerprint) };
+      return slashRepairSeen.result;
+    } catch (err) { return { rows: [], left: [], error: 'Could not read the log: ' + err.message }; }
+  });
+  ipcMain.handle('slash-repair-apply', (_e, ids) => {
+    const logPath = slashRepairLog();
+    if (!logPath || !Array.isArray(ids) || !ids.length) return { ok: false, error: 'Nothing to fix.' };
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '');
+    const backup = `${logPath}.pre-call-repair-${stamp}.bak`;
+    try { fs.copyFileSync(logPath, backup, fs.constants.COPYFILE_EXCL); } catch (err) { return { ok: false, error: 'Nothing was changed: the log could not be backed up (' + err.message + ').' }; }
+    let changed = 0;
+    try {
+      QsoLog.mutateLog(logPath, (qsos) => {
+        changed = SlashCallRepair.applyPicked(qsos, ids, slashRepairCtx, QsoLog.fingerprint);
+        return changed ? undefined : false;
+      }, { sink: qsoLogSink });
+    } catch (err) {
+      return { ok: false, error: 'Could not update the log: ' + err.message, backup };
+    }
+    if (changed) loadWorkedQsos();
+    sendCatLog(`[Log] Fixed the country or state of ${changed} contact${changed === 1 ? '' : 's'} with W1AW/ style calls; the log as it was: ${backup}`);
+    return { ok: true, changed, skipped: ids.length - changed, backup };
+  });
   // The map legend's "Update from LoTW / QRZ" buttons (every map window, the
   // FT8 window included — Casey 2026-10-23: syncing LoTW and WAS should be
   // easy from there). One sentence back, the WAS view's own words.
