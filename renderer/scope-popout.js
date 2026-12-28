@@ -91,12 +91,14 @@ function applyState(s) {
   // Icom, a Kenwood) has neither.
   const sdr = state.source === 'sdr' && state.kind !== 1;
   const yaesuSource = !state.source || state.source === 'radio' || state.source === 'sculan10';
-  const notYaesu = !yaesuSource && state.kind !== 1;
+  const accBoard = state.source === 'yaesu-acc';
+  const notYaesu = !yaesuSource && !accBoard && state.kind !== 1;
   $('sc-sdr-badge').style.display = sdr ? '' : 'none';
   $('sc-speed-wrap').style.display = notYaesu ? 'none' : '';
   // Over the SCU-LAN10 itself (source 'sculan10') the unit is plainly on:
-  // that row is the FT-710 USB bridge's menu, so it is hidden there too.
-  $('sc-sculan-wrap').style.display = (notYaesu || state.source === 'sculan10') ? 'none' : '';
+  // that row is the FT-710 USB bridge's menu, so it is hidden there too, and
+  // for a board on the ACC jack ('yaesu-acc').
+  $('sc-sculan-wrap').style.display = (notYaesu || state.source === 'sculan10' || accBoard) ? 'none' : '';
   $('sc-span').textContent = A.formatSpan(state.spanHz);
   // Zoom: only when the source offers steps (the Flex panadapter today).
   const spans = Array.isArray(state.spans) ? state.spans : [];
