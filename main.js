@@ -1351,7 +1351,13 @@ function afterSstvSettingsSaved(patch, opts) {
   if (!(opts && opts.fromCloud) && sstvTemplateSync) sstvTemplateSync.schedulePush();
 }
 
+// Mirror shack settings: while a remote shack's settings are overlaid on
+// the in-memory settings object, the backup holds this computer's own
+// values. saveSettings() writes those, never the shack's.
+let _mirrorBackup = null;
+let _mirrorTargetId = null;
 function saveSettings(s) {
+  if (_mirrorBackup) s = RemoteSettingsMirror.settingsForSave(s, _mirrorBackup);
   // Auto-migrate on first save if we're in legacy single-file mode and
   // a callsign exists. Picks up users upgrading from a pre-multi-op build.
   if (!s.activeProfile && s.myCallsign) {
@@ -3608,6 +3614,7 @@ let _currentSplit = false; // rig split state, readback-fed (IF; P12 / rigctld s
 // panel opens; never while transmitting. Results ride the rig state as
 // customCatStates and every surface lights its toggles from them.
 const { createCustomCatReader } = require('./lib/custom-cat-read');
+const RemoteSettingsMirror = require('./lib/remote-settings-mirror');
 // #164: up to 25 buttons, each optionally tied to some radios (slot.rigs).
 // One filter (visibleSlots) for every surface and for the reader.
 const CustomCatFollow = require('./lib/custom-cat-follow');
@@ -8926,6 +8933,61 @@ function applyRemoteRigSnapshot(s) {
   if (s.split !== undefined) _currentSplit = s.split;
 }
 
+// Mirror shack settings (lib/remote-settings-mirror.js): opt-in per shack
+// (target.mirrorSettings; default on for the operator's own account-linked
+// shack, never a Guest Pass). The shack's blob already rides auth-ok and
+// settings-update; overlay the whitelist in memory while connected and put
+// this computer's own values back when the link drops.
+function applyShackMirror(target, blob) {
+  if (!target || !RemoteSettingsMirror.mirrorDefault(target)) return;
+  const r = RemoteSettingsMirror.applyMirror(settings, blob, _mirrorBackup || undefined);
+  _mirrorBackup = r.backup;
+  _mirrorTargetId = target.id;
+  if (r.changed.length) {
+    sendCatLog('[Remote] Mirroring settings from ' + (target.name || 'the shack') + ' (' + r.changed.join(', ') + ')');
+    if (win && !win.isDestroyed()) win.webContents.send('reload-prefs');
+    broadcastRigState();
+  }
+}
+// Two-way mirror: Custom CAT / CW macro edits made here go back to the
+// shack (save-custom-cat-buttons / save-cw-macros, the ECHOCAT messages).
+// Debounced trailing-edge per message type: a slider drag in the editor
+// saves on every step, the shack only needs the final set. Guest Pass
+// never reaches here (_mirrorBackup is only set for mirrorable targets),
+// and the send re-checks the target kind anyway.
+const _mirrorWritebackTimers = {};
+const _mirrorWritebackPending = {};
+function queueMirrorWriteback(msgs) {
+  for (const m of msgs) {
+    _mirrorWritebackPending[m.type] = m;
+    clearTimeout(_mirrorWritebackTimers[m.type]);
+    _mirrorWritebackTimers[m.type] = setTimeout(flushMirrorWriteback, 400);
+  }
+}
+function flushMirrorWriteback() {
+  const types = Object.keys(_mirrorWritebackPending);
+  if (!types.length) return;
+  const target = (settings.connectionTargets || []).find(t => t.id === _mirrorTargetId);
+  for (const type of types) {
+    clearTimeout(_mirrorWritebackTimers[type]);
+    const m = _mirrorWritebackPending[type];
+    delete _mirrorWritebackPending[type];
+    if (!isRemoteLinked() || !target || target.kind === 'pass') continue;
+    remoteClient.sendRaw(m);
+    sendCatLog('[Remote] Sent ' + type + ' to ' + (target.name || 'the shack') + ' (mirrored edit)');
+  }
+}
+function clearShackMirror() {
+  if (!_mirrorBackup) return;
+  flushMirrorWriteback(); // mirror toggled off while linked: land the edit first
+  RemoteSettingsMirror.restoreMirror(settings, _mirrorBackup);
+  _mirrorBackup = null;
+  _mirrorTargetId = null;
+  sendCatLog('[Remote] Shack settings mirror off; this computer\'s own settings are back');
+  if (win && !win.isDestroyed()) win.webContents.send('reload-prefs');
+  broadcastRigState();
+}
+
 function ensureRemoteClient() {
   const id = settings && settings.activeTargetId;
   if (!id) { tearDownRemoteClient(); return; }
@@ -9002,6 +9064,7 @@ function ensureRemoteClient() {
     remoteShackCw = { enabled: !!info.cwAvailable, paddle: !!info.cwPaddleAvailable, paddleReason: String(info.cwPaddleReason || '') };
     remoteShackGrid = ShackGrid.shackGridFrom(info.settings);
     remoteShackLocation = ShackGrid.shackLocationFrom(info.settings);
+    applyShackMirror(target, info.settings);
     remoteShackVoice = { labels: [], filled: [] };
     remoteJs8Reset();
     _vfoLocked = !!info.vfoLocked;
@@ -9042,6 +9105,7 @@ function ensureRemoteClient() {
     // Tear the answerer down with the link — its peer is dead and the creds
     // are tied to this session. A fresh connect re-starts audio explicitly.
     stopRemoteClientAudio();
+    clearShackMirror();
     // APRS (#868): the shack stops listening a device it lost started; the card says the link is down until the shack answers again.
     if (wasAuthed && _remoteAprsListen) { _remoteAprsListen = AprsRemoteShack.refusedHere(REMOTE_NOT_LINKED_MSG, _remoteAprsListen); aprsListenPush(); }
   });
@@ -9134,6 +9198,7 @@ function ensureRemoteClient() {
     if (bridgeInboundFromShack(msg)) return;
     if (msg.type === 'settings-update' && msg.settings && typeof msg.settings.grid === 'string') remoteShackGrid = ShackGrid.shackGridFrom(msg.settings);
     if (msg.type === 'settings-update' && msg.settings && msg.settings.stationLocation) remoteShackLocation = ShackGrid.shackLocationFrom(msg.settings);
+    if (msg.type === 'settings-update' && msg.settings && _mirrorBackup) applyShackMirror(target, msg.settings);
     // Skip Grid / Hound / RR73 resend ride the shack's settings blob, not a JTCAT frame.
     if (msg.type === 'settings-update' && msg.settings && jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) {
       for (const key of ['jtcatSkipTx1', 'jtcatHoundMode', 'jtcatResendRr73']) {
@@ -9391,6 +9456,7 @@ function remoteAuthFailStatus(target) {
 }
 
 function tearDownRemoteClient() {
+  clearShackMirror();
   if (!remoteClient) return;
   try { remoteClient.close(); } catch {}
   remoteClient.removeAllListeners();
@@ -42883,9 +42949,9 @@ async function icomScopeCapture(seconds = 30) {
   let message;
   if (sum.sweeps) {
     message = `Recorded ${sum.sweeps} sweeps of ${sum.points.join('/')} points (${sum.mode} mode, `
-      + `${FreqDots.hzMhz(sum.centerHz)}, ${Math.round(sum.spanHz / 1000)} kHz wide). Thank you. ${IcomScope.CAPTURE_SEND_NOTE}`;
+      + `${FreqDots.hzMhz(sum.centerHz)}, ${Math.round(sum.spanHz / 1000)} kHz wide). Thank you. Please send this file to POTACAT.`;
   } else if (dataFrames) {
-    message = `The radio sent ${dataFrames} scope frames but no complete sweep, which is exactly what we need to see. ${IcomScope.CAPTURE_SEND_NOTE}`;
+    message = `The radio sent ${dataFrames} scope frames but no complete sweep. Please send this file to POTACAT anyway; it is exactly what we need to see.`;
   } else if (scopeWas || outputWas) {
     message = 'The radio answered the scope settings but sent no scope data. Open the scope screen on the radio and record again.';
   } else if (naks >= 4) {
@@ -54240,13 +54306,6 @@ function cloudShackNotice(text, kind) {
         sendCatLog('[Setup] test transmit: operator confirmed the radio\'s power meter moved');
         break;
       }
-      case 'voice-test-confirm': {
-        // The same answer for the voice tone (#1402).
-        const r = stationSetupResultsFor(rigId);
-        r.voiceTest = { result: 'ok', watts: 0, swr: 0, byOperator: true, at: Date.now() };
-        sendCatLog('[Setup] voice test: operator confirmed the radio\'s power meter moved');
-        break;
-      }
       case 'check-clock': await runJtcatClockCheck(); break;
       case 'open-time-settings': await openTimeSettings(); break;
       case 'sync-clock': {
@@ -56865,7 +56924,7 @@ function cloudShackNotice(text, kind) {
   ipcMain.handle('sound-tx-state', () => soundTxState());
   // themeNow: the theme in force (Appearance System decided here), for a
   // window that reads the theme from the settings (#376).
-  ipcMain.handle('get-settings', () => ({ ...settings, appVersion: getAppDisplayVersion(), remoteShack: isRemoteMode(), shackGrid: isRemoteMode() ? remoteShackGrid : '', themeNow: themeQuery() }));
+  ipcMain.handle('get-settings', () => ({ ...settings, appVersion: getAppDisplayVersion(), remoteShack: isRemoteMode(), mirrorShackSettings: !!_mirrorBackup, shackGrid: isRemoteMode() ? remoteShackGrid : '', themeNow: themeQuery() }));
   // The rig editor's Test connection for a Zeus / Thetis TCI server: waits
   // for the server's `ready` and sends nothing (lib/tci-rig.js probeTci).
   ipcMain.handle('probe-tci-rig', async (_e, target) => {
@@ -57649,6 +57708,7 @@ function cloudShackNotice(text, kind) {
       privilegeClass: t.privilegeClass || null,
       lastConnectedAt: t.lastConnectedAt || null,
       lastReachableLeg: t.lastReachableLeg || null,
+      mirrorSettings: RemoteSettingsMirror.mirrorDefault(t),
     }));
   });
 
@@ -57691,6 +57751,21 @@ function cloudShackNotice(text, kind) {
     if (!row) return { ok: false, reason: 'not-found' };
     row.name = String(newName || '').trim().slice(0, 60) || row.name;
     saveSettings(settings);
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('connection-targets-updated', settings.connectionTargets);
+    }
+    return { ok: true };
+  });
+
+  ipcMain.handle('connection-targets-set-mirror', (_e, id, on) => {
+    if (!Array.isArray(settings.connectionTargets)) return { ok: false };
+    const row = settings.connectionTargets.find(t => t.id === id);
+    if (!row || row.kind === 'pass') return { ok: false, reason: 'not-found' };
+    row.mirrorSettings = !!on;
+    saveSettings(settings);
+    // Turning it off mid-session drops the overlay now; turning it on
+    // takes effect at the next connect (the blob rides auth-ok).
+    if (!on && _mirrorTargetId === id) clearShackMirror();
     if (win && !win.isDestroyed()) {
       win.webContents.send('connection-targets-updated', settings.connectionTargets);
     }
@@ -59048,6 +59123,15 @@ function cloudShackNotice(text, kind) {
     // JTCAT's receive audio has one writer too, jtcat-set-rx-source (#243).
     delete newSettings.jtcatRxSource;
     stampSstvTemplatesPatch(newSettings);
+    // Mirrored shack settings must not be adopted as this computer's own.
+    // Custom CAT / CW macro edits write back to the shack instead (diffed
+    // against the overlay, optimistic in memory); every other mirrored
+    // key in the save is dropped. The local backup is never touched.
+    if (_mirrorBackup && newSettings) {
+      const writeback = RemoteSettingsMirror.applyWriteback(settings, newSettings);
+      if (writeback.length) queueMirrorWriteback(writeback);
+      for (const k of RemoteSettingsMirror.LOCAL_KEYS) delete newSettings[k];
+    }
     setImmediate(() => afterSstvSettingsSaved(newSettings));
     CwKeyPortRoute.normalizeKeyPortSettings(newSettings); // #1206: a CW Key Port of "none" or "off" is saved as empty
     // The own-power tune answer has one writer too (extAtuRememberOwnPower / -forget).
