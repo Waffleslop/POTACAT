@@ -59965,12 +59965,18 @@ function cloudShackNotice(text, kind) {
     const logPath = qsoLogPath();
     return ctyDb && fs.existsSync(logPath) && !isSqliteFile(logPath) ? logPath : null;
   }
+  let slashRepairSeen = { key: '', result: null }; // the view asks on every redraw: an unchanged log is read once
   ipcMain.handle('slash-repair-preview', () => {
     const logPath = slashRepairLog();
     if (!logPath) return { rows: [], left: [] };
     // Opening the view must not re-read a big log that has no such call.
     if (settings.adifLogPath && workedQsos && workedQsos.size && ![...workedQsos.keys()].some(SlashCallRepair.isCandidateCall)) return { rows: [], left: [] };
-    try { return SlashCallRepair.preview(parseAllRawQsos(logPath), slashRepairCtx, QsoLog.fingerprint); } catch (err) { return { rows: [], left: [], error: 'Could not read the log: ' + err.message }; }
+    try {
+      const st = fs.statSync(logPath);
+      const key = [logPath, st.size, st.mtimeMs].join('|');
+      if (slashRepairSeen.key !== key) slashRepairSeen = { key, result: SlashCallRepair.preview(parseAllRawQsos(logPath), slashRepairCtx, QsoLog.fingerprint) };
+      return slashRepairSeen.result;
+    } catch (err) { return { rows: [], left: [], error: 'Could not read the log: ' + err.message }; }
   });
   ipcMain.handle('slash-repair-apply', (_e, ids) => {
     const logPath = slashRepairLog();

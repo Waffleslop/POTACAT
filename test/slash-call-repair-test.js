@@ -92,6 +92,23 @@ test('through a real log file: only what was ticked, only if it still reads the 
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('a park in any program is a park, and a wrong country there is listed, not changed', () => {
+  for (const f of ['LLOTA_REF', 'WWBOTA_REF', 'WWFF_REF', 'SOTA_REF']) assert.strictEqual(R.decide({ CALL: 'W1AW/4AL', ...US, STATE: 'CT', [f]: 'X-1' }, ctx).set, null, f);
+  const wm = { COUNTRY: 'West Malaysia', DXCC: '299', SIG_INFO: 'US-1000' };
+  assert.strictEqual(R.decide({ CALL: 'W1AW/9WI', ...wm }, ctx).left, 'the country is West Malaysia, but the call is in United States');
+  assert.strictEqual(R.decide({ CALL: 'W1AW/9WI', ...wm, STATE: 'WI' }, ctx).left, 'the country is West Malaysia, but the call is in United States');
+  assert.strictEqual(R.preview([{ CALL: 'W1AW/4AL', ...US, STATE: 'MI', LLOTA_REF: 'US-L1' }], ctx, QsoLog.fingerprint).left[0].ref, 'US-L1');
+});
+
+test('one of two identical contacts can be unticked', () => {
+  const twin = () => ({ CALL: 'W1AW/1VT', ...at, MODE: 'CW', ...US, STATE: 'CT' });
+  const recs = [twin(), twin()];
+  const p = R.preview(recs, ctx, QsoLog.fingerprint);
+  assert.notStrictEqual(p.rows[0].id, p.rows[1].id);
+  assert.strictEqual(R.applyPicked(recs, [p.rows[1].id], ctx, QsoLog.fingerprint), 1);
+  assert.deepStrictEqual(recs.map((r) => r.STATE), ['CT', 'VT']);
+});
+
 test('wiring: backed up before the write, through lib/qso-log.js, nothing written by the preview', () => {
   const main = read('main.js');
   const pre = main.slice(main.indexOf("ipcMain.handle('slash-repair-preview'"), main.indexOf("ipcMain.handle('slash-repair-apply'"));
@@ -100,6 +117,7 @@ test('wiring: backed up before the write, through lib/qso-log.js, nothing writte
   const copy = ap.indexOf('fs.copyFileSync(logPath, backup'), write = ap.indexOf('QsoLog.mutateLog(logPath');
   assert.ok(copy > 0 && write > copy, 'copy first');
   assert.ok(/catch \(err\) \{ return \{ ok: false, error: 'Nothing was changed/.test(ap), 'no copy, no change');
+  assert.ok(/slashRepairSeen\.key !== key/.test(pre), 'an unchanged log is not read again on every redraw');
   const html = read('renderer/index.html');
   assert.ok(html.includes('id="slash-repair-dialog"') && html.includes('<script src="slash-repair.js"></script>'));
   assert.ok(!/innerHTML/.test(read('renderer/slash-repair.js')), 'log text is set as text');

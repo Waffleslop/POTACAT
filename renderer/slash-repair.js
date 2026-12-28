@@ -1,5 +1,5 @@
 // "Fix W1AW/ contacts" in the Worked All States view (#1366): the button shows
-// only when the log has contacts to fix, the dialog lists every change with a
+// only when the log has contacts to fix or to check, the dialog lists every change with a
 // tick box, and nothing is written until Fix. lib/slash-call-repair.js decides;
 // main.js backs the log up and writes it.
 (function () {
@@ -8,6 +8,7 @@
   const btn = $('slash-repair-btn');
   const dlg = $('slash-repair-dialog');
   if (!btn || !dlg || !window.api || !window.api.slashRepairPreview) return;
+  const introEl = $('slash-repair-intro');
   const rowsEl = $('slash-repair-rows');
   const leftEl = $('slash-repair-left');
   const listEl = $('slash-repair-left-list');
@@ -66,17 +67,22 @@
   async function refresh() {
     const mine = ++seq;
     const p = await read();
-    if (mine === seq) btn.classList.toggle('hidden', !p.rows.length);
+    if (mine !== seq) return;
+    btn.classList.toggle('hidden', !p.rows.length && !p.left.length);
+    btn.textContent = p.rows.length ? 'Fix W1AW/ contacts' : 'Check W1AW/ contacts';
   }
 
   btn.addEventListener('click', async () => {
     const p = await read();
     if (dlg.open) return;
     draw(p);
-    rowsEl.classList.remove('hidden');
-    go.classList.remove('hidden');
-    cancel.textContent = 'Cancel';
-    status.textContent = p.error || 'Your log is backed up first.';
+    // Only park contacts to look at: nothing to tick, nothing to fix.
+    const some = p.rows.length > 0;
+    introEl.classList.toggle('hidden', !some);
+    rowsEl.classList.toggle('hidden', !some);
+    go.classList.toggle('hidden', !some);
+    cancel.textContent = some ? 'Cancel' : 'Close';
+    status.textContent = p.error || (some ? 'Your log is backed up first.' : '');
     updateGo();
     dlg.showModal();
   });
