@@ -2380,6 +2380,7 @@ async function loadPrefs() {
   // #164: up to 25, never padded; the panel shows the ones for the active rig
   // and the editor offers the operator's rigs by name.
   customActiveRigId = settings.activeRigId || null;
+  window._mirrorShackSettings = settings.mirrorShackSettings === true;
   customRigChoices = (settings.rigs || []).filter((r) => r && r.id).map((r) => ({ id: r.id, name: r.name || r.model || 'Radio' }));
   if (settings.customCatButtons && Array.isArray(settings.customCatButtons)) {
     customCatButtons = CustomCatFollow.capSlots(settings.customCatButtons);
@@ -9202,6 +9203,7 @@ async function _remoteRadiosRefreshList() {
       + '</div>'
       + '<div class="rr-meta"><b>' + _esc(t.rigModel || 'Remote rig') + '</b> · ' + _esc(reach) + ' · ' + stateLine + '</div>'
       + '<div class="rr-badges">' + trustBadgeHtml + expBadgeHtml + legBadge + '</div>'
+      + (t.kind === 'pass' ? '' : '<div class="rr-mirror" style="margin:6px 0 2px;"><label class="checkbox-label" style="margin:0;font-size:12px;cursor:pointer;"><input type="checkbox" data-act="rr-mirror" data-id="' + _esc(t.id) + '"' + (t.mirrorSettings ? ' checked' : '') + '> Mirror Shack Settings</label><span class="help-text" style="display:block;margin-left:19px;font-size:11px;">Mirror this shack\'s settings on this computer while connected (Custom CAT, CW macros, watchlist). Edits sync back to the shack.</span></div>')
       + '<div class="rr-actions">'
       +   actionBtnHtml
       +   '<button type="button" data-act="rr-rename" data-id="' + _esc(t.id) + '" data-name="' + _esc(t.name) + '">Rename</button>'
@@ -9347,6 +9349,15 @@ async function _remoteRadiosRemove(id) {
     if (act === 'rr-rename') return _remoteRadiosRename(id, btn.dataset.name || '');
     if (act === 'rr-remove') return _remoteRadiosRemove(id);
     if (act === 'rr-repair') return _remoteRadiosRepair(id, btn);
+    if (act === 'rr-mirror') {
+      const on = !!btn.checked;
+      (async () => {
+        try { await window.api.connectionTargetsSetMirror(id, on); } catch {}
+        showLogToast(on ? 'Mirroring this shack\'s settings while connected.' : 'Mirror off. This computer\'s own settings apply.', { duration: 4000 });
+        _remoteRadiosRefreshList();
+      })();
+      return;
+    }
   });
 
   // Live status pushes.
@@ -28734,7 +28745,12 @@ function loadCustomButtons() {
 }
 
 function saveCustomButtons() {
-  localStorage.setItem('custom-cat-buttons', JSON.stringify(customCatButtons));
+  // Mirrored from the shack: the save goes back to the shack (main sends
+  // save-custom-cat-buttons) and never lands in this computer's own
+  // settings or localStorage copy.
+  if (!window._mirrorShackSettings) {
+    localStorage.setItem('custom-cat-buttons', JSON.stringify(customCatButtons));
+  }
   window.api.saveSettings({ customCatButtons });
 }
 
