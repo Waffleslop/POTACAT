@@ -56903,7 +56903,7 @@ function cloudShackNotice(text, kind) {
   ipcMain.handle('sound-tx-state', () => soundTxState());
   // themeNow: the theme in force (Appearance System decided here), for a
   // window that reads the theme from the settings (#376).
-  ipcMain.handle('get-settings', () => ({ ...settings, appVersion: getAppDisplayVersion(), remoteShack: isRemoteMode(), shackGrid: isRemoteMode() ? remoteShackGrid : '', themeNow: themeQuery(), watchlistGroupsShown: watchlistGroupsShown() }));
+  ipcMain.handle('get-settings', () => ({ ...settings, appVersion: getAppDisplayVersion(), remoteShack: isRemoteMode(), shackGrid: isRemoteMode() ? remoteShackGrid : '', watchlistGroupsShown: watchlistGroupsShown(), themeNow: themeQuery() }));
   // The rig editor's Test connection for a Zeus / Thetis TCI server: waits
   // for the server's `ready` and sends nothing (lib/tci-rig.js probeTci).
   ipcMain.handle('probe-tci-rig', async (_e, target) => {
