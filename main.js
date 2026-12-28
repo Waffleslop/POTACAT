@@ -54241,6 +54241,13 @@ function cloudShackNotice(text, kind) {
         sendCatLog('[Setup] test transmit: operator confirmed the radio\'s power meter moved');
         break;
       }
+      case 'voice-test-confirm': {
+        // The same answer for the voice tone (#1402).
+        const r = stationSetupResultsFor(rigId);
+        r.voiceTest = { result: 'ok', watts: 0, swr: 0, byOperator: true, at: Date.now() };
+        sendCatLog('[Setup] voice test: operator confirmed the radio\'s power meter moved');
+        break;
+      }
       case 'check-clock': await runJtcatClockCheck(); break;
       case 'open-time-settings': await openTimeSettings(); break;
       case 'sync-clock': {
