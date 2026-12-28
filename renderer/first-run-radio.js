@@ -4,8 +4,14 @@
 // settings.firstRunState) lives in app.js and lib/first-run.js; app.js hands
 // this file its hooks as window.WelcomeFlow.
 //
-// Which radio: the model first (lib/rig-quick-setup.js searches the model
-// table), then POTACAT fills in the connection, baud rate and CI-V address
+// Which radio: first what POTACAT can already see (lib/radio-detect.js: the
+// names of the USB ports, and what FlexRadios announce), kept up to date while
+// the screen is open; "Connect it" on one of those saves it and goes to the
+// check. The list of every model is one press away. Not on a computer that is
+// another shack's screen: its radio is at the shack.
+//
+// Or the model from the list (lib/rig-quick-setup.js searches the model
+// table). Either way POTACAT fills in the connection, baud rate and CI-V address
 // from it, by the same rule as the Settings rig editor. The port list is the
 // one the system reports (window.api.listPorts); no port is opened to look for
 // a radio. Flex "Find my radio" only listens for the radio's own broadcast
@@ -24,9 +30,10 @@
   'use strict';
   const $ = (id) => document.getElementById(id);
   const dlg = $('welcome-dialog');
-  if (!dlg || !window.api || !window.RigQuickSetup || !window.RadioCheck || !window.FirstRun) return;
+  if (!dlg || !window.api || !window.RigQuickSetup || !window.RadioCheck || !window.FirstRun || !window.RadioDetect) return;
   const Q = window.RigQuickSetup;
   const RC = window.RadioCheck;
+  const RD = window.RadioDetect;
   const flow = () => window.WelcomeFlow;
 
   // --- Which radio ------------------------------------------------------------
@@ -72,7 +79,7 @@
       model.textContent = r.model;
       b.appendChild(model);
       b.appendChild(brand);
-      b.addEventListener('click', () => choose(r.model));
+      b.addEventListener('click', () => choose(r.model, { port: picked.port, flexHost: picked.host }));
       results.appendChild(b);
     }
   }
@@ -92,9 +99,179 @@
     showError('');
     updateSave();
     renderResults();
-    search.focus();
+    startFinding();
   }
   $('wfr-change').addEventListener('click', showPicker);
+
+  // --- What POTACAT can already see ---------------------------------------------
+  //
+  // Live updates change only the "found" part of the screen. They never touch
+  // the search text, the list or anything chosen, and never move the keyboard
+  // focus, unless the thing that had it is gone.
+
+  const NOTHING_PICKED = { port: '', label: '', host: '' };
+  let watcher = null;            // RadioDetect.createWatcher, while the screen is open
+  let findSeq = 0;
+  let seen = { findings: [], savedPorts: [], ready: false };
+  let listOpen = false;          // the model list is showing
+  let picked = NOTHING_PICKED;   // the port (or address) of the card "Pick my radio" was pressed on
+  let connecting = false;
+  const notThese = new Set();    // "Not this one", until it is unplugged
+  const cards = new Map();       // finding id -> { root, title, where, note, go, no, finding }
+  const heading = $('welcome-radio-title');
+
+  function stopFinding() {
+    findSeq++;
+    if (watcher) { watcher.stop(); watcher = null; }
+  }
+
+  async function startFinding() {
+    stopFinding();
+    const seq = findSeq;
+    seen = { findings: [], savedPorts: [], ready: false };
+    picked = NOTHING_PICKED;
+    $('wfr-found').classList.add('hidden'); // neither part until it is known which one
+    $('wfr-list').classList.add('hidden');
+    let s = null;
+    try { s = await window.api.getSettings(); } catch { s = null; }
+    if (seq !== findSeq || !dlg.open) return;
+    // A screen for another shack's radio, or settings that cannot be read (so
+    // the radios already set up are not known): the list only.
+    if (!s || s.remoteShack) { listOpen = true; renderFound(); search.focus(); return; }
+    const st = flow().getState();
+    watcher = RD.createWatcher({
+      listPorts: () => window.api.listPorts(),
+      discoverFlex: () => window.api.discoverFlex(),
+      groups: groups || [],
+      saved: RD.savedFrom(s, st && st.rigId),
+      onChange: (r) => {
+        seen = { ...r, ready: true };
+        for (const id of [...notThese]) if (!r.findings.some((f) => f.id === id)) notThese.delete(id);
+        renderFound();
+      },
+    });
+    listOpen = false;
+    renderFound();
+    heading.focus();
+    watcher.start();
+  }
+
+  function card(f) {
+    let c = cards.get(f.id);
+    if (c) return c;
+    const el = (tag, cls) => { const e = document.createElement(tag); e.className = cls; return e; };
+    c = { root: el('div', 'wfr-card'), title: el('div', 'wfr-card-title'), where: el('div', 'wfr-card-where'), note: el('div', 'wfr-card-note'), go: el('button', 'log-save-btn'), no: el('button', 'welcome-back-btn') };
+    c.go.type = c.no.type = 'button';
+    c.no.textContent = 'Not this one';
+    const row = el('div', 'wfr-card-actions');
+    row.append(c.go, c.no);
+    c.root.append(c.title, c.where, c.note, row);
+    c.go.addEventListener('click', () => useFinding(c.finding));
+    c.no.addEventListener('click', () => {
+      notThese.add(c.finding.id);
+      renderFound();
+      const next = $('wfr-found-cards').querySelector('button') || $('wfr-open-list');
+      next.focus();
+    });
+    cards.set(f.id, c);
+    return c;
+  }
+
+  function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
+
+  function renderFound() {
+    const box = $('wfr-found');
+    const had = box.contains(document.activeElement) ? document.activeElement : null;
+    const on = !!watcher;
+    const shown = on ? RD.view(seen.findings, notThese) : [];
+    const words = on ? RD.summary(shown, seen) : '';
+    box.classList.toggle('hidden', !on);
+    box.classList.toggle('wfr-found-line', listOpen);
+    $('wfr-list').classList.toggle('hidden', on && !listOpen);
+
+    // While the list is open: one line, and a way back to the cards.
+    let line = words;
+    if (listOpen && picked.port) {
+      line = seen.findings.some((f) => f.ports.includes(picked.port))
+        ? 'The radio you pick will be on ' + picked.label + '.'
+        : picked.label + ' is not showing any more. Plug the radio back in.';
+    }
+    setText($('wfr-found-live'), line);
+    setText($('wfr-found-text'), line);
+    $('wfr-found-text').classList.toggle('hidden', !listOpen && shown.length === 1);
+    $('wfr-found-sub').classList.toggle('hidden', listOpen || shown.length > 0);
+    $('wfr-found-show').classList.toggle('hidden', !listOpen || !shown.length);
+
+    // The cards: each keeps its own elements for as long as it is there, and
+    // one that stays is never moved, so a button in use stays in use.
+    const area = $('wfr-found-cards');
+    area.classList.toggle('hidden', listOpen || !shown.length);
+    for (const [id, c] of cards) if (!shown.some((f) => f.id === id)) { c.root.remove(); cards.delete(id); }
+    let after = null;
+    for (const f of shown) {
+      const isNew = !cards.has(f.id);
+      const c = card(f);
+      const d = RD.describe(f);
+      c.finding = f;
+      c.root.dataset.kind = f.kind;
+      setText(c.title, d.title);
+      setText(c.where, d.where);
+      setText(c.note, d.note);
+      c.note.classList.toggle('hidden', !d.note);
+      c.where.classList.toggle('hidden', !d.where);
+      setText(c.go, d.label);
+      c.go.setAttribute('aria-label', d.aria);
+      c.no.setAttribute('aria-label', 'Not this one: ' + f.name + (f.name ? ', ' : '') + d.where);
+      if (isNew) area.insertBefore(c.root, after ? after.nextSibling : area.firstChild);
+      after = c.root;
+    }
+    // One card that already offers the list needs no second button for it.
+    const single = shown.length === 1 && RD.describe(shown[0]).action === 'pick';
+    $('wfr-open-list').classList.toggle('hidden', listOpen || single);
+
+    if (had && (!had.isConnected || had.offsetParent === null) && !listOpen) heading.focus();
+  }
+
+  function openList(from) {
+    picked = from ? { port: from.port, label: RD.portLabel(from, from.port), host: from.host } : NOTHING_PICKED;
+    listOpen = true;
+    // The maker (or the likely model) typed in for them, never over their own text.
+    if (from && from.search && !search.value.trim()) search.value = from.search;
+    renderResults();
+    renderFound();
+    search.focus();
+    search.select();
+  }
+  $('wfr-open-list').addEventListener('click', () => openList(null));
+  $('wfr-found-show').addEventListener('click', () => {
+    listOpen = false;
+    picked = NOTHING_PICKED;
+    renderFound();
+    const first = $('wfr-found-cards').querySelector('button');
+    (first || heading).focus();
+  });
+
+  async function useFinding(f) {
+    if (connecting) return;
+    const d = RD.describe(f);
+    if (d.action === 'pick') { openList(f); return; }
+    if (d.action === 'choose-port') { choose(f.model); return; }
+    // Connect: the model's own connection, speed and address, on this port. The
+    // port is opened by the save below, after this press and never before it.
+    const p = Q.planForModel(groups, f.model);
+    const a = p && { port: f.port, baudRate: p.baudRate, flexHost: f.host };
+    if (!p || !p.quick || Q.missing(p, a)) { choose(f.model, { port: f.port, flexHost: f.host }); return; }
+    connecting = true;
+    stopFinding();
+    plan = p;
+    answers = a;
+    const error = await saveAndCheck();
+    connecting = false;
+    if (error) {
+      await choose(f.model, { port: f.port, flexHost: f.host });
+      showError(error);
+    }
+  }
 
   function updateSave() {
     const miss = plan ? Q.missing(plan, answers) : 'Choose your radio first.';
@@ -126,7 +303,7 @@
     sel.value = pick || '';
     answers.port = sel.value;
     if (!shown.length) note.textContent = 'No port is showing. Plug the radio\'s USB cable into this computer, switch the radio on, then press Look again.';
-    else if (pick && pick === keep) note.textContent = '';
+    else if (pick && pick === keep) note.textContent = pick === picked.port ? 'POTACAT chose ' + picked.label + ', the port it found.' : '';
     else if (sug.reason === 'only') note.textContent = sug.path + ' is the only port showing, so POTACAT chose it.';
     else if (sug.reason === 'match') note.textContent = 'POTACAT chose ' + sug.path + ': its name matches your radio.';
     else note.textContent = 'More than one port is showing. To find the radio\'s: unplug its USB cable, press Look again, and see which port is gone. Then plug it back in and press Look again.';
@@ -206,6 +383,7 @@
     await loadGroups();
     plan = Q.planForModel(groups, model);
     if (!plan) { showPicker(); return; }
+    stopFinding();
     const p = prev || {};
     answers = { port: p.port || '', baudRate: p.baudRate || plan.baudRate, flexHost: p.flexHost || '' };
     $('wfr-pick').classList.add('hidden');
@@ -263,16 +441,14 @@
   // Save: the radio in the Settings editor's record shape, made the radio in
   // use (the CAT menu's switch: save, then connect). The connection is the
   // operator's own choice of radio; nothing is sent to it but CAT reads.
-  saveBtn.addEventListener('click', async () => {
-    if (saveBtn.disabled || !plan) return;
-    showError('');
-    saveBtn.disabled = true;
+  // Returns '' when the check is on screen, else what went wrong.
+  async function saveAndCheck() {
     try {
       const s = await window.api.getSettings();
       const st = flow().getState();
       const prev = st && st.rigId ? (s.rigs || []).find((r) => r && r.id === st.rigId) : null;
       const rig = Q.buildRig(plan, { id: prev ? prev.id : '', port: answers.port, baudRate: answers.baudRate, flexHost: answers.flexHost });
-      if (!rig) { showError('This radio is set up in Settings > Radio.'); return; }
+      if (!rig) return 'This radio is set up in Settings > Radio.';
       if (prev && prev.model === rig.model) {
         // Came Back from the check: keep the sound devices chosen there.
         rig.remoteAudioInput = prev.remoteAudioInput || '';
@@ -285,16 +461,23 @@
       await window.api.saveSettings(r.patch);
       if (typeof loadPrefs === 'function') loadPrefs();
       flow().showStep('check');
+      return '';
     } catch (e) {
-      showError('The radio could not be saved: ' + ((e && e.message) || e));
-    } finally {
-      updateSave();
+      return 'The radio could not be saved: ' + ((e && e.message) || e);
     }
+  }
+  saveBtn.addEventListener('click', async () => {
+    if (saveBtn.disabled || !plan) return;
+    showError('');
+    saveBtn.disabled = true;
+    showError(await saveAndCheck());
+    updateSave();
   });
 
   $('wfr-back').addEventListener('click', () => flow().goTo('where'));
 
   async function showRadio() {
+    const seq = ++findSeq;
     await loadGroups();
     const st = flow().getState();
     let prev = null;
@@ -304,6 +487,7 @@
         prev = (s.rigs || []).find((r) => r && r.id === st.rigId) || null;
       } catch { prev = null; }
     }
+    if (seq !== findSeq || !dlg.open) return; // Back or Esc while it loaded
     if (prev && prev.model && Q.planForModel(groups, prev.model)) {
       const t = prev.catTarget || {};
       await choose(prev.model, { port: t.path || t.serialPort || '', baudRate: t.baudRate || null, flexHost: prev.flexApiHost || '' });
@@ -543,11 +727,12 @@
   $('wfc-done').addEventListener('click', () => endCheck(RC.outcome(payload)));
   $('wfc-skip').addEventListener('click', () => endCheck('skipped'));
   $('wfc-back').addEventListener('click', () => { stopCheck(); flow().goTo('radio'); });
-  dlg.addEventListener('close', stopCheck);
+  dlg.addEventListener('close', () => { stopCheck(); stopFinding(); });
 
   window.FirstRunRadio = {
     show(step) {
       if (step !== 'check') stopCheck();
+      stopFinding();
       if (step === 'radio') return showRadio();
       if (step === 'check') return showCheck();
     },
