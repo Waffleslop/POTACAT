@@ -228,7 +228,7 @@
             <button class="view-menu-item" id="view-aprs-btn" title="APRS stations near you, from the APRS-IS internet feed (read-only)">APRS &#x2197;</button>
             <!-- Shown only for a rig whose capabilities declare nativeScope
                  (the FT-710's scope over USB) — see rigApplyCapabilities. -->
-            <button class="view-menu-item hidden" id="view-scope-btn" title="The radio's own band scope: over its USB cable (FT-710), the network (SCU-LAN10, Flex, Icom LAN) or CI-V">Band Scope &#x2197;</button>
+            <button class="view-menu-item hidden" id="view-scope-btn" title="The radio's own band scope: over its USB cable (FT-710), the network (SCU-LAN10, Flex, Icom LAN), CI-V, or a board on the ACC jack">Band Scope &#x2197;</button>
             <!-- Flex with an internal ATU only (caps.atuWizard from main) -->
             <button class="view-menu-item hidden" id="view-atu-wizard-btn" title="Fill the radio's antenna tuner memories for every band and mode you use">Tuner Memories &#x2197;</button>
             <button class="view-menu-item" id="view-bandspread-btn">Bandspread</button>
@@ -2554,6 +2554,23 @@
           <label class="checkbox-label"><input type="checkbox" id="set-lan-voice-ssb"> Voice over the LAN stays in USB / LSB</label>
           <span class="help-text" style="display:block;margin:2px 0 0 24px;">Tick this when the radio's DATA OFF MOD menu is set to LAN. The radio then takes voice from the network in plain USB and LSB, with its speech compressor and SSB transmit filter. Leave it off at the radio's factory setting: LAN audio only reaches the transmitter in DATA mode, so POTACAT switches to USB-D for each transmission.</span>
         </div>
+        <details id="rig-acc-scope" class="hidden" style="margin-top:8px;">
+          <summary>Band scope from an ESP32 board on the ACC jack (experimental)</summary>
+          <div style="margin-top:6px;">
+            <label class="checkbox-label"><input type="checkbox" id="set-acc-scope-enabled"> Show the radio's own band scope through a home-made board on its ACC jack</label>
+            <span class="help-text" style="display:block;margin:2px 0 6px 24px;">For operators who built an ESP32-S3 board with one of these two programs on it: <b>Yaesu ACC Spectrum</b> (MM5AGM) or <b>FTDX10_WF_HUB</b> (SLTPLAN). POTACAT finds out which by itself. Other programs, DX10 Console among them, do not work here. This is an unofficial home-made board, not a Yaesu product.</span>
+            <div id="acc-scope-config" style="margin-left:24px;display:none;">
+              <div style="display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;">
+                <label>The board's COM port:
+                  <select id="set-acc-scope-port" style="max-width:320px;"></select>
+                </label>
+                <button type="button" id="acc-scope-refresh">Refresh</button>
+              </div>
+              <div id="acc-scope-status" class="help-text" role="status" aria-live="polite" style="margin:6px 0 0 0;"></div>
+              <span class="help-text" style="display:block;margin:6px 0 0 0;">This is the board's own port, not the radio's CAT port. If the board has two USB sockets, use the one marked USB. After you save, open More &gt; Band Scope. The frequencies on the scale come from the radio over CAT, so CAT must be connected too.</span>
+            </div>
+          </div>
+        </details>
         <details id="rig-sdr-scope" style="margin-top:8px;">
           <summary>Band scope from an SDR</summary>
           <div style="margin-top:6px;">
@@ -5742,6 +5759,7 @@
   <script src="../lib/rig-family.js"></script>
   <script src="../lib/rig-model-connection.js"></script>
   <script src="../lib/rig-record.js"></script>
+  <script src="../lib/yaesu-acc-settings.js"></script>
   <script src="../lib/rig-quick-setup.js"></script>
   <script src="../lib/radio-check.js"></script>
   <script src="../lib/tci-target.js"></script>
