@@ -23,6 +23,8 @@ contextBridge.exposeInMainWorld('api', {
   onSwrGuardState: (cb) => ipcRenderer.on('vfo-swr-guard-state', (_e, st) => cb(st)),
   swrGuardOverride: () => ipcRenderer.send('swr-guard-override'),
   setMode: (mode) => ipcRenderer.send('vfo-set-mode', mode),
+  // The picked mode went to the radio as another one (a setting): { mode, message }.
+  onModeChanged: (cb) => ipcRenderer.on('vfo-mode-changed', (_e, d) => cb(d)),
   setFilterWidth: (hz, mode) => ipcRenderer.send('vfo-set-filter-width', hz, mode),
   // rig-control is registered with ipcMain.handle (main.js), so it must be
   // invoked, not sent — a bare .send has no listener and is silently dropped,

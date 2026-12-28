@@ -223,6 +223,28 @@ t('tuneRadio: the digital tune goes through RigAudioJack.tuneMode; PlainSsbForDi
   assert.ok(/RigAudioJack\.tuneMode\(mode, \{ jack: activeRigAudioJack\(\)\.jack/.test(b));
   assert.ok(!/PlainSsbForDigital/.test(MAIN));
 });
+t('pickNotice names the setting that changed a mode picked by hand, and says nothing otherwise', () => {
+  const off = J.pickNotice('DIGU', J.tuneMode('DIGU', { useDataMode: false }).mode, 'data');
+  assert.ok(/^POTACAT set the radio to USB, not DIGU: /.test(off), off);
+  assert.ok(off.includes('"Switch radio to DATA mode (PKTUSB) for FT8 / FT4 (JTCAT)" is off') && off.includes('Settings > Station'), off);
+  const html = require('fs').readFileSync(require('path').join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
+  assert.ok(html.includes('Switch radio to DATA mode (PKTUSB) for FT8 / FT4 (JTCAT)'), 'the box has that name');
+  assert.ok(/set the radio to LSB, not DIGL/.test(J.pickNotice('DIGL', J.tuneMode('DIGL', { useDataMode: false }).mode)));
+  const mic = J.pickNotice('FT8', J.tuneMode('FT8', { jack: 'mic', useDataMode: true }).mode, 'mic');
+  assert.ok(mic.includes('"Microphone jack"') && mic.includes('Edit the rig') && !mic.includes('Switch radio'), mic);
+  for (const m of ['DIGU', 'FT8', 'USB', 'CW']) assert.strictEqual(J.pickNotice(m, J.tuneMode(m, { useDataMode: true }).mode, 'data'), '');
+  assert.strictEqual(J.pickNotice('USB', J.tuneMode('USB', { useDataMode: false }).mode), '');
+});
+t('a mode picked in the VFO window and sent as another one is told to that window', () => {
+  assert.ok(/if \(onModeChanged\) onModeChanged\(t\.mode, RigAudioJack\.pickNotice\(mode, t\.mode, activeRigAudioJack\(\)\.jack\)\);\s*mode = t\.mode;/.test(fnBody('function tuneRadio(')));
+  assert.ok(/tciRig\.isThetis/.test(fnBody('function tciRigTune(')), 'Zeus always gets DIGU');
+  const at = MAIN.indexOf("ipcMain.on('vfo-set-mode'");
+  assert.ok(/onModeChanged: \(sent, message\) =>[^\n]*send\('vfo-mode-changed', \{ mode: sent, message \}\)/.test(MAIN.slice(at, at + 1500)));
+  assert.strictEqual((MAIN.match(/onModeChanged: \(/g) || []).length, 1, 'only a hand pick asks: spots, hops and sessions stay quiet');
+  const read = (f) => require('fs').readFileSync(require('path').join(__dirname, '..', f), 'utf8');
+  assert.ok(/ipcRenderer\.on\('vfo-mode-changed'/.test(read('preload-vfo-popout.js')));
+  assert.ok(/window\.api\.onModeChanged\(\(\{ mode, message \}\) => \{\s*currentMode = mode;/.test(read('renderer/vfo-popout.html')));
+});
 t('tciRigTune: the data flag goes through RigAudioJack.digitalUsesData', () => {
   const b = fnBody('function tciRigTune(');
   assert.ok(/dataMode: RigAudioJack\.digitalUsesData\(/.test(b));
