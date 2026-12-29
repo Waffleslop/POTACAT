@@ -44,12 +44,12 @@ async function t(name, fn) {
   try { await fn(); pass++; console.log('  ok  ' + name); }
   catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + (e && e.stack || e)); }
 }
-async function open(name) {
+async function open(name, serialHandshake) {
   wire.length = 0;
   MockBinding.createPort(name, { echo: false, record: true });
   const tr = new SerialTransport();
   tr.on('error', () => {}); tr.on('log', () => {});
-  tr.connect({ path: name, baudRate: 38400 });
+  tr.connect({ path: name, baudRate: 38400, serialHandshake });
   for (let i = 0; i < 100 && !tr.connected; i++) await new Promise((r) => setTimeout(r, 5));
   assert.ok(tr.connected, 'mock port open');
   return tr;
@@ -68,6 +68,18 @@ async function open(name) {
     for (const m of MENUS) tr.write(m);
     tr.disconnect();
     assert.strictEqual(SerialQuit.busy(), true);
+    assert.strictEqual(await SerialQuit.settle({ timeoutMs: 1500 }), true);
+    assert.strictEqual(wire.join(''), MENUS.join(''));
+  });
+  await t('a rig on RTS/CTS: the same, on a reconnect and at quit', async () => {
+    const a = await open('MOCK5', 'hardware');
+    assert.ok(a._hardwareHandshake);
+    for (const m of MENUS) a.write(m);
+    await a.disconnect();
+    assert.strictEqual(wire.join(''), MENUS.join(''));
+    const b = await open('MOCK6', 'hardware');
+    for (const m of MENUS) b.write(m);
+    b.disconnect();
     assert.strictEqual(await SerialQuit.settle({ timeoutMs: 1500 }), true);
     assert.strictEqual(wire.join(''), MENUS.join(''));
   });

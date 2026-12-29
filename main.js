@@ -60356,6 +60356,8 @@ function cloudShackNotice(text, kind) {
     if (cat) {
       await restoreIcomNetworkDataMod('serial CAT test');
       cat.disconnect();
+      _rememberCatClose(cat);
+      await _awaitPendingCatClose(2000); // the radio's own menus are still going out (#1412)
     }
     killRigctld();
 
@@ -60393,6 +60395,8 @@ function cloudShackNotice(text, kind) {
     if (cat) {
       await restoreIcomNetworkDataMod('Icom CI-V test');
       cat.disconnect();
+      _rememberCatClose(cat);
+      await _awaitPendingCatClose(2000); // the radio's own menus are still going out (#1412)
     }
     killRigctld();
 
