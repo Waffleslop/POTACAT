@@ -101,10 +101,10 @@ test('with pacing, every command in the burst is answered: frequency, mode and p
 
 test('a radio that answers nothing never stalls the queue: each command times out and the next goes', async () => {
   const sent = [];
-  const p = new CivPacer((b) => sent.push(b[0]), { replyTimeoutMs: 20 });
+  const p = new CivPacer((b) => sent.push(b[0]), { replyTimeoutMs: 100 }); // long beside a 15.6 ms Windows timer tick
   p.send(Buffer.from([1])); p.send(Buffer.from([2])); p.send(Buffer.from([3]));
   assert.deepStrictEqual(sent, [1]);
-  await wait(75);
+  await wait(375);
   assert.deepStrictEqual(sent, [1, 2, 3]);
   assert.strictEqual(p.timeouts, 3);
 });

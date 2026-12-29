@@ -47,7 +47,7 @@ function run(mode, steps, wpm) {
   try {
     delete require.cache[require.resolve('../lib/keyer')];
     const { IambicKeyer } = require('../lib/keyer');
-    const k = new IambicKeyer();
+    const k = new IambicKeyer({ setTimer: clock.setTimeout, clearTimer: clock.clearTimeout });
     k.setWpm(wpm);
     k.setMode(mode);
     const dit = Math.round(1200 / wpm);
