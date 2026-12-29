@@ -830,9 +830,10 @@ test('buffer TX: cancelTx() stops it and rejects with "TX cancelled"; voice and 
     c.t.cancelTx();
     await assert.rejects(p, /TX cancelled/);
     assert.strictEqual(c.t.txAudioActive, false);
+    await sleep(50); // packets sent before the cancel are still arriving; a late timer sends several at once
     const n = u.txAudio.length;
     await sleep(100);
-    assert.ok(u.txAudio.length - n <= 2, 'nothing more after the cancel');
+    assert.strictEqual(u.txAudio.length, n, 'nothing more after the cancel');
     c.t.startVoiceTx();
     await assert.rejects(c.t.sendTxAudio(new Float32Array(10)), /voice TX is active/);
   } finally { c.t.disconnect(); u.close(); }
