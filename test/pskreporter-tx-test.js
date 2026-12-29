@@ -145,5 +145,35 @@ check('empty report list -> valid datagram, zero records', () => {
   assert.strictEqual(m.data[P.RX_TEMPLATE_ID].length, 1);
 });
 
+// #1425: every FT8 report went out as 0 dB, because the decoders name the
+// signal report `db` and the queue read `snr`. This runs main.js's own queue
+// function, not a copy of it.
+function queued(results, mode = 'FT8') {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
+  const i = src.indexOf('function pskrQueueDecodes(');
+  assert.ok(i > 0, 'pskrQueueDecodes not found');
+  const body = src.slice(i, src.indexOf('\n}\n', i) + 2);
+  const pending = new Map();
+  new Function('settings', 'ft8Engine', '_currentFreqHz', 'onAirCall', 'PskrReportTime', 'StationClock', 'PskrTx', '_pskrPending',
+    `${body}\nreturn pskrQueueDecodes;`)({ pskrUpload: true }, null, 14074000, () => 'K1ABC',
+    { slotReportTimeSec: () => 1 }, { now: () => 1000 }, P, pending)({ mode, results });
+  return pending;
+}
+
+check('#1425: a decode is queued with its own signal report, db first, then snr', () => {
+  const q = queued([{ call: 'W1AAA', db: -18 }, { call: 'W1BBB', db: 6 }, { call: 'W1CCC', snr: -18 }]);
+  assert.deepStrictEqual([...q.values()].map((r) => r.snr), [-18, 6, -18]);
+});
+
+check('#1425: FT4 and MSK144 too, a real 0 dB stays 0, and no report at all is 0', () => {
+  for (const mode of ['FT4', 'MSK144']) assert.strictEqual(queued([{ call: 'W1AAA', db: -9 }], mode).get('W1AAA').snr, -9);
+  const q = queued([{ call: 'W1AAA', db: 0, snr: -5 }, { call: 'W1BBB' }, { call: 'W1CCC', db: NaN, snr: -7 }]);
+  assert.deepStrictEqual([...q.values()].map((r) => r.snr), [0, 0, -7]);
+});
+
+check('#1425: a station heard several times is reported at its strongest', () => {
+  assert.strictEqual(queued([{ call: 'W1AAA', db: -18 }, { call: 'W1AAA', db: -4 }, { call: 'W1AAA', db: -12 }]).get('W1AAA').snr, -4);
+});
+
 console.log(`\nPSKReporter encoder: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -23494,7 +23494,7 @@ function pskrQueueDecodes(data) {
     if (!call || call === myCall) continue;            // skip our own call
     if (!/^[A-Z0-9/]{3,}$/.test(call)) continue;       // sane callsign only
     const rep = {
-      call, freqHz: Math.round(dialHz + (r.df || 0)), snr: typeof r.snr === 'number' ? r.snr : 0,
+      call, freqHz: Math.round(dialHz + (r.df || 0)), snr: PskrTx.decodeSnr(r),
       mode, grid: (r.grid && /^[A-R]{2}\d{2}$/i.test(r.grid)) ? r.grid.toUpperCase() : '', timeSec: nowSec,
     };
     const prev = _pskrPending.get(call);               // dedup: keep the strongest
