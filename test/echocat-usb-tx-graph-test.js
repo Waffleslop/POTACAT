@@ -52,7 +52,8 @@ function makeEnv({ sinkFails = false, elementFails = false } = {}) {
   }
   const audioEl = { muted: false, volume: 1, srcObject: null, async setSinkId(id) { if (dev.elementFails) throw new Error('Requested device not found'); this.sink = id; } };
   const notes = [];
-  const window = { api: { sendAudioStatus: (m) => notes.push(m), onTxDriveUpdate() {}, onTxEqUpdate() {} } };
+  const saved = { id: 'usb-codec-id' };
+  const window = { api: { sendAudioStatus: (m) => notes.push(m), onTxDriveUpdate() {}, onTxEqUpdate() {}, getTxOutputId: async () => saved.id } };
   const sandbox = new Function('window', 'AudioContext', 'audioEl', 'TxLevel', 'navigator', `
     ${eqSrc}
     const TxEqChain = window.TxEqChain;
@@ -65,7 +66,7 @@ function makeEnv({ sinkFails = false, elementFails = false } = {}) {
     return {
       start: startSinkTxGraph, stop: stopSinkTxGraph, recheck: recheckTxOutput,
       open(cfg) { _txSinkRoute = true; return openSinkTx({}, cfg); },
-      blocked: () => _txSinkBlocked,
+      blocked: () => _txSinkBlocked, halt: () => clearInterval(_txSinkRetry),
       txEdge(on) { kiwiTxMuted = on; ${slice("  if (_sinkTxGate && _sinkTxCtx) {\n    const t", '  // SmartSDR-direct path needs the same')} },
       setDrive(p) { _txDrivePct = p; _applyTxDrive(); },
       setTx(on) { kiwiTxMuted = on; const t = 0; if (_sinkTxGate) _sinkTxGate.gain.setTargetAtTime(on ? 1 : 0, t, 0.005); },
@@ -73,7 +74,7 @@ function makeEnv({ sinkFails = false, elementFails = false } = {}) {
     };
   `);
   const bridge = sandbox(window, Ctx, audioEl, require('../lib/tx-level'), navigator); // the page loads ../lib/tx-level.js (#1177)
-  return { bridge, audioEl, notes, made, Ctx, dev };
+  return { bridge, audioEl, notes, made, Ctx, dev, saved };
 }
 
 // Follow first-connection edges from a node to the destination.
@@ -156,6 +157,7 @@ console.log('ECHOCAT USB CODEC TX graph');
     assert.strictEqual(audioEl.muted, true);
     bridge.txEdge(true);
     assert.strictEqual(audioEl.muted, true, 'this used to unmute on the PC default output');
+    bridge.halt();
     assert.ok(notes.some((n) => n.txOutputBlocked === true && /Failed to set output device/.test(n.error)));
   });
 
@@ -171,6 +173,23 @@ console.log('ECHOCAT USB CODEC TX graph');
     assert.strictEqual(bridge.blocked(), false);
     assert.ok(bridge.state().gate, 'the graph is up');
     assert.strictEqual(notes[notes.length - 1].txOutputBlocked, false);
+  });
+
+  await test('#1414: it comes back under a new id, with the operator\'s EQ; a retry that fails says nothing new', async () => {
+    const { bridge, notes, dev, saved } = makeEnv({ sinkFails: true, elementFails: true });
+    await bridge.open({ ...CFG, txEq: { enabled: true, preset: 'ragchew' } });
+    const said = notes.length;
+    await bridge.recheck(); // listed, but still will not open
+    assert.strictEqual(bridge.blocked(), true);
+    assert.strictEqual(notes.length, said);
+    dev.sinkFails = dev.elementFails = false;
+    dev.list = [{ kind: 'audiooutput', deviceId: 'usb-codec-new' }];
+    saved.id = 'usb-codec-new';
+    await bridge.recheck();
+    assert.strictEqual(bridge.blocked(), false);
+    assert.strictEqual(bridge.state().ctx.sinkId, 'usb-codec-new');
+    assert.ok(pathFrom(bridge.state().drive).includes('compressor'), 'EQ and compressor are back');
+    bridge.halt();
   });
 
   await test('#1414: the device is pulled out during a session: closed; an unlisted one that opened is left alone', async () => {
@@ -207,7 +226,7 @@ console.log('ECHOCAT USB CODEC TX graph');
         { forcePttRelease: () => did.push('refused'), sendToClient: (m) => did.push(m.type + ':' + m.state) }, null, () => did.push('keys'));
       return did.join(' ');
     };
-    assert.strictEqual(run(true), 'refused ptt-applied:false');
+    assert.strictEqual(run(true), 'refused tune-blocked:undefined ptt-applied:false', 'the phone is told why');
     assert.strictEqual(run(false), 'keys', 'a release always passes');
     assert.strictEqual(run(true, { blocked: false }), 'keys');
     assert.strictEqual(run(true, { mode: 'CW' }), 'keys');

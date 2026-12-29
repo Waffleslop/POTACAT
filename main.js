@@ -32752,6 +32752,7 @@ function connectRemote() {
       const why = 'PTT refused: the radio\'s sound device is missing, so your voice would not reach the radio. Check its USB cable. If that does not help, pick it again in Settings > Radio, Edit the rig, Audio Devices, TX audio out (to radio), then turn ECHOCAT audio off and on.';
       sendCatLog(`[PTT] ECHOCAT ${why}`);
       remoteServer.forcePttRelease(why);
+      try { remoteServer.sendToClient({ type: 'tune-blocked', reason: why }); } catch { /* no phone */ } // the phone shows this one
       if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message: why, warn: true, duration: 12000 });
       try { remoteServer.sendToClient({ type: 'ptt-applied', state: false, ms: Date.now() - _pttT0 }); } catch { /* ignore */ }
       return;
@@ -58214,6 +58215,7 @@ function cloudShackNotice(text, kind) {
   // exists — registering it here threw "Cannot read properties of null
   // (reading 'on')" whenever ECHOCAT was disabled, aborting every
   // subsequent ipcMain.handle in this block (the v1.5.17 regression).
+  ipcMain.handle('remote-audio-output-id', () => settings.remoteAudioOutput || '');
   ipcMain.handle('echocat-restart-audio', () => restartEchoAudio('desktop'));
 
   // --- Remote Launcher install / uninstall / status ---

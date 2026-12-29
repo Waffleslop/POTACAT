@@ -38,7 +38,7 @@ test('the sink route starts gated to the TX state, not open', () => {
   assert.ok(/if \(_txSinkLegacy\) audioEl\.muted = !kiwiTxMuted;/.test(open), 'fallback: muted unless transmitting');
   assert.ok(!/audioEl\.muted = false;/.test(open));
   assert.ok(!/audioEl\.muted = false;/.test(branch), 'no unconditional unmute left');
-  assert.ok(/_txSinkRoute = false;[\s\S]{0,160}audioEl\.muted = true;/.test(branch), 'the DAX path keeps its own gate');
+  assert.ok(/_txSinkRoute = false;[\s\S]{0,200}audioEl\.muted = true;/.test(branch), 'the DAX path keeps its own gate');
 });
 
 test('the TX-state edge opens and closes the sink route', () => {
