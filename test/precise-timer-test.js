@@ -216,6 +216,42 @@ function coarsePc(coarseTickMs = 17) {
     assert.deepStrictEqual(s.out.slice(-2), [true, false], 'and the next element is sent');
   });
 
+  await test('a STOP within the first millisecond of a queued element: its key-up never runs before the key-down', () => {
+    // The timer waits whole milliseconds of a clock that drops the fraction,
+    // so the later key-up can come due first. Every order of the timers.
+    for (const order of [(a, b) => a.at - b.at, (a, b) => b.at - a.at]) {
+      const out = []; let q = []; let now = 1000;
+      const p = new CwKeyPlayout({
+        now: () => now, output: (e) => out.push(e.down), bufferMs: 100,
+        setTimer: (fn, ms) => { const h = { at: now + ms, fn }; q.push(h); return h; },
+        clearTimer: (h) => { q = q.filter((x) => x !== h); },
+      });
+      p.push({ at: 0.3, down: true, ms: 60 });
+      now = 1020;
+      p.push({ at: 0.6, down: false, cancel: true });
+      const edges = q.filter((h) => h.at < 1200).sort(order);
+      assert.strictEqual(edges.length, 2);
+      now = 1101;
+      for (const h of edges) if (q.includes(h)) { q = q.filter((x) => x !== h); h.fn(); }
+      assert.deepStrictEqual(out, [true, false]);
+      assert.strictEqual(p.busy, false);
+    }
+  });
+
+  await test('stop() called from the key output: no later edge fires', () => {
+    let now = 1000; const out = []; let p;
+    p = new CwKeyPlayout({
+      now: () => now, bufferMs: 100, setTimer: () => ({}), clearTimer: () => {},
+      output: (e) => { out.push(e.down); if (e.down && out.length === 1) p.stop(); },
+    });
+    p.push({ at: 0, down: true, ms: 60 });
+    p.push({ at: 120, down: true, ms: 60 });
+    now = 1230; // between the second key-down and its key-up
+    p._fireThrough(now);
+    assert.deepStrictEqual(out, [true, false]);
+    assert.strictEqual(p.busy, false);
+  });
+
   console.log(`\nprecise timers: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })();
