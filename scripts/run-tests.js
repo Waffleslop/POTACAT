@@ -859,6 +859,7 @@ const TESTS = [
   'test/dxcc-progress-test.js',
   'test/wspr-legend-test.js',
   'test/directory-echocat-seed-test.js',
+  'test/pota-spotter-column-test.js', // #1418: POTA and WWFF rows carry who posted the spot
   'test/pota-email-spot-test.js',
   'test/kf0u-stuck-ptt-test.js',
   'test/active-rig-heal-test.js',
