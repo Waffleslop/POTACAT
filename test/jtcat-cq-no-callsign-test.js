@@ -21,7 +21,8 @@ function test(name, fn) {
   catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + (e.stack || e.message)); }
 }
 const main = readSrc(path.join(__dirname, '..', 'main.js'));
-const NOBODY = ['CQ DX EU-OC-A', 'CQ DX', 'CQ', 'CQ POTA', 'CQ TEST FN42', 'CQ EU-OC-A', 'CQ <...> KO02'];
+const NOBODY = ['CQ DX EU-OC-A', 'CQ DX', 'CQ', 'CQ POTA', 'CQ TEST FN42', 'CQ EU-OC-A', 'CQ <...> KO02',
+  'CQ IOTA EU005', 'CQ EU OC005', 'CQ DX 100W', 'CQ DX 20M', 'CQ 70CM', 'CQ QRP 5W'];
 
 test('the parser names nobody in a CQ that has no callsign', () => {
   for (const t of NOBODY) {
@@ -63,6 +64,7 @@ test('ordinary CQs still name their caller, for the tags too', () => {
   for (const [t, call] of [
     ['CQ W1ABC FN42', 'W1ABC'], ['CQ DX KD7YOX DM41', 'KD7YOX'], ['CQ POTA W1AW', 'W1AW'], ['CQ 075 W1ABC FN42', 'W1ABC'],
     ['CQ LC0LEWIS FN42', 'LC0LEWIS'], ['CQ <SP9ABC/P> KO02', 'SP9ABC/P'], ['CQ PJ4/K1ABC', 'PJ4/K1ABC'],
+    ['CQ IOTA EU005 G4ABC', 'G4ABC'], ['CQ EU1AA KO33', 'EU1AA'], ['CQ OC4SS FH17', 'OC4SS'], ['CQ 4W6A PI21', '4W6A'], ['CQ 3W9A OK20', '3W9A'], ['CQ S2024X', 'S2024X'],
   ]) {
     assert.strictEqual(P.parseCq(t).call, call, t);
     assert.strictEqual(extractCallsigns(t).dxCall, call, t);
@@ -70,21 +72,32 @@ test('ordinary CQs still name their caller, for the tags too', () => {
 });
 
 // The phone app has its own copy of the old fallback and sends call: 'DX'.
-test('a phone that asks to answer it is refused before anything is keyed', () => {
+test('a phone that asks to answer it is refused, told why, and its TX slice does not move', () => {
   const h = main.slice(main.indexOf("remoteServer.on('jtcat-reply'"), main.indexOf("remoteServer.on('jtcat-enable-tx'"));
-  const block = h.slice(h.indexOf('if (data.text) {'), h.indexOf('// TX slot: opposite theirs'));
-  assert.ok(block.length > 50, 'the re-classification block was not found');
+  const block = h.slice(h.indexOf('let { call, df'), h.indexOf('const myCall = '));
+  assert.ok(/requestTx/.test(block), 'the start of the handler was not found');
   const run = (data) => {
-    const ctx = { JtcatParser: P, data, myCall: 'K3SBP', log: [], sendCatLog: (l) => ctx.log.push(l) };
+    const seen = { log: [], told: [], slice: [] };
+    const ctx = {
+      JtcatParser: P, data, ft8Engine: {}, sendCatLog: (l) => seen.log.push(l),
+      jtcatManager: { getEngine: () => ({}), setTxSlice: (s) => seen.slice.push(s), requestTx: () => {} },
+      remoteServer: { hasClient: () => true, broadcastJtcatQsoState: (s) => seen.told.push(s) },
+    };
     vm.createContext(ctx);
-    const went = vm.runInContext(`(function () { let call = data.call; ${block}\n return call; })()`, ctx);
-    return { went, log: ctx.log };
+    seen.went = vm.runInContext(`(function () { ${block}\n return true; })()`, ctx);
+    return seen;
   };
-  const bad = run({ call: 'DX', text: 'CQ DX EU-OC-A', nextStep: 'reply-cq' });
+  const bad = run({ call: 'DX', text: 'CQ DX EU-OC-A', nextStep: 'reply-cq', sliceId: 'B' });
   assert.strictEqual(bad.went, undefined, 'the handler must stop');
-  assert.ok(/no callsign/.test(bad.log.join()), 'and say why in the log');
-  assert.strictEqual(run({ call: 'J88IH', text: 'CQ DX J88IH FK93' }).went, 'J88IH');
-  assert.strictEqual(run({ call: 'W1ABC' }).went, 'W1ABC', 'an older app that sends no text is unchanged');
+  assert.ok(/no callsign/.test(bad.log.join()));
+  assert.strictEqual(bad.told[0].phase, 'error');
+  assert.ok(/no callsign/.test(bad.told[0].error));
+  assert.deepStrictEqual(bad.slice, []);
+  for (const d of [{ call: 'J88IH', text: 'CQ DX J88IH FK93' }, { call: 'W1ABC' }, { call: 'W1ABC', text: 'K3SBP W1ABC -10' }]) {
+    const ok = run({ ...d, sliceId: 'B' });
+    assert.strictEqual(ok.went, true, JSON.stringify(d));
+    assert.deepStrictEqual(ok.slice, ['B']);
+  }
 });
 
 console.log(`\nCQ with no callsign: ${pass} passed, ${fail} failed`);
