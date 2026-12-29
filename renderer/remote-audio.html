@@ -277,6 +277,9 @@ window.api.onStartAudio(async (config) => {
       if (config.txDrive != null) _txDrivePct = Number(config.txDrive);
       if (config.daxTxDirect) {
         _txSinkRoute = false;
+        _txSinkOpen = null;
+        _txSinkBlocked = false;
+        window.api.sendAudioStatus({ txOutputBlocked: false });
         audioEl.muted = true;
         try { await startDaxTxTap(event.streams[0], config.txEq, config.txGuardMs); }
         catch (e) { window.api.sendAudioStatus({ error: 'DAX TX tap init failed: ' + e.message }); }
@@ -295,27 +298,8 @@ window.api.onStartAudio(async (config) => {
         // <audio> element the phone's mic went out at unity with no
         // compression at all, and a boost above 100% was clamped (KM0JPR
         // IC-7300 2026-09-27: low ALC and power next to the stock mic).
-        let graphOk = false;
-        try {
-          await startSinkTxGraph(event.streams[0], config.outputDeviceId, config.txEq, config.txGuardMs);
-          graphOk = true;
-        } catch (e) {
-          stopSinkTxGraph();
-          window.api.sendAudioStatus({ note: 'TX audio graph unavailable (' + e.message + '); playing the mic through the output device directly' });
-        }
-        if (!graphOk) {
-          _txSinkLegacy = true;
-          audioEl.muted = !kiwiTxMuted;
-          // Route to specific output device (radio's USB audio input via DAX program)
-          if (config.outputDeviceId && typeof audioEl.setSinkId === 'function') {
-            try {
-              await audioEl.setSinkId(config.outputDeviceId);
-            } catch (e) {
-              window.api.sendAudioStatus({ error: 'Failed to set output device: ' + e.message });
-            }
-          }
-        }
-        _applyTxDrive();
+        // openSinkTx never leaves the mic on a device the operator did not pick (#1414).
+        await openSinkTx(event.streams[0], config);
       }
       // PC-side TX peak meter — tap the incoming stream with an AnalyserNode
       // and push peaks to the VFO popout via main. The audio still plays
@@ -555,6 +539,11 @@ let _daxTxDelay = null;   // first-syllable PTT guard (DelayNode), null when off
 // graph could not be built (_txSinkLegacy), the <audio> element's mute.
 let _txSinkRoute = false;
 let _txSinkLegacy = false;
+// #1414: the radio's output device is missing, or would not open. The mic then
+// plays NOWHERE (it used to come out of the PC's default speakers while the
+// radio was keyed), and main refuses the phone's PTT until it is back.
+let _txSinkBlocked = false;
+let _txSinkOpen = null; // { stream, config, seen }: what the sink route was opened with
 let _sinkTxCtx = null;
 let _sinkTxSource = null;
 let _sinkTxDelay = null;
@@ -791,6 +780,55 @@ function stopSinkTxGraph() {
   }
   _sinkTxCtx = null; _sinkTxSource = null; _sinkTxDelay = null; _sinkTxGate = null;
 }
+
+// Open the sink route: the graph, else the bare element, else nothing at all.
+async function openSinkTx(stream, config) {
+  const open = _txSinkOpen = { stream, config, seen: false };
+  let failed = '';
+  try {
+    await startSinkTxGraph(stream, config.outputDeviceId, config.txEq, config.txGuardMs);
+  } catch (e) {
+    if (_txSinkOpen !== open) return; // stopped or reopened while this one was opening
+    stopSinkTxGraph();
+    window.api.sendAudioStatus({ note: 'TX audio graph unavailable (' + e.message + '); playing the mic through the output device directly' });
+    _txSinkLegacy = true;
+    audioEl.muted = true; // until the device is known to be the right one
+    // Route to specific output device (radio's USB audio input via DAX program)
+    if (config.outputDeviceId && typeof audioEl.setSinkId === 'function') {
+      try { await audioEl.setSinkId(config.outputDeviceId); }
+      catch (err) { failed = 'Failed to set output device: ' + err.message; }
+    }
+  }
+  if (_txSinkOpen !== open) return;
+  _setTxSinkBlocked(!!failed, failed);
+  if (failed) return;
+  if (_txSinkLegacy) audioEl.muted = !kiwiTxMuted;
+  _applyTxDrive();
+  const outs = await _txOutputs();
+  open.seen = !!config.outputDeviceId && outs.some((d) => d.deviceId === config.outputDeviceId);
+}
+function _setTxSinkBlocked(on, why) {
+  _txSinkBlocked = on;
+  if (on) { stopSinkTxGraph(); audioEl.muted = true; }
+  window.api.sendAudioStatus(on
+    ? { error: why + '. ECHOCAT voice is not sent anywhere until the radio\'s sound device is back', txOutputBlocked: true }
+    : { txOutputBlocked: false });
+}
+async function _txOutputs() {
+  try { return (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audiooutput'); } catch { return []; }
+}
+// A device pulled out during a session is closed at once; one that comes back
+// (or was missing at the start) is opened again.
+async function recheckTxOutput() {
+  const open = _txSinkOpen;
+  if (!open || !_txSinkRoute || !open.config.outputDeviceId) return;
+  const outs = await _txOutputs();
+  if (_txSinkOpen !== open || !outs.length) return;
+  const here = outs.some((d) => d.deviceId === open.config.outputDeviceId);
+  if (!here && open.seen && !_txSinkBlocked) _setTxSinkBlocked(true, 'The output device was disconnected');
+  else if (here && _txSinkBlocked) await openSinkTx(open.stream, { ...open.config, txEq: _txEqState });
+}
+navigator.mediaDevices.addEventListener('devicechange', () => { recheckTxOutput(); });
 
 function stopDaxTxTap() {
   // Drop the EQ nodes by wiring through "disabled" once (which disconnects
@@ -1051,6 +1089,8 @@ window.api.onStopAudio(() => {
   stopSinkTxGraph();
   _txSinkRoute = false;
   _txSinkLegacy = false;
+  _txSinkBlocked = false;
+  _txSinkOpen = null;
   audioSender = null;
   audioEl.srcObject = null;
   stopTxMeter();
@@ -1189,7 +1229,7 @@ window.api.onTxState((state) => {
     _sinkTxGate.gain.cancelScheduledValues(t);
     _sinkTxGate.gain.setTargetAtTime(kiwiTxMuted ? 1 : 0, t, 0.005);
   } else if (_txSinkRoute && _txSinkLegacy) {
-    audioEl.muted = !kiwiTxMuted;
+    audioEl.muted = _txSinkBlocked || !kiwiTxMuted;
   }
   // SmartSDR-direct path needs the same TX-mute so the mobile listener
   // doesn't hear their own TX echoed back through the Flex receiver.

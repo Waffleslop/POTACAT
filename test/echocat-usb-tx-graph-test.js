@@ -29,7 +29,9 @@ function slice(from, to) {
 }
 
 // A recording WebAudio stand-in: nodes remember what they connect to.
-function makeEnv({ sinkFails = false } = {}) {
+function makeEnv({ sinkFails = false, elementFails = false } = {}) {
+  const dev = { sinkFails, elementFails, list: [{ kind: 'audiooutput', deviceId: 'usb-codec-id' }], onChange: null };
+  const navigator = { mediaDevices: { addEventListener: (_n, cb) => { dev.onChange = cb; }, enumerateDevices: async () => dev.list } };
   const made = [];
   class Param { constructor(v) { this.value = v; this.targets = []; } setTargetAtTime(v) { this.value = v; this.targets.push(v); } cancelScheduledValues() {} }
   class Node {
@@ -39,7 +41,7 @@ function makeEnv({ sinkFails = false } = {}) {
   }
   class Ctx {
     constructor() { this.state = 'running'; this.currentTime = 0; this.destination = new Node('destination'); this.sinkId = ''; this.closed = false; Ctx.last = this; }
-    async setSinkId(id) { if (sinkFails) throw new Error('NotFoundError'); this.sinkId = id; }
+    async setSinkId(id) { if (dev.sinkFails) throw new Error('NotFoundError'); this.sinkId = id; }
     createMediaStreamSource() { return new Node('source'); }
     createDelay() { const n = new Node('delay'); n.delayTime = new Param(0); return n; }
     createGain() { const n = new Node('gain'); n.gain = new Param(1); return n; }
@@ -48,10 +50,10 @@ function makeEnv({ sinkFails = false } = {}) {
     async resume() {}
     async close() { this.closed = true; }
   }
-  const audioEl = { muted: false, volume: 1, srcObject: null, async setSinkId() {} };
+  const audioEl = { muted: false, volume: 1, srcObject: null, async setSinkId(id) { if (dev.elementFails) throw new Error('Requested device not found'); this.sink = id; } };
   const notes = [];
   const window = { api: { sendAudioStatus: (m) => notes.push(m), onTxDriveUpdate() {}, onTxEqUpdate() {} } };
-  const sandbox = new Function('window', 'AudioContext', 'audioEl', 'TxLevel', `
+  const sandbox = new Function('window', 'AudioContext', 'audioEl', 'TxLevel', 'navigator', `
     ${eqSrc}
     const TxEqChain = window.TxEqChain;
     let kiwiTxMuted = false;
@@ -61,14 +63,17 @@ function makeEnv({ sinkFails = false } = {}) {
     ${slice('let _txDrivePct = 100;', 'window.api.onTxDriveUpdate(')}
     ${slice('async function startSinkTxGraph(', 'function stopDaxTxTap() {')}
     return {
-      start: startSinkTxGraph, stop: stopSinkTxGraph,
+      start: startSinkTxGraph, stop: stopSinkTxGraph, recheck: recheckTxOutput,
+      open(cfg) { _txSinkRoute = true; return openSinkTx({}, cfg); },
+      blocked: () => _txSinkBlocked,
+      txEdge(on) { kiwiTxMuted = on; ${slice("  if (_sinkTxGate && _sinkTxCtx) {\n    const t", '  // SmartSDR-direct path needs the same')} },
       setDrive(p) { _txDrivePct = p; _applyTxDrive(); },
       setTx(on) { kiwiTxMuted = on; const t = 0; if (_sinkTxGate) _sinkTxGate.gain.setTargetAtTime(on ? 1 : 0, t, 0.005); },
       state: () => ({ drive: _txDriveGain, gate: _sinkTxGate, delay: _sinkTxDelay, legacy: _txSinkLegacy, ctx: _sinkTxCtx }),
     };
   `);
-  const bridge = sandbox(window, Ctx, audioEl, require('../lib/tx-level')); // the page loads ../lib/tx-level.js (#1177)
-  return { bridge, audioEl, notes, made, Ctx };
+  const bridge = sandbox(window, Ctx, audioEl, require('../lib/tx-level'), navigator); // the page loads ../lib/tx-level.js (#1177)
+  return { bridge, audioEl, notes, made, Ctx, dev };
 }
 
 // Follow first-connection edges from a node to the destination.
@@ -129,9 +134,85 @@ console.log('ECHOCAT USB CODEC TX graph');
   await test('the caller falls back to the element route and reports it (source guard)', () => {
     const at = html.indexOf('_txSinkRoute = true;');
     const branch = html.slice(at, html.indexOf('// PC-side TX peak meter', at));
-    assert.ok(/await startSinkTxGraph\(event\.streams\[0\], config\.outputDeviceId, config\.txEq, config\.txGuardMs\)/.test(branch));
-    assert.ok(/TX audio graph unavailable/.test(branch), 'the fallback is reported');
-    assert.ok(/if \(!graphOk\) \{\s*_txSinkLegacy = true;/.test(branch));
+    assert.ok(/await openSinkTx\(event\.streams\[0\], config\)/.test(branch));
+    assert.ok(!/setSinkId/.test(branch), 'one place opens the device');
+  });
+
+  const CFG = { outputDeviceId: 'usb-codec-id', txEq: { enabled: false }, txGuardMs: 0 };
+  await test('no graph, but the element can open the device: the mic plays there, only while keyed', async () => {
+    const { bridge, audioEl, notes } = makeEnv({ sinkFails: true });
+    await bridge.open(CFG);
+    assert.strictEqual(audioEl.sink, 'usb-codec-id');
+    assert.strictEqual(bridge.blocked(), false);
+    assert.strictEqual(audioEl.muted, true);
+    bridge.txEdge(true);
+    assert.strictEqual(audioEl.muted, false);
+    assert.ok(notes.some((n) => /TX audio graph unavailable/.test(n.note || '')), 'the fallback is reported');
+  });
+
+  await test('#1414: the device is missing: the mic never plays on another output, keyed or not', async () => {
+    const { bridge, audioEl, notes } = makeEnv({ sinkFails: true, elementFails: true });
+    await bridge.open(CFG);
+    assert.strictEqual(audioEl.muted, true);
+    bridge.txEdge(true);
+    assert.strictEqual(audioEl.muted, true, 'this used to unmute on the PC default output');
+    assert.ok(notes.some((n) => n.txOutputBlocked === true && /Failed to set output device/.test(n.error)));
+  });
+
+  await test('#1414: the device comes back: the route opens again by itself', async () => {
+    const { bridge, notes, dev } = makeEnv({ sinkFails: true, elementFails: true });
+    dev.list = [{ kind: 'audiooutput', deviceId: 'speakers' }];
+    await bridge.open(CFG);
+    await bridge.recheck();
+    assert.strictEqual(bridge.blocked(), true, 'still missing');
+    dev.sinkFails = dev.elementFails = false;
+    dev.list.push({ kind: 'audiooutput', deviceId: 'usb-codec-id' });
+    await bridge.recheck();
+    assert.strictEqual(bridge.blocked(), false);
+    assert.ok(bridge.state().gate, 'the graph is up');
+    assert.strictEqual(notes[notes.length - 1].txOutputBlocked, false);
+  });
+
+  await test('#1414: the device is pulled out during a session: closed; an unlisted one that opened is left alone', async () => {
+    const a = makeEnv();
+    await a.bridge.open(CFG);
+    a.dev.list = [{ kind: 'audiooutput', deviceId: 'speakers' }];
+    await a.bridge.recheck();
+    assert.strictEqual(a.bridge.blocked(), true);
+    assert.strictEqual(a.bridge.state().ctx, null);
+    const b = makeEnv();
+    b.dev.list = [{ kind: 'audiooutput', deviceId: 'speakers' }];
+    await b.bridge.open(CFG);
+    await b.bridge.recheck();
+    assert.strictEqual(b.bridge.blocked(), false);
+  });
+
+  await test('#1414: with no device picked nothing is refused (the system default, as before)', async () => {
+    const { bridge } = makeEnv();
+    await bridge.open({ ...CFG, outputDeviceId: '' });
+    await bridge.recheck();
+    assert.strictEqual(bridge.blocked(), false);
+  });
+
+  await test('#1414: main refuses the phone\'s PTT while the bridge has no output, before anything keys', () => {
+    const main = readSrc(path.join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n');
+    const at = main.indexOf("remoteServer.on('ptt', ({ state }) => {");
+    const h = main.slice(at, main.indexOf('// Scan on/off sync', at));
+    const body = h.slice(h.indexOf('{ state }) => {') + 15, h.lastIndexOf('});'));
+    const run = (state, o = {}) => {
+      const did = [];
+      new Function('state', '_echoTxOutputBlocked', 'isRemoteMode', '_currentMode', 'sendCatLog', 'remoteServer', 'win', 'noteRemoteTxPress',
+        body.slice(0, body.indexOf('// One line per press')) + '; noteRemoteTxPress();')(
+        state, o.blocked !== false, () => !!o.remote, o.mode || 'LSB', () => {},
+        { forcePttRelease: () => did.push('refused'), sendToClient: (m) => did.push(m.type + ':' + m.state) }, null, () => did.push('keys'));
+      return did.join(' ');
+    };
+    assert.strictEqual(run(true), 'refused ptt-applied:false');
+    assert.strictEqual(run(false), 'keys', 'a release always passes');
+    assert.strictEqual(run(true, { blocked: false }), 'keys');
+    assert.strictEqual(run(true, { mode: 'CW' }), 'keys');
+    assert.strictEqual(run(true, { remote: true }), 'keys');
+    assert.ok(/_echoTxOutputBlocked = status\.txOutputBlocked;/.test(main));
   });
 
   await test('teardown closes the graph and live EQ updates reach it (source guard)', () => {

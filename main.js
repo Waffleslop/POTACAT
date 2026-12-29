@@ -4829,6 +4829,7 @@ let _pttReleasePending = false;
 // Peak microphone level from the device during the current remote PTT press
 // (fed by the bridge's TX meter); summarised to the log on release.
 const _remoteTxPress = { on: false, peak: 0, since: 0 };
+let _echoTxOutputBlocked = false; // #1414: the audio bridge has no output device for the phone's voice
 const REMOTE_TX_SILENT_PEAK = 0.003; // ≈ -50 dBFS: below this nothing was said
 function noteRemoteTxPress(down) {
   if (down) {
@@ -32744,6 +32745,17 @@ function connectRemote() {
 
   remoteServer.on('ptt', ({ state }) => {
     const _pttT0 = Date.now(); // → ptt-applied latency reply below
+    // #1414: the radio's sound device is missing, so the voice has no way to the
+    // radio: never key for it (FT8 and voice macros refuse the same way). CW
+    // carries no audio; a remote shack has its own audio.
+    if (state && _echoTxOutputBlocked && !isRemoteMode() && !/^CW/i.test(String(_currentMode || ''))) {
+      const why = 'PTT refused: the radio\'s sound device is missing, so your voice would not reach the radio. Check its USB cable. If that does not help, pick it again in Settings > Radio, Edit the rig, Audio Devices, TX audio out (to radio), then turn ECHOCAT audio off and on.';
+      sendCatLog(`[PTT] ECHOCAT ${why}`);
+      remoteServer.forcePttRelease(why);
+      if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message: why, warn: true, duration: 12000 });
+      try { remoteServer.sendToClient({ type: 'ptt-applied', state: false, ms: Date.now() - _pttT0 }); } catch { /* ignore */ }
+      return;
+    }
     // One line per press saying whether any microphone audio arrived from the
     // device while the radio was keyed (the bridge's TX peak meter fed the VFO
     // window and the phone, never the log). "PTT works but no modulation" is
@@ -38071,6 +38083,7 @@ function prewarmRemoteAudioWindow() {
   remoteAudioWin.on('closed', () => {
     if (tciRig && tciRigTarget()) tciRig.stopVoiceTx('ECHOCAT audio window closed');
     remoteAudioWin = null;
+    _echoTxOutputBlocked = false;
     _remoteAudioWinLoaded = false;
     _remoteAudioPendingStart = false;
     _remoteAudioWinShown = false;
@@ -58651,6 +58664,11 @@ function cloudShackNotice(text, kind) {
     if (status.captureLabel) {
       sendCatLog(`[Echo CAT Audio] capturing radio audio from: ${status.captureLabel}`);
     }
+    if (typeof status.txOutputBlocked === 'boolean') {
+      if (_echoTxOutputBlocked && !status.txOutputBlocked) sendCatLog('[Echo CAT Audio] the radio\'s sound device is open: ECHOCAT voice can transmit');
+      _echoTxOutputBlocked = status.txOutputBlocked;
+    }
+    if (status.status === 'stopped') _echoTxOutputBlocked = false;
     if (status.txOutputLabel) {
       sendCatLog(`[Echo CAT Audio] playing the device's microphone to: ${status.txOutputLabel}`);
     }
