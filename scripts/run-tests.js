@@ -127,6 +127,7 @@ const TESTS = [
   'test/jtcat-test.js',
   'test/jtcat-qso-view-test.js',     // #807: an older phone sees the RR73 step only once the QSO is logged
   'test/jtcat-parser-test.js',
+  'test/jtcat-cq-no-callsign-test.js', // a CQ with no callsign in it is never answered, on any surface (#1420)
   'test/jtcat-qso-card-test.js',     // QSO logged is a centred card in theme colours
   'test/ft8-engine-rebaseline-test.js',
   'test/jtcat-latency-log-test.js',

@@ -159,8 +159,9 @@
   // CQ. Handles directed/contest/event CQs with no grid ("CQ NA W1ABC", "CQ
   // POTA W1AW", "CQ TEST K1ABC"), numeric serials ("CQ 075 W1ABC FN42"), and
   // special-event calls. Mirrors main.js parseCqMessage (IU7RAL fix) which the
-  // renderers never inherited. Falls back to position 1 if nothing is
-  // callsign-shaped (e.g. a 5-letter special-event suffix after a modifier).
+  // renderers never inherited. With nothing callsign-shaped in it, `call` is
+  // '': there is nobody to answer. It used to fall back to the word after CQ,
+  // so Hunt answered "CQ DX EU-OC-A" by calling "DX" on the air (#1420).
   function parseCq(text) {
     var parts = (text || '').toUpperCase().split(/\s+/).filter(Boolean);
     var callIdx = -1;
@@ -173,10 +174,8 @@
       // address a station whose call we have not copied.
       if (looksLikeCallsign(stripHashBrackets(parts[i]))) { callIdx = i; break; }
     }
-    if (callIdx === -1) callIdx = 1;
-    var call = stripHashBrackets(parts[callIdx] || '');
-    if (/^\.+$/.test(call)) call = '';
-    return { call: call, grid: parts[callIdx + 1] || '' };
+    if (callIdx === -1) return { call: '', grid: '' };
+    return { call: stripHashBrackets(parts[callIdx]), grid: parts[callIdx + 1] || '' };
   }
 
   var GRID_RE = /^[A-R]{2}[0-9]{2}([A-X]{2})?$/i; // 4- or 6-char Maidenhead

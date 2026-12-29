@@ -34818,6 +34818,11 @@ function connectRemote() {
         call = action.call;
         if (action.theirGrid != null) data.theirGrid = action.theirGrid;
         if (action.theirReport != null) data.theirReport = action.theirReport;
+      } else if (JtcatParser.isCqText(data.text)) {
+        // A CQ with no callsign in it. The phone's own parser can still name
+        // the word after CQ ("DX"); never call that on the air (#1420).
+        sendCatLog(`[JTCAT] Not answering "${data.text}": there is no callsign in it`);
+        return;
       }
     }
     // TX slot: opposite theirs, or the operator's lock. A station in our own
