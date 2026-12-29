@@ -48254,7 +48254,8 @@ function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose, onModeChang
     const t = RigAudioJack.tuneMode(mode, { jack: activeRigAudioJack().jack, useDataMode: settings.jtcatUseDataMode !== false, purpose, freedv: isFreedvMode });
     if (t.mode !== mode) {
       sendCatLog(t.log);
-      if (onModeChanged) onModeChanged(t.mode, RigAudioJack.pickNotice(mode, t.mode, activeRigAudioJack().jack));
+      // Not for FreeDV / RADE: its own setting picked the carrier above, and USB is right on a microphone jack.
+      if (onModeChanged && !isFreedvMode) onModeChanged(t.mode, RigAudioJack.pickNotice(mode, t.mode, activeRigAudioJack().jack));
       mode = t.mode;
     }
   }

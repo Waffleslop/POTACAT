@@ -236,7 +236,7 @@ t('pickNotice names the setting that changed a mode picked by hand, and says not
   assert.strictEqual(J.pickNotice('USB', J.tuneMode('USB', { useDataMode: false }).mode), '');
 });
 t('a mode picked in the VFO window and sent as another one is told to that window', () => {
-  assert.ok(/if \(onModeChanged\) onModeChanged\(t\.mode, RigAudioJack\.pickNotice\(mode, t\.mode, activeRigAudioJack\(\)\.jack\)\);\s*mode = t\.mode;/.test(fnBody('function tuneRadio(')));
+  assert.ok(/if \(onModeChanged && !isFreedvMode\) onModeChanged\(t\.mode, RigAudioJack\.pickNotice\(mode, t\.mode, activeRigAudioJack\(\)\.jack\)\);\s*mode = t\.mode;/.test(fnBody('function tuneRadio(')));
   assert.ok(/tciRig\.isThetis/.test(fnBody('function tciRigTune(')), 'Zeus always gets DIGU');
   const at = MAIN.indexOf("ipcMain.on('vfo-set-mode'");
   assert.ok(/onModeChanged: \(sent, message\) =>[^\n]*send\('vfo-mode-changed', \{ mode: sent, message \}\)/.test(MAIN.slice(at, at + 1500)));
