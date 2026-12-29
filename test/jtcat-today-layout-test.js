@@ -63,8 +63,8 @@ if (!d) {
 
 test('hidden until main says so', () => assert.strictEqual(d.before.today.shown, false));
 
-test('left of the clock at 1400, 1100 and 900 px, in a slot that never changes width: 1, 42, 142, 999+', () => {
-  for (const width of [1400, 1100, 900]) {
+test('left of the clock at 1400 and 1100 px, in a slot that never changes width: 1, 42, 142, 999+', () => {
+  for (const width of [1400, 1100]) {
     const at = [1, 42, 142, 1000].map((n) => d.jtcat[`${width}-${n}`]);
     assert.deepStrictEqual(at.map((m) => m.text), ['1', '42', '142', '999+']);
     for (const m of at) {
@@ -78,11 +78,13 @@ test('left of the clock at 1400, 1100 and 900 px, in a slot that never changes w
   }
 });
 
-test('at the narrowest, 760 px, a full bar drops TODAY; the frequency and clock stay; wider brings it back', () => {
-  const m = d.jtcat['760-42'];
-  assert.strictEqual(m.inner, 760);
-  assert.ok(m.today.shown === (m.over <= 0), 'shown only when it fits');
-  assert.ok(m.freq.shown && m.clock.shown);
+test('at every width TODAY shows exactly when it fits; the frequency and clock stay; wider brings it back', () => {
+  for (const [key, m] of Object.entries(d.jtcat)) {
+    assert.strictEqual(m.inner, Number(key.split('-')[0]));
+    assert.strictEqual(m.today.shown, m.need <= m.inner, `${key}: shown ${m.today.shown}, needs ${m.need} px`);
+    assert.ok(m.freq.shown && m.clock.shown, key);
+  }
+  assert.strictEqual(d.jtcat['760-42'].today.shown, false, 'the full bar was rendered');
   assert.ok(d.backWide.today.shown);
 });
 

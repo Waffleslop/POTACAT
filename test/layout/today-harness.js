@@ -33,7 +33,16 @@ ipcMain.handle('get-settings', () => ({ showQsosToday: true }));
 const MEASURE = `(() => {
   const box = (id) => { const e = document.getElementById(id); const b = e.getBoundingClientRect(); return { shown: b.width > 0, left: b.left, right: b.right, top: b.top, bottom: b.bottom }; };
   const bar = document.querySelector('.jtcat-toolbar');
-  return { inner: innerWidth, text: document.getElementById('jp-today-n').textContent, over: bar.scrollWidth - bar.clientWidth, barH: bar.offsetHeight,
+  // The width the bar would take with TODAY on it and nothing squeezed: fonts
+  // differ per system, so what fits at one width on Windows may not on Linux.
+  const need = (() => {
+    const t = document.getElementById('jp-today'), cls = t.className, css = bar.style.cssText;
+    t.classList.remove('jp-no-room'); bar.classList.add('jp-measure'); bar.style.width = 'max-content';
+    const n = bar.getBoundingClientRect().width;
+    bar.style.cssText = css; bar.classList.remove('jp-measure'); t.className = cls;
+    return n;
+  })();
+  return { need, inner: innerWidth, text: document.getElementById('jp-today-n').textContent, over: bar.scrollWidth - bar.clientWidth, barH: bar.offsetHeight,
     today: box('jp-today'), clock: box('jp-utc-clock'), freq: box('jp-radio-freq') };
 })()`;
 const PANEL = (btn, panel) => `(async () => {
