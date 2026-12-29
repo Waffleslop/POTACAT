@@ -31,6 +31,13 @@
     return /^[A-Z0-9/]+$/i.test(tok);
   }
 
+  // Words people put in a CQ that have a letter and a digit and are no call: an
+  // island reference with its hyphen left out (EU005), a power (100W, 5KW) or a
+  // band (20M, 70CM). No callsign has any of these shapes (#1420).
+  function isCqNote(tok) {
+    return /^(AF|AN|AS|EU|NA|OC|SA)\d{3}$/i.test(tok) || /^\d+(K?W|C?M)$/i.test(tok);
+  }
+
   // Reduce a callsign token to its base call for identity comparison. Strips a
   // hashed <...> wrapper and a portable affix, so "K3SBP/P", "DL/K3SBP", and
   // "<K3SBP>" all compare equal to "K3SBP". This is what makes "is this
@@ -159,8 +166,9 @@
   // CQ. Handles directed/contest/event CQs with no grid ("CQ NA W1ABC", "CQ
   // POTA W1AW", "CQ TEST K1ABC"), numeric serials ("CQ 075 W1ABC FN42"), and
   // special-event calls. Mirrors main.js parseCqMessage (IU7RAL fix) which the
-  // renderers never inherited. Falls back to position 1 if nothing is
-  // callsign-shaped (e.g. a 5-letter special-event suffix after a modifier).
+  // renderers never inherited. With nothing callsign-shaped in it, `call` is
+  // '': there is nobody to answer. It used to fall back to the word after CQ,
+  // so Hunt answered "CQ DX EU-OC-A" by calling "DX" on the air (#1420).
   function parseCq(text) {
     var parts = (text || '').toUpperCase().split(/\s+/).filter(Boolean);
     var callIdx = -1;
@@ -171,12 +179,11 @@
       // reply never keyed (LZ3AW 2026-09-18: "TX can't be initiated by
       // clicking on it"). An UNRESOLVED "<...>" is refused: we cannot
       // address a station whose call we have not copied.
-      if (looksLikeCallsign(stripHashBrackets(parts[i]))) { callIdx = i; break; }
+      var word = stripHashBrackets(parts[i]);
+      if (looksLikeCallsign(word) && !isCqNote(word)) { callIdx = i; break; }
     }
-    if (callIdx === -1) callIdx = 1;
-    var call = stripHashBrackets(parts[callIdx] || '');
-    if (/^\.+$/.test(call)) call = '';
-    return { call: call, grid: parts[callIdx + 1] || '' };
+    if (callIdx === -1) return { call: '', grid: '' };
+    return { call: stripHashBrackets(parts[callIdx]), grid: parts[callIdx + 1] || '' };
   }
 
   var GRID_RE = /^[A-R]{2}[0-9]{2}([A-X]{2})?$/i; // 4- or 6-char Maidenhead
