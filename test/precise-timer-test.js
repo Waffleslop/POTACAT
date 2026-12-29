@@ -147,13 +147,73 @@ function coarsePc(coarseTickMs = 17) {
     assert.ok(/this\._maxDownTimer = this\._setTimer\(/.test(src));
   });
 
-  await test('CW text on the key port: every edge is set and cancelled with the precise timer, the safeties are not', () => {
+  await test('CW text on the key port: every edge is set and cancelled with the precise timer, the final key-up queues behind them, the watchdog is an ordinary timer', () => {
     const main = readSrc(path.join(__dirname, '../main.js'));
     assert.strictEqual((main.match(/_cwDtrSendTimers\.push\(setPreciseTimeout\(/g) || []).length, 2);
     assert.ok(!/_cwDtrSendTimers\.push\(setTimeout\(/.test(main));
     assert.strictEqual((main.match(/of _cwDtrSendTimers\) clearPreciseTimeout\(/g) || []).length, 2);
     assert.ok(!/of _cwDtrSendTimers\) clearTimeout\(/.test(main), 'clearTimeout does not cancel a precise timer');
-    assert.ok(/_cwStuckKeyWatchdog = setTimeout\(/.test(main) && /_cwDtrEndTimer = setTimeout\(/.test(main));
+    assert.ok(/_cwStuckKeyWatchdog = setTimeout\(/.test(main) && /_cwDtrEndTimer = setPreciseTimeout\(/.test(main));
+    assert.ok(!/clearTimeout\(_cwDtrEndTimer\)/.test(main));
+  });
+
+  // A stall of the main process: time passes and no timer runs. Then the test
+  // picks what runs first, as the event loop may.
+  function stalledPlayout(opts) {
+    let now = 1000; const waiting = []; const out = [];
+    const p = new CwKeyPlayout({
+      now: () => now, output: (e) => out.push(e.down),
+      setTimer: (fn, ms) => { const h = { at: now + ms, fn }; waiting.push(h); return h; },
+      clearTimer: (h) => { const i = waiting.indexOf(h); if (i >= 0) waiting.splice(i, 1); },
+      bufferMs: 100, ...opts,
+    });
+    const settle = () => { for (let n = 0; waiting.length; n++) { assert.ok(n < 200, 'never settles: the key is left down'); waiting.sort((a, b) => a.at - b.at); const h = waiting.shift(); now = Math.max(now, h.at); h.fn(); } };
+    return { p, out, waiting, stall: (ms) => { now += ms; }, settle };
+  }
+
+  await test('a STOP read before an overdue key-down has fired: the radio is not left keyed, whenever the stall ends', () => {
+    for (let stall = 0; stall <= 400; stall += 10) {
+      for (const cut of [0, 50, 130, 179]) {
+        const s = stalledPlayout();
+        s.p.push({ at: 0, down: true, ms: 180 });
+        s.stall(stall);
+        s.p.push({ at: cut, down: false, cancel: true });
+        s.settle();
+        assert.notStrictEqual(s.out[s.out.length - 1], true, `left keyed: stall ${stall}, cut ${cut}`);
+        assert.strictEqual(s.p.busy, false);
+      }
+    }
+  });
+
+  await test('a stop that finds its element overdue keys up at once, not at the end of the element', () => {
+    const s = stalledPlayout();
+    s.p.push({ at: 0, down: true, ms: 180 });
+    s.stall(240); // 140 ms into the dash, its key-down not fired yet
+    s.p.push({ at: 130, down: false, cancel: true });
+    assert.deepStrictEqual(s.out, [true, false]);
+  });
+
+  await test('a message after a stall keys the overdue edges first, each once', () => {
+    const s = stalledPlayout();
+    s.p.push({ at: 0, down: true, ms: 60 });
+    s.p.push({ at: 120, down: true, ms: 60 });
+    s.stall(300);
+    s.p.push({ at: 240, down: true, ms: 60 });
+    s.settle();
+    assert.deepStrictEqual(s.out, [true, false, true, false, true, false]);
+  });
+
+  await test('the stuck-key limit running before the overdue key-down it guards: that key-down never fires', () => {
+    const s = stalledPlayout({ maxDownMs: 300 });
+    s.p.push({ at: 0, down: true });
+    s.stall(600);
+    const limit = s.waiting.reduce((a, b) => (b.at > a.at ? b : a)); // the later of the two
+    s.waiting.splice(s.waiting.indexOf(limit), 1); limit.fn();
+    s.settle();
+    assert.ok(!s.out.includes(true), JSON.stringify(s.out));
+    assert.strictEqual(s.p.busy, false);
+    s.p.push({ at: 700, down: true, ms: 60 }); s.settle();
+    assert.deepStrictEqual(s.out.slice(-2), [true, false], 'and the next element is sent');
   });
 
   console.log(`\nprecise timers: ${pass} passed, ${fail} failed`);

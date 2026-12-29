@@ -30944,7 +30944,7 @@ let _lastCwKeyMs = 0; // last time we drove the CW key line — for the link-los
 function dropCwKeyLine(reason) {
   if (_cwStuckKeyWatchdog) { clearTimeout(_cwStuckKeyWatchdog); _cwStuckKeyWatchdog = null; }
   if (_cwDtrSendTimers.length) { for (const t of _cwDtrSendTimers) clearPreciseTimeout(t); _cwDtrSendTimers = []; }
-  if (_cwDtrEndTimer) { clearTimeout(_cwDtrEndTimer); _cwDtrEndTimer = null; }
+  if (_cwDtrEndTimer) { clearPreciseTimeout(_cwDtrEndTimer); _cwDtrEndTimer = null; }
   if (!(cwKeyPort && cwKeyPort.isOpen)) {
     // No live handle to drop through. If a key port is configured the line may
     // be stranded high on a device that vanished mid-key — flag it so link
@@ -31294,12 +31294,12 @@ function sendCwTextViaDtrKey(text, wpm, dtrPins, opts) {
     // Append: start where the queue ends, with the inter-character gap the
     // previous character already left. Nothing in flight is touched.
     t = Math.max(0, _cwDtrQueueEndAt - Date.now());
-    if (_cwDtrEndTimer) { clearTimeout(_cwDtrEndTimer); _cwDtrEndTimer = null; }
+    if (_cwDtrEndTimer) { clearPreciseTimeout(_cwDtrEndTimer); _cwDtrEndTimer = null; }
   } else {
     // Cancel any in-flight DTR keying so re-sending mid-message starts clean.
     for (const tm of _cwDtrSendTimers) clearPreciseTimeout(tm);
     _cwDtrSendTimers = [];
-    if (_cwDtrEndTimer) { clearTimeout(_cwDtrEndTimer); _cwDtrEndTimer = null; }
+    if (_cwDtrEndTimer) { clearPreciseTimeout(_cwDtrEndTimer); _cwDtrEndTimer = null; }
   }
 
   const unitMs = 1200 / Math.max(5, Math.min(60, wpm || 20));
@@ -31339,7 +31339,9 @@ function sendCwTextViaDtrKey(text, wpm, dtrPins, opts) {
   // Final safety pulse: force key-up after total duration. Belt-and-suspenders
   // in case the last setKey(false) somehow didn't land (port blip, etc.).
   if (_cwStuckKeyWatchdog) { clearTimeout(_cwStuckKeyWatchdog); _cwStuckKeyWatchdog = null; }
-  _cwDtrEndTimer = setTimeout(() => {
+  // In the same queue as the edges, so after a stall it still comes after the
+  // last of them. The watchdog below is the ordinary timer behind both.
+  _cwDtrEndTimer = setPreciseTimeout(() => {
     const ok = setKey(false);
     _cwDtrEndTimer = null;
     // Clean key-up landed → stand the watchdog down. If the write FAILED (port
