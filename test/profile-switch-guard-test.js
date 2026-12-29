@@ -218,6 +218,19 @@ t('#1413: what is entered in the same save wins: grid, statistics choice; so do 
   assert.strictEqual(adoptSavedProfile({ grid: '' }, { myCallsign: 'N2NEW', grid: '', watchlist: '', adifLogPath: '/p/log.adi' }, isG), false);
 });
 
+t('#1413: the whole Settings form saved with only the callsign typed: its defaults do not beat the saved station', () => {
+  const saved = { ...SAVED, licenseClass: 'extra', enableQrz: true, scanDwell: 15, cwWpm: 28, cwMacros: ['MINE'], distUnit: 'km', respotPresets: ['x'], cloudLastSyncTimestamp: 5 };
+  const before = { catTarget: null, enablePota: true, watchlist: 'K3SBP', enableTelemetry: true, firstRun: true };
+  const form = { myCallsign: 'K1AAA', grid: '', enablePota: true, watchlist: 'K3SBP', enableTelemetry: true, licenseClass: 'none', enableQrz: false, scanDwell: 7, cwWpm: 20, cwMacros: ['CQ'], distUnit: 'mi', respotPresets: [] };
+  const s = { ...before, ...form };
+  adoptSavedProfile(s, saved, (k) => GLOBAL_KEYS.has(k), enteredKeys(before, form));
+  for (const k of ['grid', 'watchlist', 'licenseClass', 'enableQrz', 'scanDwell', 'cwWpm', 'cwMacros', 'distUnit', 'respotPresets']) assert.deepStrictEqual(s[k], saved[k], k);
+  assert.strictEqual(s.cloudLastSyncTimestamp, 5);
+  const signedIn = { cloudAccessToken: 'new' };
+  adoptSavedProfile(signedIn, saved, (k) => GLOBAL_KEYS.has(k));
+  assert.ok(!('cloudLastSyncTimestamp' in signedIn), 'another account may have saved it');
+});
+
 t('#1413: a saved file another program holds is not replaced', () => {
   const store = makeStore();
   fs.mkdirSync(store.profilePath('K1AAA'), { recursive: true }); // reads as an error, like a lock

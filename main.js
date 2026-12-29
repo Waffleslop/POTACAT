@@ -32591,7 +32591,8 @@ function connectRemote() {
       if (!(settings && settings.activeProfile) && activeCall && fs.existsSync(profileDir(activeCall))) {
         try {
           const pPath = profileSettingsPath(activeCall);
-          const pSettings = _readJsonSafe(pPath, {});
+          const pSettings = _readJsonSafe(pPath, fs.existsSync(pPath) ? null : {});
+          if (!pSettings) throw new Error('its settings file could not be read; not replaced'); // #1413
           pSettings.pairedDevices = byProfile[activeCall] || [];
           _writeJsonAtomic(pPath, pSettings);
         } catch (err) {
@@ -32604,7 +32605,8 @@ function connectRemote() {
         if (call && call !== activeCall && fs.existsSync(profileDir(call))) {
           try {
             const pPath = profileSettingsPath(call);
-            const pSettings = _readJsonSafe(pPath, {});
+            const pSettings = _readJsonSafe(pPath, fs.existsSync(pPath) ? null : {});
+            if (!pSettings) throw new Error('its settings file could not be read; not replaced'); // #1413
             pSettings.pairedDevices = devices;
             _writeJsonAtomic(pPath, pSettings);
           } catch (err) {
