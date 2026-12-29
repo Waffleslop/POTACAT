@@ -585,6 +585,10 @@
 
     .jtcat-toolbar .jtcat-filter-btn { height: 40px; padding: 0 14px; font-size: 15px; border-radius: 8px; }
     .jtcat-toolbar .jtcat-cycle { font-size: 15px; }
+    .jtcat-toolbar .qsos-today { flex-shrink: 0; font-family: inherit; }
+    .jtcat-toolbar .qsos-today.jp-no-room { display: none; }
+    .jtcat-toolbar.jp-measure > *, .jtcat-toolbar.jp-measure .jtcat-status > * { flex-shrink: 0; }
+    #jp-today-panel { z-index: 2900; } /* over the map's own controls, under the band picker */
     .jp-cycle-bar { height: 10px; border-radius: 5px; }
     /* Controls (2026-11-02): two rows, the buttons are the actions. */
     .jp-controls { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 12px; }
@@ -808,6 +812,9 @@
     <span id="jp-ptt-mode" class="jp-ptt-mode is-cat" title="PTT method" style="display:none;">PTT: CAT</span>
     <span id="jp-tx-freq-label" style="font-size:15px;font-weight:bold;color:#ff4444;white-space:nowrap;cursor:pointer;" title="Click to set TX frequency">TX: 1500 Hz</span>
     <div class="jtcat-status">
+      <!-- The main toolbar's TODAY counter and panel (#1421). First to go when the bar is full (jtcat-popout.js fitToday). -->
+      <button type="button" id="jp-today" class="qsos-today hidden" aria-haspopup="dialog" aria-expanded="false"><span id="jp-today-n" class="qsos-today-n">0</span><span class="qsos-today-label">TODAY</span></button>
+      <div id="jp-today-panel" class="qsos-today-panel hidden" role="dialog" aria-label="Today"></div>
       <span id="jp-utc-clock" style="font-size:15px;font-family:monospace;color:#4fc3f7;white-space:nowrap;" title="UTC date & time"></span>
       <span id="jp-cycle" class="jtcat-cycle">&mdash;</span>
     </div>
@@ -1622,6 +1629,7 @@
   <script src="../lib/jtcat-layout.js"></script>
   <script src="../lib/jtcat-zoom.js"></script>
   <script src="../lib/qsos-today.js"></script>
+  <script src="qsos-today-widget.js"></script>
   <script src="jtcat-popout.js"></script>
 </body>
 </html>

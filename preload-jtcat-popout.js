@@ -203,6 +203,10 @@ contextBridge.exposeInMainWorld('api', {
   // { unconfirmed: true }: only the 73 for a QSO the retry cap stopped (#807).
   jtcatSkipPhase: (o) => ipcRenderer.send('jtcat-popout-skip-phase', o && o.unconfirmed ? { unconfirmed: true } : undefined),
   openQsoLog: () => ipcRenderer.send('qso-popout-open'),
+  // The TODAY counter (#1421): { show, count, day } from main, the panel's totals, and its Logbook link.
+  onQsosToday: (cb) => ipcRenderer.on('qsos-today', (_e, d) => cb(d)),
+  qsosTodaySummary: () => ipcRenderer.invoke('qsos-today-summary'),
+  qsoPopoutOpenDates: (from, to) => ipcRenderer.send('qso-popout-open-dates', { from, to }),
   jtcatSetAutoCqMode: (mode) => ipcRenderer.send('jtcat-popout-auto-cq-mode', mode),
   onJtcatAutoCqState: (cb) => ipcRenderer.on('jtcat-auto-cq-state', (_e, data) => cb(data)),
   onJtcatHuntStatus: (cb) => ipcRenderer.on('jtcat-hunt-status', (_e, data) => cb(data)),

@@ -20982,9 +20982,7 @@ async function saveQsoRecord(qsoData, opts) {
     // Mirror into the richer ragchew-logger index so a freshly-saved QSO
     // appears in "Past QSOs with <call>" without a full log re-parse.
     appendToQsoDetailsIndex(qsoData);
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('worked-qsos', [...workedQsos.entries()]);
-    }
+    publishWorkedQsos();
     if (remoteServer && remoteServer.running) {
       remoteServer.sendWorkedQsos([...workedQsos.entries()]);
     }
@@ -21410,7 +21408,7 @@ function connectWsjtx() {
       const entry = { date: qsoDate, ref: spot ? (spot.reference || '').toUpperCase() : '', myRef: '', band, mode };
       if (!workedQsos.has(call)) workedQsos.set(call, []);
       workedQsos.get(call).push(entry);
-      if (win && !win.isDestroyed()) win.webContents.send('worked-qsos', [...workedQsos.entries()]);
+      publishWorkedQsos();
       if (remoteServer && remoteServer.running) remoteServer.sendWorkedQsos([...workedQsos.entries()]);
       // Update roster needed sets
       rosterWorkedCalls.add(call);
@@ -39860,6 +39858,28 @@ function repairQsoLogMhzFreqs(logPath) {
 }
 
 // --- Worked QSOs tracking ---
+// The worked list changed (a write, edit, delete, import or sync): the main
+// window gets the list, the JTCAT window today's count from the same list.
+let workedQsosKnown = false;
+function publishWorkedQsos() {
+  workedQsosKnown = true;
+  if (win && !win.isDestroyed()) win.webContents.send('worked-qsos', [...workedQsos.entries()]);
+  sendJtcatToday();
+}
+
+// The JTCAT window's TODAY counter (#1421): the main window's number and its
+// switch. Runs again one second after 0000z while the window is open.
+let _jtcatTodayTimer = null;
+function sendJtcatToday() {
+  if (_jtcatTodayTimer) { clearTimeout(_jtcatTodayTimer); _jtcatTodayTimer = null; }
+  if (!jtcatPopoutWin || jtcatPopoutWin.isDestroyed()) return;
+  const now = Date.now();
+  const day = QsosToday.utcDateKey(now);
+  const show = settings.showQsosToday !== false && workedQsosKnown;
+  jtcatPopoutWin.webContents.send('qsos-today', { show, day, count: show ? QsosToday.countWorked(workedQsos, day) : 0 });
+  _jtcatTodayTimer = setTimeout(sendJtcatToday, QsosToday.msUntilUtcMidnight(now) + 1000);
+}
+
 function loadWorkedQsos() {
   repairQsoLogFieldNames(qsoLogPath());
   repairQsoLogMhzFreqs(qsoLogPath());
@@ -39869,9 +39889,7 @@ function loadWorkedQsos() {
   if (!settings.adifLogPath) return;
   try {
     workedQsos = parseWorkedQsos(settings.adifLogPath);
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('worked-qsos', [...workedQsos.entries()]);
-    }
+    publishWorkedQsos();
     // A full-log change (#731): only a 'worked-incremental' client is sent the list again.
     if (remoteServer && remoteServer.running) remoteServer.sendWorkedQsos([...workedQsos.entries()], { fullLogChange: true });
     checkRemoteQsoMilestone();
@@ -52081,6 +52099,7 @@ function cloudShackNotice(text, kind) {
       if (win && !win.isDestroyed()) {
         win.webContents.send('jtcat-popout-status', true);
       }
+      sendJtcatToday();
       // Send current theme
       const themePayload = themeQuery();
       jtcatPopoutWin.webContents.send('jtcat-popout-theme', themePayload);
@@ -59125,6 +59144,7 @@ function cloudShackNotice(text, kind) {
     CwKeyPortRoute.normalizeKeyPortSettings(newSettings); // #1206: a CW Key Port of "none" or "off" is saved as empty
     // The own-power tune answer has one writer too (extAtuRememberOwnPower / -forget).
     if (newSettings) delete newSettings.extAtuOwnPowerOk;
+    if (newSettings && 'showQsosToday' in newSettings) setImmediate(sendJtcatToday); // #1421: one switch, both windows
     // #279 Transmit power for SSTV: watts or null; every device and the SSTV window follow.
     if (newSettings && 'sstvTxPowerW' in newSettings) {
       newSettings.sstvTxPowerW = SstvTxPower.parseWatts(newSettings.sstvTxPowerW);

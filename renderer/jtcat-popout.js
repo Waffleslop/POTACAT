@@ -278,6 +278,40 @@ function _applyPopoutTheme(payload) {
   }
   updateUtcClock();
   setInterval(updateUtcClock, 1000);
+
+  // TODAY (#1421): the main window's counter and panel. Main counts and says
+  // whether it shows (Settings > Display > QSOs today, one switch for both).
+  var todayBtn = document.getElementById('jp-today');
+  var todayWidget = QsosTodayWidget.create({
+    button: todayBtn,
+    number: document.getElementById('jp-today-n'),
+    panel: document.getElementById('jp-today-panel'),
+    summary: function() { return window.api.qsosTodaySummary(); },
+    openDates: function(from, to) { window.api.qsoPopoutOpenDates(from, to); },
+  });
+  // A full toolbar drops TODAY first, before anything else on it is squeezed:
+  // measured with nothing allowed to shrink.
+  var toolbarEl = document.querySelector('.jtcat-toolbar');
+  function fitToday() {
+    todayBtn.classList.remove('jp-no-room');
+    if (todayBtn.classList.contains('hidden')) return;
+    toolbarEl.classList.add('jp-measure');
+    var full = toolbarEl.scrollWidth > toolbarEl.clientWidth;
+    toolbarEl.classList.remove('jp-measure');
+    if (full) { todayBtn.classList.add('jp-no-room'); todayWidget.close(); }
+  }
+  window.api.onQsosToday(function(d) {
+    if (d && d.show) todayWidget.show(d.count, d.day); else todayWidget.hide();
+    fitToday();
+  });
+  var fitQueued = false;
+  var toolbarSizes = new ResizeObserver(function() {
+    if (fitQueued) return;
+    fitQueued = true;
+    requestAnimationFrame(function() { fitQueued = false; fitToday(); });
+  });
+  toolbarSizes.observe(toolbarEl);
+  Array.prototype.forEach.call(toolbarEl.children, function(c) { toolbarSizes.observe(c); });
   var cqFilterBtn = document.getElementById('jp-cq-filter');
   var wantedFilterBtn = document.getElementById('jp-wanted-filter');
   var eventFilterBtn = document.getElementById('jp-event-filter');
