@@ -77,6 +77,15 @@ app.whenReady().then(async () => {
       }
       await shot(w, 'jtcat-' + width);
     }
+    // The WebSDR chip on a bar with room for it or for TODAY, not both.
+    out.chip = {};
+    for (const width of [1400, 1200, 1100, 1000]) {
+      w.setContentSize(width, 800);
+      for (let i = 0; i < 100 && await js(w, 'innerWidth') !== width; i++) await sleep(20);
+      await js(w, "document.getElementById('jp-rx-sdr-chip').hidden = false; true"); await sleep(120);
+      out.chip[width] = await js(w, `(() => { const c = document.getElementById('jp-rx-sdr-chip'); return { chip: c.offsetWidth, today: document.getElementById('jp-today').offsetWidth }; })()`);
+      await js(w, "document.getElementById('jp-rx-sdr-chip').hidden = true; true"); await sleep(80);
+    }
     w.setContentSize(1400, 800); await sleep(300);
     out.backWide = await js(w, MEASURE);
     send(1); await sleep(1700); send(2); await sleep(100);

@@ -86,6 +86,12 @@ test('at the narrowest, 760 px, a full bar drops TODAY; the frequency and clock 
   assert.ok(d.backWide.today.shown);
 });
 
+test('TODAY gives way before the WebSDR chip is squeezed', () => {
+  const at = Object.values(d.chip);
+  assert.ok(at.some((c) => c.today > 0) && at.some((c) => c.today === 0), 'both cases were rendered: ' + JSON.stringify(d.chip));
+  for (const c of at) if (c.today > 0) assert.strictEqual(c.chip, d.chip[1400].chip, JSON.stringify(d.chip));
+});
+
 test('one more contact flashes it; the switch off hides it', () => {
   assert.strictEqual(d.flash, true);
   assert.strictEqual(d.off.today.shown, false);

@@ -289,12 +289,16 @@ function _applyPopoutTheme(payload) {
     summary: function() { return window.api.qsosTodaySummary(); },
     openDates: function(from, to) { window.api.qsoPopoutOpenDates(from, to); },
   });
-  // A full toolbar drops TODAY first; the frequency and the clock stay.
+  // A full toolbar drops TODAY first, before anything else on it is squeezed:
+  // measured with nothing allowed to shrink.
   var toolbarEl = document.querySelector('.jtcat-toolbar');
   function fitToday() {
     todayBtn.classList.remove('jp-no-room');
     if (todayBtn.classList.contains('hidden')) return;
-    if (toolbarEl.scrollWidth > toolbarEl.clientWidth) { todayBtn.classList.add('jp-no-room'); todayWidget.close(); }
+    toolbarEl.classList.add('jp-measure');
+    var full = toolbarEl.scrollWidth > toolbarEl.clientWidth;
+    toolbarEl.classList.remove('jp-measure');
+    if (full) { todayBtn.classList.add('jp-no-room'); todayWidget.close(); }
   }
   window.api.onQsosToday(function(d) {
     if (d && d.show) todayWidget.show(d.count, d.day); else todayWidget.hide();
