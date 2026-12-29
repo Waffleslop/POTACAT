@@ -77,6 +77,7 @@ contextBridge.exposeInMainWorld('api', {
   daxTxChunk: (samples) => ipcRenderer.send('dax-tx-chunk', samples),
   // TX EQ + compressor — main pushes live updates here when the user
   // toggles enable/preset in Settings without rebuilding WebRTC.
+  getTxOutputId: () => ipcRenderer.invoke('remote-audio-output-id'), // #1414: the device saved now, after a replug renumbered it
   onTxEqUpdate: (cb) => ipcRenderer.on('tx-eq-update', (_e, eqConfig) => cb(eqConfig)),
   // Shack-side TX drive percent (0-200) — live changes from any surface.
   onTxDriveUpdate: (cb) => ipcRenderer.on('tx-drive-update', (_e, pct) => cb(pct)),

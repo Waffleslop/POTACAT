@@ -33,16 +33,19 @@ test('the sink route starts gated to the TX state, not open', () => {
   const graph = html.slice(html.indexOf('async function startSinkTxGraph('), html.indexOf('function stopSinkTxGraph('));
   assert.ok(/_sinkTxGate\.gain\.value = kiwiTxMuted \? 1 : 0;/.test(graph), 'graph gate: closed unless transmitting');
   assert.ok(/audioEl\.muted = true;/.test(graph), 'the element never plays the mic alongside the graph');
-  assert.ok(/_txSinkLegacy = true;\s*audioEl\.muted = !kiwiTxMuted;/.test(branch), 'fallback: muted unless transmitting');
+  const open = html.slice(html.indexOf('async function openSinkTx('), html.indexOf('function _setTxSinkBlocked('));
+  assert.ok(/await openSinkTx\(/.test(branch) && /_txSinkLegacy = true;\s*audioEl\.muted = true;/.test(open), 'fallback: muted while it opens');
+  assert.ok(/if \(_txSinkLegacy\) audioEl\.muted = !kiwiTxMuted;/.test(open), 'fallback: muted unless transmitting');
+  assert.ok(!/audioEl\.muted = false;/.test(open));
   assert.ok(!/audioEl\.muted = false;/.test(branch), 'no unconditional unmute left');
-  assert.ok(/_txSinkRoute = false;\s*audioEl\.muted = true;/.test(branch), 'the DAX path keeps its own gate');
+  assert.ok(/_txSinkRoute = false;[\s\S]{0,200}audioEl\.muted = true;/.test(branch), 'the DAX path keeps its own gate');
 });
 
 test('the TX-state edge opens and closes the sink route', () => {
   const at = html.indexOf('window.api.onTxState(');
   const fn = html.slice(at, at + 1400);
   assert.ok(/_sinkTxGate\.gain\.setTargetAtTime\(kiwiTxMuted \? 1 : 0/.test(fn), 'graph gate follows TX');
-  assert.ok(/else if \(_txSinkRoute && _txSinkLegacy\) \{\s*audioEl\.muted = !kiwiTxMuted;/.test(fn), 'fallback element follows TX');
+  assert.ok(/else if \(_txSinkRoute && _txSinkLegacy\) \{\s*audioEl\.muted = _txSinkBlocked \|\| !kiwiTxMuted;/.test(fn), 'fallback element follows TX');
 });
 
 test('the gate follows the PTT press, not CAT success (a VOX-only station still transmits)', () => {
