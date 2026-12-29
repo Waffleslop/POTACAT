@@ -216,25 +216,45 @@ function coarsePc(coarseTickMs = 17) {
     assert.deepStrictEqual(s.out.slice(-2), [true, false], 'and the next element is sent');
   });
 
-  await test('a STOP within the first millisecond of a queued element: its key-up never runs before the key-down', () => {
-    // The timer waits whole milliseconds of a clock that drops the fraction,
-    // so the later key-up can come due first. Every order of the timers.
-    for (const order of [(a, b) => a.at - b.at, (a, b) => b.at - a.at]) {
-      const out = []; let q = []; let now = 1000;
-      const p = new CwKeyPlayout({
-        now: () => now, output: (e) => out.push(e.down), bufferMs: 100,
-        setTimer: (fn, ms) => { const h = { at: now + ms, fn }; q.push(h); return h; },
-        clearTimer: (h) => { q = q.filter((x) => x !== h); },
-      });
-      p.push({ at: 0.3, down: true, ms: 60 });
-      now = 1020;
-      p.push({ at: 0.6, down: false, cancel: true });
-      const edges = q.filter((h) => h.at < 1200).sort(order);
-      assert.strictEqual(edges.length, 2);
-      now = 1101;
-      for (const h of edges) if (q.includes(h)) { q = q.filter((x) => x !== h); h.fn(); }
-      assert.deepStrictEqual(out, [true, false]);
-      assert.strictEqual(p.busy, false);
+  // The timer waits whole milliseconds of a clock that drops the fraction, so
+  // of two edges under 1 ms apart the later one's timer can run first.
+  function lateFirst(output) {
+    let q = []; let now = 1000;
+    const p = new CwKeyPlayout({
+      now: () => now, output, bufferMs: 100,
+      setTimer: (fn, ms) => { const h = { at: now + ms, fn }; q.push(h); return h; },
+      clearTimer: (h) => { q = q.filter((x) => x !== h); },
+    });
+    const runLast = () => { now = 1200; const h = q.filter((x) => x.at < 1250).sort((a, b) => b.at - a.at)[0]; q = q.filter((x) => x !== h); h.fn(); };
+    return { p, runLast, at: (t) => { now = t; }, left: () => p._events.length };
+  }
+
+  await test("a key-up whose timer runs before its key-down's: down, then up", () => {
+    const out = []; const s = lateFirst((e) => out.push(e.down));
+    s.p.push({ at: 0, down: true, ms: 60 });
+    s.runLast();
+    assert.deepStrictEqual(out, [true, false]);
+    assert.strictEqual(s.p.busy, false);
+  });
+
+  await test('the key output throws on the key-down: the key-up still goes out, and the error is not hidden', () => {
+    const out = []; const s = lateFirst((e) => { out.push(e.down); if (e.down) throw new Error('port gone'); });
+    s.p.push({ at: 0, down: true, ms: 60 });
+    assert.throws(s.runLast, /port gone/);
+    assert.deepStrictEqual(out, [true, false]);
+    assert.strictEqual(s.p.busy, false);
+  });
+
+  await test('a STOP under 5 ms into a queued element: it is not sent at all; at 5 ms it is cut there', () => {
+    for (const cut of [0, 0.4, 1, 4.9, 5, 30]) {
+      const s = stalledPlayout();
+      s.p.push({ at: 0, down: true, ms: 60 });
+      s.p.push({ at: 120, down: true, ms: 60 });
+      s.stall(20);
+      s.p.push({ at: 120 + cut, down: false, cancel: true });
+      s.settle();
+      assert.deepStrictEqual(s.out, cut < 5 ? [true, false] : [true, false, true, false], `cut ${cut}`);
+      assert.strictEqual(s.p.busy, false);
     }
   });
 
