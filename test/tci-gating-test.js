@@ -60,7 +60,7 @@ test('main.js: each TCI branch is gated on the TCI rig', () => {
   assert.match(MAIN, /if \(target\.type === 'tci'\) return 'tci';/, 'detectRigType');
   assert.match(fnBody(MAIN, 'function _rigCapabilitiesForType(rigType) {'), /if \(rigType === 'tci'\) return tciRigCaps\(\);/);
   assert.match(MAIN, /if \(rigType === 'tci' && tciRigControl\(data\)\) return;/, 'applyRigControl');
-  assert.match(fnBody(MAIN, 'function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose } = {}) {'), /if \(tciRigTarget\(\)\) \{ tciRigTune\(freqHz, mode\); return; \}/);
+  assert.match(fnBody(MAIN, 'function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose, onModeChanged } = {}) {'), /if \(tciRigTarget\(\)\) \{ tciRigTune\(freqHz, mode, onModeChanged\); return; \}/);
   const connect = fnBody(MAIN, 'async function connectCat() {');
   assert.match(connect, /closeTciRig\(\);/);
   assert.match(connect, /if \(target\.type === 'tci'\) \{[\s\S]*?connectTciRig\(\);\s*return;\s*\}/);

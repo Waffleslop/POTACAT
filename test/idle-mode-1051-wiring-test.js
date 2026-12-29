@@ -114,7 +114,7 @@ test('a dial readback feeds the watch: outside tuning during idle ends it, and b
 });
 
 test('the session\'s own tunes are noted as idle dials (tuneRadio while idle runs, the SSTV CAT tunes)', () => {
-  const t = fnBody(main, 'function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose } = {}) {');
+  const t = fnBody(main, 'function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose, onModeChanged } = {}) {');
   assert.ok(/idleReturn\.noteDial\(freqHz\)/.test(t));
   const s = fnBody(main, 'function startAutoSstvTimer() {');
   assert.ok(/idleReturn\.noteDial\(newBand\.freqKhz \* 1000\)/.test(s), 'the SSTV sunrise change');

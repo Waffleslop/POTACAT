@@ -29825,10 +29825,17 @@ function stopTciScope(why) {
 }
 
 /** Tune a TCI rig (tuneRadio). */
-function tciRigTune(freqHz, mode) {
+function tciRigTune(freqHz, mode, onModeChanged) {
   const why = !tciRig ? 'The TCI server is not connected'
     : tciRig.tune(freqHz, CwSideband.requestFor(mode, CwSideband.settingOf(activeRigAudioJack().rig)), { dataMode: RigAudioJack.digitalUsesData({ jack: activeRigAudioJack().jack, useDataMode: settings.jtcatUseDataMode !== false }) });
-  if (!why) return;
+  if (!why) {
+    // Thetis follows the DATA-mode setting; Zeus always takes digital in DIGU (lib/tci-rig.js).
+    if (onModeChanged && tciRig.isThetis) {
+      const t = RigAudioJack.tuneMode(mode, { useDataMode: settings.jtcatUseDataMode !== false });
+      if (t.mode !== mode) onModeChanged(t.mode, RigAudioJack.pickNotice(mode, t.mode));
+    }
+    return;
+  }
   sendCatLog(`[TCI] Tune refused: ${why}`);
   for (const w of [win, jtcatPopoutWin, vfoPopoutWin]) {
     if (w && !w.isDestroyed()) w.webContents.send('tune-blocked', why);
@@ -47877,7 +47884,9 @@ function bandJumpMode(freqKhz) {
   return sb || undefined;
 }
 
-function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose } = {}) {
+// onModeChanged(sentMode, notice): the DATA-mode rule sent another mode than the
+// one picked by hand (RigAudioJack.pickNotice); only a hand pick passes it.
+function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose, onModeChanged } = {}) {
   let freqHz = Math.round(parseFloat(freqKhz) * 1000); // kHz -> Hz
   // An FT8/FT4/FT2 spot names the signal (dial + audio offset): tune the
   // mode's dial when the spot is in its passband (lib/dial-snap.js).
@@ -47990,7 +47999,7 @@ function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose } = {}) {
     if (who !== 'rig') return;
   }
   // A TCI rig (Zeus / Thetis) tunes over its own link.
-  if (tciRigTarget()) { tciRigTune(freqHz, mode); return; }
+  if (tciRigTarget()) { tciRigTune(freqHz, mode, onModeChanged); return; }
 
   // Auto-tune KiwiSDR WebSDR to follow
   if (kiwiActive && kiwiClient && kiwiClient.connected && freqHz > 100000) {
@@ -48245,6 +48254,8 @@ function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose } = {}) {
     const t = RigAudioJack.tuneMode(mode, { jack: activeRigAudioJack().jack, useDataMode: settings.jtcatUseDataMode !== false, purpose, freedv: isFreedvMode });
     if (t.mode !== mode) {
       sendCatLog(t.log);
+      // Not for FreeDV / RADE: its own setting picked the carrier above, and USB is right on a microphone jack.
+      if (onModeChanged && !isFreedvMode) onModeChanged(t.mode, RigAudioJack.pickNotice(mode, t.mode, activeRigAudioJack().jack));
       mode = t.mode;
     }
   }
@@ -51883,7 +51894,11 @@ function cloudShackNotice(text, kind) {
     if (!_currentFreqHz) return;
     markUserActive({ operatorTook: 'a mode chosen in the VFO window' }); // #1051: idle ends, no return over this mode
     _lastTuneFreq = 0; // reset rate limiter
-    tuneRadio(_currentFreqHz / 1000, mode);
+    // DIGU or FT8 picked with the DATA-mode setting off goes out as plain USB:
+    // the window says so and names the setting, instead of flipping back silently.
+    tuneRadio(_currentFreqHz / 1000, mode, undefined, {
+      onModeChanged: (sent, message) => { if (message && !_e.sender.isDestroyed()) _e.sender.send('vfo-mode-changed', { mode: sent, message }); },
+    });
   });
   ipcMain.on('vfo-set-filter-width', (_e, hz, mode) => {
     if (isRemoteMode()) {

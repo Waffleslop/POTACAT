@@ -1500,6 +1500,18 @@ function updateModeHighlight() {
   });
 }
 
+// The radio was sent another mode than the one picked (the DATA-mode setting is
+// off, or the interface is on the microphone jack): show that mode and say why.
+window.api.onModeChanged(({ mode, message }) => {
+  currentMode = mode;
+  updateModeHighlight();
+  updateDisplay();
+  vfoLockToast.textContent = message;
+  vfoLockToast.classList.add('show');
+  clearTimeout(_lockToastTimer);
+  _lockToastTimer = setTimeout(() => vfoLockToast.classList.remove('show'), 10000);
+});
+
 // Frequency display click → type-to-tune pane (the Small VFO grows to show it)
 freqDisplay.addEventListener('click', () => {
   const route = VfoFreqEntry.clickRoute({ mini: vfoMini, locked: vfoLocked });
