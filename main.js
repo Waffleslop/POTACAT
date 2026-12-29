@@ -1357,8 +1357,17 @@ function saveSettings(s) {
   // a callsign exists. Picks up users upgrading from a pre-multi-op build.
   if (!s.activeProfile && s.myCallsign) {
     const call = String(s.myCallsign).toUpperCase();
+    // #1413: a callsign typed back in after settings.json was lost has a saved
+    // station on this computer. Take it back; never write the blank one over it.
+    const saved = _readJsonSafe(profileSettingsPath(call), null);
+    const adopted = ProfileSwitchGuard.adoptSavedProfile(s, saved, (k) => GLOBAL_KEYS.has(k));
     s.activeProfile = call;
-    console.log('[multi-op] migrating legacy settings.json → profiles/' + call + '/');
+    console.log(adopted
+      ? '[multi-op] ' + call + ' already has saved settings on this computer: using them'
+      : '[multi-op] migrating legacy settings.json → profiles/' + call + '/');
+    if (adopted && win && !win.isDestroyed()) {
+      win.webContents.send('app-notice', { message: `POTACAT found the saved settings for ${call} on this computer and is using them. Restart POTACAT to finish, then check Settings > Station and Settings > Radio.`, warn: true, duration: 20000 });
+    }
   }
   if (!s.activeProfile) {
     // Still no profile (no callsign yet). Write as flat global so we don't
