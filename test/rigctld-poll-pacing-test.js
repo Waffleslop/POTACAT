@@ -13,7 +13,8 @@ const { RigctldCodec } = require('../lib/codecs/rigctld-codec');
 const { pollPaceDecision, REPLY_WAIT_MS, MAX_WAIT_MS } = require('../lib/poll-pacing');
 
 let passed = 0, failed = 0;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const { setPreciseTimeout } = require('../lib/precise-timer'); // the fake radio's 5 ms must be 5 ms, not a Windows timer tick
+const sleep = (ms) => new Promise((r) => setPreciseTimeout(r, ms));
 async function test(name, fn) {
   try { await fn(); passed++; console.log('  ok  ' + name); }
   catch (e) { failed++; console.log('  FAIL ' + name + '\n       ' + (e.stack || e)); }
@@ -52,7 +53,7 @@ function fakeRig({ perCmdMs, drop = () => false, pollIntervalMs = 100 }) {
     if (busy || !queue.length) return;
     busy = true;
     const { line, at } = queue[0];
-    setTimeout(() => {
+    setPreciseTimeout(() => {
       queue.shift();
       busy = false;
       if (!drop(line, n++, at)) {

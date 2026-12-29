@@ -688,6 +688,7 @@ const TESTS = [
   'test/lz3aw-round11-test.js',
   'test/lz3aw-round12-test.js',
   'test/paddle-bounce-test.js',
+  'test/precise-timer-test.js',
   'test/keyer-modes-test.js', // Iambic A, Iambic B and Ultimatic against test/fixtures/keyer-cases.json
   'test/web-keyer-modes-test.js', // ECHOCAT Web's keyer on the same cases; cw-config acks ultimatic; U button gated
   'test/web-keyer-late-release-test.js', // #244: a held paddle's late release withdraws an element not yet sounding
@@ -1088,6 +1089,7 @@ const SERIAL = new Set([
   'test/rigctld-poll-pacing-test.js', // a fake slow radio on real timers (60-150 ms per command, a 2 s reply wait)
   'test/atu-wizard-test.js', // runs the wizard on a 40x clock over real timers; under load a point times out (K3SBP run 1 case)
   'test/tci-audio-test.js', // 2 s budgets for a loopback TCI server to answer; missed in 2 of 9 parallel runs on a loaded machine, never alone
+  'test/precise-timer-test.js', // measures real milliseconds
   'test/paddle-bounce-test.js', // web keyer element timing in real milliseconds; a dash was cut short once under load
   'test/civ-pacing-test.js', // fixed 60/200 ms waits on a fake CI-V radio; failed four pushes under parallel load on 2026-11-22, passes alone
   'test/ptt-client-id-test.js', // fixed port 17461; "Port 17461 busy" blocked two pushes under parallel load on 2026-11-23, passes alone

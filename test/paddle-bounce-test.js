@@ -12,13 +12,14 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const { IambicKeyer } = require('../lib/keyer');
+const { setPreciseTimeout } = require('../lib/precise-timer'); // the hand on the paddle: a 3 ms bounce must be 3 ms, not a Windows timer tick
 
 const web = readSrc(path.join(__dirname, '..', 'renderer', 'remote.js'));
 const webSrc = web.slice(web.indexOf('  function createLocalCwKeyer(onKey) {'), web.indexOf('  // Phone-side sidetone is driven by the local keyer'));
 // eslint-disable-next-line no-new-func
 const createWebKeyer = new Function(webSrc + '; return createLocalCwKeyer;')();
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms) => new Promise((r) => setPreciseTimeout(r, ms));
 const WPM = 20; // 60 ms dot, 180 ms dash
 
 function webKeyer(mode) {

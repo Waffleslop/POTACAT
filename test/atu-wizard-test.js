@@ -9,6 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const W = require('../lib/atu-wizard');
 const { OWNERS } = require('../lib/radio-owner');
+const { setPreciseTimeout } = require('../lib/precise-timer'); // the run below is sped up 40x: a Windows timer tick would be 600 ms of it
 
 let pass = 0, fail = 0;
 function t(name, fn) {
@@ -155,7 +156,7 @@ t('CSV has one header and one row per point', () => {
 function fakeRadio(behaviour = {}) {
   const r = { log: [], run: null, keyed: false, freqKhz: 0, mode: '', filter: 0, bypassed: false, retuned: false, tunePower: null, memories: null, signal: behaviour.signalDbm ?? -120 };
   const b = { swrBypass: () => 3.0, swrTuned: () => 1.2, tuneStatus: () => 'TUNE_SUCCESSFUL', recall: () => false, ...behaviour };
-  const emitAtu = (status, usingMem) => setTimeout(() => r.run && r.run.noteAtuStatus({ status, atu_enabled: '1', memories_enabled: r.memories ? '1' : '0', using_mem: usingMem ? '1' : '0' }), 2);
+  const emitAtu = (status, usingMem) => setPreciseTimeout(() => r.run && r.run.noteAtuStatus({ status, atu_enabled: '1', memories_enabled: r.memories ? '1' : '0', using_mem: usingMem ? '1' : '0' }), 2);
   let swrTimer = null;
   r.setMemoriesEnabled = (on) => { r.memories = on; r.log.push(`mem ${on ? 1 : 0}`); emitAtu('TUNE_NOT_STARTED', false); };
   r.setTunePower = (w) => { r.tunePower = w; r.log.push(`tunepower ${w}`); };
@@ -165,8 +166,8 @@ function fakeRadio(behaviour = {}) {
     r.log.push('atu start'); r.bypassed = false; r.retuned = true;
     emitAtu('TUNE_IN_PROGRESS', false);
     // The radio keys ITSELF for the sweep and the interlock says so.
-    setTimeout(() => r.run && r.run.noteInterlock({ state: 'TRANSMITTING' }), 5);
-    setTimeout(() => emitAtu(b.tuneStatus(r.freqKhz), false), 15);
+    setPreciseTimeout(() => r.run && r.run.noteInterlock({ state: 'TRANSMITTING' }), 5);
+    setPreciseTimeout(() => emitAtu(b.tuneStatus(r.freqKhz), false), 15);
   };
   r.keyTune = (on) => {
     r.keyed = on; r.log.push(`key ${on ? 1 : 0}`);
@@ -182,7 +183,7 @@ const FAST = { dwellMs: 2000, pauseMs: 5, sampleMs: 400, statusTimeoutMs: 1000, 
 // run's clock is sped up: `now` advances 40x while `sleep` stays real.
 function fastHooks(log) {
   const t0 = Date.now();
-  return { log: (l) => log.push(l), now: () => t0 + (Date.now() - t0) * 40, sleep: (ms) => new Promise(r => setTimeout(r, Math.max(1, ms / 40))) };
+  return { log: (l) => log.push(l), now: () => t0 + (Date.now() - t0) * 40, sleep: (ms) => new Promise(r => setPreciseTimeout(r, Math.max(1, ms / 40))) };
 }
 
 (async () => {
