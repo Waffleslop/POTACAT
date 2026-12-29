@@ -74,7 +74,7 @@ t('Welcome finished before the 8 s timer: the timer sends, the save does not rep
 t('main.js wires the launch ping to the timer and to the settings save', () => {
   const m = readSrc(path.join(__dirname, '..', 'main.js'));
   assert.ok(/setTimeout\(\(\) => launchPing\.onLaunchTimer\(\), 8000\)/.test(m));
-  assert.ok(/saveSettings\(settings\);\n\s*launchPing\.onSettingsSaved\(\)/.test(m));
+  assert.ok(/saveSettings\(settings, _entered\);\n\s*launchPing\.onSettingsSaved\(\)/.test(m));
   assert.ok(/waiting: \(\) => !!\(settings && settings\.firstRun\)/.test(m));
 });
 

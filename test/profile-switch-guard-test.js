@@ -10,7 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const SF = require('../lib/settings-file');
-const { createSettingsWriteGate, commitProfileSwitch, adoptSavedProfile } = require('../lib/profile-switch-guard');
+const { createSettingsWriteGate, commitProfileSwitch, adoptSavedProfile, enteredKeys } = require('../lib/profile-switch-guard');
 
 let pass = 0, fail = 0;
 const pending = [];
@@ -38,7 +38,7 @@ function makeStore() {
     SF.writeSettingsFile(p, obj);
   }
   function read(p) { return JSON.parse(fs.readFileSync(p, 'utf8')); }
-  function saveSettings(s) {
+  function saveSettings(s, entered) {
     const g = {}, prof = {};
     for (const [k, v] of Object.entries(s)) (GLOBAL_KEYS.has(k) ? g : prof)[k] = v;
     writeJson(SETTINGS_PATH, g);
@@ -161,10 +161,10 @@ function mainSaver(store, win) {
   const src = readSrc(path.join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n');
   const pick = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); assert.ok(i >= 0 && j > i, a); return src.slice(i, j); };
   const readJson = (p, d) => { const r = SF.readSettingsFile(p, { keepCorrupt: false }); return r.data != null ? r.data : d; };
-  return new Function('SETTINGS_PATH', 'profileSettingsPath', '_writeJsonAtomic', '_readJsonSafe', 'ProfileSwitchGuard', 'win', 'console',
+  return new Function('SETTINGS_PATH', 'profileSettingsPath', '_writeJsonAtomic', '_readJsonSafe', 'ProfileSwitchGuard', 'win', 'console', 'fs',
     pick('const GLOBAL_KEYS = new Set', 'const CLOUD_TUNNEL_CONFIG') + pick('function _splitSettings(', '// --- SSTV template identity')
-    + pick('function saveSettings(s) {', 'function setActiveProfilePointer(') + '; return saveSettings;')(
-    store.SETTINGS_PATH, store.profilePath, store.writeJson, readJson, require('../lib/profile-switch-guard'), win, { log() {}, warn() {} });
+    + pick('function saveSettings(s, entered) {', 'function setActiveProfilePointer(') + '; return saveSettings;')(
+    store.SETTINGS_PATH, store.profilePath, store.writeJson, readJson, require('../lib/profile-switch-guard'), win, { log() {}, warn() {} }, fs);
 }
 const SAVED = { myCallsign: 'K1AAA', grid: 'FN42', adifLogPath: '/logs/k1aaa.adi', watchlist: 'W1AW', catTarget: { type: 'serial', path: 'COM4' }, remoteAudioInput: '' };
 
@@ -198,6 +198,47 @@ t('#1413: a first setup, and settings from before operators, are saved as they a
   save(s);
   assert.deepStrictEqual(store.read(store.profilePath('W3NEW')), { myCallsign: 'W3NEW', grid: 'FN20', catTarget: { type: 'tcp' } });
   assert.strictEqual(said.length, 0);
+});
+
+t('#1413: what is entered in the same save wins: grid, statistics choice; so do a new sign-in and a new pairing', () => {
+  const isG = (k) => GLOBAL_KEYS.has(k);
+  const saved = { ...SAVED, enableTelemetry: true, cloudAccessToken: 'old', cloudRefreshToken: 'old-r', pairedDevices: [{ id: 'a' }, { id: 'b' }] };
+  const before = { grid: '', enableTelemetry: true, watchlist: 'K3SBP', cloudAccessToken: 'new', cloudRefreshToken: 'new-r', pairedDevices: [{ id: 'b', name: 'now' }, { id: 'c' }] };
+  const patch = { myCallsign: 'K1AAA', grid: 'EM10', enableTelemetry: false, watchlist: 'K3SBP', adifLogPath: '' };
+  const s = { ...before, ...patch };
+  assert.strictEqual(adoptSavedProfile(s, saved, isG, enteredKeys(before, patch)), true);
+  assert.strictEqual(s.grid, 'EM10');
+  assert.strictEqual(s.enableTelemetry, false, 'switched off on this screen: stays off');
+  assert.strictEqual(s.watchlist, 'W1AW', 'a default nobody touched does not beat the saved one');
+  assert.strictEqual(s.adifLogPath, '/logs/k1aaa.adi');
+  assert.strictEqual(s.cloudAccessToken, 'new'); assert.strictEqual(s.cloudRefreshToken, 'new-r');
+  assert.deepStrictEqual(s.pairedDevices.map((d) => d.id), ['b', 'c', 'a']);
+  assert.strictEqual(s.pairedDevices[0].name, 'now');
+  // An operator just added has a near-empty file: used, but nothing to announce.
+  assert.strictEqual(adoptSavedProfile({ grid: '' }, { myCallsign: 'N2NEW', grid: '', watchlist: '', adifLogPath: '/p/log.adi' }, isG), false);
+});
+
+t('#1413: a saved file another program holds is not replaced', () => {
+  const store = makeStore();
+  fs.mkdirSync(store.profilePath('K1AAA'), { recursive: true }); // reads as an error, like a lock
+  const s = { myCallsign: 'K1AAA', grid: '' };
+  mainSaver(store, null)(s);
+  assert.strictEqual(s.activeProfile, undefined);
+  assert.strictEqual(store.read(store.SETTINGS_PATH).myCallsign, 'K1AAA');
+});
+
+t('#1413: picking the operator from the list leaves no blank station in settings.json', () => {
+  const src = readSrc(path.join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n');
+  const pick = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)));
+  const store = makeStore();
+  store.writeJson(store.profilePath('K1AAA'), SAVED);
+  store.writeJson(store.SETTINGS_PATH, { grid: '', watchlist: 'K3SBP', rigs: [{ id: 'r1' }] });
+  const point = new Function('SETTINGS_PATH', 'profileSettingsPath', '_writeJsonAtomic', '_readJsonSafe', 'ProfileSwitchGuard', 'settings',
+    pick('const GLOBAL_KEYS = new Set', 'const CLOUD_TUNNEL_CONFIG') + pick('function _splitSettings(', '// --- SSTV template identity')
+    + pick('function setActiveProfilePointer(', '// Profile management') + '; return setActiveProfilePointer;')(
+    store.SETTINGS_PATH, store.profilePath, store.writeJson, (p, d) => { const r = SF.readSettingsFile(p, { keepCorrupt: false }); return r.data || d; }, require('../lib/profile-switch-guard'), null);
+  point('K1AAA');
+  assert.deepStrictEqual(store.read(store.SETTINGS_PATH), { rigs: [{ id: 'r1' }], activeProfile: 'K1AAA' });
 });
 
 t('#1413: a radio set up again keeps its new port; an operator already active is never re-read', () => {

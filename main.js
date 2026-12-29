@@ -1352,7 +1352,7 @@ function afterSstvSettingsSaved(patch, opts) {
   if (!(opts && opts.fromCloud) && sstvTemplateSync) sstvTemplateSync.schedulePush();
 }
 
-function saveSettings(s) {
+function saveSettings(s, entered) {
   // Auto-migrate on first save if we're in legacy single-file mode and
   // a callsign exists. Picks up users upgrading from a pre-multi-op build.
   if (!s.activeProfile && s.myCallsign) {
@@ -1360,7 +1360,16 @@ function saveSettings(s) {
     // #1413: a callsign typed back in after settings.json was lost has a saved
     // station on this computer. Take it back; never write the blank one over it.
     const saved = _readJsonSafe(profileSettingsPath(call), null);
-    const adopted = ProfileSwitchGuard.adoptSavedProfile(s, saved, (k) => GLOBAL_KEYS.has(k));
+    if (!saved && fs.existsSync(profileSettingsPath(call))) {
+      // It is there but another program holds it: leave it alone, and try again
+      // on the next save. (A damaged one is kept as .corrupt and replaced.)
+      try { fs.readFileSync(profileSettingsPath(call)); } catch (err) {
+        console.warn('[multi-op] the saved settings of ' + call + ' could not be read (' + err.message + '); not replaced');
+        _writeJsonAtomic(SETTINGS_PATH, s);
+        return;
+      }
+    }
+    const adopted = ProfileSwitchGuard.adoptSavedProfile(s, saved, (k) => GLOBAL_KEYS.has(k), entered);
     s.activeProfile = call;
     console.log(adopted
       ? '[multi-op] ' + call + ' already has saved settings on this computer: using them'
@@ -1385,7 +1394,10 @@ function setActiveProfilePointer(callsign) {
   // alone (rig list gone); the machine keys in memory are the floor.
   const disk = _readJsonSafe(SETTINGS_PATH, null);
   if (!disk) console.warn('[multi-op] settings.json could not be read while moving the operator pointer; writing the machine settings held in memory');
-  const global = ProfileSwitchGuard.globalWithPointer(disk, settings ? _splitSettings(settings).global : null, callsign);
+  // #1413: a settings.json with no operator yet is flat, and what it holds would
+  // win over the chosen operator's own file. Only the machine keys stay.
+  const flat = disk && !disk.activeProfile && _readJsonSafe(profileSettingsPath(callsign), null);
+  const global = ProfileSwitchGuard.globalWithPointer(flat ? _splitSettings(disk).global : disk, settings ? _splitSettings(settings).global : null, callsign);
   _writeJsonAtomic(SETTINGS_PATH, global);
 }
 
@@ -59338,6 +59350,7 @@ function cloudShackNotice(text, kind) {
     if (newSettings && 'themeNow' in newSettings) delete newSettings.themeNow; // computed by get-settings, never stored
     const _themeBefore = JSON.stringify(resolveTheme());
     const _actWasActive = !!settings.activationActive;
+    const _entered = settings.activeProfile ? null : ProfileSwitchGuard.enteredKeys(settings, newSettings); // #1413
     settings = { ...settings, ...newSettings };
     activationClockFollow(!_actWasActive && !!settings.activationActive); // #147: a desktop Start starts the activation clock, an End clears it
     if (JSON.stringify(resolveTheme()) !== _themeBefore) broadcastAppTheme();
@@ -59382,7 +59395,7 @@ function cloudShackNotice(text, kind) {
     }
     // The rig's audio devices win over an empty or stale mirror in the blob.
     healRigAudioMirror(settings);
-    saveSettings(settings);
+    saveSettings(settings, _entered);
     launchPing.onSettingsSaved(); // #1073: the Welcome choice is saved; send the held launch ping if allowed
     if (_wasFirstRun && !settings.firstRun) onboardingEvents.track('first-run'); // lib/onboarding-events.js, only if allowed
     // Automatic retry turned off while one waits: it is cancelled now (#425).

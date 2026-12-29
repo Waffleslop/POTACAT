@@ -27,7 +27,7 @@ const jt = readSrc(path.join(__dirname, '..', 'renderer', 'jtcat-popout.js'));
 const br = readSrc(path.join(__dirname, '..', 'renderer', 'remote-audio.html'));
 t('wired at startup/connect and on every settings save', () => {
   assert.ok(/healRigAudioMirrorNow\(where\);/.test(main));
-  assert.ok(/healRigAudioMirror\(settings\);\r?\n\s*saveSettings\(settings\);/.test(main));
+  assert.ok(/healRigAudioMirror\(settings\);\r?\n\s*saveSettings\(settings, _entered\);/.test(main));
 });
 t('the Settings save never writes an empty mirror when no rig is checked', () => {
   assert.ok(!/remoteAudioInput: selectedRig \? \(selectedRig\.remoteAudioInput \|\| ''\) : ''/.test(app));
