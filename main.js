@@ -38573,6 +38573,7 @@ function processPotaSpots(raw) {
       // Set only when the park lies in another DXCC entity than the call.
       parkEntity,
       comments: s.comments || '',
+      spotter: s.spotter || '', // #1418: the Spotter column
       count: typeof s.count === 'number' ? s.count : null,
       wpm: (() => { const m = (s.comments || '').match(/(\d+)\s*WPM/i); return m ? parseInt(m[1], 10) : null; })(),
     };
@@ -38738,6 +38739,7 @@ function processWwffSpots(raw) {
       band: freqToBand(freqMHz),
       spotTime,
       continent,
+      spotter: s.spotter || '', // #1418
     };
   });
   // Dedupe: keep latest spot per callsign+band (allows multi-band activations)
