@@ -32,7 +32,10 @@ test('bridge: when the device track arrives it names the output it plays to (lab
 test('main: one line per remote press — peak dBFS, or SILENT', () => {
   assert.ok(/^const _remoteTxPress = \{ on: false, peak: 0, since: 0 \};/m.test(main));
   assert.ok(/^const REMOTE_TX_SILENT_PEAK = 0\.003;/m.test(main), '≈ -50 dBFS');
-  assert.ok(/remoteServer\.on\('ptt', \(\{ state \}\) => \{\n\s*const _pttT0 = Date\.now\(\);[^\n]*\n[\s\S]{0,600}noteRemoteTxPress\(!!state\);/.test(main), 'hooked on every remote press and release, before the FT8 guard');
+  assert.ok(/remoteServer\.on\('ptt', \(\{ state \}\) => \{\n\s*const _pttT0 = Date\.now\(\);[^\n]*\n[\s\S]{0,1800}noteRemoteTxPress\(!!state\);/.test(main), 'hooked on every accepted press and every release, before the FT8 guard');
+  const ptt = main.slice(main.indexOf("remoteServer.on('ptt', ({ state }) => {"));
+  const refused = ptt.indexOf('_echoTxOutputBlocked');
+  assert.ok(refused > 0 && ptt.indexOf('return;', refused) < ptt.indexOf('noteRemoteTxPress(!!state);'), 'a refused press is not counted as one (#1414)');
   assert.ok(/ipcMain\.on\('remote-audio-tx-meter', \(_e, peak\) => \{\n\s*if \(_remoteTxPress\.on && Number\(peak\) > _remoteTxPress\.peak\) _remoteTxPress\.peak = Number\(peak\);/.test(main), 'the meter feeds the press');
   assert.ok(/device microphone during that \$\{secs\} s press: SILENT/.test(main) && /peak \$\{\(20 \* Math\.log10\(p\)\)\.toFixed\(0\)\} dBFS/.test(main));
 });

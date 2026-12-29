@@ -223,10 +223,10 @@ console.log('ECHOCAT USB CODEC TX graph');
       new Function('state', '_echoTxOutputBlocked', 'isRemoteMode', '_currentMode', 'sendCatLog', 'remoteServer', 'win', 'noteRemoteTxPress',
         body.slice(0, body.indexOf('// One line per press')) + '; noteRemoteTxPress();')(
         state, o.blocked !== false, () => !!o.remote, o.mode || 'LSB', () => {},
-        { forcePttRelease: () => did.push('refused'), sendToClient: (m) => did.push(m.type + ':' + m.state) }, null, () => did.push('keys'));
+        { forcePttRelease: () => did.push('refused'), sendToClient: (m) => did.push(m.type + ':' + (m.type === 'tune-blocked' ? /^PTT refused: .*Audio Devices/.test(m.reason) : m.state)) }, null, () => did.push('keys'));
       return did.join(' ');
     };
-    assert.strictEqual(run(true), 'refused tune-blocked:undefined ptt-applied:false', 'the phone is told why');
+    assert.strictEqual(run(true), 'refused tune-blocked:true ptt-applied:false', 'the phone is told why');
     assert.strictEqual(run(false), 'keys', 'a release always passes');
     assert.strictEqual(run(true, { blocked: false }), 'keys');
     assert.strictEqual(run(true, { mode: 'CW' }), 'keys');

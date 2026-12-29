@@ -786,6 +786,7 @@ function stopSinkTxGraph() {
 // Open the sink route: the graph, else the bare element, else nothing at all.
 async function openSinkTx(stream, config) {
   const open = _txSinkOpen = { stream, config, seen: false };
+  clearInterval(_txSinkRetry); // a slow open is not started over by the next retry
   let failed = '';
   // Kept even when the open fails, so a later reopen has the operator's EQ.
   _txEqState = { enabled: !!(config.txEq && config.txEq.enabled), preset: (config.txEq && config.txEq.preset) || 'ragchew' };
