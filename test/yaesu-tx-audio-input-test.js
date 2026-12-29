@@ -11,9 +11,10 @@
 //   printed p. 7 (PDF p. 8): EX P1 P1 P1 P2 ; read EX P1 P1 P1 ; (P1 001-153)
 //   printed p. 8 (PDF p. 9), P2 one digit each:
 //     045 AM MIC SELECT 0 MIC 1 REAR      048 AM PORT SELECT 0 DATA 1 USB
-//     070 DATA IN SELECT 0 MIC 1 REAR     072 DATA PORT SELECT 1 DATA 2 USB
-//     074 FM MIC SELECT 0 MIC 1 REAR      077 FM PKT PORT SELECT 1 DATA 2 USB
+//     070 DATA IN SELECT 0 MIC 1 REAR     072 DATA PORT SELECT 0 DATA 1 USB (*)
+//     074 FM MIC SELECT 0 MIC 1 REAR      077 FM PKT PORT SELECT 0 DATA 1 USB (*)
 //     106 SSB MIC SELECT 0 MIC 1 REAR     109 SSB PORT SELECT 0 DATA 1 USB
+// (*) the book prints 1 DATA 2 USB; a radio on DATA answers neither (#1412).
 // Factory values: FT-991A Operating Manual EH067M205 2111A, printed p. 125-127.
 // The model check: the FT-991A reference p. 7 gives P1 001-153 and p. 9 (PDF
 // p. 10) lists 152 SEARCH SETUP (one digit, 0/1); the original FT-991 CAT
@@ -71,7 +72,7 @@ const writes = (radio) => radio.sent.filter((c) => /^EX\d{4};$/.test(c));
 
 // Factory (operating manual printed p. 125-127): 045 MIC, 048 DATA, 070 REAR,
 // 072 DATA, 074 MIC, 077 DATA, 106 MIC, 109 DATA, in CAT codes.
-const FACTORY = { '045': '0', '048': '0', '070': '1', '072': '1', '074': '0', '077': '1', '106': '0', '109': '0' };
+const FACTORY = { '045': '0', '048': '0', '070': '1', '072': '0', '074': '0', '077': '0', '106': '0', '109': '0' };
 
 console.log('FT-991/991A transmit audio input per rig');
 
@@ -92,11 +93,11 @@ test('the exact bytes, against the CAT reference (printed p. 7-8)', () => {
     assert.strictEqual(F.writeCommand(m, '1'), 'EX' + m + '1;');
     assert.throws(() => F.writeCommand(m, '2'), m);
   }
-  // DATA / FM PKT PORT SELECT: 1 DATA, 2 USB (as printed).
+  // DATA / FM PKT PORT SELECT: 0 DATA, 1 USB, not the printed 1/2 (#1412).
   for (const m of ['072', '077']) {
+    assert.strictEqual(F.writeCommand(m, '0'), 'EX' + m + '0;');
     assert.strictEqual(F.writeCommand(m, '1'), 'EX' + m + '1;');
-    assert.strictEqual(F.writeCommand(m, '2'), 'EX' + m + '2;');
-    assert.throws(() => F.writeCommand(m, '0'), m);
+    assert.throws(() => F.writeCommand(m, '2'), m);
   }
   assert.throws(() => F.writeCommand('040', '1'), 'only the eight menus can be written');
   assert.throws(() => F.writeCommand('0401', '1'));
@@ -106,8 +107,8 @@ test('the exact bytes, against the CAT reference (printed p. 7-8)', () => {
 test('replies: this menu, a listed value, nothing else', () => {
   assert.strictEqual(F.parseReply('074', 'EX0741;'), '1');
   assert.strictEqual(F.parseReply('074', 'EX0740'), '0');
-  assert.strictEqual(F.parseReply('077', 'EX0772;'), '2');
-  assert.strictEqual(F.parseReply('077', 'EX0770;'), null, '0 is not a printed 077 value');
+  assert.strictEqual(F.parseReply('077', 'EX0771;'), '1');
+  assert.strictEqual(F.parseReply('077', 'EX0770;'), '0');
   assert.strictEqual(F.parseReply('074', 'EX0743;'), null);
   assert.strictEqual(F.parseReply('074', 'EX1061;'), null, 'another menu\'s answer is not this one');
   assert.strictEqual(F.parseReply('074', 'EX07412;'), null);
@@ -120,10 +121,10 @@ test('Rear USB on a factory radio: MIC SELECTs to REAR, PORT SELECTs to USB, byt
   const r = await guard.apply();
   assert.strictEqual(r.action, 'set');
   assert.deepStrictEqual(radio.sent, [
-    'EX152;', 'EX045;', 'EX0451;', 'EX048;', 'EX0481;', 'EX070;', 'EX072;', 'EX0722;',
-    'EX074;', 'EX0741;', 'EX077;', 'EX0772;', 'EX106;', 'EX1061;', 'EX109;', 'EX1091;',
+    'EX152;', 'EX045;', 'EX0451;', 'EX048;', 'EX0481;', 'EX070;', 'EX072;', 'EX0721;',
+    'EX074;', 'EX0741;', 'EX077;', 'EX0771;', 'EX106;', 'EX1061;', 'EX109;', 'EX1091;',
   ]);
-  assert.deepStrictEqual(radio.menus, { '045': '1', '048': '1', '070': '1', '072': '2', '074': '1', '077': '2', '106': '1', '109': '1' });
+  assert.deepStrictEqual(radio.menus, { '045': '1', '048': '1', '070': '1', '072': '1', '074': '1', '077': '1', '106': '1', '109': '1' });
   assert.strictEqual(radio.notices.length, 1);
   const n = radio.notices[0];
   assert.ok(/FT-991A/.test(n) && /rear USB jack/.test(n) && /FM MIC SELECT \(074\)/.test(n) && /SSB PORT SELECT \(109\)/.test(n) && /go back/.test(n), n);
@@ -133,9 +134,9 @@ test('Rear USB on a factory radio: MIC SELECTs to REAR, PORT SELECTs to USB, byt
 });
 
 test('a radio already set up for FT8 over USB (070 REAR, 072 USB): only the voice menus move', async () => {
-  const { radio, guard } = fakeRadio(Object.assign({}, FACTORY, { '072': '2' }), { choice: 'usb' });
+  const { radio, guard } = fakeRadio(Object.assign({}, FACTORY, { '072': '1' }), { choice: 'usb' });
   await guard.apply();
-  assert.deepStrictEqual(writes(radio), ['EX0451;', 'EX0481;', 'EX0741;', 'EX0772;', 'EX1061;', 'EX1091;']);
+  assert.deepStrictEqual(writes(radio), ['EX0451;', 'EX0481;', 'EX0741;', 'EX0771;', 'EX1061;', 'EX1091;']);
 });
 
 test('the restore writes back exactly what was there, and only what POTACAT changed', async () => {
@@ -144,7 +145,7 @@ test('the restore writes back exactly what was there, and only what POTACAT chan
   radio.sent.length = 0;
   const r = guard.restore('disconnect');
   assert.strictEqual(r.action, 'restored');
-  assert.deepStrictEqual(radio.sent, ['EX0450;', 'EX0480;', 'EX0721;', 'EX0740;', 'EX0771;', 'EX1060;', 'EX1090;']);
+  assert.deepStrictEqual(radio.sent, ['EX0450;', 'EX0480;', 'EX0720;', 'EX0740;', 'EX0770;', 'EX1060;', 'EX1090;']);
   assert.deepStrictEqual(radio.menus, FACTORY);
   assert.ok(radio.logs.some((l) => /^074 FM MIC SELECT put back to MIC \(disconnect\)/.test(l)));
   radio.sent.length = 0;
@@ -164,10 +165,29 @@ test('a reconnect of the same link does not set twice or lose the operator\'s va
   assert.deepStrictEqual(radio.menus, FACTORY);
 });
 
-test('Rear (RTTY/DATA jack): MIC SELECTs to REAR, PORT SELECTs to DATA', async () => {
-  const { radio, guard } = fakeRadio(Object.assign({}, FACTORY, { '048': '1', '072': '2', '077': '2', '109': '1' }), { choice: 'rear' });
+test('#1412: an FT-991A with 072 and 077 on DATA (0) is set to USB, and put back', async () => {
+  // 106/109 already right, as on the radio that showed it: FT8 keyed with no audio.
+  const { radio, guard } = fakeRadio(Object.assign({}, FACTORY, { '106': '1', '109': '1' }), { choice: 'usb' });
   await guard.apply();
-  assert.deepStrictEqual(writes(radio), ['EX0451;', 'EX0480;', 'EX0721;', 'EX0741;', 'EX0771;', 'EX1061;', 'EX1090;']);
+  assert.deepStrictEqual(writes(radio).filter((c) => /^EX07[27]/.test(c)), ['EX0721;', 'EX0771;']);
+  assert.ok(radio.logs.some((l) => /^072 DATA PORT SELECT was DATA; set to USB/.test(l)), radio.logs.join('\n'));
+  assert.ok(!radio.logs.some((l) => /could not be read/.test(l)));
+  guard.restore('disconnect');
+  assert.strictEqual(radio.menus['072'], '0');
+  assert.strictEqual(radio.menus['077'], '0');
+});
+
+test('a menu that could not be read says what the radio answered', async () => {
+  const { radio, guard } = fakeRadio(Object.assign({}, FACTORY, { '072': '3' }), { choice: 'usb', silent: ['106'] });
+  await guard.apply();
+  assert.ok(radio.logs.some((l) => /^072 .*could not be read \(the radio answered EX0723;\)/.test(l)), radio.logs.join('\n'));
+  assert.ok(radio.logs.some((l) => /^106 .*could not be read \(no answer\)/.test(l)), radio.logs.join('\n'));
+});
+
+test('Rear (RTTY/DATA jack): MIC SELECTs to REAR, PORT SELECTs to DATA', async () => {
+  const { radio, guard } = fakeRadio(Object.assign({}, FACTORY, { '048': '1', '072': '1', '077': '1', '109': '1' }), { choice: 'rear' });
+  await guard.apply();
+  assert.deepStrictEqual(writes(radio), ['EX0451;', 'EX0480;', 'EX0720;', 'EX0741;', 'EX0770;', 'EX1061;', 'EX1090;']);
   assert.ok(/rear RTTY\/DATA jack/.test(radio.notices[0]), radio.notices[0]);
 });
 
@@ -179,9 +199,9 @@ test('Front: only the MIC SELECTs; the PORT SELECTs are not read or written', as
 });
 
 test('a menu that does not answer, or answers a value the reference does not list, is never written', async () => {
-  const { radio, guard } = fakeRadio(Object.assign({}, FACTORY, { '077': '0' }), { choice: 'usb', silent: ['106'] });
+  const { radio, guard } = fakeRadio(Object.assign({}, FACTORY, { '077': '2' }), { choice: 'usb', silent: ['106'] });
   await guard.apply();
-  assert.ok(!radio.sent.some((c) => /^EX077\d;$/.test(c)), '077 answered 0, not a printed value: left alone');
+  assert.ok(!radio.sent.some((c) => /^EX077\d;$/.test(c)), '077 answered 2, not a value it takes: left alone');
   assert.ok(!radio.sent.some((c) => /^EX106\d;$/.test(c)), '106 did not answer: left alone');
   assert.ok(radio.logs.some((l) => /^077 /.test(l) && /could not be read/.test(l)));
   assert.ok(radio.logs.some((l) => /^106 /.test(l) && /could not be read/.test(l)));
@@ -191,7 +211,7 @@ test('a menu that does not answer, or answers a value the reference does not lis
 });
 
 test('already right: nothing written, nothing said', async () => {
-  const { radio, guard } = fakeRadio({ '045': '1', '048': '1', '070': '1', '072': '2', '074': '1', '077': '2', '106': '1', '109': '1' }, { choice: 'usb' });
+  const { radio, guard } = fakeRadio({ '045': '1', '048': '1', '070': '1', '072': '1', '074': '1', '077': '1', '106': '1', '109': '1' }, { choice: 'usb' });
   const r = await guard.apply();
   assert.strictEqual(r.action, 'already');
   assert.strictEqual(writes(radio).length, 0);
@@ -246,8 +266,8 @@ test('an FT-991 (EX152; answers ?;): SSB menus skipped, FM/AM/DATA set, one line
   assert.strictEqual(r.action, 'set');
   assert.strictEqual(r.variant, 'FT-991');
   assert.deepStrictEqual(radio.sent, [
-    'EX152;', 'EX045;', 'EX0451;', 'EX048;', 'EX0481;', 'EX070;', 'EX072;', 'EX0722;',
-    'EX074;', 'EX0741;', 'EX077;', 'EX0772;',
+    'EX152;', 'EX045;', 'EX0451;', 'EX048;', 'EX0481;', 'EX070;', 'EX072;', 'EX0721;',
+    'EX074;', 'EX0741;', 'EX077;', 'EX0771;',
   ]);
   assert.ok(!radio.sent.some((c) => /^EX(106|108|109|111)/.test(c)), 'no SSB menu read or written on an FT-991');
   const line = radio.logs.filter((l) => /^FT-991 /.test(l) || /^FT-991A /.test(l));
@@ -312,7 +332,7 @@ test('which models: FT-891 and FT-991/991A only; Rear USB only on the FT-991A; s
 });
 
 test('never a menu outside the eight, never EX040 / EX0401 (standing Yaesu rule)', async () => {
-  const starts = [FACTORY, { '045': '1', '048': '1', '070': '0', '072': '2', '074': '1', '077': '2', '106': '1', '109': '1' }];
+  const starts = [FACTORY, { '045': '1', '048': '1', '070': '0', '072': '1', '074': '1', '077': '1', '106': '1', '109': '1' }];
   for (const choice of ['front', 'rear', 'usb']) {
     for (const start of starts) for (const probe of ['a', 'q', 'timeout']) {
       const { radio, guard } = fakeRadio(start, { choice, probe });
