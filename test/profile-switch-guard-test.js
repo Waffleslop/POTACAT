@@ -10,7 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const SF = require('../lib/settings-file');
-const { createSettingsWriteGate, commitProfileSwitch } = require('../lib/profile-switch-guard');
+const { createSettingsWriteGate, commitProfileSwitch, adoptSavedProfile, enteredKeys } = require('../lib/profile-switch-guard');
 
 let pass = 0, fail = 0;
 const pending = [];
@@ -38,7 +38,7 @@ function makeStore() {
     SF.writeSettingsFile(p, obj);
   }
   function read(p) { return JSON.parse(fs.readFileSync(p, 'utf8')); }
-  function saveSettings(s) {
+  function saveSettings(s, entered) {
     const g = {}, prof = {};
     for (const [k, v] of Object.entries(s)) (GLOBAL_KEYS.has(k) ? g : prof)[k] = v;
     writeJson(SETTINGS_PATH, g);
@@ -153,6 +153,120 @@ t('the gate is open until closed, and closing twice keeps the first switch', () 
   assert.strictEqual(g.allowWrite('x'), false);
   assert.ok(/A -> B/.test(logs[0]));
   assert.strictEqual(logs.filter((l) => /switching/.test(l)).length, 1);
+});
+
+// GitHub #1413: settings.json lost, several operators, the callsign typed back
+// in. Runs main.js's own saveSettings and _splitSettings on real files.
+function mainSaver(store, win) {
+  const src = readSrc(path.join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n');
+  const pick = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); assert.ok(i >= 0 && j > i, a); return src.slice(i, j); };
+  const readJson = (p, d) => { const r = SF.readSettingsFile(p, { keepCorrupt: false }); return r.data != null ? r.data : d; };
+  return new Function('SETTINGS_PATH', 'profileSettingsPath', '_writeJsonAtomic', '_readJsonSafe', 'ProfileSwitchGuard', 'win', 'console', 'fs',
+    pick('const GLOBAL_KEYS = new Set', 'const CLOUD_TUNNEL_CONFIG') + pick('function _splitSettings(', '// --- SSTV template identity')
+    + pick('function saveSettings(s, entered) {', 'function setActiveProfilePointer(') + '; return saveSettings;')(
+    store.SETTINGS_PATH, store.profilePath, store.writeJson, readJson, require('../lib/profile-switch-guard'), win, { log() {}, warn() {} }, fs);
+}
+const SAVED = { myCallsign: 'K1AAA', grid: 'FN42', adifLogPath: '/logs/k1aaa.adi', watchlist: 'W1AW', catTarget: { type: 'serial', path: 'COM4' }, remoteAudioInput: '' };
+
+t('#1413: retyping a callsign with saved settings brings them back; file and backup both keep the station', () => {
+  const store = makeStore();
+  store.writeJson(store.profilePath('K1AAA'), SAVED);
+  store.writeJson(store.profilePath('N2BBB'), { myCallsign: 'N2BBB', grid: 'FM19' });
+  const said = [];
+  const save = mainSaver(store, { isDestroyed: () => false, webContents: { send: (ch, d) => said.push([ch, d.message]) } });
+  const s = { firstRun: true, myCallsign: 'k1aaa', grid: '', watchlist: '', adifLogPath: '', remoteAudioInput: 'usb-1', rigs: [] };
+  save(s);
+  assert.strictEqual(s.activeProfile, 'K1AAA');
+  assert.strictEqual(s.grid, 'FN42', 'in memory too, or the next save blanks it');
+  assert.strictEqual(s.remoteAudioInput, 'usb-1', 'a blank saved value does not wipe one that is set');
+  SF._resetForTests(); // a restart: the next save refreshes the .bak
+  save(s);
+  for (const p of [store.profilePath('K1AAA'), store.profilePath('K1AAA') + '.bak']) {
+    const f = store.read(p);
+    assert.strictEqual(f.grid, 'FN42', p); assert.strictEqual(f.adifLogPath, '/logs/k1aaa.adi'); assert.strictEqual(f.watchlist, 'W1AW');
+  }
+  assert.strictEqual(store.read(store.profilePath('N2BBB')).grid, 'FM19');
+  assert.strictEqual(said.length, 1);
+  assert.ok(/K1AAA/.test(said[0][1]) && /Restart POTACAT/.test(said[0][1]));
+});
+
+t('#1413: a first setup, and settings from before operators, are saved as they are', () => {
+  const store = makeStore();
+  const said = [];
+  const save = mainSaver(store, { isDestroyed: () => false, webContents: { send: (ch) => said.push(ch) } });
+  const s = { myCallsign: 'W3NEW', grid: 'FN20', catTarget: { type: 'tcp' } };
+  save(s);
+  assert.deepStrictEqual(store.read(store.profilePath('W3NEW')), { myCallsign: 'W3NEW', grid: 'FN20', catTarget: { type: 'tcp' } });
+  assert.strictEqual(said.length, 0);
+});
+
+t('#1413: what is entered in the same save wins: grid, statistics choice; so do a new sign-in and a new pairing', () => {
+  const isG = (k) => GLOBAL_KEYS.has(k);
+  const saved = { ...SAVED, enableTelemetry: true, cloudAccessToken: 'old', cloudRefreshToken: 'old-r', pairedDevices: [{ id: 'a' }, { id: 'b' }] };
+  const before = { grid: '', enableTelemetry: true, watchlist: 'K3SBP', cloudAccessToken: 'new', cloudRefreshToken: 'new-r', pairedDevices: [{ id: 'b', name: 'now' }, { id: 'c' }] };
+  const patch = { myCallsign: 'K1AAA', grid: 'EM10', enableTelemetry: false, watchlist: 'K3SBP', adifLogPath: '' };
+  const s = { ...before, ...patch };
+  assert.strictEqual(adoptSavedProfile(s, saved, isG, enteredKeys(before, patch)), true);
+  assert.strictEqual(s.grid, 'EM10');
+  assert.strictEqual(s.enableTelemetry, false, 'switched off on this screen: stays off');
+  assert.strictEqual(s.watchlist, 'W1AW', 'a default nobody touched does not beat the saved one');
+  assert.strictEqual(s.adifLogPath, '/logs/k1aaa.adi');
+  assert.strictEqual(s.cloudAccessToken, 'new'); assert.strictEqual(s.cloudRefreshToken, 'new-r');
+  assert.deepStrictEqual(s.pairedDevices.map((d) => d.id), ['b', 'c', 'a']);
+  assert.strictEqual(s.pairedDevices[0].name, 'now');
+  // An operator just added has a near-empty file: used, but nothing to announce.
+  assert.strictEqual(adoptSavedProfile({ grid: '' }, { myCallsign: 'N2NEW', grid: '', watchlist: '', adifLogPath: '/p/log.adi' }, isG), false);
+});
+
+t('#1413: the whole Settings form saved with only the callsign typed: its defaults do not beat the saved station', () => {
+  const saved = { ...SAVED, licenseClass: 'extra', enableQrz: true, scanDwell: 15, cwWpm: 28, cwMacros: ['MINE'], distUnit: 'km', respotPresets: ['x'], cloudLastSyncTimestamp: 5 };
+  const before = { catTarget: null, enablePota: true, watchlist: 'K3SBP', enableTelemetry: true, firstRun: true };
+  const form = { myCallsign: 'K1AAA', grid: '', enablePota: true, watchlist: 'K3SBP', enableTelemetry: true, licenseClass: 'none', enableQrz: false, scanDwell: 7, cwWpm: 20, cwMacros: ['CQ'], distUnit: 'mi', respotPresets: [] };
+  const s = { ...before, ...form };
+  adoptSavedProfile(s, saved, (k) => GLOBAL_KEYS.has(k), enteredKeys(before, form));
+  for (const k of ['grid', 'watchlist', 'licenseClass', 'enableQrz', 'scanDwell', 'cwWpm', 'cwMacros', 'distUnit', 'respotPresets']) assert.deepStrictEqual(s[k], saved[k], k);
+  assert.strictEqual(s.cloudLastSyncTimestamp, 5);
+  const signedIn = { cloudAccessToken: 'new' };
+  adoptSavedProfile(signedIn, saved, (k) => GLOBAL_KEYS.has(k));
+  assert.ok(!('cloudLastSyncTimestamp' in signedIn), 'another account may have saved it');
+});
+
+t('#1413: a saved file another program holds is not replaced', () => {
+  const store = makeStore();
+  fs.mkdirSync(store.profilePath('K1AAA'), { recursive: true }); // reads as an error, like a lock
+  const s = { myCallsign: 'K1AAA', grid: '' };
+  mainSaver(store, null)(s);
+  assert.strictEqual(s.activeProfile, undefined);
+  assert.strictEqual(store.read(store.SETTINGS_PATH).myCallsign, 'K1AAA');
+});
+
+t('#1413: picking the operator from the list leaves no blank station in settings.json', () => {
+  const src = readSrc(path.join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n');
+  const pick = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)));
+  const store = makeStore();
+  store.writeJson(store.profilePath('K1AAA'), SAVED);
+  store.writeJson(store.SETTINGS_PATH, { grid: '', watchlist: 'K3SBP', rigs: [{ id: 'r1' }] });
+  const point = new Function('SETTINGS_PATH', 'profileSettingsPath', '_writeJsonAtomic', '_readJsonSafe', 'ProfileSwitchGuard', 'settings',
+    pick('const GLOBAL_KEYS = new Set', 'const CLOUD_TUNNEL_CONFIG') + pick('function _splitSettings(', '// --- SSTV template identity')
+    + pick('function setActiveProfilePointer(', '// Profile management') + '; return setActiveProfilePointer;')(
+    store.SETTINGS_PATH, store.profilePath, store.writeJson, (p, d) => { const r = SF.readSettingsFile(p, { keepCorrupt: false }); return r.data || d; }, require('../lib/profile-switch-guard'), null);
+  point('K1AAA');
+  assert.deepStrictEqual(store.read(store.SETTINGS_PATH), { rigs: [{ id: 'r1' }], activeProfile: 'K1AAA' });
+});
+
+t('#1413: a radio set up again keeps its new port; an operator already active is never re-read', () => {
+  const rig = { id: 'r1', catTarget: { type: 'serial', path: 'COM9' } };
+  const s = { rigs: [rig], activeRigId: 'r1', catTarget: rig.catTarget, grid: '' };
+  assert.strictEqual(adoptSavedProfile(s, SAVED, (k) => GLOBAL_KEYS.has(k)), true);
+  assert.strictEqual(s.catTarget.path, 'COM9');
+  assert.strictEqual(s.grid, 'FN42');
+  assert.strictEqual(adoptSavedProfile({}, null, () => false), false);
+  assert.strictEqual(adoptSavedProfile({}, { myCallsign: 'K1AAA' }, () => false), false);
+  const store = makeStore();
+  store.writeJson(store.profilePath('K1AAA'), SAVED);
+  const save = mainSaver(store, null);
+  save({ activeProfile: 'K1AAA', myCallsign: 'K1AAA', grid: '' });
+  assert.strictEqual(store.read(store.profilePath('K1AAA')).grid, '', 'clearing a field on purpose still works');
 });
 
 // main.js glue: one writer for settings files, and it asks the gate; the

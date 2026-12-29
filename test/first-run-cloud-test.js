@@ -156,7 +156,7 @@ function saveLikeMain(s, files) {
 const FT710 = { id: 'rig_ft710', name: 'FT-710', model: 'FT-710', catTarget: { type: 'serial', path: 'COM4', baudRate: 38400 } };
 
 t('main.js still makes the profile the way this test copies', () => {
-  const i = main.indexOf('function saveSettings(s) {');
+  const i = main.indexOf('function saveSettings(s, entered) {');
   const fn = main.slice(i, main.indexOf('\n}\n', i));
   assert.ok(/if \(!s\.activeProfile && s\.myCallsign\) \{/.test(fn));
   assert.ok(/_splitSettings\(s\)/.test(fn));

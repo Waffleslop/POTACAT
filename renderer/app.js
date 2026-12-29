@@ -29380,7 +29380,8 @@ async function welcomeStationNext() {
   if (r.patch.lastVersion) {
     try { localStorage.setItem('whatsNewSeenVersion', r.patch.lastVersion); } catch {}
   }
-  welcomeGridInput.value = r.patch.grid;
+  // What was saved: a callsign with saved settings brings its own grid back (#1413).
+  welcomeGridInput.value = (await window.api.getSettings()).grid || '';
   loadPrefs(); // the main window shows the callsign and grid now
   welcomeShowStep('where');
 }
