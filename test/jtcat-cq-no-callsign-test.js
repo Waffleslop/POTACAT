@@ -81,7 +81,7 @@ test('a phone that asks to answer it is refused, told why, and its TX slice does
     const ctx = {
       JtcatParser: P, data, ft8Engine: {}, sendCatLog: (l) => seen.log.push(l),
       jtcatManager: { getEngine: () => ({}), setTxSlice: (s) => seen.slice.push(s), requestTx: () => {} },
-      remoteServer: { hasClient: () => true, broadcastJtcatQsoState: (s) => seen.told.push(s) },
+      remoteServer: { sendToAsker: (m) => seen.told.push(m) },
     };
     vm.createContext(ctx);
     seen.went = vm.runInContext(`(function () { ${block}\n return true; })()`, ctx);
@@ -90,8 +90,9 @@ test('a phone that asks to answer it is refused, told why, and its TX slice does
   const bad = run({ call: 'DX', text: 'CQ DX EU-OC-A', nextStep: 'reply-cq', sliceId: 'B' });
   assert.strictEqual(bad.went, undefined, 'the handler must stop');
   assert.ok(/no callsign/.test(bad.log.join()));
-  assert.strictEqual(bad.told[0].phase, 'error');
-  assert.ok(/no callsign/.test(bad.told[0].error));
+  assert.strictEqual(bad.told.length, 1, 'only the device that asked, and no QSO state: a running QSO keeps its display');
+  assert.strictEqual(bad.told[0].type, 'tune-blocked');
+  assert.ok(/no callsign/.test(bad.told[0].reason));
   assert.deepStrictEqual(bad.slice, []);
   for (const d of [{ call: 'J88IH', text: 'CQ DX J88IH FK93' }, { call: 'W1ABC' }, { call: 'W1ABC', text: 'K3SBP W1ABC -10' }]) {
     const ok = run({ ...d, sliceId: 'B' });

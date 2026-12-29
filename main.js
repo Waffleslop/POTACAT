@@ -34802,11 +34802,11 @@ function connectRemote() {
     if (!targetEngine) return;
     // A CQ with no callsign in it. The phone's own parser can still name the
     // word after CQ ("DX"); never call that on the air. Before the TX slice
-    // moves, and the phone is told (#1420).
+    // moves, and the device that asked is told (#1420).
     if (data.text && JtcatParser.isCqText(data.text) && !JtcatParser.parseCq(data.text).call) {
       const why = `Not answering "${data.text}": there is no callsign in it`;
       sendCatLog('[JTCAT] ' + why);
-      if (remoteServer.hasClient()) remoteServer.broadcastJtcatQsoState({ phase: 'error', error: why });
+      remoteServer.sendToAsker({ type: 'tune-blocked', reason: why }); // not a QSO state: a QSO may be running
       return;
     }
     if (jtcatManager && sliceId) { jtcatManager.setTxSlice(sliceId); jtcatManager.requestTx(sliceId); }
