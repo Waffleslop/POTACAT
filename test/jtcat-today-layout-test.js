@@ -101,6 +101,7 @@ test('one more contact flashes it; the switch off hides it', () => {
 
 for (const [name, p] of [['JTCAT', d.panel], ['main window', d.mainPanel]]) {
   test(`${name}: a click opens the panel, in the window and on top, with the last four contacts`, () => {
+    assert.strictEqual(p.inner, 1400, 'the window has the size the test set');
     assert.ok(p.shown && p.left >= 0 && p.right <= p.inner && p.onTop, JSON.stringify(p));
     assert.strictEqual(p.rows, 4);
     assert.strictEqual(p.total, '42');

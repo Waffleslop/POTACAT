@@ -95,6 +95,7 @@ const TESTS = [
   'test/vfo-log-spot-test.js',
   'test/vfo-wheel-direction-test.js', // #192 w0tlp: wheel up = frequency up in the VFO window
   'test/vfo-step-keys-test.js', // #256 LZ3AW / K4DZC: Step down / Step up buttons and arrow keys tune by the step (hold repeats), never while typing, lock kept; main-window arrows stay on spots
+  'test/tune-snap-test.js', // #1290: Snap VFO tuning to selected step size: next step-grid multiple each way, off = as before, typed and spot tunes never rounded
   'test/vfo-tx-power-test.js', // #199 w0tlp: TX power slider in the VFO window, the Rig panel's caps and dispatcher
   'test/smartsdr-self-slice-test.js',
   'test/bundle-mac-deps-test.js',
@@ -966,6 +967,7 @@ const TESTS = [
   'test/rts-ptt-flow-voice-test-544-test.js', // #544: PTT on RTS vs RTS/CTS per port, no trial where RTS keys PTT, the voice test says keyed only with evidence
   'test/idle-radio-return-test.js', // #1051: every idle mode puts the radio back, never over the operator's own move
   'test/idle-mode-1051-wiring-test.js', // #1051: one return path, operator actions win, outside tuning is activity, Idle Mode off for new installs
+  'test/idle-key-down-test.js', // #1354: CW text, the CW key and TCI key-downs end Idle Mode before keying; its closing window never unkeys them
   'test/idle-radio-use-test.js', // APRS listening is use of the radio: Idle Mode never starts or retunes under it (on air 2026-11-18)
   'test/idle-wspr-band-test.js', // idle-RX WSPR uses only the rig's bands and offers 2 m (artificialjumpprotection IC-7100)
   'test/park-db-check-test.js', // activator: only POTA refs are checked against the parks list (og3e WWFF/SOTA flagged as typos), and the warning never overflows
