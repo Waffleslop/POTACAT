@@ -21395,6 +21395,7 @@ function renderEventBoard(event) {
   renderEventTrackBoardBtn(event);
   renderEventFocusBoardBtn(event);
   renderEventMapBoardBtn(event);
+  renderEventUnplaced(event);
   // A counter event with a target (event.meter) counts contacts from the log
   // and stamps none, so the board's export would find nothing (#1336). The
   // Logbook's Export ADIF > A time range (UTC) exports the day instead.
@@ -21403,6 +21404,38 @@ function renderEventBoard(event) {
   if (board === 'regions') renderRegionsBoard(event);
   else if (board === 'checklist') renderChecklistBoard(event);
   else if (board === 'counter') renderCounterBoard(event);
+}
+
+// Contacts of this event whose call names no state, so the board cannot count
+// them: W1AW/7 in a week when W1AW/7OR and W1AW/7WA are on the air (#1370).
+function renderEventUnplaced(event) {
+  const content = document.getElementById('event-board-content');
+  if (!content || !content.parentElement) return;
+  let note = document.getElementById('event-unplaced-note');
+  if (!note) {
+    note = document.createElement('div');
+    note.id = 'event-unplaced-note';
+    note.className = 'event-unplaced-note hidden';
+    content.parentElement.insertBefore(note, content);
+  }
+  const list = event.unplaced || [];
+  note.classList.toggle('hidden', !list.length);
+  note.textContent = '';
+  if (!list.length) return;
+  const head = document.createElement('div');
+  head.textContent = `${list.length} contact${list.length === 1 ? ' is' : 's are'} not counted: the call names no state. Put the full call in the Logbook.`;
+  note.appendChild(head);
+  for (const u of list.slice(0, 5)) {
+    const row = document.createElement('div');
+    const d = String(u.date || '');
+    row.textContent = `${u.call} on ${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}: could be ${u.could.map((c) => `${c.call} (${c.name})`).join(', ')}`;
+    note.appendChild(row);
+  }
+  if (list.length > 5) {
+    const more = document.createElement('div');
+    more.textContent = `and ${list.length - 5} more`;
+    note.appendChild(more);
+  }
 }
 
 // "Track this event" on the board, for an event the operator reached without

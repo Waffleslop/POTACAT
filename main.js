@@ -452,7 +452,7 @@ const OnboardingEvents = require('./lib/onboarding-events'); // anonymous first-
 const InstallDefaults = require('./lib/install-defaults'); // always-on features + the one-time defaults (Casey 2026-10-27)
 const ClusterNodeChoice = require('./lib/cluster-node-choice'); // turn saved cluster nodes on/off from the Source menu (LZ3AW item 1)
 const { parseAdifFile, parseWorkedQsos, parseAllQsos, parseAllRawQsos, parseAdifStream, parseSqliteFile, parseSqliteConfirmed, isSqliteFile, parseRecord: parseAdifRecord, normalizeMode: normalizeLogMode } = require('./lib/adif');
-const { qsoDayInScheduleEntry, matchChecklistItem, matchRegionPatterns, activeScheduleEntry, coveringScheduleEntries, matchingRegionEntry, matchEventQsoForStamp, retroStampMatches, retroCorrectStamps } = require('./lib/event-progress');
+const { qsoDayInScheduleEntry, matchChecklistItem, matchRegionPatterns, activeScheduleEntry, coveringScheduleEntries, matchingRegionEntry, matchEventQsoForStamp, retroStampMatches, retroCorrectStamps, unplacedCall, boardTouched } = require('./lib/event-progress');
 const { cwPaddleAvailability } = require('./lib/cw-paddle-availability');
 const CwKeyPortRoute = require('./lib/cw-key-port-route');
 const { txrxPttOnlyHint } = require('./lib/cw-paddle-hint');
@@ -2634,6 +2634,7 @@ const SetupTestFreq = require('./lib/setup-test-freq');
 const SetupTestMode = require('./lib/setup-test-mode'); // #755: the transmit test keys in the mode FT8 uses
 const HuntFilters = require('./lib/jtcat-hunt-filters');
 const N3fjpDeleted = require('./lib/n3fjp-deleted');
+const N3fjpEdits = require('./lib/n3fjp-edits'); // a contact edited in N3FJP updates ours (#1370)
 // The radio's last mode report ({ mode, at }), set in sendCatMode: what the
 // external tune's mode restore believes, never the command it sent.
 let _lastModeReadback = null;
@@ -39773,6 +39774,7 @@ function qsoLogPath() {
 function qsoLogSink(changes) {
   // A target event's count is taken from the log, so any add, edit or delete recounts it.
   scheduleEventMeterRecount();
+  scheduleEventBoardRescan(changes);
   if (cloudIpc) cloudIpc.recordLogChanges(changes);
   // A contact the N3FJP pull brought in and the operator deleted stays
   // deleted: the daily re-read skips it (lib/n3fjp-deleted.js).
@@ -39792,7 +39794,10 @@ function logAsLogSink(ops, call) {
 }
 
 function mutateQsoLog(mutate) {
-  return QsoLog.mutateLog(qsoLogPath(), mutate, { sink: qsoLogSink });
+  const result = QsoLog.mutateLog(qsoLogPath(), mutate, { sink: qsoLogSink });
+  // A deleted record with no uuid is not in the changes the sink gets (#988).
+  if (result.removed > result.changes.filter((c) => c.action === 'delete').length) scheduleEventBoardRescan(null);
+  return result;
 }
 
 /**
@@ -39801,7 +39806,7 @@ function mutateQsoLog(mutate) {
  * uses (lib/qso-match.js). Re-importing an export from ACLog etc. used to add
  * every earlier QSO again, and each copy then synced as a new cloud QSO.
  */
-function importQsoRecords(records, { mergeConfirmations = true } = {}) {
+function importQsoRecords(records, { mergeConfirmations = true, keep = null } = {}) {
   const logPath = qsoLogPath();
   let existing = QsoLog.readLog(logPath);
   // A logger that names the park only as POTA_REF (QLog) gets SIG / SIG_INFO
@@ -39809,7 +39814,9 @@ function importQsoRecords(records, { mergeConfirmations = true } = {}) {
   const { fillSigFromProgramRefs } = require('./lib/adif-normalize');
   records = records.map(fillSigFromProgramRefs);
   if (!mergeConfirmations) {
-    const { fresh, skipped } = planImport(existing, records);
+    const plan = planImport(existing, records);
+    const fresh = keep ? keep(plan.fresh, existing) : plan.fresh;
+    const skipped = plan.skipped + plan.fresh.length - fresh.length;
     QsoLog.appendRecords(logPath, fresh, { existing, sink: qsoLogSink });
     const unique = new Set(fresh.map((r) => String(r.CALL).toUpperCase())).size;
     return { imported: fresh.length, skipped, updated: 0, unique };
@@ -43478,6 +43485,28 @@ function n3fjpUpdateConfirmations(records) {
   return n;
 }
 
+// What N3FJP's list held at the last pull, per operator profile, so an edit made
+// there can be told from one made here (lib/n3fjp-edits.js).
+function n3fjpSeenPath() { return path.join(app.getPath('userData'), 'n3fjp-seen.json'); }
+function n3fjpSeenAll() {
+  try { const o = JSON.parse(fs.readFileSync(n3fjpSeenPath(), 'utf-8')); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch { return {}; }
+}
+function n3fjpSaveSeen(all, profile, next) {
+  if (JSON.stringify(all[profile]) === JSON.stringify(next)) return;
+  try {
+    fs.writeFileSync(n3fjpSeenPath() + '.tmp', JSON.stringify({ ...all, [profile]: next }));
+    fs.renameSync(n3fjpSeenPath() + '.tmp', n3fjpSeenPath());
+  } catch (err) { sendCatLog(`[N3FJP] Could not remember N3FJP's list: ${err.message}`); }
+}
+/** Contacts edited in N3FJP since the last pull are changed here too. Returns how many. */
+function n3fjpApplyEdits(edits) {
+  if (!edits.length) return 0;
+  let done = [];
+  mutateQsoLog((qsos) => { done = N3fjpEdits.applyEdits(qsos, edits); return done.length ? qsos : false; });
+  for (const d of done) sendCatLog(`[N3FJP] Contact edited in N3FJP, updated here: ${d.from} is now ${d.to}`);
+  return done.length;
+}
+
 async function n3fjpPull(reason) {
   if (!n3fjpPullWanted() || _n3fjpPullRunning || _n3fjpPullUnreadable || !app.isReady()) return null;
   _n3fjpPullRunning = true;
@@ -43504,10 +43533,16 @@ async function n3fjpPull(reason) {
       return { imported: 0, skipped: 0, dropped };
     }
     for (const r of records) r.APP_POTACAT_IMPORTED_FROM = 'N3FJP';
+    const seenAll = n3fjpSeenAll();
+    const seenProfile = String(settings.activeProfile || 'default');
+    const seen = seenAll[seenProfile];
+    const { edits, next: seenNext } = N3fjpEdits.compare(seen, records, full || daily);
+    const edited = n3fjpApplyEdits(edits);
     // Contacts deleted here after an earlier pull are not brought back.
     const { records: wanted, left: keptDeleted } = N3fjpDeleted.withoutDeleted(records, settings.n3fjpDeletedKeys);
     // N3FJP's confirmations are merged by n3fjpUpdateConfirmations (its own rules).
-    const { imported, skipped } = importQsoRecords(wanted, { mergeConfirmations: false });
+    const { imported, skipped } = importQsoRecords(wanted, { mergeConfirmations: false, keep: (fresh, existing) => N3fjpEdits.withoutCorrectedHere(fresh, existing, seen) });
+    if (records.length) n3fjpSaveSeen(seenAll, seenProfile, seenNext);
     const confirmed = skipped ? n3fjpUpdateConfirmations(wanted) : 0;
     if (keptDeleted && (full || daily)) sendCatLog(`[N3FJP] ${keptDeleted} contact(s) you deleted here were not brought back`);
     // An empty reply is not a re-read: the next pull tries again.
@@ -43516,7 +43551,7 @@ async function n3fjpPull(reason) {
       settings.n3fjpPullFullDone = true;
       saveSettings(settings);
     }
-    if (imported > 0 || confirmed > 0) {
+    if (imported > 0 || confirmed > 0 || edited > 0) {
       loadWorkedQsos();
       loadWorkedParks();
       scanLogForEvents();
@@ -45049,6 +45084,7 @@ function pushEventsToRenderer() {
     snoozeUntil: (eventStates[ev.id] && eventStates[ev.id].snoozeUntil) || 0,
     bannerHidden: !!(eventStates[ev.id] && eventStates[ev.id].bannerHidden),
     progress: eventProgressFor(ev, eventStates[ev.id]),
+    unplaced: _eventUnplaced.get(ev.id) || [],
   }));
   win.webContents.send('active-events', payload);
   pushEventAnnouncement();
@@ -45620,6 +45656,17 @@ function scheduleContestHistoryRebuild() {
   }, 120 * 1000);
 }
 
+// An edit or delete in the log recounts the boards it can change (#1370: the
+// board kept a deleted state until the next launch). null = something was removed
+// that the change list does not name.
+let _eventBoardTimer = null;
+function scheduleEventBoardRescan(changes) {
+  if (changes && !boardTouched(activeEvents, settings.events, changes)) return;
+  if (_eventBoardTimer) clearTimeout(_eventBoardTimer);
+  _eventBoardTimer = setTimeout(() => { _eventBoardTimer = null; scanLogForEvents(); updateRemoteSettings(); }, 1500);
+}
+const _eventUnplaced = new Map(); // event id -> calls that name no state (lib/event-progress.js unplacedCall)
+
 function scanLogForEvents() {
   if (!activeEvents.length || !settings.events) return;
   const logPath = settings.adifLogPath || path.join(app.getPath('userData'), 'potacat_qso_log.adi');
@@ -45642,6 +45689,7 @@ function scanLogForEvents() {
     const oldProgress = state.progress || {};
     state.progress = {};
     changed = true;
+    const unplaced = [];
 
     for (const rec of qsos) {
       const call = (rec.CALL || '').toUpperCase();
@@ -45678,6 +45726,10 @@ function scanLogForEvents() {
         // Per-entry `patterns` disambiguate concurrent same-week states
         // (America250) — shared helper with live marking/stamping.
         const entry = matchingRegionEntry(ev, call, coveringEntries);
+        if (!entry) {
+          const could = unplacedCall(ev, call, coveringEntries);
+          if (could) unplaced.push({ call, date: qsoDateStr, could });
+        }
         if (!entry || state.progress[entry.region]) continue;
         state.progress[entry.region] = {
           call: qsoData.callsign,
@@ -45688,6 +45740,10 @@ function scanLogForEvents() {
         };
       }
     }
+    // Only while one of the states it could be is still missing.
+    _eventUnplaced.set(ev.id, unplaced
+      .map((u) => ({ ...u, could: u.could.filter((c) => !state.progress[c.region]) }))
+      .filter((u) => u.could.length));
   }
   if (changed) {
     saveSettings(settings);
