@@ -164,7 +164,7 @@ test('ID; 0681 is the FTDX101D and 0682 the FTDX101MP; both are rows', () => {
 test('the SCU-LAN10 test names the radio from that table and says when Radio Model differs', () => {
   const main = readSrc(path.join(__dirname, '..', 'main.js'));
   assert.ok(main.includes('const radio = modelFromYaesuId(result.id);'));
-  const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
+  const app = readSrc(path.join(__dirname, '..', 'renderer', 'app.js'));
   assert.ok(/picked !== r\.radio \? ' Radio Model is set to ' \+ picked \+ ': pick ' \+ r\.radio/.test(app));
 });
 

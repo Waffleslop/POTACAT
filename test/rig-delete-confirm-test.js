@@ -7,6 +7,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const { readSrc } = require('./_src');
 
 let failures = 0;
 function test(name, fn) {
@@ -16,7 +17,7 @@ function test(name, fn) {
 
 const C = require('../lib/rig-delete-confirm');
 const root = path.join(__dirname, '..');
-const app = fs.readFileSync(path.join(root, 'renderer', 'app.js'), 'utf8');
+const app = readSrc(path.join(root, 'renderer', 'app.js'));
 const html = fs.readFileSync(path.join(root, 'renderer', 'index.html'), 'utf8');
 
 console.log('rig-delete-confirm');

@@ -60,6 +60,9 @@ const json = async (p) => (await fetch(`http://127.0.0.1:${port}${p}`)).json();
       ['nets and shortwave directory', 'const d = await window.api.getDirectory(); return !!d && typeof d === "object";'],
       ['past activations', 'return Array.isArray(await window.api.getPastActivations());'],
       ['a check for updates answers', 'return await new Promise((r) => { window.api.onUpdateCheckStatus((s) => { if (s && s.outcome !== "checking") r(true); }); window.api.checkForUpdates(); setTimeout(() => r(false), 12000); });'],
+      ['Settings opens', 'await openSettingsDialog("station"); return document.getElementById("settings-dialog").open === true;'],
+      // DX Cluster and CW Spots ask for a callsign in a pop-up that holds the window: off, there is none here.
+      ['Settings saves and closes', 'for (const c of [setEnableCluster, setEnableCwSpots]) c.checked = false; document.getElementById("set-grid").value = "FN20"; document.getElementById("settings-save").click(); for (let i = 0; i < 40 && document.getElementById("settings-dialog").open; i++) await new Promise((r) => setTimeout(r, 200)); return !document.getElementById("settings-dialog").open && (await window.api.getSettings()).grid === "FN20";'],
       ['the window has drawn', 'return document.readyState === "complete" && document.body.innerText.length > 100;'],
     ]) {
       try { const ok = await ask(expr); console.log(`  ${ok ? 'ok ' : 'BAD'} ${what}`); if (!ok) bad.push(what); }
