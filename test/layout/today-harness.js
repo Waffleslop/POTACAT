@@ -113,6 +113,10 @@ app.whenReady().then(async () => {
     w.destroy();
 
     const m = await open('index.html', 'preload.js', {}, 1400, 800);
+    // Windows opens a window no larger than its screen, and the screen is 640 x 480
+    // while Remote Desktop is disconnected: set the size, as for the JTCAT window.
+    m.setContentSize(1400, 800);
+    for (let i = 0; i < 100 && await js(m, 'innerWidth') !== 1400; i++) await sleep(20);
     await sleep(500);
     m.webContents.send('worked-qsos', [['N0CAL', Array.from({ length: 42 }, () => ({ date: DAY }))]]);
     await sleep(500);
