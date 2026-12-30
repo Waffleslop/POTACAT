@@ -42,9 +42,10 @@ function expandRemoteCwText(text) {
   return r.text;
 }
 
-/** CW text from an ECHOCAT device: every variable filled, then keyed. */
-function sendDeviceCwText(text, live) {
-  device.send(expandRemoteCwText(text), cwCallInUse(), (t) => sendCwTextToRadio(t, { live: !!live, fromRemote: true }));
+/** CW text from an ECHOCAT device: every variable filled, then keyed. tell: a message back to that device, when it is not sent. */
+function sendDeviceCwText(text, live, tell) {
+  return device.send(expandRemoteCwText(text), cwCallInUse(), (t) => sendCwTextToRadio(t, { live: !!live, fromRemote: true }),
+    (why) => { if (tell) tell({ type: 'tune-blocked', reason: why }); });
 }
 
 function register(ipcMain) {

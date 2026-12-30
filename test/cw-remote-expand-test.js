@@ -38,7 +38,7 @@ test('a {call} with nothing to fill is removed and reported, never keyed as brac
 
 test('main.js expands device CW text before keying it', () => {
   const src = readSrc(path.join(__dirname, '..', 'main.js'));
-  assert.ok(src.includes('device.send(expandRemoteCwText(text), cwCallInUse(), (t) => sendCwTextToRadio(t, { live: !!live, fromRemote: true }));'));
+  assert.ok(src.includes('device.send(expandRemoteCwText(text), cwCallInUse(), (t) => sendCwTextToRadio(t, { live: !!live, fromRemote: true }),'));
   assert.ok(src.includes('typedCalls.current() || (tuned && tuned.callsign)'));
 });
 

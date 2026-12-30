@@ -29835,6 +29835,7 @@ function cancelAllCwSends() {
   // right after Stop isn't swallowed as a "duplicate while sending".
   _lastCwSendText = '';
   _lastCwSendAt = 0;
+  cwMacroVars.stopDeviceCwText(); // ECHOCAT text still waiting for its variables (#1483)
   // 0. Persistent pyserial keyer — abort any in-flight text and key up, but
   //    keep the process alive so the paddle stays ready.
   abortCwPersistentText();
@@ -30946,17 +30947,16 @@ function connectRemote() {
   remoteServer.on('cw-cancel-text', () => {
     cancelAllCwSends();
     stopCwSidetoneCopy();
-    cwMacroVars.stopDeviceCwText();
   });
 
   // The phone's emergency stop: PTT is released by the server; the CW copy
-  // sent to the phone stops as well (#1270).
+  // sent to the phone stops as well (#1270), and so does every CW send.
   remoteServer.on('estop', () => {
     stopCwSidetoneCopy();
-    cwMacroVars.stopDeviceCwText();
+    cancelAllCwSends();
   });
 
-  remoteServer.on('cw-text', ({ text, wpm, live }) => {
+  remoteServer.on('cw-text', ({ text, wpm, live, tell }) => {
     if (!text) return;
     if (!passTxAllowed('CW')) return; // the one privilege gate every transmit path uses
     // Honor the WPM the phone sends inline with the macro so a bare cw-text
@@ -30965,7 +30965,7 @@ function connectRemote() {
     // Only a real change: this ran before every message, so the radio got a
     // speed command just ahead of each macro that the VFO window never sends.
     if (typeof wpm === 'number' && !(wpm === settings.cwWpm && (!cat || cat._cwWpm === wpm))) applyCwWpm(wpm, 'remote');
-    cwMacroVars.sendDeviceCwText(text, live);
+    cwMacroVars.sendDeviceCwText(text, live, tell);
   });
 
   // Sanitize a VFO-profile list arriving from a remote client before it

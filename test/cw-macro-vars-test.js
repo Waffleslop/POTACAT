@@ -21,15 +21,20 @@ const VARS = { call: 'K1ABC', myState: 'PA', park: 'US-1234', rst: '579', nr: 7,
 const ALL = '{call} {RST} {MYSTATE} {PARK} {NR} {MYGRID} {op_firstname} {state}';
 
 // The VFO window's own function, cut from the page.
-function runVfo(vars) {
+function runVfo(vars, o = {}) {
   const sent = [], notices = [], asked = [];
   let stops = 0;
+  const box = { value: '' }, on = {};
+  const el = (x) => Object.assign(x, { addEventListener: (ev, fn) => { on[ev] = fn; } });
   const ctx = vm.createContext({
-    CwBanks, GridMacros, cwTypedCall: '', cwTunedCall: 'K1ABC', showCwNotice: (t) => notices.push(t),
+    vfoCwInput: el(box), vfoCwSend: el({ click: () => on.click() }),
+    CwBanks, GridMacros, cwTypedCall: o.typed || '', cwTunedCall: 'K1ABC', cwTunedOpName: o.name || '', showCwNotice: (t) => notices.push(t),
     window: { api: { sendCwText: (t) => sent.push(t), cwCancel: () => stops++, cwMacroVars: async (c) => { asked.push(c); return vars; } } },
   });
-  vm.runInContext(cut(vfo, 'let cwMacroStops = 0;', 'function showCwNotice(') + cut(vfo, 'function cancelCw()', 'async function loadCwMacros'), ctx);
-  return { ctx, sent, notices, asked, stops: () => stops };
+  vm.runInContext(cut(vfo, 'let cwMacroStops = 0;', 'function showCwNotice(') + cut(vfo, 'function cancelCw()', 'async function loadCwMacros')
+    + cut(vfo, "vfoCwSend.addEventListener('click'", '// CW spot WPM is updated'), ctx);
+  const type = async (t) => { box.value = t; on.keydown({ key: 'Enter', preventDefault() {} }); const during = box.value; await new Promise(setImmediate); return during; };
+  return { ctx, box, type, sent, notices, asked, stops: () => stops };
 }
 
 test('the VFO window fills every variable the main window fills', async () => {
@@ -54,6 +59,23 @@ test('the VFO window: Stop while the values are on their way keys nothing', asyn
   w.ctx.cancelCw();
   await p;
   assert.deepStrictEqual([w.sent, w.stops()], [[], 1]);
+});
+test('the VFO window: typed text comes back when it was not sent, and is never sent twice', async () => {
+  const no = runVfo(null);
+  assert.strictEqual(await no.type('5NN {MYSTATE}'), '', 'the box is empty while it waits, so a second Enter sends nothing');
+  assert.deepStrictEqual([no.sent, no.box.value], [[], '5NN {MYSTATE}']);
+  const grid = runVfo({ ...VARS, myGrid: '' });
+  await grid.type('QTH {MYGRID}');
+  assert.deepStrictEqual([grid.sent, grid.box.value], [[], 'QTH {MYGRID}']);
+  const yes = runVfo(VARS);
+  await yes.type('5NN {MYSTATE}'); await yes.type('TU');
+  assert.deepStrictEqual([yes.sent, yes.box.value], [['5NN PA', 'TU'], '']);
+});
+test('the VFO window: a name the main window does not have comes from the tuned spot, for that station only', async () => {
+  const none = { ...VARS, opFirstname: '' };
+  const said = async (vars, o) => { const w = runVfo(vars, o); await w.ctx.sendCwMacroText('TU {op_firstname}'); return w.sent[0]; };
+  assert.deepStrictEqual([await said({ ...none }, { name: 'Bob' }), await said({ ...VARS }, { name: 'Bob' }), await said({ ...none }, { name: 'Bob', typed: 'W9XYZ' })],
+    ['TU Bob', 'TU Ann', 'TU']);
 });
 test('the main window answers with the context its own buttons use, and counts nothing', () => {
   assert.ok(app.includes("function cwMacroVars(call) { return cwVarContext(appMode === 'activator' ? 'run' : 'sp', call); }"));
@@ -100,13 +122,54 @@ test('device text: order is kept, Stop drops what waits, no answer keys nothing'
   assert.strictEqual(keyed.length, 4);
   assert.ok(/did not answer/.test(logs.join()));
 });
-test('main.js: a device macro and both Stops go through it', () => {
-  assert.ok(main.includes('cwMacroVars.sendDeviceCwText(text, live);'));
-  for (const ev of ['cw-cancel-text', 'estop']) {
-    assert.ok(cut(main, `remoteServer.on('${ev}', () => {`, '\n  });').includes('cwMacroVars.stopDeviceCwText();'), ev);
+test('main.js: every stop drops a device text that still waits, and the device hears why one was not sent', async () => {
+  const start = require('../main/cw-macro-vars');
+  const keyed = [], told = [];
+  let answer = null, ask = null;
+  const cw = start({
+    CwMacroVars: V, CwRemoteExpand: require('../lib/cw-remote-expand'), JtcatParser: { baseCall: (c) => c }, qrz: null,
+    typedCalls: { current: () => 'K1ABC' }, sendCatLog: () => {}, sendCwTextToRadio: (t) => keyed.push(t), getTunedSpot: () => null,
+  });
+  const main1 = { send: (_ch, id) => { ask = id; } };
+  cw.share({ win: { isDestroyed: () => false, webContents: main1 } });
+  cw.register({ on: (_ch, fn) => { answer = (vars) => fn({ sender: main1 }, ask, vars); }, handle() {} });
+  const tick = () => new Promise(setImmediate);
+  // main.js's own stop paths, run for real around that sender.
+  const handlers = {};
+  const noop = () => {};
+  const ctx = {
+    cwMacroVars: cw, console, clearTimeout, setTimeout, _lastCwSendText: '', _lastCwSendAt: 0, abortCwPersistentText: noop, stopCwSidetoneCopy: noop,
+    winKeyer: null, keyer: null, smartSdr: null, _cwPythonProc: null, cat: null, isRemoteMode: () => false, dropCwKeyLine: noop, _cwTxLockoutTimer: null, _cwTxLockoutUntilMs: 0,
+    remoteServer: { on: (ev, fn) => { handlers[ev] = fn; } }, ipcMain: { on: (ev, fn) => { handlers[ev] = fn; } },
+  };
+  const whole = cut(main, 'function cancelAllCwSends() {', '\n}\n') + '\n}\n';
+  const missing = new Proxy(ctx, { has: () => true, get: (t, k) => (k in t ? t[k] : (k === Symbol.unscopables ? undefined : null)) });
+  const run = (src) => new Function('scope', 'with (scope) { ' + src + ' }')(missing);
+  run(whole
+    + cut(main, "remoteServer.on('cw-cancel-text'", '\n  });') + '\n});'
+    + cut(main, "remoteServer.on('estop'", '\n  });') + '\n});'
+    + cut(main, "ipcMain.on('cw-cancel'", '\n  });') + '\n});');
+  const tell = (m) => told.push(m);
+  for (const stop of ['cw-cancel-text', 'estop', 'cw-cancel']) {
+    const p = cw.sendDeviceCwText('5NN {MYSTATE}', false, tell);
+    await tick();
+    handlers[stop]();
+    answer(VARS);
+    await p;
+    assert.deepStrictEqual([keyed, told], [[], []], stop);
   }
-  assert.ok(main.includes('sendCwTextToRadio(t, { live: !!live, fromRemote: true })'));
-  assert.ok(!/cwTunedOpName/.test(vfo), 'the VFO window has no variables of its own');
+  assert.ok(/step\('CW', \(\) => \{\n\s+cancelAllCwSends\(\);/.test(main), 'a Guest Pass ending');
+  let p = cw.sendDeviceCwText('5NN {MYSTATE}', false, tell);
+  await tick(); answer(VARS); await p;
+  assert.deepStrictEqual([keyed, told], [['5NN PA'], []]);
+  p = cw.sendDeviceCwText('5NN {MYSTATE}', false, tell);
+  await tick(); answer(null); await p;
+  assert.deepStrictEqual(told, [{ type: 'tune-blocked', reason: V.NO_ANSWER_TEXT }]);
+  p = cw.sendDeviceCwText('QTH {MYGRID}', false, tell);
+  await tick(); answer({ ...VARS, myGrid: '' }); await p;
+  assert.deepStrictEqual([keyed.length, told[1].reason], [1, V.NO_GRID_TEXT]);
+  assert.ok(main.includes('cwMacroVars.sendDeviceCwText(text, live, tell);'));
+  assert.ok(/this\.emit\('cw-text', \{[^\n]*tell: \(m\) => this\._sendTo\(ws, m\)/.test(read('lib/remote-server.js')), 'to the device that sent it');
 });
 
 (async () => {

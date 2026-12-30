@@ -4259,13 +4259,18 @@ window.api.onTxState((state) => {
 // {MYCALL} is left for main (onAirCall: the on-air call, a Guest Pass's call
 // included); an unknown {word} is dropped, never keyed.
 let cwMacroStops = 0; // Stop pressed while the values were on their way: not sent
-async function sendCwMacroText(text) {
+// refused: called when nothing was sent and the operator has to try again.
+async function sendCwMacroText(text, refused = () => {}) {
   const stops = cwMacroStops;
-  const vars = await window.api.cwMacroVars(cwTypedCall || cwTunedCall);
+  const call = cwTypedCall || cwTunedCall;
+  const spotName = call === cwTunedCall ? cwTunedOpName : '';
+  const vars = await window.api.cwMacroVars(call);
   if (stops !== cwMacroStops) return;
-  if (!vars) { showCwNotice('Not sent: the main POTACAT window did not answer. Try again.'); return; }
+  if (!vars) { showCwNotice('Not sent: the main POTACAT window did not answer. Try again.'); refused(); return; }
+  // The main window has no name for this station: the one shown in this window.
+  if (!vars.opFirstname) vars.opFirstname = spotName;
   const ex = CwBanks.expandVars(text, vars);
-  if (ex.missing.length) { showCwNotice(GridMacros.NO_GRID_TEXT); return; }
+  if (ex.missing.length) { showCwNotice(GridMacros.NO_GRID_TEXT); refused(); return; }
   if (ex.unknown.length) showCwNotice('Not sent: ' + ex.unknown.join(' ') + ' is not a macro variable POTACAT knows. Fix it in Settings > Station > Macros.');
   if (ex.text) window.api.sendCwText(ex.text);
 }
@@ -4464,6 +4469,7 @@ let cwTunedCall = '';     // current tuned callsign for CW macro {call}
 // callers you were never tuned to. This window is separate from both of those
 // documents, so the value is relayed through main (LZ3AW item 13).
 let cwTypedCall = '';
+let cwTunedOpName = '';   // the tuned operator's first name, as this window shows it
 if (window.api && window.api.onLogPopoutCallsign) {
   window.api.onLogPopoutCallsign((c) => { cwTypedCall = String(c || '').trim().toUpperCase(); });
 }
@@ -4509,7 +4515,11 @@ vfoCwSync.addEventListener('click', () => { if (cwSpotWpmVal) setCwWpm(cwSpotWpm
 vfoCwSend.addEventListener('click', () => {
   const text = vfoCwInput.value.trim();
   // Typed text fills the same variables the macro buttons do.
-  if (text) { if (/\{/.test(text)) sendCwMacroText(text); else window.api.sendCwText(text); vfoCwInput.value = ''; }
+  if (!text) return;
+  vfoCwInput.value = '';
+  // Not sent: the text comes back, unless something new was typed meanwhile.
+  if (/\{/.test(text)) sendCwMacroText(text, () => { if (!vfoCwInput.value) vfoCwInput.value = text; });
+  else window.api.sendCwText(text);
 });
 vfoCwInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') { vfoCwSend.click(); e.preventDefault(); }
@@ -4817,10 +4827,12 @@ function renderOpInfo(spot) {
     opInfoEl.innerHTML = '<div class="op-empty">Tune a spot to see the activator here.</div>';
     cwSpotWpmVal = null;
     cwTunedCall = '';
+    cwTunedOpName = '';
     updateCwSyncBtn();
     return;
   }
   cwTunedCall = ops[0].callsign || '';
+  cwTunedOpName = ops[0].displayName ? ops[0].displayName.split(' ')[0] : '';
   let html = '';
   const n = ops.length;
   if (n === 1) {
