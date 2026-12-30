@@ -32805,13 +32805,7 @@ function connectRemote() {
       try { remoteServer.sendToClient({ type: 'ptt-applied', state: false, ms: Date.now() - _pttT0 }); } catch { /* ignore */ }
       return;
     }
-    // One line per press in the log. Refuse a latched press before opening LAN audio.
-    if (state && _swrTripped && !isRemoteMode()) {
-      remoteServer.forcePttRelease(_swrTripMessage);
-      remoteServer.sendToClient({ type: 'tune-blocked', reason: _swrTripMessage });
-      remoteServer.sendToClient({ type: 'ptt-applied', state: false, ms: Date.now() - _pttT0 });
-      return;
-    }
+    // One line per press in the log.
     noteRemoteTxPress(!!state);
     // A TCI rig: the phone's voice goes over the TCI link (lib/tci-tx.js).
     // A release ends only the voice over, never a JTCAT one.
@@ -32837,6 +32831,13 @@ function connectRemote() {
     // stopJtcat) bypass this listener and are unaffected. (K8IKO/Wi-Fi blip.)
     if (state === false && ft8Engine && ft8Engine._txActive) {
       sendCatLog('[PTT] Ignored remote PTT-release during engine-owned FT8 TX');
+      return;
+    }
+    // Refuse a latched CAT press before opening LAN audio.
+    if (state && _catTripLimit && !isRemoteMode()) {
+      remoteServer.forcePttRelease(_swrTripMessage);
+      remoteServer.sendToClient({ type: 'tune-blocked', reason: _swrTripMessage });
+      remoteServer.sendToClient({ type: 'ptt-applied', state: false, ms: Date.now() - _pttT0 });
       return;
     }
     // RS-BA1 streaming voice TX: the phone's mic goes to the radio over the

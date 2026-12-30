@@ -141,3 +141,45 @@ test('remote voice and CAT PTT stop on one high sample, stay latched and explain
     assert.equal(s._swrTripped, true);
   }
 });
+
+test('decoded CI-V, RM and flrig samples trip through the same CAT listener', () => {
+  const { CivCodec } = require('../lib/codecs/civ-codec');
+  const { KenwoodCodec } = require('../lib/codecs/kenwood-codec');
+  const { swrFromRatio } = require('../lib/codecs/flrig-codec');
+  const { RIG_MODELS } = require('../lib/rig-models');
+  for (const [model, Codec, bytes] of [
+    ['IC-7300', CivCodec, Buffer.from('fefee09415120120fd', 'hex')],
+    ['TS-590S/SG', KenwoodCodec, Buffer.from('RM10025;')],
+    ['FT-710', KenwoodCodec, Buffer.from('RM6200000;')],
+    ['K3/K3S', KenwoodCodec, Buffer.from('RM1120;')],
+  ]) {
+    const s = station();
+    s._activeRigForMeters = () => rig(Codec === CivCodec ? 'icom' : 'serial');
+    s.cat._pttCommanded = true;
+    const codec = new Codec(RIG_MODELS[model], () => {});
+    codec.on('swr', value => s.cat.emit('swr', value));
+    codec.onData(bytes);
+    assert.equal(s._swrTripped, true, model);
+  }
+  assert.equal(guard.tripReading(rig('flrig'), swrFromRatio('3.4'), true).swr, 3.4);
+});
+
+test('another phone press while latched is released before LAN audio or a positive PTT acknowledgement', () => {
+  const s = station();
+  s._remoteTxState = true;
+  s.cat.emit('swr', 120);
+  s.log.length = 0;
+  Object.assign(s, { _echoTxOutputBlocked: false, noteRemoteTxPress() {}, tciRigTarget: () => false,
+    txAtQuit: { closing: false }, _externalAtuActive: false });
+  s.remoteServer.on = (event, listener) => { s.press = listener; };
+  const at = source.indexOf("remoteServer.on('ptt', ({ state }) => {");
+  assert.ok(at > 0);
+  vm.runInContext(source.slice(at, source.indexOf('\n  });', at) + 6), s);
+  s.press({ state: true });
+  assert.equal(s.log[0][0], 'remoteOff');
+  assert.equal(s.log[0][1], s._swrTripMessage);
+  assert.ok(s.log.some(([kind, data]) => kind === 'remote' && data.type === 'ptt-applied' && data.state === false));
+  vm.runInContext(body('gatedSetTransmit'), s);
+  assert.equal(s.gatedSetTransmit(true, 'DATA'), false);
+  assert.ok(!s.log.some(([kind]) => kind === 'key'));
+});
