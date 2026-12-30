@@ -76,6 +76,74 @@ test('a paced link with a poll in flight: both go ahead of the waiting polls, in
   done(x);
 });
 
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const body = (w) => hex(w).slice(12);
+const TEXT = 'CQ CQ POTA DE N0CALL N0CALL N0CALL PSE K '.repeat(2);
+const acks = (x) => { for (let i = 0; i < 20; i++) x.codec._pacer.replied(); };
+
+test('a new message ends the old one first: 17 FF, PTT off, then its text, paced or not', async () => {
+  for (const paced of [false, true]) {
+    const x = rig(CivCodec, RIG_MODELS['IC-7300'], { paced });
+    x.codec.sendCwText(TEXT); // paced: one part on the wire, the rest waiting
+    x.codec.getSmeter();
+    x.writes.length = 0;
+    x.r.sendCwText('NEW');
+    if (paced) acks(x);
+    await wait(80);
+    if (paced) acks(x);
+    assert.deepStrictEqual(x.writes.map(body).filter((b) => /^(17|1C 00 0)/.test(b)), ['17 FF FD', '1C 00 00 FD', '17 4E 45 57 FD'], 'paced ' + paced);
+    done(x);
+  }
+});
+
+test('Stop drops text that has not reached the radio: the short wait before it, and parts queued on a paced link', async () => {
+  for (const paced of [false, true]) {
+    const x = rig(CivCodec, RIG_MODELS['IC-7300'], { paced });
+    x.codec._cwTextSent = true;
+    x.r.sendCwText(TEXT);
+    x.r.stopCwText(); // inside the 50 ms
+    await wait(80);
+    if (paced) acks(x);
+    assert.ok(!x.writes.some((w) => /^17 (?!FF)/.test(body(w))), 'paced ' + paced);
+    done(x);
+  }
+  const x = rig(CivCodec, RIG_MODELS['IC-7300'], { paced: true });
+  x.r.sendCwText(TEXT);
+  await wait(80);
+  acks(x); // PTT off answered: some of the text may still be waiting
+  x.codec.sendCwText(TEXT + 'MORE');
+  assert.ok(x.codec._pacer._queue.some((q) => q.buf[4] === 0x17), 'text is waiting');
+  x.writes.length = 0;
+  x.r.stopCwText();
+  acks(x);
+  assert.deepStrictEqual(x.writes.map(body).filter((b) => /^(17|1C 00 0)/.test(b)), ['17 FF FD', '1C 00 00 FD']);
+  done(x);
+});
+
+test('a phone\'s emergency stop, a rig switch and closing use the full CW stop', () => {
+  const main = require('./_src').readMainProcess().replace(/\r\n/g, '\n');
+  const x = rig(CivCodec, RIG_MODELS['IC-7300']);
+  x.codec.sendCwText('TEST');
+  const cut = (from, to) => { const i = main.indexOf(from); assert.ok(i >= 0, from); return main.slice(i, main.indexOf(to, i) + to.length); };
+  const calls = [];
+  const cat = { connected: true, setTransmit: (on) => x.codec.setTransmit(on), stopCwText: () => x.r.stopCwText() };
+  const names = { cat, winKeyer: { connected: true, cancelText: () => calls.push('winkeyer') }, keyer: null, smartSdr: null, _cwPythonProc: null,
+    _cwTxLockoutTimer: null, _cwTxLockoutUntilMs: 0, _lastCwSendText: '', _lastCwSendAt: 0, _broadcastEffectiveTxState() {},
+    abortCwPersistentText: () => calls.push('keyer process'), dropCwKeyLine: () => calls.push('key port'), stopCwSidetoneCopy() {},
+    cwMacroVars: { stopDeviceCwText() {} }, handlers: {} };
+  names.remoteServer = { on: (ev, fn) => { names.handlers[ev] = fn; } };
+  const make = new Function(...Object.keys(names), cut('function cancelAllCwSends() {', '\n}\n') + cut("  remoteServer.on('estop', () => {\n    stopCw", '\n  });\n')
+    + 'return { ' + cut('    cat: () => { cancelAllCwSends();', '},') + ' };');
+  const release = make(...Object.values(names));
+  for (const press of [names.handlers.estop, release.cat]) {
+    x.writes.length = 0; calls.length = 0;
+    press();
+    assert.deepStrictEqual(x.writes.map(body).slice(0, 2), ['17 FF FD', '1C 00 00 FD']);
+    assert.deepStrictEqual(calls, ['keyer process', 'winkeyer', 'key port']);
+  }
+  done(x);
+});
+
 test('NG to 17 FF is the CW stop\'s: a tune is not sent again, and it is said once', () => {
   const x = rig(CivCodec, RIG_MODELS['IC-7300']);
   let retried = 0;

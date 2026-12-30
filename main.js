@@ -30967,9 +30967,10 @@ function connectRemote() {
   });
 
   // The phone's emergency stop: PTT is released by the server; the CW copy
-  // sent to the phone stops as well (#1270).
+  // sent to the phone stops as well (#1270), and so does every CW send.
   remoteServer.on('estop', () => {
     stopCwSidetoneCopy();
+    cancelAllCwSends();
   });
 
   remoteServer.on('cw-text', ({ text, wpm, live }) => {
@@ -34081,7 +34082,7 @@ function releaseTxBeforeRigSwitch(why, event) {
       if (remoteServer && remoteServer._pttActive) remoteServer.forcePttRelease();
     },
     ptt: () => handleRemotePtt(false),
-    cat: () => { if (cat && cat.connected) cat.setTransmit(false); },
+    cat: () => { cancelAllCwSends(); if (cat && cat.connected) cat.setTransmit(false); }, // PTT off alone does not end a CW message
     pins: () => {
       if (cat && cat.connected && cat._transport && typeof cat._transport.setPin === 'function' && (ct.ptt === 'rts' || ct.ptt === 'dtr')) {
         cat._transport.setPin({ [ct.ptt]: false });
