@@ -177,12 +177,12 @@ test('a band change in POTACAT drops what waits and the parts not sent yet, and 
   assert.strictEqual(between.run(), 1, 'the next Send works');
 });
 
-test('the same band picked again drops nothing; a message not started yet stays, as before', () => {
+test('the same band picked again drops nothing; another band drops a message not started yet too', () => {
   const s = busy('SNR?');
   s.band('20m');
   assert.deepStrictEqual([s.told.length, s.eng.txWaitingCount], [0, 1]);
   const q = station(); q.send('SNR?', 'KN4CRD'); q.band('40m');
-  assert.deepStrictEqual([q.told.length, q.run()], [0, 1]);
+  assert.deepStrictEqual([q.told.map((t) => t[1]), q.run(), q.eng._txEnabled], [['The message was not sent: the band changed.'], 0, false]);
 });
 
 test('the same text pressed again while it waits goes out once', () => {
