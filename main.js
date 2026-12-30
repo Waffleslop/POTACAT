@@ -3687,10 +3687,10 @@ function cloudTunnelOnWithAccess(sub) {
       tunnelOn: !!(cloudTunnel && cloudTunnel.getState().enabled),
       userOff: settings.cloudTunnelUserOff === true,
     });
-    if (!d.enable || !cloudTunnel) { if (d.why === 'already-on') cloudTunnel.accessReturned(); return; } // #1386: its address may have gone with the access
+    if (!d.enable || !cloudTunnel) { if (d.why === 'already-on') cloudTunnel.accessReturned().catch(() => {}); return; } // #1386: its address may have gone with the access
     sendCatLog(`[cloud-tunnel] the account has Cloud access now (${now}): turning the Cloud Tunnel on`);
-    cloudTunnel.enable({}).then(() => {
-      if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message: 'POTACAT Cloud is on: your phone can now reach this radio from anywhere. Turn the tunnel off in Settings > Cloud if you do not want that.', duration: 15000 });
+    cloudTunnel.enable({}).then((st) => {
+      if (st.enabled && win && !win.isDestroyed()) win.webContents.send('app-notice', { message: 'POTACAT Cloud is on: your phone can now reach this radio from anywhere. Turn the tunnel off in Settings > Cloud if you do not want that.', duration: 15000 });
     }).catch((err) => sendCatLog('[cloud-tunnel] could not turn on with the new access: ' + (err && err.message ? err.message : err)));
   } catch (err) { sendCatLog('[cloud-tunnel] access check failed: ' + (err && err.message ? err.message : err)); }
 }
@@ -31132,8 +31132,8 @@ function connectRemote() {
     if (!settings.cloudAccessToken) return { ok: false, error: 'signed_out', message: 'Sign in to POTACAT Cloud first.' };
     if (!CloudBillingUi.hasAccess(settings.cloudSubscriptionCache)) return { ok: false, error: 'no_access', message: 'This account has no Cloud access. Start a trial or subscribe first.' };
     if (cloudTunnel.getState().enabled && !cloudTunnel.getState().addressGone) return { ok: true };
-    await cloudTunnel.enable({});
-    if (settings.cloudTunnelUserOff) { delete settings.cloudTunnelUserOff; saveSettings(settings); }
+    const st = await cloudTunnel.enable({});
+    if (st.enabled && settings.cloudTunnelUserOff) { delete settings.cloudTunnelUserOff; saveSettings(settings); }
     sendCatLog('[cloud-tunnel] turned on from an ECHOCAT device (the account has Cloud access)');
     return { ok: true };
   });
@@ -43707,7 +43707,7 @@ function cloudShackNotice(text, kind) {
       const typed = opts && typeof opts.shackName === 'string' ? CloudShacks.sanitizeShackName(opts.shackName) : '';
       if (typed && typed !== settings.cloudShackName) { settings.cloudShackName = typed; saveSettings(settings); }
       const state = await cloudTunnel.enable(typed ? { shackName: typed } : {});
-      if (settings.cloudTunnelUserOff) { delete settings.cloudTunnelUserOff; saveSettings(settings); } // turned on again by hand
+      if (state.enabled && settings.cloudTunnelUserOff) { delete settings.cloudTunnelUserOff; saveSettings(settings); } // turned on again by hand (not turned off meanwhile, #1386)
       return { ok: true, state };
     } catch (err) {
       const msg = err.message || String(err);
