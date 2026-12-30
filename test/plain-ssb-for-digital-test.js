@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // The JTCAT "plain USB for digital" setting never moves a Winlink radio session out of the data
 // mode (an FTDX10 on flrig went DATA-U -> USB for VARA HF, 2026-11-15).
 const assert = require('assert');
@@ -36,7 +37,7 @@ t('DIGU -> rig.set_mode "DATA-U" when flrig lists DATA-U', () => {
 });
 
 console.log('=== main.js wiring ===');
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const main = readSrc(path.join(__dirname, '..', 'main.js'));
 t('both Winlink tunes say purpose: winlink', () => {
   assert.ok(/origin: 'Winlink session', purpose: 'winlink'/.test(main));
   assert.ok(/origin: 'Winlink gateway pick', purpose: 'winlink'/.test(main));

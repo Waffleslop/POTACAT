@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #133 (with #757): what the FT8 receiver got after our own transmission goes
 // to the CAT log, so the next "0 decodes after I transmit, until Restart audio"
 // report carries the receive state around the end of TX. Diagnostic only.
@@ -92,7 +93,7 @@ t('two captures, clipping, a short capture and silence are named', () => {
 
 // --- wiring ---
 const root = path.join(__dirname, '..');
-const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
+const main = readSrc(path.join(root, 'main.js'));
 const engine = fs.readFileSync(path.join(root, 'lib', 'ft8-engine.js'), 'utf8');
 
 t('the engine keeps the audio stats of the slot it posts for decoding', () => {

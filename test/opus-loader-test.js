@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #1281: @discordjs/opus under Electron. npm installs only the plain-Node
 // prebuild; under Electron node-pre-gyp looks for an electron-vNN one and the
 // K4 network audio never started. lib/opus-loader.js falls back to the
@@ -9,7 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const { loadOpus } = require('../lib/opus-loader');
 
-const MAIN = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
+const MAIN = readSrc(path.join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n');
 const PKG = '/app/node_modules/@discordjs/opus/package.json';
 const PRE = '/app/node_modules/@discordjs/opus/prebuild';
 

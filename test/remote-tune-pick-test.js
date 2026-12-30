@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #1273: a spot picked on ECHOCAT moves the desktop table's outline to it,
 // only when exactly one live spot matches its frequency and mode.
 const test = require('node:test');
@@ -7,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const P = require('../lib/remote-tune-pick');
 
-const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+const read = (f) => readSrc(path.join(__dirname, '..', f));
 
 const K1GTX = { callsign: 'K1GTX', frequency: '14285.0', mode: 'SSB' };
 const KC0FSH = { callsign: 'KC0FSH', frequency: '7032.0', mode: 'CW' };

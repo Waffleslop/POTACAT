@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // Import Log merges QSL / LoTW confirmations into QSOs the log already holds (#461).
 // Run: node test/import-confirmations-test.js
 const assert = require('assert');
@@ -210,7 +211,7 @@ test('a duplicate inside the file is skipped, not merged into the new QSO', () =
 });
 
 test('Import Log writes the merge through mutateLog and reports it', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const main = readSrc(path.join(__dirname, '..', 'main.js'));
   const start = main.indexOf('function importQsoRecords(');
   const fn = main.slice(start, main.indexOf('\n}\n', start));
   assert.ok(/records\.map\(fromLotwReport\)/.test(fn));

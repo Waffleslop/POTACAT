@@ -2,6 +2,7 @@
 // W1AW's home zones (CQ 5 / ITU 8), Oregon and California included. Zones come
 // from the state or call area the call names, and stay blank where it does not say.
 'use strict';
+const { readSrc } = require('./_src');
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -87,7 +88,7 @@ t('a US call in a state is the United States even for an Alaska call', () => {
 });
 
 // main.js's own entityFor (logContact), run as written.
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
+const main = readSrc(path.join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n');
 const start = main.indexOf('    entityFor: (c) => {');
 const end = main.indexOf('\n    },\n', start);
 const entityFor = new Function('ctyDb', 'resolveOperatingCall', 'resolveZones', 'dxccCodeForEntity', 'sendCatLog', 'quiet',

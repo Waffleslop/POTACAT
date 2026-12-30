@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // `node scripts/run-tests.js --changed`: the quick filter picks the tests that
 // mention a changed file; for main.js (mentioned by most tests) only those that
 // mention a changed function or a string from a changed line. Pure parts here.
@@ -117,7 +118,7 @@ check('main.js terms match whole tokens, and a term most main.js tests mention i
 });
 
 check('--changed is a quick filter: the help says the full run is not replaced', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'run-tests.js'), 'utf8');
+  const src = readSrc(path.join(__dirname, '..', 'scripts', 'run-tests.js'));
   assert.ok(/--changed \[base\]/.test(src) && /NOT the full run/.test(src));
   assert.ok(src.includes("'test/run-tests-changed-test.js'"), 'this test is in the TESTS list');
 });

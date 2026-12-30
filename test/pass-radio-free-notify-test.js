@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // Guest Pass "radio is free" notify (#541, B5 row 6): the contract in
 // docs/handoffs/CLOUD_TO_DESKTOP_HANDOFF_2026-11-14_RADIO_FREE_NOTIFY.md.
 const assert = require('assert');
@@ -76,7 +77,7 @@ function httpErr(status, code) { const e = new Error(code); e.status = status; e
   });
 
   await t('main.js wires the idle offer to the notifier', async () => {
-    const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+    const main = readSrc(path.join(__dirname, '..', 'main.js'));
     const m = main.match(/function onOwnerIdleOffered\(session\) \{([\s\S]*?)\n\}/);
     assert.ok(m, 'onOwnerIdleOffered exists');
     assert.ok(/radioFreeNotifier\.notify\(session\)/.test(m[1]), 'calls radioFreeNotifier.notify(session)');

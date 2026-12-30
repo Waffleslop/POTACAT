@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // APRS "Listen on my radio" pauses when the radio moves off the APRS frequency
 // (on air 2026-11-20, FLEX-8600M on Flex Direct: listening started on 10.1476
 // MHz DIGU, then spot clicks and the phone took the radio to 28.074 FT8 and
@@ -198,7 +199,7 @@ test('the minute: one line per whole minute from the lane\'s stats, then it star
 });
 
 console.log('APRS listening: main.js wiring');
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const main = readSrc(path.join(__dirname, '..', 'main.js'));
 function fnBody(name) {
   const i = main.indexOf('function ' + name + '(');
   assert.ok(i >= 0, name + ' exists');
@@ -268,7 +269,7 @@ test('#843: a 30 m radio on lower sideband gets one sentence; upper sideband and
 });
 
 test('#843: main shows the sentence in the note line while listening, after the settle time', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const main = readSrc(path.join(__dirname, '..', 'main.js'));
   const fn = main.slice(main.indexOf('function aprsListenSidebandNote()'), main.indexOf('function aprsListenMovedOff('));
   assert.ok(/AprsListen\.sidebandSentence\(aprsListen\.band, _currentMode\)/.test(fn));
   assert.ok(/MOVED_GRACE_MS/.test(fn), 'waits for readbacks to settle');

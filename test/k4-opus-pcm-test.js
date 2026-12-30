@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #1279: K4 network RX audio. decode() from @discordjs/opus returns a Buffer of
 // bytes; handleK4AudioFrame read it as Int16 samples, so the audio was a flat
 // byte-valued signal (peak ~0.0078) and FT8 decoded nothing.
@@ -8,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { opusBytesToInt16 } = require('../lib/k4-opus-pcm');
 
-const MAIN = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
+const MAIN = readSrc(path.join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n');
 
 function le16(values) {
   const b = Buffer.alloc(values.length * 2);

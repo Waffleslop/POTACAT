@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // APRS phase 4: the APRS idle mode and the iGate, as wired in main.js, the
 // Settings window and the APRS window (source-text guards; CRLF and LF both
 // pass). The rules themselves are tested in test/aprs-igate-test.js.
@@ -14,7 +15,7 @@ function test(name, fn) {
   try { fn(); pass++; console.log('  ok  ' + name); }
   catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + (e.message || e)); }
 }
-const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n');
+const read = (f) => readSrc(path.join(__dirname, '..', f)).replace(/\r\n/g, '\n');
 const main = read('main.js');
 const html = read('renderer/index.html');
 const app = read('renderer/app.js');

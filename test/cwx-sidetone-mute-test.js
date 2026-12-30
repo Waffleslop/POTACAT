@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // The Flex CW sidetone is muted for CW text only when the text came from an
 // ECHOCAT client (lib/cwx-sidetone-mute.js). CW sent on this computer keeps
 // it: with Flex Direct the PC audio is the operator's only monitor, and a
@@ -42,7 +43,7 @@ test('WinKeyer: mutes only with the box ticked and a Flex up (unchanged)', () =>
 });
 
 // --- the glue in main.js ---
-const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
+const mainSrc = readSrc(path.join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n');
 
 function extractFunction(src, name) {
   const start = src.indexOf(`function ${name}(`);

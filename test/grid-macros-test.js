@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // Text macros with no grid square set (first run, part 1, leaves the grid
 // blank until the operator types one). Nothing malformed goes on the air or
 // into a public spot:
@@ -16,7 +17,7 @@ const B = require('../lib/cw-banks');
 const T = require('../lib/sstv-templates');
 
 const root = path.join(__dirname, '..');
-const read = (f) => fs.readFileSync(path.join(root, f), 'utf8').replace(/\r\n/g, '\n');
+const read = (f) => readSrc(path.join(root, f)).replace(/\r\n/g, '\n');
 
 let passed = 0, failed = 0;
 function test(name, fn) {

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // A potacat://tune link that launches POTACAT used to tune after a fixed 2 s,
 // before most radios are connected. lib/tune-link-pending.js holds it until the
 // radio link is up and a frequency has been read back, tunes it once, and drops
@@ -130,7 +131,7 @@ test('a custom timeout is honoured', () => {
 });
 
 console.log('tune link waits for the radio: main.js wiring');
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const main = readSrc(path.join(__dirname, '..', 'main.js'));
 const hStart = main.indexOf('function handleProtocolUrl(');
 const hBody = main.slice(hStart, main.indexOf('\n}\n', hStart));
 test('handleProtocolUrl holds a tune link before it tunes', () => {

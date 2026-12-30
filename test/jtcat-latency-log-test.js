@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #1232: every JTCAT audio latency change, and the value a new engine starts
 // with, goes to the session log. Logging only.
 const test = require('node:test');
@@ -49,7 +50,7 @@ test('the log lines read plainly', () => {
 });
 
 test('main.js writes the change and the start value to the session log', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const src = readSrc(path.join(__dirname, '..', 'main.js'));
   assert.match(src, /if \(auto\) sendCatLog\(JtcatLatencyLog\.latencyChangeLine\(evt\)\)/);
   assert.match(src, /sendCatLog\(JtcatLatencyLog\.latencyStartLine\(\{ manual: true/);
   assert.match(src, /sendCatLog\(JtcatLatencyLog\.latencyStartLine\(\{ manual: false/);

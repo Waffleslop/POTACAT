@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #1283: JTCAT (FT8/FT4) over a K4 network link. The over fell to the renderer
 // route (the PC's default output) while TX; keyed the radio: no audio, no power.
 const test = require('node:test');
@@ -7,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { RATE, FRAME, FRAME_MS, PACE_LEAD_MS, buildK4TxFrames, framesDue, startK4TxPump } = require('../lib/k4-jtcat-tx');
 
-const MAIN = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
+const MAIN = readSrc(path.join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n');
 
 function fakeClock() {
   let t = 0;

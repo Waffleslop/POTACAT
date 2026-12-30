@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // The Winlink waterfall says why it is black instead of staying black (lib/winlink-wf-audio.js).
 const assert = require('assert');
 const W = require('../lib/winlink-wf-audio');
@@ -149,7 +150,7 @@ t('the ECHOCAT broadcast carries the input level from the rule (#669)', () => {
   const fs = require('fs');
   const path = require('path');
   const P = require('../lib/echocat-protocol');
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const main = readSrc(path.join(__dirname, '..', 'main.js'));
   const pub = main.slice(main.indexOf('function winlinkSpectrumPublish('));
   const body = pub.slice(0, pub.indexOf('\n}'));
   assert.ok(/broadcastWinlinkSpectrum\(\{[^}]*\.\.\.WinlinkWfAudio\.wireInput\(inputPeak\) \}\)/.test(body), 'the spectrum message spreads wireInput');

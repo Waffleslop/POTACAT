@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #657: quitting on macOS aborted (SIGABRT) because a serialport AsyncWorker
 // finished while Node was freeing its environment. lib/serial-quit.js counts
 // every native serial call and open port through the shared binding, and
@@ -116,7 +117,7 @@ test('a failing call still counts as finished', async () => {
 });
 
 test('main.js installs it and waits in before-quit after gracefulCleanup', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const src = readSrc(path.join(__dirname, '..', 'main.js'));
   assert.match(src, /SerialQuit\.install\(require\('serialport'\)\)/);
   const at = src.indexOf("app.on('before-quit'");
   const body = src.slice(at, src.indexOf('\n});', at));

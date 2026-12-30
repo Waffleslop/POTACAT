@@ -19,7 +19,7 @@ function test(name, fn) {
   try { fn(); pass++; console.log('  ok  ' + name); }
   catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + (e && e.message)); }
 }
-const R = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+const R = (f) => require('./_src').readSrc(path.join(__dirname, '..', f));
 const MAIN = R('main.js');
 function slice(src, start, end) {
   const i = src.indexOf(start);

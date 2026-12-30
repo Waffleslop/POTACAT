@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #744 (1.14.6): a 100 W FTDX101D read double on the forward power meter. The
 // FTDX101D and FTDX101MP were one model row, 'FTDX101D/MP', at 200 W, and the
 // PO meter (RM5) is read as a fraction of the row's rated power (#581).
@@ -99,7 +100,7 @@ test('ECHOCAT Web VFO tab: the power slider takes the radio\'s range before its 
 });
 
 test('the shack hands ECHOCAT the row\'s maxPower, so the MP slider tops out at 200', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const main = readSrc(path.join(__dirname, '..', 'main.js'));
   assert.ok(/maxPower: caps\.maxPower != null \? caps\.maxPower : 100/.test(main), 'status capabilities carry maxPower');
   assert.strictEqual(applyFullPower(getModel('FTDX101MP'), { model: 'FTDX101MP' }).maxPower, 200);
 });
@@ -143,7 +144,7 @@ test('load migrates a saved FTDX101D/MP to FTDX101D once, and leaves every other
 });
 
 test('main runs the migration at load and saves only when it changed something', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const main = readSrc(path.join(__dirname, '..', 'main.js'));
   const body = main.slice(main.indexOf('function migrateRigSettings(s)'));
   const at = body.indexOf('migrateRigModelNames(s)');
   assert.ok(at > 0 && at < 3000, 'migrateRigSettings calls migrateRigModelNames');
@@ -161,7 +162,7 @@ test('ID; 0681 is the FTDX101D and 0682 the FTDX101MP; both are rows', () => {
 });
 
 test('the SCU-LAN10 test names the radio from that table and says when Radio Model differs', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const main = readSrc(path.join(__dirname, '..', 'main.js'));
   assert.ok(main.includes('const radio = modelFromYaesuId(result.id);'));
   const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
   assert.ok(/picked !== r\.radio \? ' Radio Model is set to ' \+ picked \+ ': pick ' \+ r\.radio/.test(app));
@@ -169,7 +170,7 @@ test('the SCU-LAN10 test names the radio from that table and says when Radio Mod
 
 test('no code outside the rename table still names the shared row', () => {
   for (const f of ['main.js', 'renderer/app.js', 'renderer/index.html', 'lib/rig-bands.js', 'lib/sculan10-protocol.js']) {
-    const src = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+    const src = require('./_src').readSrc(path.join(__dirname, '..', f));
     const live = src.split(/\r?\n/).filter((l) => l.includes('FTDX101D/MP') && !/^\s*(\/\/|\*)/.test(l) && !l.includes('#744'));
     assert.deepStrictEqual(live, [], f);
   }

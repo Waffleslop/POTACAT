@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #634 (based on w5lee's PR): a contact logged from ECHOCAT (phone or Web)
 // carries ADIF APP_POTACAT_LOG_SOURCE=ECHOCAT; one logged at the station or
 // by a POTACAT desktop client carries nothing.
@@ -30,7 +31,7 @@ t('ADIF carries APP_POTACAT_LOG_SOURCE only when set', () => {
   assert.ok(!('APP_POTACAT_LOG_SOURCE' in buildAdifFields(base)));
 });
 
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const main = readSrc(path.join(__dirname, '..', 'main.js'));
 t('ECHOCAT log form and remote JTCAT mark the source; the JTCAT window does not', () => {
   assert.ok(/logSource: opts\?\.fromWindow \? '' : echoCatLogSource\(\)/.test(main), 'jtcatAutoLog');
   assert.ok(/logSource: echoCatLogSource\(\),/.test(main), 'remote log form');

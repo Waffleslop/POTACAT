@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #1244: FreeDV receive from Yaesu SCU-LAN10 network audio. The LAN frames
 // went to ECHOCAT, the VFO window, JTCAT and SSTV but never to FreeDV, which
 // recorded the PC's default input instead (a mic, or nothing) and never synced.
@@ -8,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { toInt16, rendererYields, FRESH_MS } = require('../lib/freedv-lan-feed');
 
-const MAIN = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
+const MAIN = readSrc(path.join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n');
 
 function body(startMarker) {
   const i = MAIN.indexOf(startMarker);

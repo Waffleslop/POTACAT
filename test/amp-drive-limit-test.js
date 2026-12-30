@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // The per-rig amplifier drive limit (B10 row 10): the module's rules, the radio
 // clients that enforce it, and the wiring in main and the rig editor.
 const assert = require('assert');
@@ -139,7 +140,7 @@ test('Flex: no limit sends what was asked', () => {
 
 // ── Wiring (source checks) ──────────────────────────────────────────────
 const root = path.join(__dirname, '..');
-const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
+const read = (f) => readSrc(path.join(root, f));
 
 test('the legacy CatClient clamps too', () => {
   const s = read('lib/cat.js');

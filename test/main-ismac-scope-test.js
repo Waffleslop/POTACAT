@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // K3SBP 2026-11-21: "ReferenceError: isMac is not defined" at main.js, opening
 // the APRS window (#869 used isMac in three pop-out openers where no isMac was
 // declared; every OS crashed). main.js has no file-wide isMac: each function
@@ -10,7 +11,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 
-const lines = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8').split(/\r?\n/);
+const lines = readSrc(path.join(__dirname, '..', 'main.js')).split(/\r?\n/);
 const START = /^\s{0,4}(ipcMain\.(on|handle)\(|(async )?function [\w$]+\s*\(|app\.(whenReady|on)\()/;
 const DECL = /\b(const|let|var)\s+isMac\b/;
 const bad = [];

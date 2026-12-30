@@ -156,7 +156,7 @@ console.log('\nstates:');
   check(matchDecode(lk, 'N2XYZ', 'CQ NA N2XYZ FN20', 'NA').idx === 0, 'decode matching unchanged (CQ tag)');
 
   const fs2 = require('fs'), path2 = require('path');
-  const R = (f) => fs2.readFileSync(path2.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n');
+  const R = (f) => require('./_src').readSrc(path2.join(__dirname, '..', f));
   const app = R('renderer/app.js'), main = R('main.js');
   for (const [name, src] of [['app.js', app], ['main.js', main]]) {
     check(/const state = (window\.)?WatchlistGroups\.stateTokenOf\(parts\[0\]\);\n\s*const rule = state \? \{ callsign: null, state, band: null, mode: null \}/.test(src), name + ': parseWatchlist makes a state rule');

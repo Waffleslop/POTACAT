@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // Sweep 1a (Casey 2026-11-21): over USB CI-V, DATA MOD is set to USB while
 // POTACAT has the radio in a DATA mode, and put back afterwards. Items and
 // values from the makers' documents (ops manuals): IC-7300 00 67 (USB 03),
@@ -129,7 +130,7 @@ test('the CI-V codec says when POTACAT\'s own mode set turns DATA on or off', ()
 });
 
 test('main attaches it on the serial Icom path and puts it back on every disconnect', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const main = readSrc(path.join(__dirname, '..', 'main.js'));
   const icomSerial = main.slice(main.indexOf("} else if (target.type === 'icom') {"), main.indexOf("} else if (target.type === 'icom') {") + 1200);
   assert.ok(/icomUsbDataModAttach\(cat, codec\)/.test(icomSerial));
   const restoreNet = main.slice(main.indexOf('async function restoreIcomNetworkDataMod('), main.indexOf('async function restoreIcomNetworkDataMod(') + 300);

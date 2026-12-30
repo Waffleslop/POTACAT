@@ -1,6 +1,7 @@
 // Home state / province (lib/home-region.js): Canada's provinces and
 // territories are offered next to the US states, with no county.
 'use strict';
+const { readSrc } = require('./_src');
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -8,7 +9,7 @@ const HomeRegion = require('../lib/home-region');
 const StationCounty = require('../lib/station-county');
 
 const root = path.join(__dirname, '..');
-const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
+const read = (f) => readSrc(path.join(root, f));
 
 // The 13 provinces and territories, the same codes the activation map uses.
 const caCodes = HomeRegion.CA_PROVINCES.map((r) => r[0]);

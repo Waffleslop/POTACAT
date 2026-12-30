@@ -9,7 +9,7 @@ const path = require('path');
 const Q = require('../lib/qsos-today');
 
 const root = path.join(__dirname, '..');
-const readSrc = (p) => fs.readFileSync(path.join(root, p), 'utf8').replace(/\r\n/g, '\n');
+const readSrc = (p) => require('./_src').readSrc(path.join(root, p));
 const main = readSrc('main.js');
 function fnBody(name) {
   const i = main.indexOf('function ' + name + '(');
