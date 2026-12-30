@@ -594,7 +594,7 @@ async function startMacApp(bundle) {
 let _macStarting = null;  // on a Mac two requests at once open one POTACAT
 async function startPotacat() {
   if (!IS_MAC) return startOnce();
-  if (!_macStarting) _macStarting = startOnce().finally(() => { _macStarting = null; _macLastRun = null; });
+  if (!_macStarting) _macStarting = startOnce().then((r) => { if (!r.already) _macLastRun = null; return r; }).finally(() => { _macStarting = null; });
   return _macStarting;
 }
 

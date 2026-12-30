@@ -81,7 +81,7 @@ async function start(pidAt, o = {}) {
     assert.ok(at('if (isRunning()) return') < at('const bundle = IS_MAC ? macBundleOf(exePath) : null;'), 'already running: no second copy');
     assert.ok(at('if (!openFailed) return result;') < at('child = spawn(exePath, args, {'), 'open refused: the program is run directly');
     assert.ok(/if \(!IS_MAC\) return startOnce\(\);/.test(s) && /let args = \[\];\n  if \(bundle\) \{/.test(s), 'elsewhere: no options, as before');
-    assert.ok(/_macStarting = startOnce\(\)\.finally\(\(\) => \{ _macStarting = null; _macLastRun = null; \}\)/.test(s), 'one start at a time; what was remembered is used once');
+    assert.ok(/_macStarting = startOnce\(\)\.then\(\(r\) => \{ if \(!r\.already\) _macLastRun = null; return r; \}\)\.finally\(\(\) => \{ _macStarting = null; \}\)/.test(s), 'one start at a time; what was remembered is used once');
     assert.ok(/env: appEnv\(process\.env\), run: runOpen/.test(src), 'never ELECTRON_RUN_AS_NODE');
     assert.ok(/noteMacRunning\(pids\[0\]\);/.test(src.slice(src.indexOf('async function stopPotacat('))));
     assert.ok(/function noteMacRunning\(pid\) \{\n  if \(!IS_MAC\) return;\n  _macLastRun = null;/.test(src));
