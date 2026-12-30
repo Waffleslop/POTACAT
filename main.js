@@ -452,7 +452,7 @@ const OnboardingEvents = require('./lib/onboarding-events'); // anonymous first-
 const InstallDefaults = require('./lib/install-defaults'); // always-on features + the one-time defaults (Casey 2026-10-27)
 const ClusterNodeChoice = require('./lib/cluster-node-choice'); // turn saved cluster nodes on/off from the Source menu (LZ3AW item 1)
 const { parseAdifFile, parseWorkedQsos, parseAllQsos, parseAllRawQsos, parseAdifStream, parseSqliteFile, parseSqliteConfirmed, isSqliteFile, parseRecord: parseAdifRecord, normalizeMode: normalizeLogMode } = require('./lib/adif');
-const { qsoDayInScheduleEntry, matchChecklistItem, matchRegionPatterns, activeScheduleEntry, coveringScheduleEntries, matchingRegionEntry, matchEventQsoForStamp, retroStampMatches, retroCorrectStamps } = require('./lib/event-progress');
+const { qsoDayInScheduleEntry, matchChecklistItem, matchRegionPatterns, activeScheduleEntry, coveringScheduleEntries, matchingRegionEntry, matchEventQsoForStamp, retroStampMatches, retroCorrectStamps, unplacedCall, boardTouched } = require('./lib/event-progress');
 const { cwPaddleAvailability } = require('./lib/cw-paddle-availability');
 const CwKeyPortRoute = require('./lib/cw-key-port-route');
 const { txrxPttOnlyHint } = require('./lib/cw-paddle-hint');
@@ -2392,6 +2392,28 @@ let rosterWorkedDxcc = new Set();  // "EntityName|20m" — DXCC entities worked 
 let workedRoster = WorkedRoster.empty(); // lib/worked-roster.js: states/entities × band × mode, worked + confirmed (pushed as 'worked-roster')
 let rosterWorkedCalls = new Set(); // "K1ABC" — all callsigns ever worked
 let rosterWorkedGrids = new Set(); // "FN42" — all grids ever worked
+// Stations the operator worked here from their other POTACAT, whose log holds
+// the contact (lib/remote-worked.js, #1364). Read beside the log by the D/G/C
+// tags, Hunt, Run and the worked-before warning; never part of the log.
+const { RemoteWorked } = require('./lib/remote-worked');
+const remoteWorked = new RemoteWorked(path.join(app.getPath('userData'), 'remote-worked.jsonl'),
+  { log: (m) => sendCatLog('[remote worked] ' + m) });
+function rosterAddWorked(call, gridIn, bandIn) {
+  rosterWorkedCalls.add(call);
+  const grid = String(gridIn || '').toUpperCase().substring(0, 4);
+  if (/^[A-R]{2}\d{2}$/.test(grid)) rosterWorkedGrids.add(grid);
+  const band = String(bandIn || '').toLowerCase();
+  const entity = band && ctyDb ? resolveCallsign(call, ctyDb) : null;
+  if (entity) rosterWorkedDxcc.add(entity.name + '|' + band);
+  return { call, grid, entity: entity ? entity.name : '', band };
+}
+/** Whose list: the operator profile (one log each), so a changed My Callsign keeps it. */
+function remoteWorkedStation() { return settings.activeProfile || settings.myCallsign; }
+/** A contact just handed to the operator's own remote POTACAT. */
+function remoteWorkedAdd(qsoData) {
+  const e = remoteWorked.add(qsoData, remoteWorkedStation(), normalizeLogMode(qsoData.mode, qsoData.submode));
+  if (e) jtcatWorkedUpdate(rosterAddWorked(e.call, e.grid, e.band));
+}
 let workedParks = new Map(); // reference -> park data from POTA parks CSV
 let wsjtx = null;
 let wsjtxStatus = null; // last Status message from WSJT-X
@@ -2634,6 +2656,7 @@ const SetupTestFreq = require('./lib/setup-test-freq');
 const SetupTestMode = require('./lib/setup-test-mode'); // #755: the transmit test keys in the mode FT8 uses
 const HuntFilters = require('./lib/jtcat-hunt-filters');
 const N3fjpDeleted = require('./lib/n3fjp-deleted');
+const N3fjpEdits = require('./lib/n3fjp-edits'); // a contact edited in N3FJP updates ours (#1370)
 // The radio's last mode report ({ mode, at }), set in sendCatMode: what the
 // external tune's mode restore believes, never the command it sent.
 let _lastModeReadback = null;
@@ -20756,6 +20779,10 @@ async function saveQsoRecord(qsoData, opts) {
       // sending it to all of them logged the contact once per device.
       remoteServer.sendToActor({ type: 'qso-attributed', qso: qsoData });
       sendCatLog(`[architecture-b] forwarded ${origin} QSO to client (${qsoData.callsign || '?'})`);
+      // The operator's own second POTACAT, never a Guest Pass guest (#1364).
+      if (!ctx.passSession && !logAs) { // nor one logged for another operator
+        try { remoteWorkedAdd(qsoData); } catch (err) { sendCatLog(`[remote worked] ${qsoData.callsign || '?'} not kept: ${err.message}`); }
+      }
       return { success: true, forwarded: true };
     } catch (err) {
       // Best-effort surface the loss; never fall back to local logging.
@@ -21583,7 +21610,10 @@ function jtcatReworkDaysSetting() {
  */
 function jtcatWorkedInfo(call, band, mode) {
   const c = (call || '').toUpperCase();
-  const entries = (workedQsos && workedQsos.get(c)) || [];
+  const logged = (workedQsos && workedQsos.get(c)) || [];
+  const remote = remoteWorked.entriesFor(c, remoteWorkedStation()); // #1364
+  // Oldest first, as the log is: the warning names the last one.
+  const entries = remote.length ? logged.concat(remote).sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))) : logged;
   const hunted = jtcatSpottedActivator(c);
   return WorkedBefore.decideWorkedBefore(entries, {
     band, mode,
@@ -39882,6 +39912,7 @@ function qsoLogPath() {
 function qsoLogSink(changes) {
   // A target event's count is taken from the log, so any add, edit or delete recounts it.
   scheduleEventMeterRecount();
+  scheduleEventBoardRescan(changes);
   if (cloudIpc) cloudIpc.recordLogChanges(changes);
   // A contact the N3FJP pull brought in and the operator deleted stays
   // deleted: the daily re-read skips it (lib/n3fjp-deleted.js).
@@ -39901,7 +39932,10 @@ function logAsLogSink(ops, call) {
 }
 
 function mutateQsoLog(mutate) {
-  return QsoLog.mutateLog(qsoLogPath(), mutate, { sink: qsoLogSink });
+  const result = QsoLog.mutateLog(qsoLogPath(), mutate, { sink: qsoLogSink });
+  // A deleted record with no uuid is not in the changes the sink gets (#988).
+  if (result.removed > result.changes.filter((c) => c.action === 'delete').length) scheduleEventBoardRescan(null);
+  return result;
 }
 
 /**
@@ -39910,7 +39944,7 @@ function mutateQsoLog(mutate) {
  * uses (lib/qso-match.js). Re-importing an export from ACLog etc. used to add
  * every earlier QSO again, and each copy then synced as a new cloud QSO.
  */
-function importQsoRecords(records, { mergeConfirmations = true } = {}) {
+function importQsoRecords(records, { mergeConfirmations = true, keep = null } = {}) {
   const logPath = qsoLogPath();
   let existing = QsoLog.readLog(logPath);
   // A logger that names the park only as POTA_REF (QLog) gets SIG / SIG_INFO
@@ -39918,7 +39952,9 @@ function importQsoRecords(records, { mergeConfirmations = true } = {}) {
   const { fillSigFromProgramRefs } = require('./lib/adif-normalize');
   records = records.map(fillSigFromProgramRefs);
   if (!mergeConfirmations) {
-    const { fresh, skipped } = planImport(existing, records);
+    const plan = planImport(existing, records);
+    const fresh = keep ? keep(plan.fresh, existing) : plan.fresh;
+    const skipped = plan.skipped + plan.fresh.length - fresh.length;
     QsoLog.appendRecords(logPath, fresh, { existing, sink: qsoLogSink });
     const unique = new Set(fresh.map((r) => String(r.CALL).toUpperCase())).size;
     return { imported: fresh.length, skipped, updated: 0, unique };
@@ -40032,9 +40068,12 @@ function loadWorkedQsos() {
   // The log's uuid index (#733): built once here, off the startup path, then
   // kept in step by every write. Free when it is already current.
   setTimeout(() => { try { QsoLog.uuidIndex(qsoLogPath()); } catch (err) { console.error('[QSO] uuid index:', err.message); } }, 3000);
-  if (!settings.adifLogPath) return;
+  // The default log counts too: it was skipped until a log path was saved, so
+  // every station was new again after a restart (#1364).
+  const logPath = qsoLogPath();
+  if (!settings.adifLogPath && !fs.existsSync(logPath)) { buildRosterSets(); return; }
   try {
-    workedQsos = parseWorkedQsos(settings.adifLogPath);
+    workedQsos = parseWorkedQsos(logPath);
     publishWorkedQsos();
     // A full-log change (#731): only a 'worked-incremental' client is sent the list again.
     if (remoteServer && remoteServer.running) remoteServer.sendWorkedQsos([...workedQsos.entries()], { fullLogChange: true });
@@ -40305,9 +40344,10 @@ function adifFreqToKhz(freq) {
 /** Build qsoDetails Map by parsing the full ADIF log. */
 function buildQsoDetailsIndex() {
   qsoDetails = new Map();
-  if (!settings.adifLogPath || !fs.existsSync(settings.adifLogPath)) return;
+  const logPath = qsoLogPath(); // the default log too (#1364)
+  if (!fs.existsSync(logPath)) return;
   try {
-    const all = parseAllRawQsos(settings.adifLogPath);
+    const all = parseAllRawQsos(logPath);
     for (const rec of all) {
       const key = normalizeCallForIndex(rec.CALL);
       if (!key) continue;
@@ -40488,6 +40528,7 @@ function buildRosterSets() {
   rosterWorkedDxcc.clear();
   rosterWorkedCalls.clear();
   rosterWorkedGrids.clear();
+  for (const e of remoteWorked.all(remoteWorkedStation())) rosterAddWorked(e.call, e.grid, e.band); // #1364
   const logPath = settings.adifLogPath || path.join(app.getPath('userData'), 'potacat_qso_log.adi');
   if (!fs.existsSync(logPath)) return;
   try {
@@ -43552,6 +43593,8 @@ let _n3fjpPullRunning = false;
 let _n3fjpPullUnreachableLogged = false;
 let _n3fjpPullSampleLogged = false;
 let _n3fjpPullUnreadable = false; // a reply with nothing readable: stop for this session
+const N3FJP_PROOF_TRIES = 3;
+let _n3fjpProofTries = 0; // whole reads in a row that could not prove an edit
 function n3fjpPullWanted() {
   return !!(settings && settings.n3fjpPull && settings.sendToLogbook && settings.logbookType === 'n3fjp');
 }
@@ -43587,6 +43630,28 @@ function n3fjpUpdateConfirmations(records) {
   return n;
 }
 
+// What N3FJP's list held at the last pull, per operator profile, so an edit made
+// there can be told from one made here (lib/n3fjp-edits.js).
+function n3fjpSeenPath() { return path.join(app.getPath('userData'), 'n3fjp-seen.json'); }
+function n3fjpSeenAll() {
+  try { const o = JSON.parse(fs.readFileSync(n3fjpSeenPath(), 'utf-8')); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch { return {}; }
+}
+function n3fjpSaveSeen(all, profile, next) {
+  if (JSON.stringify(all[profile]) === JSON.stringify(next)) return;
+  try {
+    fs.writeFileSync(n3fjpSeenPath() + '.tmp', JSON.stringify({ ...all, [profile]: next }));
+    fs.renameSync(n3fjpSeenPath() + '.tmp', n3fjpSeenPath());
+  } catch (err) { sendCatLog(`[N3FJP] Could not remember N3FJP's list: ${err.message}`); }
+}
+/** Contacts edited in N3FJP since the last pull are changed here too. Returns how many. */
+function n3fjpApplyEdits(edits) {
+  if (!edits.length) return 0;
+  let done = [];
+  mutateQsoLog((qsos) => { done = N3fjpEdits.applyEdits(qsos, edits); return done.length ? qsos : false; });
+  for (const d of done) sendCatLog(`[N3FJP] Contact edited in N3FJP, updated here: ${d.from} is now ${d.to}`);
+  return done.length;
+}
+
 async function n3fjpPull(reason) {
   if (!n3fjpPullWanted() || _n3fjpPullRunning || _n3fjpPullUnreadable || !app.isReady()) return null;
   _n3fjpPullRunning = true;
@@ -43613,10 +43678,35 @@ async function n3fjpPull(reason) {
       return { imported: 0, skipped: 0, dropped };
     }
     for (const r of records) r.APP_POTACAT_IMPORTED_FROM = 'N3FJP';
+    const seenAll = n3fjpSeenAll();
+    const seenProfile = String(settings.activeProfile || 'default');
+    const seen = seenAll[seenProfile];
+    let all = records;
+    const first = N3fjpEdits.compare(seen, records, full || daily);
+    let { edits, next: seenNext } = first;
+    if (first.cut || (edits.length && !(full || daily))) {
+      // Missing from the latest 200, or from a reply cut short, is not proof of
+      // an edit: the whole log is read (again) before a contact is changed.
+      const again = N3fjpPull.parseListReply(await n3fjpQueue(() => N3fjpPull.requestList(host, port, N3fjpPull.listCommand({ recent: 0 })))).records;
+      const c = again.length >= records.length ? N3fjpEdits.compare(seen, again, true, first.cut && again.length === records.length) : { cut: true };
+      const likely = first.held || first.edits;
+      edits = [];
+      if (!c.cut) {
+        all = again;
+        ({ edits, next: seenNext } = c);
+        _n3fjpProofTries = 0;
+      } else if (likely.length && ++_n3fjpProofTries <= N3FJP_PROOF_TRIES) {
+        for (const e of likely) records.splice(records.indexOf(e.to), 1); // not imported until proven
+        seenNext = seen; // the next pull finds the edit again
+        sendCatLog(`[N3FJP] ${likely.length} contact(s) look edited in N3FJP, but its whole log did not arrive. POTACAT tries again at the next read.`);
+      } else _n3fjpProofTries = 0; // after that many tries they come in as contacts of their own, as before
+    }
+    const edited = n3fjpApplyEdits(edits);
     // Contacts deleted here after an earlier pull are not brought back.
     const { records: wanted, left: keptDeleted } = N3fjpDeleted.withoutDeleted(records, settings.n3fjpDeletedKeys);
     // N3FJP's confirmations are merged by n3fjpUpdateConfirmations (its own rules).
-    const { imported, skipped } = importQsoRecords(wanted, { mergeConfirmations: false });
+    const { imported, skipped } = importQsoRecords(wanted, { mergeConfirmations: false, keep: (fresh, existing) => N3fjpEdits.withoutCorrectedHere(fresh, existing, seen, all) });
+    if (records.length && seenNext) n3fjpSaveSeen(seenAll, seenProfile, seenNext);
     const confirmed = skipped ? n3fjpUpdateConfirmations(wanted) : 0;
     if (keptDeleted && (full || daily)) sendCatLog(`[N3FJP] ${keptDeleted} contact(s) you deleted here were not brought back`);
     // An empty reply is not a re-read: the next pull tries again.
@@ -43625,7 +43715,7 @@ async function n3fjpPull(reason) {
       settings.n3fjpPullFullDone = true;
       saveSettings(settings);
     }
-    if (imported > 0 || confirmed > 0) {
+    if (imported > 0 || confirmed > 0 || edited > 0) {
       loadWorkedQsos();
       loadWorkedParks();
       scanLogForEvents();
@@ -45158,6 +45248,7 @@ function pushEventsToRenderer() {
     snoozeUntil: (eventStates[ev.id] && eventStates[ev.id].snoozeUntil) || 0,
     bannerHidden: !!(eventStates[ev.id] && eventStates[ev.id].bannerHidden),
     progress: eventProgressFor(ev, eventStates[ev.id]),
+    unplaced: (eventStates[ev.id] && eventStates[ev.id].optedIn && _eventUnplaced.get(ev.id)) || [],
   }));
   win.webContents.send('active-events', payload);
   pushEventAnnouncement();
@@ -45729,6 +45820,17 @@ function scheduleContestHistoryRebuild() {
   }, 120 * 1000);
 }
 
+// An edit or delete in the log recounts the boards it can change (#1370: the
+// board kept a deleted state until the next launch). null = something was removed
+// that the change list does not name.
+let _eventBoardTimer = null;
+function scheduleEventBoardRescan(changes) {
+  if (changes ? !boardTouched(activeEvents, settings.events, changes) : !Object.values(settings.events || {}).some((e) => e && e.optedIn)) return;
+  if (_eventBoardTimer) clearTimeout(_eventBoardTimer);
+  _eventBoardTimer = setTimeout(() => { _eventBoardTimer = null; scanLogForEvents(); updateRemoteSettings(); }, 1500);
+}
+const _eventUnplaced = new Map(); // event id -> calls that name no state (lib/event-progress.js unplacedCall)
+
 function scanLogForEvents() {
   if (!activeEvents.length || !settings.events) return;
   const logPath = settings.adifLogPath || path.join(app.getPath('userData'), 'potacat_qso_log.adi');
@@ -45751,6 +45853,7 @@ function scanLogForEvents() {
     const oldProgress = state.progress || {};
     state.progress = {};
     changed = true;
+    const unplaced = [];
 
     for (const rec of qsos) {
       const call = (rec.CALL || '').toUpperCase();
@@ -45787,6 +45890,10 @@ function scanLogForEvents() {
         // Per-entry `patterns` disambiguate concurrent same-week states
         // (America250) — shared helper with live marking/stamping.
         const entry = matchingRegionEntry(ev, call, coveringEntries);
+        if (!entry) {
+          const could = unplacedCall(ev, call, coveringEntries);
+          if (could) unplaced.push({ call, date: qsoDateStr, could });
+        }
         if (!entry || state.progress[entry.region]) continue;
         state.progress[entry.region] = {
           call: qsoData.callsign,
@@ -45797,6 +45904,10 @@ function scanLogForEvents() {
         };
       }
     }
+    // Only while one of the states it could be is still missing.
+    _eventUnplaced.set(ev.id, unplaced
+      .map((u) => ({ ...u, could: u.could.filter((c) => !state.progress[c.region]) }))
+      .filter((u) => u.could.length));
   }
   if (changed) {
     saveSettings(settings);
@@ -49788,6 +49899,7 @@ app.whenReady().then(() => {
       // the worked-park marks as the N3FJP pull's do, not only after a restart.
       onLogMerged: () => {
         loadWorkedParks();
+        scheduleEventBoardRescan(null); // an edit or delete made on another device (#1370)
         if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) qsoPopoutWin.webContents.send('qso-popout-refresh');
       },
       log: (msg) => sendCatLog(msg),

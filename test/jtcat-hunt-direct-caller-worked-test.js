@@ -41,6 +41,7 @@ async function huntAnswers({ reworkDays, entries, spottedRefs }) {
   const ctx = {
     settings: { jtcatReworkDays: reworkDays },
     workedQsos: new Map(entries ? [[THEM, entries]] : []),
+    remoteWorked: { entriesFor: () => [] }, remoteWorkedStation: () => '', // #1364, test/remote-worked-test.js
     WorkedBefore,
     jtcatSpottedActivator: () => (spottedRefs ? { refs: spottedRefs.map((ref) => ({ ref })) } : null),
     jtcatCurrentBandMode: () => ({ band: '20M', mode: 'FT8' }),

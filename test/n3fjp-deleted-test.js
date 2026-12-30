@@ -49,7 +49,7 @@ test('the list is bounded, and a change with no N3FJP delete changes nothing', (
 test('main records deletes from the log sink and filters the pull; an empty reply is not the day\'s re-read', () => {
   const sink = main.slice(main.indexOf('function qsoLogSink(changes) {'), main.indexOf('function qsoLogSink(changes) {') + 600);
   assert.ok(/N3fjpDeleted\.noteDeleted\(settings\.n3fjpDeletedKeys, changes\)/.test(sink));
-  const pull = main.slice(main.indexOf('async function n3fjpPull('), main.indexOf('async function n3fjpPull(') + 4000);
+  const pull = main.slice(main.indexOf('async function n3fjpPull('), main.indexOf('async function n3fjpPull(') + 7000);
   assert.ok(/N3fjpDeleted\.withoutDeleted\(records, settings\.n3fjpDeletedKeys\)/.test(pull));
   assert.ok(/importQsoRecords\(wanted[,)]/.test(pull));
   assert.ok(/if \(\(full \|\| daily\) && records\.length\) \{ settings\.n3fjpPullConfirmAt = Date\.now\(\);/.test(pull));
