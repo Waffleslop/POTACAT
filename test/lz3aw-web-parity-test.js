@@ -44,7 +44,7 @@ test('parseWorkedQsos stores the spot-style mode, so FT4-as-MFSK and USB match t
 });
 test('main.js: live QSOs enter the worked map with the same normalized mode', () => {
   assert.ok(/normalizeMode: normalizeLogMode \} = require\('\.\/lib\/adif'\)/.test(main));
-  assert.strictEqual((main.match(/normalizeLogMode\(qso(?:Data)?\.mode, qso(?:Data)?\.submode\)/g) || []).length, 2, 'both live-add sites');
+  assert.strictEqual((main.match(/normalizeLogMode\(qso(?:Data)?\.mode, qso(?:Data)?\.submode\)/g) || []).length, 3, 'both live-add sites and the remote-worked list (#1364)');
   assert.ok(!/mode: \(qsoData\.mode \|\| ''\)\.toUpperCase\(\)/.test(main), 'the raw upper-case form is gone');
 });
 test('desktop: every check-mark site asks hasWorkedOnBandMode, never workedQsos.has(call)', () => {
