@@ -33196,21 +33196,22 @@ function connectRemote() {
       // radio is not moved for it.
       const plan = guest ? { act: 'stay' } : SstvSend.sendChannel({
         radioHz: _currentFreqHz, requestedKhz: freqKhz, bands: activeRigBands(),
-        daytime: gridToLatLon(settings.grid) ? isDaytimeAtStation() : true, split: !!_currentSplit, modeFor: sstvSideband.modeFor,
+        daytime: gridToLatLon(settings.grid) ? isDaytimeAtStation() : true, split: !!_currentSplit, modeFor: sstvSideband.pictureMode, settle: sstvSideband.modeToSettle,
       });
       if (plan.why) sendCatLog('[SSTV] ' + plan.why);
       // Open the desktop popout so the operator can see what's being sent. The
       // popout also owns TX audio playback for the Flex audio path, and opening
       // it hands the radio over from JTCAT before the tune below. It opens on
-      // the frequency chosen here (or the one the radio is on), so its own
-      // tune on open does not move the radio somewhere else mid-picture.
+      // the frequency chosen here (or the one the radio is on) and
+      // does not tune: main has settled the radio by the time the picture keys.
       const popoutWasOpen = !!(sstvPopoutWin && !sstvPopoutWin.isDestroyed());
       if (!popoutWasOpen && openSstvPopout) {
         const hereKhz = plan.act === 'tune' ? plan.freqKhz : Math.round((_currentFreqHz || 0) / 1000);
-        openSstvPopout(hereKhz > 0 ? { openedBy: 'app', freqKhz: hereKhz, mode: plan.mode || '' } : { openedBy: 'app' });
+        openSstvPopout({ openedBy: 'app', noTune: true, freqKhz: hereKhz > 0 ? hereKhz : 0, mode: plan.mode || '' });
       }
       if (plan.act === 'tune') {
         sendCatLog(`[SSTV] picture from ECHOCAT: tuning to ${(plan.freqKhz / 1000).toFixed(3)} MHz ${plan.mode} before it is sent`);
+        _lastTuneFreq = 0; // the rate limiter is for tunes, not for this
         tuneRadio(plan.freqKhz, plan.mode, undefined, { origin: 'SSTV picture from ECHOCAT' });
       }
       // Show the outgoing image on the desktop popout's TX canvas so the op
@@ -33237,8 +33238,11 @@ function connectRemote() {
       // the array it was given empty, and pushTxImage reads rgba later.
       // #326: the picture waits at encode-complete for a quiet frequency when
       // the shack's setting is on, or when this client asked (waitQuiet).
-      _sstvNextPicture = { requested: waitQuiet === true, from: guest ? 'guest ' + (guest.call || '') : 'ECHOCAT', queuedBy: guest ? { code: guest.code, call: guest.call || '' } : null };
-      sstvEngine.encode(SstvSend.ownCopy(rgba), size.width, size.height, mode);
+      sstvSideband.whenSettled(plan, SstvSend.guard(() => {
+        if (!sstvEngine || !sstvEngine.running) { sstvSendFailed('Picture not sent: SSTV was stopped.'); return; }
+        _sstvNextPicture = { requested: waitQuiet === true, from: guest ? 'guest ' + (guest.call || '') : 'ECHOCAT', queuedBy: guest ? { code: guest.code, call: guest.call || '' } : null };
+        sstvEngine.encode(SstvSend.ownCopy(rgba), size.width, size.height, mode);
+      }, (err) => sstvSendFailed(SstvSend.failText(err), { log: 'ECHOCAT picture not sent: ' + err.message })));
     } catch (err) {
       sstvSendFailed(SstvSend.failText(err), { log: 'ECHOCAT picture not sent: ' + err.message });
     }
@@ -40077,14 +40081,15 @@ function autoIdleJttyFollowSun() {
 // --- The sideband SSTV uses on each band: main/sstv-sideband.js ---
 const sstvSideband = require('./main/sstv-sideband')({
   SstvFreq: require('./lib/sstv-freq'), FreqDots, sendCatLog, saveSettings: (s) => saveSettings(s), isSstvChannel: SstvSend.isSstvChannel,
-  isSstvOpen: () => !!((sstvPopoutWin && !sstvPopoutWin.isDestroyed()) || (sstvEngine && sstvEngine.running)),
+  isPictureDue: () => !!((_sstvQuietGate && _sstvQuietGate.waiting()) || (sstvEngine && sstvEngine.encoding)),
+  isIdleSession: () => isIdleRxSelfAction(sstvPopoutWin && !sstvPopoutWin.isDestroyed() && sstvPopoutWin.webContents), isMultiRunning: () => !!sstvManager,
   isTransmitting: () => _isEffectivelyTransmitting() || winlinkAnyTx() || _remoteSstvTx,
   getWindow: () => sstvPopoutWin,
   getRadio: () => ({ freqHz: _currentFreqHz, mode: _currentMode, dataOn: !!(cat && cat._codec && cat._codec._dataOn && !cat._voiceSentAsData) }),
-  setRadioMode: (mode, khz) => {
+  setRadioMode: (mode, khz, origin) => {
     if (isRemoteMode()) { if (isRemoteLinked()) remoteClient.sendSetMode(mode); return; }
     _lastTuneFreq = 0; // the rate limiter is for tunes, not for this
-    tuneRadio(khz, mode, undefined, { origin: 'SSTV sideband' });
+    tuneRadio(khz, mode, undefined, { origin });
   },
 });
 
@@ -40208,6 +40213,7 @@ function sstvQuietSendNow(by, guest, refuse) {
 }
 
 function sstvQuietCancel(reason) {
+  sstvSideband.cancelSettle(); // one still waiting for the radio's tune
   if (_sstvQuietGate) _sstvQuietGate.cancel(reason);
 }
 
@@ -46846,7 +46852,7 @@ function cloudShackNotice(text, kind) {
     const sstvKeyAndSend = SstvSend.guard((data) => {
       // Ensure popout is open for audio playback — open it if needed
       if (!sstvPopoutWin || sstvPopoutWin.isDestroyed()) {
-        openSstvPopout();
+        openSstvPopout({ noTune: true });
       }
       if (settings.audioSource === 'icom-network' &&
           !(ICOM_NETWORK_TX_AUDIO_ENABLED && _icomNetworkTransport && _icomNetworkTransport.txReady)) {
@@ -47711,7 +47717,7 @@ function cloudShackNotice(text, kind) {
   // opts.freqKhz/mode: a frequency the window should select and tune instead
   // of its own dropdown choice (idle SSTV picks the day/night band).
   openSstvPopout = function(opts) {
-    const target = opts && opts.freqKhz ? { freqKhz: opts.freqKhz, mode: opts.mode || '' } : null;
+    const target = opts && (opts.freqKhz || opts.noTune) ? { freqKhz: opts.freqKhz || '', mode: opts.mode || '', noTune: !!opts.noTune } : null;
     // An already-open window keeps its opener: the app re-sending sstv-open
     // must not take ownership of a window the operator opened at the desk.
     // Opened again by the operator (desk or phone): the window is theirs now,
@@ -47755,7 +47761,7 @@ function cloudShackNotice(text, kind) {
     sstvPopoutWin.show();
     sstvPopoutWin.setMenuBarVisibility(false);
     const sstvQuery = themeQuery();
-    if (target) { sstvQuery.freqKhz = String(target.freqKhz); sstvQuery.mode = target.mode; }
+    if (target) { sstvQuery.freqKhz = String(target.freqKhz); sstvQuery.mode = target.mode; if (target.noTune) sstvQuery.noTune = '1'; }
     sstvPopoutWin.loadFile(path.join(__dirname, 'renderer', 'sstv-popout.html'), { query: sstvQuery });
     sstvPopoutWin.on('closed', () => {
       sstvPopoutWin = null;

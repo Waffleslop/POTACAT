@@ -192,10 +192,10 @@ test('main: plan, open the window on that frequency, tune, then encode', () => {
   assert.ok(/const plan = guest \? \{ act: 'stay' \} : SstvSend\.sendChannel\(\{/.test(h), 'a guest\'s picture never moves the radio');
   assert.ok(/radioHz: _currentFreqHz, requestedKhz: freqKhz, bands: activeRigBands\(\)/.test(h));
   const tune = h.indexOf("tuneRadio(plan.freqKhz, plan.mode, undefined, { origin: 'SSTV picture from ECHOCAT' })");
-  const open = h.indexOf('openSstvPopout(hereKhz > 0 ? {');
+  const open = h.indexOf('openSstvPopout({ openedBy: \'app\', noTune: true');
   const enc = h.indexOf('sstvEngine.encode(');
   assert.ok(open > 0 && tune > open && enc > tune, 'the window (it releases JTCAT), then the tune, then the encode');
-  assert.ok(/openedBy: 'app', freqKhz: hereKhz, mode: plan\.mode \|\| ''/.test(h), 'the window opens where the radio is going, not on its own selection');
+  assert.ok(/openedBy: 'app', noTune: true, freqKhz: hereKhz > 0 \? hereKhz : 0, mode: plan\.mode \|\| ''/.test(h), 'the window opens where the radio is going, not on its own selection');
   // The guest gate still asks the pass on the effective TX frequency (guest-pass-tx-gate-test).
   assert.ok(/interceptCatCommand\(\{ type: 'sstv_tx', freqHz: effectiveTxFreqHz\(\), split: _currentSplit \}\)/.test(h));
 });

@@ -248,7 +248,7 @@ const MODE_RES = {
   } catch {}
   try {
     const q = new URLSearchParams(location.search);
-    sstvAutoQsy(q.get('freqKhz') ? { freqKhz: q.get('freqKhz'), mode: q.get('mode') } : null);
+    await sstvAutoQsy(q.get('freqKhz') || q.get('noTune') ? { freqKhz: q.get('freqKhz'), mode: q.get('mode'), noTune: !!q.get('noTune') } : null);
   } catch (e) { console.error('[SSTV] Auto-QSY error:', e); }
 
 })();
@@ -257,7 +257,7 @@ const MODE_RES = {
 // Re-tune to the currently selected SSTV frequency so the radio QSYs back
 // from whatever spot the user last clicked.
 window.api.onRefocusQsy((target) => {
-  try { sstvAutoQsy(target); } catch (e) { console.error('[SSTV] Refocus QSY error:', e); }
+  sstvAutoQsy(target).catch((e) => console.error('[SSTV] Refocus QSY error:', e));
   refreshRxDevice();
 });
 
@@ -357,29 +357,41 @@ function getFreqMode(freqKhz) {
 // channel when it sent one, else the selected channel, else the first one in
 // the list this radio can use. None usable: leave the radio where it is and
 // say SSTV is on HF (#292, Casey's choice: no 2 m SSTV).
-function sstvAutoQsy(target) {
+// Never while a picture is going out or about to (main says so): then the
+// window only shows the frequency, or it would change the mode under it.
+async function sstvAutoQsy(target) {
+  const st = window.api.sstvSidebandGet ? await window.api.sstvSidebandGet().catch(() => null) : null;
+  if ((target && target.noTune) || (st && st.busy)) {
+    if (target && target.freqKhz) selectFreq(target.freqKhz, target.mode);
+    return;
+  }
   if (target && target.freqKhz) { selectAndTune(target.freqKhz, target.mode); return; }
   const choices = [];
   freqSelect.querySelectorAll('optgroup').forEach((g) => {
-    g.querySelectorAll('option').forEach((o) => choices.push({ value: o.value, mode: getFreqMode(o.value), band: g.label }));
+    g.querySelectorAll('option').forEach((o) => choices.push({ value: o.value, band: g.label }));
   });
   const pick = window.SstvStartBand
     ? window.SstvStartBand.windowChannel(sstvRigBands, choices, freqSelect.value)
-    : { value: freqSelect.value, mode: getFreqMode(freqSelect.value) };
+    : { value: freqSelect.value };
   if (!pick) {
     statusBar.textContent = window.SstvStartBand.NO_BAND_NOTE;
     return;
   }
   if (pick.value !== freqSelect.value) freqSelect.value = pick.value;
-  tuneToFreq(pick.value, pick.mode);
+  tuneToFreq(pick.value);
 }
 
-function selectAndTune(freqKhz, mode) {
+function selectFreq(freqKhz, mode) {
   const v = String(Math.round(Number(freqKhz)));
   const opt = Array.from(freqSelect.options).find(o => o.value === v);
   if (opt) { freqSelect.value = v; freqInput.value = ''; }
   else freqInput.value = v;
-  tuneToFreq(v, mode);
+  showFreq(v, mode);
+  return v;
+}
+
+function selectAndTune(freqKhz, mode) {
+  tuneToFreq(selectFreq(freqKhz, mode), mode);
 }
 
 function tuneToFreq(freq, mode) {

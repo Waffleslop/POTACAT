@@ -25,14 +25,14 @@ const HF = ['80m', '40m', '20m', '15m', '10m'];
 console.log('SSTV start band');
 
 test('Idle Mode: 20 m by day, 40 m by night, as before, on an HF radio or an unknown one', () => {
-  assert.deepStrictEqual(S.autoChannel(HF, true), { freqKhz: 14230, mode: 'USB' });
-  assert.deepStrictEqual(S.autoChannel(HF, false), { freqKhz: 7171, mode: 'LSB' });
-  assert.deepStrictEqual(S.autoChannel(null, true), { freqKhz: 14230, mode: 'USB' }, 'bands not known: not restricted');
+  assert.deepStrictEqual(S.autoChannel(HF, true), { freqKhz: 14230 });
+  assert.deepStrictEqual(S.autoChannel(HF, false), { freqKhz: 7171 });
+  assert.deepStrictEqual(S.autoChannel(null, true), { freqKhz: 14230 }, 'bands not known: not restricted');
 });
 
 test('Idle Mode: the other band when the preferred one is not on the radio', () => {
-  assert.deepStrictEqual(S.autoChannel(['40m', '80m'], true), { freqKhz: 7171, mode: 'LSB' });
-  assert.deepStrictEqual(S.autoChannel(['20m'], false), { freqKhz: 14230, mode: 'USB' });
+  assert.deepStrictEqual(S.autoChannel(['40m', '80m'], true), { freqKhz: 7171 });
+  assert.deepStrictEqual(S.autoChannel(['20m'], false), { freqKhz: 14230 });
 });
 
 test('Idle Mode: a VHF/UHF-only radio is not tuned at all', () => {
@@ -58,7 +58,7 @@ test('wired: main checks the radio\'s bands, a null channel does not tune, the w
   assert.ok(/<script src="\.\.\/lib\/sstv-start-band\.js"><\/script>/.test(html));
   const i = js.indexOf('const d = await window.api.rigBandsGet();');
   assert.ok(i > 0 && i < js.indexOf('sstvAutoQsy(q.get('), 'bands first, then the tune');
-  assert.ok(/window\.api\.onRefocusQsy\(\(target\) => \{\n\s+try \{ sstvAutoQsy\(target\); \}/.test(js), 'a re-open follows the same rule');
+  assert.ok(/window\.api\.onRefocusQsy\(\(target\) => \{\n\s+sstvAutoQsy\(target\)/.test(js), 'a re-open follows the same rule');
   assert.ok(/statusBar\.textContent = window\.SstvStartBand\.NO_BAND_NOTE;/.test(js));
 });
 

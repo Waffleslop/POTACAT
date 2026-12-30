@@ -22,8 +22,7 @@ function showSideband(khz) {
   sbRemember.checked = r.remembered;
   // Automatic is what a band without a saved choice does anyway: nothing to remember.
   sbRemember.disabled = !r.band || (r.choice === 'auto' && !saved);
-  sbNote.textContent = r.auto === 'FM' ? 'SSTV is FM from 2 m up, so there is no sideband to choose here.'
-    : !r.band ? 'This frequency is outside the amateur bands, so there is no choice to keep for it.'
+  sbNote.textContent = window.SstvFreq.noChoiceText(sbKhz) ? window.SstvFreq.noChoiceText(sbKhz)
     : r.remembered ? 'SSTV uses ' + r.choice + ' on ' + bandText + ' every time.'
     : r.choice === 'auto' ? 'Automatic is what most stations use: LSB on 40 m and below, USB above and on 60 m.'
     : 'Used until you close this window. Tick the box to use ' + r.choice + ' on ' + bandText + ' every time.';
