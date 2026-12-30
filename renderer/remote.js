@@ -10091,7 +10091,7 @@
   if (ft8RxGain) {
     ft8RxGain.addEventListener('input', function() {
       var pct = parseInt(ft8RxGain.value, 10);
-      ft8RxGainVal.textContent = pct + '%';
+      ft8LevelText(ft8RxGainVal, pct + '%');
       localStorage.setItem('echocat-ft8-rx-gain', pct);
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: 'jtcat-rx-gain', value: pct / 100 }));
@@ -10101,7 +10101,7 @@
   if (ft8TxGain) {
     ft8TxGain.addEventListener('input', function() {
       var pct = parseInt(ft8TxGain.value, 10);
-      ft8TxGainVal.textContent = pct + '%';
+      ft8LevelText(ft8TxGainVal, pct + '%');
       localStorage.setItem('echocat-ft8-tx-gain', pct);
       // Square curve — same as desktop JTCAT
       var gain = (pct / 100) * (pct / 100);
@@ -10149,7 +10149,10 @@
         if (k.key === 'Enter') { k.preventDefault(); finish(true); }
         else if (k.key === 'Escape') { k.preventDefault(); finish(false); }
       });
-      box.addEventListener('blur', function() { finish(true); });
+      // Leaving the box sends only a number that was typed, and not when it is
+      // left for the slider: the slider is the new level then.
+      var opened = box.value;
+      box.addEventListener('blur', function(e) { finish(box.value !== opened && !(e && e.relatedTarget === ctrl)); });
     });
   }
   ft8TypeLevel(ft8RxGain, ft8RxGainVal);

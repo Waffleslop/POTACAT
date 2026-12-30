@@ -6304,7 +6304,7 @@ function _applyPopoutTheme(payload) {
     if (!jpRfVal) return;
     // The radio's power is read all the time: do not take the box away mid-type.
     var openBox = jpRfVal.querySelector('input');
-    if (openBox && !openBox.finished) return;
+    if (openBox && !openBox.finished) { openBox.repaint = function() { jpRfPaintValue(w, known); }; return; }
     jpRfKnown = !!known;
     if (!known) { jpRfVal.textContent = '\u2014'; jpRfVal.style.color = ''; jpRfVal.title = 'RF power not reported by the radio yet'; return; }
     jpRfVal.textContent = jpRfFormat(w);
@@ -6531,13 +6531,17 @@ function _applyPopoutTheme(payload) {
           fire(el);
         } else {
           valEl.textContent = old;
+          if (box.repaint) box.repaint(); // the radio's power moved while the box was open
         }
       }
       box.addEventListener('keydown', function (k) {
         if (k.key === 'Enter') { k.preventDefault(); finish(true); }
         else if (k.key === 'Escape') { k.preventDefault(); finish(false); }
       });
-      box.addEventListener('blur', function () { finish(true); });
+      // Leaving the box sends only a number that was typed, and not when it is
+      // left for the slider: the slider is the new level then (#1203).
+      var opened = box.value;
+      box.addEventListener('blur', function (e) { finish(box.value !== opened && !(e && e.relatedTarget === el)); });
     });
   }
   jpWheelAndType(jpRxGain, jpRxGainVal);

@@ -1771,12 +1771,14 @@ let _jtcatTxGainSaveTimer = null;
 function jtcatTxGainPct(gain) { return Math.round(Math.sqrt(Math.max(0, gain)) * 100); }
 // Kept per radio and band (#1203, lib/jtcat-drive-bands.js): only what the
 // operator set there. A Guest Pass guest's changes are not kept, and the
-// owner's level comes back when the pass ends.
+// owner's level comes back when the owner takes the radio or the pass ends.
+// The owner may change it during a pass: that is their level from then on.
 const JtcatDriveBands = require('./lib/jtcat-drive-bands');
 let _jtcatDriveAt = null;      // { rigId, band } whose level is loaded
 let _jtcatDriveOwner = null;   // the level before a guest changed it
 let _jtcatDriveRetry = null;
-function jtcatGuestActive() { return !!passEnforcement && !['idle', 'ended'].includes(passEnforcement.getState()); }
+let _jtcatDriveOwnerRetry = null;
+function jtcatGuestOperating() { return !!passEnforcement && ['active', 'expiring'].includes(passEnforcement.getState()); }
 function jtcatDriveNow() { return typeof settings.jtcatTxGain === 'number' ? settings.jtcatTxGain : _jtcatDirectTxGainLevel; }
 /** From sendCatFrequency, beside jtcatRxGainFollowBand. Waits for a JTCAT over
  *  to end (a Flex reports a new frequency only once). Not for a remote shack's
@@ -1795,34 +1797,41 @@ function jtcatTxGainFollowBand(hz) {
   const g = JtcatDriveBands.stored(settings.jtcatTxGainByBand, rigId, band);
   if (g != null && Math.abs(g - jtcatDriveNow()) >= 0.0005) applyJtcatTxGain(g, 'band');
 }
-/** The pass is over: the owner's own level again, if the guest changed it. */
+/** The owner has the radio again (took it back, or the pass ended): the owner's
+ *  own level, if a guest changed it. Never during an over: Drive could jump up. */
 function jtcatDriveAfterGuest() {
-  if (_jtcatDriveOwner == null) return;
+  clearTimeout(_jtcatDriveOwnerRetry);
+  // Handed back to the guest while waiting: the next take-back or end does it.
+  if (_jtcatDriveOwner == null || jtcatGuestOperating()) return;
+  if (jtcatAnyTxActive()) { _jtcatDriveOwnerRetry = setTimeout(jtcatDriveAfterGuest, 500); return; }
   const at = _jtcatDriveAt;
   const kept = at ? JtcatDriveBands.stored(settings.jtcatTxGainByBand, at.rigId, at.band) : null;
   const g = kept == null ? _jtcatDriveOwner : kept;
   _jtcatDriveOwner = null;
   applyJtcatTxGain(g, 'band');
 }
+/** origin: 'main', 'popout', 'remote' (the owner's), 'guest', or 'band' (a level put back). */
 function applyJtcatTxGain(value, origin) {
   let v = Number(value);
   if (!Number.isFinite(v)) return;
   v = Math.max(0, Math.min(1, v));
-  const guest = jtcatGuestActive();
-  if (guest && origin !== 'band' && _jtcatDriveOwner == null) _jtcatDriveOwner = jtcatDriveNow();
+  if (origin === 'guest') {
+    if (!jtcatGuestOperating()) return; // the owner has the radio
+    if (_jtcatDriveOwner == null) _jtcatDriveOwner = jtcatDriveNow();
+  } else if (origin !== 'band') _jtcatDriveOwner = null; // the owner chose this one: nothing to put back
   settings.jtcatTxGain = v;
   _jtcatDirectTxGainLevel = v;
   // Another radio is active but has not reported a frequency: its band is not
   // known, and the level is not the last radio's.
   if (_jtcatDriveAt && _jtcatDriveAt.rigId !== (settings.activeRigId || '')) _jtcatDriveAt = null;
-  if (origin !== 'band' && _jtcatDriveAt && !guest && !isRemoteMode()) {
+  if (origin !== 'band' && origin !== 'guest' && _jtcatDriveAt && !isRemoteMode()) {
     settings.jtcatTxGainByBand = JtcatDriveBands.keep(settings.jtcatTxGainByBand, _jtcatDriveAt.rigId, _jtcatDriveAt.band, v);
   }
   clearTimeout(_jtcatTxGainSaveTimer);
   _jtcatTxGainSaveTimer = setTimeout(() => {
     try { saveSettings(settings); } catch {}
     // Sliders stream input events; log the settled value once.
-    const who = origin === 'remote' ? 'ECHOCAT client' : origin === 'popout' ? 'JTCAT window' : origin === 'main' ? 'main window' : origin === 'band' ? `level kept for ${_jtcatDriveAt ? _jtcatDriveAt.band : 'this band'}` : String(origin || 'unknown');
+    const who = origin === 'remote' ? 'ECHOCAT client' : origin === 'guest' ? 'Guest Pass guest' : origin === 'popout' ? 'JTCAT window' : origin === 'main' ? 'main window' : origin === 'band' ? `level kept for ${_jtcatDriveAt ? _jtcatDriveAt.band : 'this band'}` : String(origin || 'unknown');
     const pct = jtcatTxGainPct(v);
     // This is the FT8 AUDIO level, not RF watts. During a Guest Pass the RF
     // power stays at the pass's cap, set at the radio; say so, because the
@@ -1833,7 +1842,7 @@ function applyJtcatTxGain(value, origin) {
   }, 1200);
   if (origin !== 'main' && win && !win.isDestroyed()) win.webContents.send('jtcat-set-tx-gain', v);
   if (origin !== 'popout' && jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-set-tx-gain', v);
-  if (origin !== 'remote' && remoteServer) remoteServer.broadcastJtcatTxGainState({ value: v });
+  if (origin !== 'remote' && origin !== 'guest' && remoteServer) remoteServer.broadcastJtcatTxGainState({ value: v });
 }
 
 // The one authoritative writer for CW speed — same shape as applyJtcatRxGain.
@@ -35442,8 +35451,8 @@ function connectRemote() {
   remoteServer.on('jtcat-rx-gain', ({ value }) => {
     applyJtcatRxGain(value, 'remote');
   });
-  remoteServer.on('jtcat-tx-gain', ({ value }) => {
-    applyJtcatTxGain(value, 'remote');
+  remoteServer.on('jtcat-tx-gain', ({ value, guest }) => {
+    applyJtcatTxGain(value, guest ? 'guest' : 'remote');
   });
 
   // SSTV from ECHOCAT phone — open desktop SSTV popout
@@ -50235,7 +50244,7 @@ function cloudShackNotice(text, kind) {
     passEnforcement.on('state-change', (state) => {
       // APRS: a Guest Pass pauses the iGate and the pass ending resumes it (Casey 2026-11-19).
       try { aprsIgateSync(); aprsIgatePush(); } catch { /* APRS not set up yet */ }
-      if (state === 'paused') scopeGuestRestoreOwner('the owner took the radio');
+      if (state === 'paused') { scopeGuestRestoreOwner('the owner took the radio'); jtcatDriveAfterGuest(); }
       if (win && !win.isDestroyed()) {
         win.webContents.send('pass-enforcement-state', passEnforcement.getSessionStatus());
       }
