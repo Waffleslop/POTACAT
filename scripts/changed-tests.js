@@ -128,6 +128,8 @@ function fileKeys(file) {
   const base = path.posix.basename(file);
   const bare = path.posix.basename(noExt);
   const keys = new Set([noExt, base]);
+  // renderer/app/*.js is app.js in pieces, and tests read them as one text.
+  if (/^renderer\/app\/[^/]+\.js$/.test(file)) for (const k of fileKeys('renderer/app.js')) keys.add(k);
   if (bare.length >= 6) keys.add(bare);
   return [...keys];
 }

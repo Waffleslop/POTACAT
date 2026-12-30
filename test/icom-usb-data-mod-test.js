@@ -140,7 +140,7 @@ test('main attaches it on the serial Icom path and puts it back on every disconn
 
 test('the rig editor shows the box only for these radios and keeps the choice', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
-  const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
+  const app = readSrc(path.join(__dirname, '..', 'renderer', 'app.js'));
   assert.ok(html.includes('id="set-icom-usb-data-mod" checked'));
   assert.ok(html.includes('<script src="../lib/icom-usb-data-mod.js"></script>'));
   assert.ok(/IcomUsbDataMod\.hasChoice/.test(app));

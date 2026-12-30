@@ -37,7 +37,7 @@ t('WSJT-X bridge, rebuilt records and Cloud pull read MY_RIG', () => {
   assert.ok(/myRig: q\.MY_RIG \|\| ''/.test(main), 'Cloud pull forward');
 });
 t('Past Activations export carries the rig', () => {
-  const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
+  const app = readSrc(path.join(__dirname, '..', 'renderer', 'app.js'));
   const fn = app.slice(app.indexOf('function buildActivationAdifQsos('), app.indexOf('function buildActivationAdifQsos(') + 1500);
   assert.ok(/myRig: c\.myRig \|\| ''/.test(fn));
 });

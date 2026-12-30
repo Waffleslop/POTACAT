@@ -5,6 +5,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const { readSrc } = require('./_src');
 const K = require('../lib/vfo-step-keys');
 
 let failed = 0;
@@ -12,7 +13,7 @@ function test(name, fn) {
   try { fn(); console.log('  ok  ' + name); }
   catch (e) { failed++; console.log('  FAIL ' + name + '\n    ' + e.message); }
 }
-const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
+const read = (...p) => readSrc(path.join(__dirname, '..', ...p));
 const vfo = read('renderer', 'vfo-popout.html');
 const remote = read('renderer', 'remote.js');
 const remoteHtml = read('renderer', 'remote.html');

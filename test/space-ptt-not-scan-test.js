@@ -4,9 +4,10 @@
 // focused button (dsnider, 2026-11-15). Source guard on renderer/app.js.
 const fs = require('fs');
 const path = require('path');
+const { readSrc } = require('./_src');
 const assert = require('assert');
 
-const src = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8').replace(/\r\n/g, '\n');
+const src = readSrc(path.join(__dirname, '..', 'renderer', 'app.js'));
 let passed = 0, failed = 0;
 function test(name, fn) {
   try { fn(); passed++; console.log('  ok  ' + name); }
