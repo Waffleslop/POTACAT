@@ -3366,8 +3366,7 @@ function pushVfoSwrState() {
   try { vfoPopoutWin.webContents.send('vfo-swr-guard-state', state); } catch {}
 }
 
-/** The SSTV window's view of the radio: whether it has a tuner, and the SWR
- *  guard's state for the trip banner. */
+// SSTV follows the active radio's tuner, power, ALC availability and SWR guard.
 function pushSstvRigState() {
   if (!sstvPopoutWin || sstvPopoutWin.isDestroyed()) return;
   let atu = false;
@@ -3375,6 +3374,7 @@ function pushSstvRigState() {
   try {
     sstvPopoutWin.webContents.send('sstv-rig-state', {
       atu, atuActive: !!_currentAtuState,
+      alc: vfoMetersAvailable().alc, rigId: settings.activeRigId || '',
       swrTripped: !!_swrTripped, swrMessage: _swrTripMessage || '',
       power: sstvPowerState(),
     });
@@ -5716,6 +5716,7 @@ function noteMeterSeen(key) {
     }
   }
   sendVfoState(); pushJtcatPopoutRigPower();
+  if (key === 'alc') pushSstvRigState(); // reveal the meter before its first sample
 }
 function vfoMetersAvailable() {
   const out = {};
@@ -6196,6 +6197,7 @@ function sendCatAlc(val) {
   if (win && !win.isDestroyed()) win.webContents.send('cat-alc', val);
   if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) vfoPopoutWin.webContents.send('cat-alc', val);
   if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('cat-alc', val);
+  if (sstvPopoutWin && !sstvPopoutWin.isDestroyed()) sstvPopoutWin.webContents.send('cat-alc', val);
   _currentAlc = val;
   if (remoteServer && remoteServer.running) remoteServer.sendToClient({ type: 'alc', value: val });
 }
@@ -6283,11 +6285,8 @@ function broadcastRigState() {
   pushAprsRigPower();
 }
 
-// The JTCAT popout's "TX Pwr" slider is the RADIO's RF power, in watts, and
-// drives set-tx-power through the one rig-control dispatcher — the popout used
-// to carry only an audio-drive slider labelled "TX Pwr", which on Flex Direct
-// does nothing at all (the dax_tx route applies no gain), so it read 85% while
-// the radio sat at 1 W. This is the slice of rig-state the popout needs: value
+// JTCAT's TX Pwr controls RF power through set-tx-power. Audio drive is
+// separate and has no effect on Flex Direct. Send the current RF value
 // plus the model's clamp/step/choices, and whether a set would take (a Flex
 // without the API can only be read, so the control shows disabled rather than
 // lying). Deduped by content — broadcastRigState fires on every meter tick.
@@ -9921,6 +9920,7 @@ async function connectCat() {
   _metersSeenSession.clear();
   if (_powerRigId !== settings.activeRigId) { _powerRigId = settings.activeRigId; _currentTxPower = 0; } // another radio: its power is not known yet (#1448)
   pushJtcatPopoutRigPower();
+  pushSstvRigState();
   if (_connectCatPending) {
     if (settings && settings.catTarget && settings.catTarget.type === 'icom-network') {
       appendIcomNetworkDiagnostic('[Icom Network] connectCat skipped because another connect is already pending');

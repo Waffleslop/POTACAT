@@ -47,7 +47,9 @@
     .top-drive { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-secondary); font-family: Consolas, monospace; }
     /* Drive: wide enough to set by hand, never squeezed, its value beside it (#279). */
     .top-drive { flex-shrink: 0; }
-    .top-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; margin-left: auto; }
+    /* Wrap the controls as a group only after the meter tracks reach their minimum. */
+    .top-right { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: 1 1 min-content; --meter-size: 134px; }
+    .top-right .btn { flex: none; }
     .top-drive input { width: 90px; margin: 0; flex-shrink: 0; accent-color: var(--accent-green, #4ecca3); }
     .top-drive output { min-width: 4ch; text-align: right; color: var(--text-primary); }
     .chips { display: flex; gap: 3px; align-items: center; }
@@ -58,10 +60,25 @@
     .freq { font-family: Consolas, 'Courier New', monospace; font-size: 14px; color: var(--text-primary); padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border-primary); background: var(--bg-primary); white-space: nowrap; cursor: pointer; }
     .freq small { color: var(--text-dim); font-size: 11px; margin-left: 4px; }
     .top select { font-size: 13px; background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-primary); border-radius: 4px; padding: 4px 6px; }
-    .meter { display: flex; align-items: center; gap: 4px; font-family: Consolas, monospace; font-size: 12px; color: var(--text-secondary); }
-    .meter i { display: block; width: 36px; height: 6px; border-radius: 3px; background: #0c0f1f; position: relative; overflow: hidden; }
-    .meter i::after { content: ""; position: absolute; inset: 0; width: var(--v, 0%); background: var(--c, var(--accent-green, #4ecca3)); }
-    .meter b { font-weight: 600; color: var(--text-primary); min-width: 34px; }
+    .meter { display: flex; flex: 0 1 var(--meter-size); white-space: nowrap; align-items: center; gap: 4px; font-family: Consolas, monospace; font-size: 12px; color: var(--text-secondary); }
+    .meter i { display: block; flex: 1; min-width: 22px; height: 6px; border-radius: 3px; background: #0c0f1f; position: relative; overflow: hidden; }
+    .meter i:empty::after { content: ""; position: absolute; inset: 0; width: var(--v, 0%); background: var(--c, var(--accent-green, #4ecca3)); }
+    .meter b { font-weight: 600; color: var(--text-primary); min-width: 4ch; }
+    /* Reserve the extra digit in 100 W without shortening the power track. */
+    #m-pwr { flex-basis: calc(var(--meter-size) + 1ch); }
+    #m-pwr b { min-width: 5ch; }
+    #alc-bar { display: block; height: 100%; width: 0; }
+    @media (min-width: 1024px) and (max-width: 1180px) {
+      .top { column-gap: 5px; }
+      .bands .jtcat-band-btn { min-width: 24px; padding-inline: 4px; }
+      .top-right { gap: 6px; }
+      .top-right .btn, .top .freq { padding-inline: 5px; }
+      .top select { padding-inline: 4px; }
+      .meter { gap: 3px; }
+    }
+    @media (max-width: 1023px) {
+      .top-right { --meter-size: 190px; }
+    }
 
     .pop { position: absolute; z-index: 30; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 6px; background: var(--bg-header); border: 1px solid var(--border-primary); box-shadow: 0 12px 30px rgba(0,0,0,0.5); font-size: 12px; color: var(--text-secondary); }
     .pop h4 { margin: 4px 0 0; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
@@ -287,11 +304,11 @@
         <option value="pd240">PD-240 · 248 s</option>
       </optgroup>
     </select>
-    <span class="spacer"></span>
     <div class="top-right">
     <label class="top-drive" title="Audio level SSTV sends to the radio">Drive <input type="range" id="tx-gain" min="0" max="100" step="1" value="50"> <output id="tx-gain-val" for="tx-gain">50%</output></label>
     <span class="meter" id="m-swr" title="SWR, live while transmitting">SWR <i></i> <b>—</b></span>
     <span class="meter" id="m-pwr" title="Forward power, live while transmitting">PWR <i></i> <b>—</b></span>
+    <span class="meter hidden" id="m-alc" title="Automatic level control reported by the radio while transmitting">ALC <i><span id="alc-bar"></span></i> <b>—</b></span>
     <button type="button" class="btn atu" id="atu-btn" title="Run the radio's antenna tuner" hidden>ATU Tune</button>
     <button type="button" class="btn gear" id="gear-btn" title="SSTV settings" aria-label="SSTV settings">&#9881;</button>
     </div>
@@ -449,6 +466,7 @@
   <script src="../lib/waterfall-palettes.js"></script>
   <script src="waterfall.js"></script>
   <script src="../lib/sstv-audio-device.js"></script>
+  <script src="../lib/alc-meter.js"></script>
   <script src="../lib/sstv-drive.js"></script>
   <script src="../lib/sstv-tx-power.js"></script>
   <script src="../lib/rig-family.js"></script>

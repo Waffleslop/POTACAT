@@ -78,6 +78,7 @@ contextBridge.exposeInMainWorld('api', {
   swrGuardOverride: () => ipcRenderer.send('swr-guard-override'),
   onCatSwr: (cb) => ipcRenderer.on('cat-swr', (_e, v) => cb(v)),
   onCatSwrRatio: (cb) => ipcRenderer.on('cat-swr-ratio', (_e, v) => cb(v)),
+  onCatAlc: (cb) => ipcRenderer.on('cat-alc', (_e, v) => cb(v)),
   onCatFwdPower: (cb) => ipcRenderer.on('cat-fwd-power', (_e, v) => cb(v)),
   sstvContext: () => ipcRenderer.invoke('sstv-context'),
   sstvGallerySetCall: (filename, call) => ipcRenderer.invoke('sstv-gallery-set-call', { filename, call }),
