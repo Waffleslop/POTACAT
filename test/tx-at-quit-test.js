@@ -140,6 +140,11 @@ t('rigctld refuses the release: sent again, and said when it never works', async
     c.setTransmit(false); c._parseLine(off);
     assert.strictEqual(c.pttReleasePending(), keyed, `${on} then ${off}`);
   }
+  const quick = new RigctldCodec({ brand: 'Hamlib' }, () => {});
+  for (const on of [true, false, true]) quick.setTransmit(on);
+  for (let i = 0; i < 3; i++) quick._parseLine('RPRT 0');
+  quick.setTransmit(false); quick._parseLine('RPRT -5');
+  assert.strictEqual(quick.pttReleasePending(), true, 'keyed again before the first release was answered');
   const none = new RigctldCodec({ brand: 'Hamlib' }, () => {});
   none.setTransmit(false); none._parseLine('RPRT -11');
   assert.strictEqual(none.pttReleasePending(), false, 'a server that cannot key holds nothing');
