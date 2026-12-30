@@ -4952,7 +4952,7 @@ blType.addEventListener('change', () => {
 });
 // The bar keeps the park after a save; a different call clears it (lib/log-park-owner.js, #1431).
 const parkNote = (id) => { const note = document.getElementById(id); return { note, noteText: note.querySelector('span'), keep: note.querySelector('button'), baseCall: JtcatParser.baseCall }; };
-const blParkOwner = window.LogParkOwner.attach({ call: blCallsign, refs: [blRef], ...parkNote('bl-park-note') });
+const blParkOwner = window.LogParkOwner.attach({ call: blCallsign, refs: [blRef], ...parkNote('bl-park-note'), onNote: () => updateEsmBadges() });
 
 // Banner resize: drag the top-edge handle up to enlarge / down to shrink.
 // 1px of vertical drag = 0.01 change in scale. Scale clamped 0.8x-3.0x.
@@ -31757,7 +31757,7 @@ function esmAbort(side) {
   updateEsmBadges();
 }
 function esmLog(side) {
-  return side === 'run' ? activatorLogContact({ result: true }).then((ok) => ok === true) : saveBannerQso().then((ok) => ok === true);
+  return side === 'run' ? activatorLogContact({ result: true }).then((ok) => ok === true) : saveBannerQso().then((ok) => ok === true || blParkOwner.notSent()); // a cleared park says why (#1431)
 }
 async function esmEnter(side) {
   const bank = esmBank(side);
@@ -31823,11 +31823,11 @@ function updateEsmBadge(side, badge) {
   if (!show) return;
   const sending = Date.now() < _esmSendingUntil;
   const field = esmCallField(side);
-  const cue = sending ? 'SENDING' : esmSessions[side].cue(field ? field.value : '', esmIsP2p(side));
+  const next = esmSessions[side].cue(field ? field.value : '', esmIsP2p(side)), cue = sending ? 'SENDING' : side === 'sp' ? blParkOwner.cue(next) : next;
   badge.textContent = cue;
   badge.classList.toggle('sending', sending);
   badge.title = sending
-    ? 'Sending CW. Esc stops it.'
+    ? 'Sending CW. Esc stops it.' : cue === 'PARK?' ? 'Enter sends and logs nothing until the park is typed or kept.'
     : `Enter Sends Message is on. Enter in the call field sends ${cue === 'TU+LOG' || cue === 'EXCH+LOG' ? 'nothing until the contact is logged, then ' + (cue === 'TU+LOG' ? 'TU' : 'your exchange') : cue}. F1-F12 send the ${CW_BANK_NAMES[side]} macros. Esc stops.`;
 }
 function updateEsmBadges() {

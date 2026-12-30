@@ -32,7 +32,7 @@ function el(value) {
 }
 
 /** The bar: its type handler, its owner wiring and saveBannerQso, as written. */
-function bar() {
+function bar(more = {}, extra = '') {
   const app = read('renderer/app.js');
   const a = app.slice(app.indexOf("blType.addEventListener('change', () => {"), app.indexOf('// Banner resize: drag'));
   const b = app.slice(app.indexOf('async function saveBannerQso() {'), app.indexOf("blLogBtn.addEventListener('click', saveBannerQso);"));
@@ -41,18 +41,22 @@ function bar() {
   const logged = []; const els = {}; const noop = () => {};
   const ctx = {
     ...f, console, JtcatParser: { baseCall }, qrzData: new Map(), cleanQrzName: String, clusterConnected: false,
-    document: { getElementById: (id) => (els[id] = els[id] || el()) },
+    document: { getElementById: (id) => (els[id] = els[id] || el()), querySelectorAll: () => [] },
     window: { LogParkOwner, api: { reportLogCallsign: noop, getPark: async () => null, logContact: async (q) => { logged.push(q); return { success: true, records: [] }; } } },
     LogFreqField: { value: (x) => x.value }, parseBannerFreq: () => 14250, freqToBandActivator: () => '20m', autoPotaPrefix: (r) => r,
     respotTemplateFor: () => '', GridMacros: { fillRespotQth: (t) => t }, grid: '', myCallsign: 'N0CALL', activationActive: false, activatorParkRefs: [],
     _blRenderStationInfo: noop, updateBlFreqFromRadio: noop, updateBlModeFromRadio: noop, updateBlClock: noop, updateBlRstDefaults: noop, updateBlRespotVisibility: noop,
     blFreqEdited: false, blModeEdited: false, blTimeEdited: false, blRstSentEdited: false, blRstRcvdEdited: false,
   };
+  let clock = 1e12;
+  ctx.updateEsmBadges = noop;
+  Object.assign(ctx, more);
+  if (more.send) { ctx.window.api.sendCwText = more.send; ctx.window.api.cwCancel = noop; delete ctx.updateEsmBadges; ctx.Date = class extends Date { static now() { return clock; } }; }
   vm.createContext(ctx);
-  const save = vm.runInContext('(function(){\n' + a + '\n' + b + '\nreturn saveBannerQso; })()', ctx);
+  const save = vm.runInContext('(function(){\n' + a + '\n' + b + '\n' + extra + '\nreturn saveBannerQso; })()', ctx);
   const note = () => els['bl-park-note'];
   return {
-    ...f, logged, save, note, shown: () => !!note() && !note().classList.contains('hidden'),
+    ...f, logged, save, note, byId: ctx.document.getElementById, skipTime(ms) { clock += ms; }, shown: () => !!note() && !note().classList.contains('hidden'),
     async log(call, ref) { f.blCallsign.type(call); if (ref) f.blRef.type(ref); return save(); },
     pota() { f.blType.value = 'pota'; f.blType.fire('change'); },
   };
@@ -104,6 +108,70 @@ test('the bar: a call corrected before the first save keeps its park; General hi
   assert.ok(b.shown());
   b.blType.value = ''; b.blType.fire('change');
   assert.ok(!b.shown());
+});
+
+/** The bar with Enter Sends Message on, in CW: its own block from renderer/app.js. */
+function cwBar() {
+  const CwBanks = require('../lib/cw-banks'); const CwEsm = require('../lib/cw-esm');
+  const app = read('renderer/app.js'); const sent = [];
+  const block = app.slice(app.indexOf('// --- CW Enter Sends Message (#741) ---'), app.indexOf('// Enter key in callsign or RST fields triggers log (with ESM'));
+  const b = bar({
+    CwBanks, CwEsm, setTimeout: () => 0, clearTimeout() {}, activatorModeSelect: null, activatorCallsignInput: null, activatorContacts: [], activatorParkGrid: '',
+    cwMacroWpm: 20, CW_BANK_NAMES: { run: 'Activator (Run)', sp: 'Hunter (S&P)' }, _cwBanks: { run: CwBanks.defaultsFor('run'), sp: CwBanks.defaultsFor('sp') },
+    _cwEsmEnabled: true, _cwHomeState: 'VA', getRstDigits: (id, d) => d, showLogToast() {}, send: (t) => sent.push(t),
+  }, block + "\nblCallsign.addEventListener('keydown', (e) => { esmHandleCallKey(e, 'sp'); });");
+  b.blMode.value = 'CW';
+  return Object.assign(b, {
+    sent, keep: b.note().querySelector('button'), text: b.note().querySelector('span'), badge: b.byId('bl-esm-badge'),
+    async enter() { b.blCallsign.fire('keydown', { key: 'Enter', preventDefault() {} }); for (let i = 0; i < 12; i++) await null; },
+  });
+}
+
+test('CW, Enter Sends Message: a cleared park says why nothing was sent, and the badge does not promise a log', async () => {
+  const b = cwBar(); b.pota();
+  await b.log('K1ABC', 'US-1234');
+  b.blCallsign.type('W9XYZ'); await b.enter();
+  assert.deepStrictEqual(b.sent, ['{MYCALL}'], 'my call goes out as before');
+  assert.strictEqual(b.badge.textContent, 'SENDING');
+  b.skipTime(60000); b.blCallsign.type('W9XYZ');
+  assert.strictEqual(b.badge.textContent, 'PARK?');
+  assert.ok(/sends and logs nothing until the park/.test(b.badge.title));
+  await b.enter();
+  assert.strictEqual(b.text.textContent, 'Not sent: type the park, or press Keep to use US-1234.');
+  assert.deepStrictEqual([b.sent.length, b.logged.length, b.blRef.value, b.shown()], [1, 1, '', true], 'it sends, logs and changes nothing');
+  b.keep.fire('click');
+  assert.strictEqual(b.badge.textContent, 'EXCH+LOG');
+  await b.enter();
+  assert.strictEqual(b.sent.length, 2);
+  assert.deepStrictEqual(b.logged.map((q) => [q.callsign, q.potaRef]), [['K1ABC', 'US-1234'], ['W9XYZ', 'US-1234']]);
+});
+
+test('CW, Enter Sends Message: the park typed, or another call, takes the line away; the same station never sees it', async () => {
+  const b = cwBar(); b.pota();
+  await b.log('K1ABC', 'US-1234');
+  b.blCallsign.type('W9XYZ'); await b.enter(); await b.enter();
+  b.blCallsign.type('N0ZZZ');
+  assert.strictEqual(b.text.textContent, 'Cleared US-1234, which came with K1ABC.');
+  b.skipTime(60000); b.blRef.type('US-5678');
+  assert.deepStrictEqual([b.shown(), b.badge.textContent], [false, 'EXCH+LOG']);
+  await b.enter();
+  assert.strictEqual(b.logged[1].potaRef, 'US-5678');
+  b.blCallsign.type('N0ZZZ'); await b.enter(); b.skipTime(120000); b.blCallsign.type('N0ZZZ');
+  assert.strictEqual(b.badge.textContent, 'EXCH+LOG');
+  await b.enter();
+  assert.strictEqual(b.logged.length, 3);
+});
+
+test('Keep with an empty call field does nothing, so the next call does not get the park', async () => {
+  const b = bar(); b.pota();
+  await b.log('K1ABC', 'US-1234');
+  b.blCallsign.type('W9XYZ'); b.blCallsign.fire('blur');
+  b.blCallsign.type(''); b.blCallsign.fire('blur'); b.note().kids.button.fire('click');
+  assert.deepStrictEqual([b.blRef.value, b.shown()], ['', true]);
+  b.blCallsign.type('N0ZZZ'); b.blCallsign.fire('blur');
+  assert.deepStrictEqual([b.blRef.value, b.note().kids.button.textContent], ['', 'Keep for N0ZZZ']);
+  assert.ok(!await b.save());
+  assert.strictEqual(b.logged.length, 1);
 });
 
 test('two portable W1AW stations are two stations', () => {
