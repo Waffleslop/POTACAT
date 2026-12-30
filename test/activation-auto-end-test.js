@@ -141,7 +141,7 @@ section('wiring: main.js');
 
 section('wiring: desktop and ECHOCAT');
 {
-  const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
+  const read = (p) => readSrc(path.join(__dirname, '..', p));
   ok(/onActivationAutoEnded/.test(read('preload.js')), 'preload exposes the auto-end event');
   const app = read('renderer/app.js');
   const h = app.slice(app.indexOf('window.api.onActivationAutoEnded'), app.indexOf('window.api.onActivationAutoEnded') + 800);

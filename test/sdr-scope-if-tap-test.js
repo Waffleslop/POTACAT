@@ -80,7 +80,7 @@ test('main.js tunes, retunes and shares through the fixed-IF helpers', () => {
 test('rig editor: the connection choice, IF frequency and mirror box are saved', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
   for (const id of ['set-sdr-scope-tap', 'set-sdr-scope-if', 'set-sdr-scope-invert']) assert.ok(html.includes('id="' + id + '"'), id);
-  const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
+  const app = readSrc(path.join(__dirname, '..', 'renderer', 'app.js'));
   assert.ok(/tapMode: el\('set-sdr-scope-tap'\)/.test(app));
   assert.ok(/ifHz: el\('set-sdr-scope-if'\)/.test(app));
   assert.ok(/invertIf: !!\(el\('set-sdr-scope-invert'\)/.test(app));

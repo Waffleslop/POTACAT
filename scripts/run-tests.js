@@ -24,6 +24,7 @@ const TESTS = [
   'test/cw-spots-qrz-grid-test.js', // #1061: CW Spots placed by refineClusterSpotWithQrz (cache, low-priority queue, enableQrz); cached calls add no flush
   'test/syntax-check-test.js', // every source file parses (a main.js syntax error passed every other test)
   'test/main-process-names-test.js', // main.js and main/*.js: every name used is declared, nothing goes stale when handed over, text tests see moved code
+  'test/renderer-app-files-test.js', // renderer/app.js and renderer/app/*.js: files only declare, no name twice, loaded before app.js, text tests see moved code
   'test/main-modules-test.js', // main process factories, IPC registration and live station changes
   'test/ipc-messages-test.js', // every message a window sends is handled in the main process, exactly once
   'test/file-size-limit-test.js', // main.js and the other big files may not grow past scripts/file-size-limits.json; a new file has 1,500 lines at most
@@ -1162,7 +1163,7 @@ function finish(list, failed) {
 
 // One file, its own Node process. inherit = live output (a file running alone);
 // otherwise stdout and stderr are kept in one buffer, in arrival order.
-const MAIN_READ_GUARD = path.join(root, 'test', '_main-read-guard.js'); // a test reads main.js through test/_src.js only
+const MAIN_READ_GUARD = path.join(root, 'test', '_main-read-guard.js'); // a test reads main.js and renderer/app.js through test/_src.js only
 function runFile(f, inherit) {
   return new Promise((resolve) => {
     const t0 = Date.now();

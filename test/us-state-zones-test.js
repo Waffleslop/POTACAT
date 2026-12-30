@@ -125,7 +125,7 @@ t('the log record: the state the call names, never the home state of W1AW from Q
   assert.strictEqual(log('W1AW/4SC', { hunted: [{ sig: 'POTA', ref: 'US-0346' }] })[1], 'MI', 'a park contact is logged at the park');
 });
 t('the activator form never puts the QRZ home state of a slash call in the State box (it is logged as typed)', () => {
-  const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8').replace(/\r\n/g, '\n');
+  const app = readSrc(path.join(__dirname, '..', 'renderer', 'app.js'));
   const src = app.match(/function qrzHomeState\(info, call\) \{[\s\S]*?\n\}/);
   assert.ok(src, 'qrzHomeState found');
   const home = new Function(src[0] + '\nreturn qrzHomeState;')();
@@ -134,7 +134,7 @@ t('the activator form never puts the QRZ home state of a slash call in the State
   assert.ok(!/contact\.state = info\.state/.test(app), 'and the live activation list');
 });
 t('the live activation list shows the state that was logged: main sends it, QRZ\'s home state does not replace it', () => {
-  const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8').replace(/\r\n/g, '\n');
+  const app = readSrc(path.join(__dirname, '..', 'renderer', 'app.js'));
   const mainSrc = main.slice(main.indexOf('function announceActivationContact('), main.indexOf('\n}\n', main.indexOf('function announceActivationContact(')) + 2);
   const a0 = app.indexOf('window.api.onWsjtxActivatorQso(');
   const listSrc = app.slice(a0, app.indexOf('\n});\n', a0) + 4);
