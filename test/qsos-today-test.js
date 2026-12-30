@@ -86,7 +86,7 @@ test('wiring: the main window loads the module and counts from the worked list i
   const vfo = html.indexOf('id="vfo-popout-btn"');
   const label = html.indexOf('id="qsos-today"');
   assert.ok(vfo > 0 && label > vfo && label - vfo < 400, 'the label sits right after the VFO button');
-  const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
+  const app = readSrc(path.join(__dirname, '..', 'renderer', 'app.js'));
   const onWorked = app.slice(app.indexOf('window.api.onWorkedQsos('), app.indexOf('window.api.onWorkedQsos(') + 400);
   assert.ok(onWorked.includes('updateQsosToday('), 'every worked-list refresh (log, edit, delete, import, sync) recounts');
   const main = readSrc(path.join(__dirname, '..', 'main.js'));

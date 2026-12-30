@@ -74,6 +74,7 @@ check('string literals of 6+ characters are taken from changed lines', () => {
 check('a changed lib file is found by path, file name or a distinctive bare name', () => {
   assert.deepStrictEqual(C.fileKeys('lib/aprs-rf-gate.js').sort(), ['aprs-rf-gate', 'aprs-rf-gate.js', 'lib/aprs-rf-gate'].sort());
   assert.ok(!C.fileKeys('renderer/app.js').includes('app'), 'a short bare name is not a key');
+  for (const k of C.fileKeys('renderer/app.js')) assert.ok(C.fileKeys('renderer/app/settings-save.js').includes(k), 'a piece of app.js picks the tests of app.js');
 });
 
 check('the picker: lib mentions, main.js narrowed by function and string, changed tests, runner checks', () => {

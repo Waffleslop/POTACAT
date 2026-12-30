@@ -8,6 +8,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const { readSrc } = require('./_src');
 const MapArc = require('../lib/map-arc');
 
 let failures = 0;
@@ -83,7 +84,7 @@ t('empty and one-point input; splitPath unchanged', () => {
 });
 
 const root = path.join(__dirname, '..');
-const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
+const read = (f) => readSrc(path.join(root, f));
 function usesUnwrap(file, anchor) {
   const src = read(file);
   const i = src.indexOf(anchor);
