@@ -3702,7 +3702,7 @@ function cloudTunnelOnWithAccess(sub) {
       tunnelOn: !!(cloudTunnel && cloudTunnel.getState().enabled),
       userOff: settings.cloudTunnelUserOff === true,
     });
-    if (!d.enable || !cloudTunnel) return;
+    if (!d.enable || !cloudTunnel) { if (d.why === 'already-on') cloudTunnel.accessReturned(); return; } // #1386: its address may have gone with the access
     sendCatLog(`[cloud-tunnel] the account has Cloud access now (${now}): turning the Cloud Tunnel on`);
     cloudTunnel.enable({}).then(() => {
       if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message: 'POTACAT Cloud is on: your phone can now reach this radio from anywhere. Turn the tunnel off in Settings > Cloud if you do not want that.', duration: 15000 });
@@ -32121,7 +32121,7 @@ function connectRemote() {
     if (!cloudTunnel) return { ok: false, error: 'not_ready', message: 'The Cloud Tunnel is not ready on the desktop yet.' };
     if (!settings.cloudAccessToken) return { ok: false, error: 'signed_out', message: 'Sign in to POTACAT Cloud first.' };
     if (!CloudBillingUi.hasAccess(settings.cloudSubscriptionCache)) return { ok: false, error: 'no_access', message: 'This account has no Cloud access. Start a trial or subscribe first.' };
-    if (cloudTunnel.getState().enabled) return { ok: true };
+    if (cloudTunnel.getState().enabled && !cloudTunnel.getState().addressGone) return { ok: true };
     await cloudTunnel.enable({});
     if (settings.cloudTunnelUserOff) { delete settings.cloudTunnelUserOff; saveSettings(settings); }
     sendCatLog('[cloud-tunnel] turned on from an ECHOCAT device (the account has Cloud access)');
