@@ -12,7 +12,8 @@ assert.deepStrictEqual(C.report(true, 99), C.report(true, 3), 'a bad pin falls b
 assert.ok(C.isCm108(0x0d8c, 0x0012) && C.isCm108(0x0c76, 0x1605) && !C.isCm108(0x0c76, 0x0001) && !C.isCm108(0x046d, 1));
 const main = readSrc(path.join(__dirname, '..', 'main.js'));
 const app = readSrc(path.join(__dirname, '..', 'renderer', 'app.js'));
-assert.ok(/if \(target\.ptt === 'cm108'\) \{[\s\S]{0,300}webContents\.send\('cm108-ptt'/.test(main), 'handleRemotePtt keys the sound card');
+assert.ok(/if \(target\.ptt === 'cm108'\) \{[\s\S]{0,300}cm108Ptt\(!!state, target\)/.test(main), 'handleRemotePtt keys the sound card');
+assert.strictEqual((main.match(/webContents\.send\('cm108-ptt'/g) || []).length, 1, 'one sender, so the close knows what the pin was told (#1446)');
 assert.ok(/setDevicePermissionHandler\(\(d\) => d\.deviceType === 'hid' && !!\(d\.device && Cm108Ptt\.isCm108/.test(main), 'only C-Media/SSS devices are granted');
 assert.ok(/dev\.sendReport\(0, new Uint8Array\(window\.Cm108Ptt\.report\(state, gpio\)\)\)/.test(app));
 assert.ok(/return \{ type: 'none', ptt: 'cm108', gpio:/.test(app), 'saved on the rig');
