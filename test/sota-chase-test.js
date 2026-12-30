@@ -94,7 +94,7 @@ test('#1388: a contact without a summit says nothing', () => {
   assert.strictEqual(chaseNotUploadedNotice('N2ETH', sotaChaseSummits({ sig: 'POTA', sigInfo: 'US-1234' })), null);
 });
 
-test('#1388 main.js: the log line comes before any respot can end the save; one notice per contact, never for a forwarded one', () => {
+test('#1388 main.js: the log line comes before any respot can end the save; one notice per contact, never on the host that forwarded it', () => {
   const src = ROOT_FILE('main.js');
   const save = src.slice(src.indexOf('async function saveQsoRecord('));
   const line = save.indexOf('sendCatLog(sotaNote.log)');
@@ -102,7 +102,33 @@ test('#1388 main.js: the log line comes before any respot can end the save; one 
   const log = src.slice(src.indexOf('async function logContact('), src.indexOf('async function saveQsoRecord('));
   assert.ok(/if \(!r\.forwarded\) chased\.push\(\.\.\.sotaChaseSummits\(q\)\)/.test(log), 'a guest\'s contact is not in this log');
   assert.ok(/settings\.sotaUpload \? chaseNotUploadedNotice\(calls, chased\) : null/.test(log), 'only with the upload box ticked');
-  assert.ok(/send\('app-notice', \{ message: sotaNote\.message, warn: true, duration: 8000, wait: true \}\)/.test(log));
+  assert.ok(log.includes('if (sotaNote) showSotaNotice(sotaNote);'));
+});
+
+test('#1388 main.js: a contact forwarded from another POTACAT shows the notice on the desktop that saves it, a local one not twice', () => {
+  const src = ROOT_FILE('main.js');
+  const save = src.slice(src.indexOf('async function saveQsoRecord('));
+  const at = save.indexOf('  const sotaNote = ');
+  const step = save.slice(at, save.indexOf('\n\n', at));
+  const fnAt = src.indexOf('function showSotaNotice(note) {');
+  assert.ok(fnAt > 0);
+  const fn = src.slice(fnAt, src.indexOf('\n}\n', fnAt) + 3);
+  const run = (origin, sotaUpload) => {
+    const sent = [], log = [];
+    vm.runInNewContext(fn + step, {
+      origin, settings: { sotaUpload }, qsoData: { callsign: 'N2ETH', sig: 'SOTA', sigInfo: 'W2/GC-001' }, sotaChaseSummits, chaseNotUploadedNotice,
+      sendCatLog: (m) => log.push(m), win: { isDestroyed: () => false, webContents: { send: (ch, d) => sent.push([ch, d]) } },
+    });
+    return { sent, log };
+  };
+  const fwd = run('forwarded-from-host', true);
+  assert.strictEqual(fwd.log.length, 1);
+  assert.strictEqual(fwd.sent.length, 1);
+  assert.strictEqual(fwd.sent[0][0], 'app-notice');
+  assert.ok(fwd.sent[0][1].wait && fwd.sent[0][1].message.includes('W2/GC-001'));
+  const own = run('local-manual', true);
+  assert.deepStrictEqual([own.log.length, own.sent.length], [1, 0], 'logContact shows that one');
+  assert.strictEqual(run('forwarded-from-host', false).sent.length, 0, 'only with the upload box ticked');
 });
 
 test('#1388 app.js: a notice marked wait comes up after the "Logged" message, not under it', () => {

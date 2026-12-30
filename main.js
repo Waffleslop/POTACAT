@@ -19708,7 +19708,7 @@ async function logContact(entry, opts) {
     }
   }
   const sotaNote = settings.sotaUpload ? chaseNotUploadedNotice(calls, chased) : null; // #1388
-  if (sotaNote && win && !win.isDestroyed()) win.webContents.send('app-notice', { message: sotaNote.message, warn: true, duration: 8000, wait: true });
+  if (sotaNote) showSotaNotice(sotaNote);
   if (written.length && mine.from === 'activation') activationNoteContact(actAt);
   // The live activation list hears of it here, once, whichever surface saved
   // it; the main window's own forms list it themselves (opts.listed). #508
@@ -19795,6 +19795,11 @@ function qrzBackfillLate(call, redone, written, activeCall) {
 
 // The automatic LoTW upload's quiet timer (#155); set where the LoTW upload lives.
 let lotwAutoTimer = null;
+
+/** "Not uploaded to SOTA" in the main window, after the "Logged" message (#1388). */
+function showSotaNotice(note) {
+  if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message: note.message, warn: true, duration: 8000, wait: true });
+}
 
 async function saveQsoRecord(qsoData, opts) {
   opts = opts || {};
@@ -20196,9 +20201,11 @@ async function saveQsoRecord(qsoData, opts) {
   if (lotwAutoTimer && LotwAuto.autoUploadOn(settings)) lotwAutoTimer.note();
 
   // SOTA refuses POTACAT's sign-in (#1388): nothing is sent, and the log says
-  // so. logContact tells the operator on screen, once per contact.
+  // so. logContact tells the operator on screen, once per contact; one another
+  // POTACAT forwarded to its operator's own desktop never passes logContact.
   const sotaNote = settings.sotaUpload ? chaseNotUploadedNotice(qsoData.callsign, sotaChaseSummits(qsoData)) : null;
   if (sotaNote) sendCatLog(sotaNote.log);
+  if (sotaNote && origin === 'forwarded-from-host') showSotaNotice(sotaNote);
 
   // Expand respot comment macros ({op_firstname}, {rst}, {mycallsign}, {QTH}).
   // wwffRespotComment: the WWFF template when one contact spots POTA and WWFF
