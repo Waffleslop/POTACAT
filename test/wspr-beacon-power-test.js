@@ -113,7 +113,7 @@ t('the pre-beacon memory records the frame\'s level, not a fixed 1 W', () => {
   assert.ok(!/cap: wsprBeaconWatts\(\)/.test(main), 'no comparison against a fixed cap is left');
 });
 t('a power set between frames is the operator\'s level: the memory is dropped', () => {
-  assert.ok(fnBody('function wsprNoteOperatorPower(').includes('if (!_wsprFrameRf) wsprForgetPreCapPower();'));
+  assert.ok(fnBody('function wsprNoteOperatorPower(').includes('setBecomesOwn({ watts, marker: settings.wsprPreCapPower, frameActive: !!_wsprFrameRf })) wsprForgetPreCapPower();'));
 });
 t('wsprBeaconWatts is a GLOBAL_KEY (it describes this machine\'s radio)', () => {
   assert.ok(/^\s*'wsprBeaconWatts',/m.test(main));

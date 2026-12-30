@@ -10334,7 +10334,7 @@
     // renders ONLY from here, never from the local tap.
     wsprBeaconOn = !!msg.enabled;
     if (wsprTxEnable) wsprTxEnable.checked = wsprBeaconOn;
-    wsprRenderDbm(msg);
+    wsprRenderDbm(msg); if (window.WsprDbm) window.WsprDbm.showPower(document.getElementById('wspr-power'), msg);
   }
 
   if (wsprTxEnable) wsprTxEnable.addEventListener('change', () => {
