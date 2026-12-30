@@ -5,6 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
+const { readSrc } = require('./_src');
 const S = require('../lib/pota-stats');
 const { matches: modeMatches } = require('../lib/spot-mode-filter');
 
@@ -61,7 +62,7 @@ test('#1277 a two-fer with one CSV park and one log-only park counts once', () =
 });
 
 test('the renderer hands the log to allStats', () => {
-  const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
+  const app = readSrc(path.join(__dirname, '..', 'renderer', 'app.js'));
   assert.ok(/PotaStats\.allStats\(workedParksData,\s*\{\s*workedQsos/.test(app));
 });
 
@@ -105,7 +106,7 @@ test('New on Air Now: one per park, on the filtered bands and modes when followi
 test('the panel offers the choice and the main window uses the module', () => {
   const root = path.join(__dirname, '..');
   const html = fs.readFileSync(path.join(root, 'renderer', 'index.html'), 'utf8');
-  const app = fs.readFileSync(path.join(root, 'renderer', 'app.js'), 'utf8');
+  const app = readSrc(path.join(root, 'renderer', 'app.js'));
   assert.ok(/<select id="parks-stats-scope"[\s\S]*?<option value="filters">Band and mode filters<\/option>[\s\S]*?<option value="all">All contacts<\/option>/.test(html));
   assert.ok(html.indexOf('../lib/pota-stats.js') > 0 && html.indexOf('../lib/pota-stats.js') < html.indexOf('src="app.js"'), 'loaded before app.js');
   assert.ok(/PotaStats\.followsFilters\(potaStatsScope, bands, modes\)/.test(app));

@@ -341,8 +341,7 @@ if (process.env.POTACAT_NO_PREFETCH !== '1') {
 }
 const { execFile, execFileSync, spawn } = require('child_process');
 const { fetchSpots: fetchPotaSpots, fetchSpotHistory: fetchPotaSpotHistory, parkStatesFromLocation } = require('./lib/pota');
-const { fetchSpots: fetchSotaSpots, latestSpotPerActivator: latestSotaSpotPerActivator, fetchSummitCoordsBatch, summitCache, loadAssociations, getAssociationName, SotaUploader, sotaChaseSummits } = require('./lib/sota');
-const sotaUploader = new SotaUploader();
+const { fetchSpots: fetchSotaSpots, latestSpotPerActivator: latestSotaSpotPerActivator, fetchSummitCoordsBatch, summitCache, loadAssociations, getAssociationName, sotaChaseSummits, chaseNotUploadedNotice } = require('./lib/sota');
 const { CatClient, RigctldClient, CivClient, listSerialPorts } = require('./lib/cat');
 // New rig abstraction layer
 const { RigController } = require('./lib/rig-controller');
@@ -18728,10 +18727,10 @@ async function logContact(entry, opts) {
     },
   });
   const records = QsoExpand.expandContact(e, expandOpts(false));
-  const written = [];
+  const written = [], chased = [];
   let first = null, failure = null;
   // opts.replyOnWrite (ECHOCAT's log-qso, #732): go on once each record is on
-  // disk; the forwarders, respots and SOTA upload finish in the background
+  // disk; the forwarders and respots finish in the background,
   // and their respot outcome comes back on result.after.
   const afters = [];
   // Several operators ("Log as: both") are split HERE, not inside
@@ -18757,9 +18756,12 @@ async function logContact(entry, opts) {
       if (r && r.success) {
         q.bookOf = (typeof q.logAs === 'string' && q.logAs.trim()) ? q.logAs.trim().toUpperCase() : activeCall;
         written.push(q);
+        if (!r.forwarded) chased.push(...sotaChaseSummits(q)); // not a guest's or another desktop's contact
       } else if (!failure) failure = r;
     }
   }
+  const sotaNote = settings.sotaUpload ? chaseNotUploadedNotice(calls, chased) : null; // #1388
+  if (sotaNote) showSotaNotice(sotaNote);
   if (written.length && mine.from === 'activation') activationNoteContact(actAt);
   // The live activation list hears of it here, once, whichever surface saved
   // it; the main window's own forms list it themselves (opts.listed). #508
@@ -18846,6 +18848,11 @@ function qrzBackfillLate(call, redone, written, activeCall) {
 
 // The automatic LoTW upload's quiet timer (#155); set where the LoTW upload lives.
 let lotwAutoTimer = null;
+
+/** "Not uploaded to SOTA" in the main window, after the "Logged" message (#1388). */
+function showSotaNotice(note) {
+  if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message: note.message, warn: true, duration: 8000, wait: true });
+}
 
 async function saveQsoRecord(qsoData, opts) {
   opts = opts || {};
@@ -19246,6 +19253,13 @@ async function saveQsoRecord(qsoData, opts) {
   // Automatic LoTW upload after logging (#155): restart the quiet time.
   if (lotwAutoTimer && LotwAuto.autoUploadOn(settings)) lotwAutoTimer.note();
 
+  // SOTA refuses POTACAT's sign-in (#1388): nothing is sent, and the log says
+  // so. logContact tells the operator on screen, once per contact; one another
+  // POTACAT forwarded to its operator's own desktop never passes logContact.
+  const sotaNote = settings.sotaUpload ? chaseNotUploadedNotice(qsoData.callsign, sotaChaseSummits(qsoData)) : null;
+  if (sotaNote) sendCatLog(sotaNote.log);
+  if (sotaNote && origin === 'forwarded-from-host') showSotaNotice(sotaNote);
+
   // Expand respot comment macros ({op_firstname}, {rst}, {mycallsign}, {QTH}).
   // wwffRespotComment: the WWFF template when one contact spots POTA and WWFF
   // (JTCAT's auto re-spot, #351); otherwise WWFF uses respotComment.
@@ -19394,29 +19408,6 @@ async function saveQsoRecord(qsoData, opts) {
     } catch (respotErr) {
       console.error('DX Cluster spot failed:', respotErr.message);
       return { success: true, dxcRespotError: respotErr.message };
-    }
-  }
-
-  // Auto-upload chaser QSO to SOTAdata if enabled. The summit may be the
-  // record's own (sig=SOTA) or ride in sotaRef on a POTA-primary record (an
-  // activator spotted on both, #191) — lib/sota.js sotaChaseSummits decides.
-  const sotaSummits = settings.sotaUpload ? sotaChaseSummits(qsoData) : [];
-  if (sotaSummits.length && !sotaUploader.configured) {
-    sendCatLog(`[SOTA] Chase not uploaded: SOTA upload is on but no SOTAdata login is saved (Settings)`);
-  }
-  for (const sotaSummit of (sotaUploader.configured ? sotaSummits : [])) {
-    try {
-      sendCatLog(`[SOTA] Uploading chase: ${qsoData.callsign} @ ${sotaSummit} RST S${qsoData.rstSent || '?'} R${qsoData.rstRcvd || '?'}`);
-      const sotaResult = await sotaUploader.uploadChase(qsoData, sotaSummit);
-      if (sotaResult.success) {
-        sendCatLog(`[SOTA] Chase uploaded successfully`);
-      } else {
-        sendCatLog(`[SOTA] Upload failed: ${sotaResult.error}`);
-        console.error('SOTA upload failed:', sotaResult.error);
-      }
-    } catch (sotaErr) {
-      sendCatLog(`[SOTA] Upload error: ${sotaErr.message}`);
-      console.error('SOTA upload error:', sotaErr.message);
     }
   }
 
@@ -32236,8 +32227,8 @@ function connectRemote() {
         entry.deviceMyRef = { sig: String(data.mySig).toUpperCase(), ref: data.mySigInfo };
       }
 
-      // The reply goes out once the records are on disk (#732); the uploads,
-      // respots and SOTA chase finish after it (result.after).
+      // The reply goes out once the records are on disk (#732); the uploads
+      // and respots finish after it (result.after).
       const result = await logContact(entry, { origin: 'ws-log-qso', replyOnWrite: true });
       if (!result.success) throw new Error(result.error || 'not logged');
 
@@ -44252,10 +44243,6 @@ function cloudShackNotice(text, kind) {
   if (settings.enableQrz && settings.qrzUsername && settings.qrzPassword) {
     qrz.configure(settings.qrzUsername, settings.qrzPassword);
   }
-  // Configure SOTA uploader
-  if (settings.sotaUpload && settings.sotaUsername && settings.sotaPassword) {
-    sotaUploader.configure(settings.sotaUsername, settings.sotaPassword);
-  }
   // Load QRZ disk cache
   const qrzCachePath = path.join(app.getPath('userData'), 'qrz-cache.json');
   qrz.loadCache(qrzCachePath);
@@ -53193,11 +53180,6 @@ function cloudShackNotice(text, kind) {
     if (newSettings.enableQrz) {
       qrz.configure(newSettings.qrzUsername || '', newSettings.qrzPassword || '');
       qrz.retryNow();
-    }
-
-    // Reconfigure SOTA uploader if credentials changed
-    if (newSettings.sotaUpload && newSettings.sotaUsername) {
-      sotaUploader.configure(newSettings.sotaUsername, newSettings.sotaPassword || '');
     }
 
     // Band scope from an SDR: a changed rig.sdrScope (or a different active

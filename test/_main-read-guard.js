@@ -5,14 +5,15 @@
 // wrong reason. Such a read throws here; test/_src.js readSrc reads it whole.
 const fs = require('fs');
 const path = require('path');
-const MAIN = path.join(__dirname, '..', 'main.js');
+// renderer/app.js is being split into renderer/app/*.js the same way.
+const SPLIT = [path.join(__dirname, '..', 'main.js'), path.join(__dirname, '..', 'renderer', 'app.js')];
 const ALLOWED = /[\\/]test[\\/]_src\.js|[\\/]scripts[\\/]/; // the reader itself; the repo's own tools
 
 function check(p) {
-  if (typeof p !== 'string' || path.basename(p) !== 'main.js' || path.resolve(p) !== MAIN) return;
+  if (typeof p !== 'string' || !/(main|app)\.js$/.test(p) || !SPLIT.includes(path.resolve(p))) return;
   const caller = (new Error().stack || '').split('\n').slice(1).find((l) => !l.includes('_main-read-guard.js') && !l.includes('node:'));
   if (caller && ALLOWED.test(caller)) return;
-  throw new Error("read main.js with readSrc from test/_src.js, not fs: it adds the code that moved to main/*.js");
+  throw new Error("read main.js and renderer/app.js with readSrc from test/_src.js, not fs: it adds the code that moved to main/*.js and renderer/app/*.js");
 }
 // `main.slice(main.indexOf(A), main.indexOf(B))` is '' when a move puts B before
 // A, and "this must not appear" in '' always passes. On a text as long as main.js

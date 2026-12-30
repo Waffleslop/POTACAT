@@ -335,7 +335,7 @@ function register() {
   ipcMain.handle('lotw-download-confirmations', (_e, opts) => lotwDownloadConfirmations(opts));
 
   // ── Club Log bulk upload (putlogs.php). The per-QSO realtime push
-  // lives in the QSO fan-out next to the SOTA uploader. ──────────────
+  // lives in the QSO fan-out next to the respots. ───────────────────────────────
   ipcMain.handle('clublog-upload', (_e, opts) => clublogUpload({
     email: opts && opts.email, password: opts && opts.password, callsign: opts && opts.callsign,
   }));

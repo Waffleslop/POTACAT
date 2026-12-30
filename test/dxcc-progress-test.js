@@ -51,7 +51,7 @@ test('ECHOCAT table summary uses the same award line and basis', () => {
 
 test('main window and main.js use the module, no hard-coded DXCC! or bare X / 100', () => {
   const root = path.join(__dirname, '..');
-  const app = fs.readFileSync(path.join(root, 'renderer', 'app.js'), 'utf8');
+  const app = readSrc(path.join(root, 'renderer', 'app.js'));
   const html = fs.readFileSync(path.join(root, 'renderer', 'index.html'), 'utf8');
   const main = readSrc(path.join(root, 'main.js'));
   assert.ok(!app.includes("'DXCC!'"), 'app.js must not hard-code DXCC!');

@@ -3239,7 +3239,7 @@
       </div>
       <div style="margin-top:10px;border-top:1px solid var(--border);padding-top:8px;">
         <label class="checkbox-label"><input type="checkbox" id="set-sota-upload"> Auto-upload SOTA chaser QSOs to SOTAdata</label>
-        <span class="help-text" style="margin-left:12px;display:block;">When you log a SOTA contact, automatically submit it to your SOTAdata chaser log.</span>
+        <span class="help-text" style="margin-left:12px;display:block;">Not working right now. SOTA no longer accepts a sign-in from POTACAT, so nothing is sent. Your SOTA contacts stay in the POTACAT log: enter them at sotadata.org.uk by hand. With this box ticked, POTACAT reminds you each time you log one.</span>
         <div id="sota-upload-config" class="hidden" style="margin:6px 0 0 12px;">
           <label style="display:block;margin-bottom:4px;">SOTAdata Username:
             <input type="text" id="set-sota-username" style="width:180px;" placeholder="your SSO username" autocomplete="off">
@@ -3247,7 +3247,7 @@
           <label style="display:block;">SOTAdata Password:
             <input type="password" id="set-sota-password" style="width:180px;" placeholder="your SSO password" autocomplete="off">
           </label>
-          <span class="help-text" style="display:block;margin-top:4px;">Use your <a href="https://www.sotadata.org.uk" target="_blank" style="color:var(--link)">sotadata.org.uk</a> login credentials.</span>
+          <span class="help-text" style="display:block;margin-top:4px;">POTACAT does not send this login anywhere now. You can clear it. Enter contacts at <a href="https://www.sotadata.org.uk" target="_blank" style="color:var(--link)">sotadata.org.uk</a>.</span>
         </div>
       </div>
     </fieldset>
@@ -5866,6 +5866,8 @@
   <script src="../lib/qso-sounds.js"></script>
   <script src="../lib/sound-guard.js"></script>
   <script src="sounds.js"></script>
+  <script src="app/settings-open.js"></script>
+  <script src="app/settings-save.js"></script>
   <script src="app.js"></script>
   <script src="station-setup.js"></script>
   <script src="first-run-radio.js"></script>

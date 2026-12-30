@@ -70,7 +70,7 @@ t('wiring', () => {
   assert.ok(/'bandLastFreq'/.test(main), 'bandLastFreq is a machine-wide setting');
   const vfo = fs.readFileSync(path.join(root, 'renderer', 'vfo-popout.html'), 'utf8');
   assert.ok(/bandJumpTarget\(/.test(vfo), 'VFO band buttons ask for the target');
-  const app = fs.readFileSync(path.join(root, 'renderer', 'app.js'), 'utf8');
+  const app = readSrc(path.join(root, 'renderer', 'app.js'));
   assert.ok(/bandJumpTarget\(/.test(app), 'main-window band buttons ask for the target');
   for (const p of ['preload.js', 'preload-vfo-popout.js']) {
     const src = fs.readFileSync(path.join(root, p), 'utf8');
