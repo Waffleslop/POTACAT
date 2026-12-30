@@ -59,6 +59,7 @@ const json = async (p) => (await fetch(`http://127.0.0.1:${port}${p}`)).json();
       ['events', 'return Array.isArray(await window.api.getActiveEvents());'],
       ['nets and shortwave directory', 'const d = await window.api.getDirectory(); return !!d && typeof d === "object";'],
       ['past activations', 'return Array.isArray(await window.api.getPastActivations());'],
+      ['a check for updates answers', 'return await new Promise((r) => { window.api.onUpdateCheckStatus((s) => { if (s && s.outcome !== "checking") r(true); }); window.api.checkForUpdates(); setTimeout(() => r(false), 12000); });'],
       ['the window has drawn', 'return document.readyState === "complete" && document.body.innerText.length > 100;'],
     ]) {
       try { const ok = await ask(expr); console.log(`  ${ok ? 'ok ' : 'BAD'} ${what}`); if (!ok) bad.push(what); }
