@@ -6260,7 +6260,7 @@ function _applyPopoutTheme(payload) {
         jpPwrVal.style.color = '';
         return;
       }
-      if (w > jpPwrMaxSeen) jpPwrMaxSeen = w <= 10 ? 10 : w <= 100 ? 100 : Math.ceil(w / 100) * 100;
+      jpPwrMaxSeen = PwrScale.next(jpPwrMaxSeen, w);
       jpPwrBar.style.width = Math.min(100, (w / jpPwrMaxSeen) * 100) + '%';
       jpPwrBar.style.background = '#4fc3f7';
       jpPwrVal.textContent = (w >= 10 ? Math.round(w) : w.toFixed(1)) + ' W';
