@@ -2042,6 +2042,8 @@
       if (p.known && !pwrEditing) pwrIn.value = p.powerDecimals ? Number(p.watts).toFixed(p.powerDecimals) : String(Math.round(p.watts));
       pwrIn.disabled = !p.settable;
     }
+    // An Aurora on 6 m: the box is the level, the watts it makes stand beside it (lib/flex-power.js).
+    $('wl-pwr-real').textContent = p.known && p.powerRealFactor && p.powerRealFactor !== 1 ? ' (' + Math.round(p.watts * p.powerRealFactor) + ' W on 6 m)' : '';
     pwrIn.title = p.settable ? 'The radio\'s RF power setting' : 'This radio does not take a power setting over CAT';
   }
   function sendPower(v) {

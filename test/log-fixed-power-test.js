@@ -100,7 +100,7 @@ test('main: saveQsoRecord fills TX_PWR through txPowerForContact with the fixed 
   const save = main.slice(main.indexOf('async function saveQsoRecord(qsoData, opts) {'));
   const body = save.slice(0, save.indexOf('\n}\n'));
   assert.ok(/LogTxPower\.txPowerForContact\(\{\s*typed: qsoData\.txPower,\s*fixedW: LogTxPower\.fixedLogPower\(ops\),/.test(body));
-  assert.ok(/knownW: tciRigTarget\(\) \? tciMeasuredWattsForLog\(\) : _currentTxPower,/.test(body), 'a TCI rig still logs measured watts, never a drive percent');
+  assert.ok(/knownW: tciRigTarget\(\) \? tciMeasuredWattsForLog\(\) : txPowerRealW\(_currentTxPower\),/.test(body), 'a TCI rig still logs measured watts, never a drive percent');
   assert.ok(/defaultW: LogTxPower\.operatorDefaultPower\(ops\)/.test(body));
 });
 

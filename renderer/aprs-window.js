@@ -415,10 +415,10 @@
     // What the radio reads back, never just what was asked.
     var waiting = pwrWaiting();
     setText('aprs-rf-power-label', v.known ? 'Power (radio reads ' + v.label.replace(/(\d)([W%])$/, '$1 $2') + ')' : 'Power (the radio has not reported it)');
-    setText('aprs-rf-power-val', waiting ? 'setting ' + P.formatWatts(pwrSetting, v.decimals, v.unit) : (v.known ? v.label.replace(/(\d)([W%])$/, '$1 $2') : '—'));
+    setText('aprs-rf-power-val', waiting ? 'setting ' + P.formatWatts(pwrSetting, v.decimals, v.unit, v.realFactor) : (v.known ? v.label.replace(/(\d)([W%])$/, '$1 $2') : '—'));
     $('aprs-rf-power-down').disabled = W.powerStep(pwrBase(), -1) == null;
     $('aprs-rf-power-up').disabled = W.powerStep(pwrBase(), +1) == null;
-    box.title = v.enabled ? 'The radio\'s TX power, ' + v.min + ' to ' + v.max + ' ' + v.unit + '. The beacon goes out at this power; it never changes it.'
+    box.title = v.enabled ? 'The radio\'s TX power, ' + v.min + ' to ' + (v.realFactor === 1 ? v.max : Math.round(v.max * v.realFactor)) + ' ' + v.unit + '. The beacon goes out at this power; it never changes it.'
       : 'The radio\'s TX power (read only: no power control over CAT for this radio)';
   }
   // A set on its way (up to 3 s): the next press steps from it; the value shown waits for the radio.

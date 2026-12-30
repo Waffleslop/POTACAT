@@ -65,7 +65,7 @@ test('main: saveQsoRecord fills an empty power through the helper, never the raw
   const save = main.slice(main.indexOf('async function saveQsoRecord(qsoData, opts) {'));
   const body = save.slice(0, save.indexOf('\n}\n'));
   // #837: one call, txPowerForContact (typed > fixed > radio > default).
-  assert.ok(/LogTxPower\.txPowerForContact\(\{[\s\S]*?knownW: tciRigTarget\(\) \? tciMeasuredWattsForLog\(\) : _currentTxPower,\s*defaultW: LogTxPower\.operatorDefaultPower\(ops\),?\s*\}\)/.test(body));
+  assert.ok(/LogTxPower\.txPowerForContact\(\{[\s\S]*?knownW: tciRigTarget\(\) \? tciMeasuredWattsForLog\(\) : txPowerRealW\(_currentTxPower\),\s*defaultW: LogTxPower\.operatorDefaultPower\(ops\),?\s*\}\)/.test(body));
   assert.ok(!/ops\.defaultPower\)/.test(body), 'no raw ops.defaultPower fallback');
 });
 
