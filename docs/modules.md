@@ -7,7 +7,7 @@
 | Area | Files in `main/` | Responsibility |
 | --- | --- | --- |
 | Station | `rig-migration.js`, `setup-sharing.js`, `rotor.js` | Upgrade rig profiles, submit setup reports and manage rotor connections |
-| Spots | `reporter-feeds.js`, `spot-processing.js`, `spot-hides.js`, `watchlist.js` | Connect the PSK Reporter and FreeDV Reporter feeds, normalize incoming spots, keep the hidden spots, match watch rules, fetch group lists and notify the operator |
+| Spots | `reporter-feeds.js`, `spot-processing.js`, `spot-merge.js`, `spot-hides.js`, `watchlist.js` | Connect the PSK Reporter and FreeDV Reporter feeds, normalize incoming spots, merge them into one list, keep the hidden spots, match watch rules, fetch group lists and notify the operator |
 | Conditions and awards | `solar.js`, `dxcc.js`, `worked-roster.js` | Cache and broadcast propagation data, build the DXCC view, keep the worked states and countries for the maps |
 | Winlink | `winlink-files.js`, `winlink-folders.js`, `winlink-gateways.js`, `winlink-catalog.js`, `winlink-diagnostics.js` | Find the helper programs and folders, manage mail folders and attachments, serialize gateway lookups, track catalog requests and keep the modem logs and recordings |
 | Logbook | `log-import.js`, `logbook-forwarding.js`, `logbook-uploads.js`, `qrz.js`, `contact-details.js` | Import local logs, index earlier contacts and show the Contact details window, forward contacts and reconcile N3FJP edits, handle LoTW and Club Log transfers, look up calls and download QRZ records |
