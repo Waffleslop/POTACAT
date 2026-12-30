@@ -251,7 +251,9 @@ test('main.js: reads through cat.queryRaw, never during TX, and after every cust
   assert.ok(/case 'custom-cat-read': \{[\s\S]{0,300}?if \(meta && meta\.guest\) break;\s*customCatReader\.readAll\('panel'\);/.test(MAIN), 'panel read, refused for a guest');
   assert.ok(/customCatLinkSeen\(!!\(s && s\.connected\)\);/.test(MAIN), 'connect read');
   assert.ok(/customCatReader\.txEnded\(\)/.test(MAIN), 'held reads run after TX');
-  assert.strictEqual((MAIN.match(/customCatStates: customCatReader\.states\(\)/g) || []).length, 3, 'desktop, VFO pop-out and ECHOCAT state all carry it');
+  // The desktop and the VFO pop-out read it through customCatShown (#1405), ECHOCAT straight from the reader.
+  assert.strictEqual((MAIN.match(/customCatStates: customCatReader\.states\(\)/g) || []).length, 2);
+  assert.ok(/customCatStates: customCatShown\(\)\.customCatStates/.test(MAIN) && /\.\.\.customCatShown\(\)/.test(MAIN), 'desktop, VFO pop-out and ECHOCAT state all carry it');
 });
 
 test('the desktop Custom tab and the VFO pop-out ask for a read when opened', () => {

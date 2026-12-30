@@ -217,8 +217,7 @@ test('log first, then TU: the logs resolve true only for a saved contact', () =>
 });
 
 test('banks: Settings saves cwMacros (S&P) and cwMacrosRun (Run); the bar follows the mode', () => {
-  assert.ok(app.includes('cwMacros: cwBanksVal.sp,'));
-  assert.ok(app.includes('cwMacrosRun: cwBanksVal.run,'));
+  assert.ok(app.includes('cwMacros: cwBanksVal.sp, cwMacrosRun: cwBanksVal.run }'));
   assert.ok(app.includes("_cwMacroCache = appMode === 'activator' ? banks.run : banks.sp;"));
   assert.ok(app.includes('_cwMacroCache = null; updateCwMacroBar(); // the macro bar follows the mode'));
   assert.ok(!/const DEFAULT_CW_MACROS = \[/.test(app), 'one default set: lib/cw-banks.js');

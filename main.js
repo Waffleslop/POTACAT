@@ -3656,6 +3656,8 @@ let _currentSplit = false; // rig split state, readback-fed (IF; P12 / rigctld s
 // panel opens; never while transmitting. Results ride the rig state as
 // customCatStates and every surface lights its toggles from them.
 const { createCustomCatReader } = require('./lib/custom-cat-read');
+const ShackMirror = require('./lib/shack-mirror'); // #1405: a remote shack's buttons, CW macros and watchlist, shown while driving it
+const shackMirror = ShackMirror.createShackMirror();
 // #164: up to 25 buttons, each optionally tied to some radios (slot.rigs).
 // One filter (visibleSlots) for every surface and for the reader.
 const CustomCatFollow = require('./lib/custom-cat-follow');
@@ -6280,7 +6282,7 @@ function broadcastRigState() {
     // display lying (LZ3AW, TS-480). See sendCatVfo/sendCatSplit.
     vfo: _currentVfo,
     split: _currentSplit,
-    customCatStates: customCatReader.states(), // #242: custom toggles' own reads
+    customCatStates: customCatShown().customCatStates, // #242: custom toggles' own reads
     activeRigId: settings.activeRigId || null, // #164: the Rig panel shows the buttons for this radio
     capabilities: caps,
     // Control registry — lets clients render the rig panel (labels, grouping,
@@ -8975,6 +8977,30 @@ function applyRemoteRigSnapshot(s) {
   if (s.split !== undefined) _currentSplit = s.split;
 }
 
+// #1405: the window and the VFO and JTCAT pop-outs draw the shack's Custom CAT
+// buttons, CW macros and watchlist while there is a view, and this computer's
+// own when there is none. Nothing here touches `settings`.
+let _shackMirrorSent = 'null';
+function pushShackMirror() {
+  const v = shackMirror.view();
+  const key = JSON.stringify(v);
+  if (key === _shackMirrorSent) return;
+  _shackMirrorSent = key;
+  if (win && !win.isDestroyed()) win.webContents.send('shack-mirror', v);
+  if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('watchlist-groups-updated', watchlistGroupsShown());
+  sendVfoState();
+}
+function watchlistGroupsShown() {
+  const v = shackMirror.view();
+  return (v && v.watchlistGroups) || settings.watchlistGroups || [];
+}
+/** The custom row for a window: whose buttons, which radio, and their reads. */
+function customCatShown() {
+  const v = shackMirror.view();
+  if (!v || !v.customCatButtons) return { customCatButtons: CustomCatFollow.capSlots(settings.customCatButtons), activeRigId: settings.activeRigId || null, customCatStates: customCatReader.states() };
+  return { customCatButtons: v.customCatButtons, activeRigId: v.activeRigId, customCatStates: remoteRig.get('customCatStates') || {} };
+}
+
 function ensureRemoteClient() {
   const id = settings && settings.activeTargetId;
   if (!id) { tearDownRemoteClient(); return; }
@@ -9051,6 +9077,8 @@ function ensureRemoteClient() {
     remoteShackCw = { enabled: !!info.cwAvailable, paddle: !!info.cwPaddleAvailable, paddleReason: String(info.cwPaddleReason || '') };
     remoteShackGrid = ShackGrid.shackGridFrom(info.settings);
     remoteShackLocation = ShackGrid.shackLocationFrom(info.settings);
+    shackMirror.connected(target, info.settings, remoteClient.state().serverCapabilities);
+    pushShackMirror();
     remoteShackVoice = { labels: [], filled: [] };
     remoteJs8Reset();
     _vfoLocked = !!info.vfoLocked;
@@ -9091,6 +9119,8 @@ function ensureRemoteClient() {
     // Tear the answerer down with the link — its peer is dead and the creds
     // are tied to this session. A fresh connect re-starts audio explicitly.
     stopRemoteClientAudio();
+    shackMirror.linkDown();
+    pushShackMirror();
     // APRS (#868): the shack stops listening a device it lost started; the card says the link is down until the shack answers again.
     if (wasAuthed && _remoteAprsListen) { _remoteAprsListen = AprsRemoteShack.refusedHere(REMOTE_NOT_LINKED_MSG, _remoteAprsListen); aprsListenPush(); }
   });
@@ -9183,6 +9213,7 @@ function ensureRemoteClient() {
     if (bridgeInboundFromShack(msg)) return;
     if (msg.type === 'settings-update' && msg.settings && typeof msg.settings.grid === 'string') remoteShackGrid = ShackGrid.shackGridFrom(msg.settings);
     if (msg.type === 'settings-update' && msg.settings && msg.settings.stationLocation) remoteShackLocation = ShackGrid.shackLocationFrom(msg.settings);
+    if (msg.type === 'settings-update' && msg.settings) { shackMirror.settingsUpdate(msg.settings); pushShackMirror(); }
     // Skip Grid / Hound / RR73 resend ride the shack's settings blob, not a JTCAT frame.
     if (msg.type === 'settings-update' && msg.settings && jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) {
       for (const key of ['jtcatSkipTx1', 'jtcatHoundMode', 'jtcatResendRr73']) {
@@ -9226,6 +9257,13 @@ function ensureRemoteClient() {
           rigs: (Array.isArray(msg.data) ? msg.data : []).map(r => ({ id: String(r.id || ''), name: String(r.name || ''), family: r.family || '' })).filter(r => r.id),
           activeRigId: msg.activeRigId || null };
         pushRemoteShackInfo();
+        shackMirror.rigsUpdate(remoteShackInfo.rigs, remoteShackInfo.activeRigId);
+        pushShackMirror();
+        break;
+      }
+      case 'watchlist-result': {
+        // Only a refusal is news: the shack's settings-update shows the rest.
+        if (msg.ok === false && win && !win.isDestroyed()) win.webContents.send('app-notice', { message: String(msg.error || 'The shack did not take the watchlist change.'), warn: true, duration: 8000 });
         break;
       }
       case 'scope-frame': {
@@ -9440,6 +9478,8 @@ function remoteAuthFailStatus(target) {
 }
 
 function tearDownRemoteClient() {
+  shackMirror.clear();
+  pushShackMirror();
   if (!remoteClient) return;
   try { remoteClient.close(); } catch {}
   remoteClient.removeAllListeners();
@@ -37131,9 +37171,7 @@ function sendVfoState() {
     wnb: _currentWnbState,
     breakIn: _currentBreakInState,
     catCaps: vfoCatCaps(),          // which CAT buttons this radio can take (lib/vfo-layout.js)
-    customCatStates: customCatReader.states(), // #242: custom toggles' own reads
-    customCatButtons: CustomCatFollow.capSlots(settings.customCatButtons),
-    activeRigId: settings.activeRigId || null, // #164: the custom row shows the buttons for this radio
+    ...customCatShown(), // customCatButtons, activeRigId (#164: the buttons for this radio), customCatStates (#242: their own reads)
     meters: vfoMetersAvailable(),   // only these meter rows are drawn
     // Power On/Off at the bottom of the window. From the radio MODEL, never
     // from the CAT link: a switched-off radio does not answer, and the main
@@ -44265,7 +44303,7 @@ function _broadcastWatchlistGroups() {
   // Mirror to ECHOCAT clients so phones pick up fresh remoteEntries
   // without waiting for the next unrelated settings change. Cheap —
   // setRemoteSettings is just a struct-replace on the server side.
-  try { updateRemoteSettings();   if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('watchlist-groups-updated', settings.watchlistGroups || []);
+  try { updateRemoteSettings();   if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('watchlist-groups-updated', watchlistGroupsShown());
 } catch { /* server not up yet */ }
 }
 
@@ -57126,7 +57164,7 @@ function cloudShackNotice(text, kind) {
   ipcMain.handle('sound-tx-state', () => soundTxState());
   // themeNow: the theme in force (Appearance System decided here), for a
   // window that reads the theme from the settings (#376).
-  ipcMain.handle('get-settings', () => ({ ...settings, appVersion: getAppDisplayVersion(), remoteShack: isRemoteMode(), shackGrid: isRemoteMode() ? remoteShackGrid : '', themeNow: themeQuery() }));
+  ipcMain.handle('get-settings', () => ({ ...settings, appVersion: getAppDisplayVersion(), remoteShack: isRemoteMode(), shackGrid: isRemoteMode() ? remoteShackGrid : '', watchlistGroupsShown: watchlistGroupsShown(), themeNow: themeQuery() }));
   // The rig editor's Test connection for a Zeus / Thetis TCI server: waits
   // for the server's `ready` and sends nothing (lib/tci-rig.js probeTci).
   ipcMain.handle('probe-tci-rig', async (_e, target) => {
@@ -57910,6 +57948,8 @@ function cloudShackNotice(text, kind) {
       privilegeClass: t.privilegeClass || null,
       lastConnectedAt: t.lastConnectedAt || null,
       lastReachableLeg: t.lastReachableLeg || null,
+      mirrorOffered: ShackMirror.mirrorOffered(t),
+      mirrorSettings: ShackMirror.mirrorOn(t),
     }));
   });
 
@@ -57952,10 +57992,31 @@ function cloudShackNotice(text, kind) {
     if (!row) return { ok: false, reason: 'not-found' };
     row.name = String(newName || '').trim().slice(0, 60) || row.name;
     saveSettings(settings);
+    shackMirror.rename(row);
+    pushShackMirror();
     if (win && !win.isDestroyed()) {
       win.webContents.send('connection-targets-updated', settings.connectionTargets);
     }
     return { ok: true };
+  });
+
+  // #1405: show this shack's buttons, CW macros and watchlist here. Works at
+  // once on the shack that is linked now.
+  ipcMain.handle('connection-targets-set-mirror', (_e, id, on) => {
+    const row = (settings.connectionTargets || []).find((t) => t.id === id);
+    if (!ShackMirror.mirrorOffered(row)) return { ok: false };
+    row.mirrorSettings = on === true;
+    saveSettings(settings);
+    shackMirror.setOn(row);
+    pushShackMirror();
+    if (win && !win.isDestroyed()) win.webContents.send('connection-targets-updated', settings.connectionTargets);
+    return { ok: true, showing: !!shackMirror.view() };
+  });
+  ipcMain.handle('shack-mirror-get', () => shackMirror.view());
+  ipcMain.handle('shack-mirror-edit', (_e, kind, targetId, payload) => {
+    const r = isRemoteLinked() ? shackMirror.edit(kind, targetId, payload) : { ok: false, error: 'Not saved: the link to the shack is down.' };
+    if (r.ok) { remoteClient.sendRaw(r.message); pushShackMirror(); }
+    return { ok: r.ok, error: r.error };
   });
 
   ipcMain.handle('connection-targets-remove', (_e, id) => {
@@ -59596,6 +59657,7 @@ function cloudShackNotice(text, kind) {
     };
     const _wlPrevGroups = Array.isArray(settings.watchlistGroups) ? settings.watchlistGroups : null;
     if (newSettings && 'themeNow' in newSettings) delete newSettings.themeNow; // computed by get-settings, never stored
+    if (newSettings && 'watchlistGroupsShown' in newSettings) delete newSettings.watchlistGroupsShown; // the same
     const _themeBefore = JSON.stringify(resolveTheme());
     const _actWasActive = !!settings.activationActive;
     const _entered = settings.activeProfile ? null : ProfileSwitchGuard.enteredKeys(settings, newSettings); // #1413

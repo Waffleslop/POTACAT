@@ -216,7 +216,8 @@ test('Rig panel: header with "Custom CAT", the count and an Edit link; view and 
 });
 
 test('Rig panel: view uses the one filter; Edit becomes Done; count "n / 25"; "+ Add (n of 25)" off at 25', () => {
-  assert.ok(/CustomCatFollow\.visibleSlots\(customCatButtons, customActiveRigId\)/.test(APP), 'view filters by the active rig');
+  assert.ok(/CustomCatFollow\.visibleSlots\(customCatButtons, shownCustomRigId\(\)\)/.test(APP), 'view filters by the active rig');
+  assert.ok(/function shownCustomRigId\(\) \{ return customCatFromShack\(\) \? shackView\.activeRigId : customActiveRigId; \}/.test(APP), "this computer's rig, or the shack's with the shack's buttons (#1405)");
   assert.ok(/rigCustomEditLink\.textContent = customCatEditing \? 'Done' : 'Edit'/.test(APP), 'Edit <-> Done');
   assert.ok(/customCatButtons\.length \+ ' \/ ' \+ CustomCatFollow\.MAX_SLOTS/.test(APP), 'n / 25');
   assert.ok(/'\+ Add \(' \+ customCatButtons\.length \+ ' of ' \+ CustomCatFollow\.MAX_SLOTS \+ '\)'/.test(APP), '+ Add (n of 25)');
@@ -265,8 +266,10 @@ test('main: reader filters by the active rig; VFO and rig-state carry it; saves 
   const reader = MAIN.slice(MAIN.indexOf('const customCatReader = createCustomCatReader({'), MAIN.indexOf('const customCatReader = createCustomCatReader({') + 800);
   assert.ok(/getActiveRigId: \(\) => \(settings && settings\.activeRigId\) \|\| null/.test(reader), 'reader knows the active rig');
   const vfoState = MAIN.slice(MAIN.indexOf('function sendVfoState() {'), MAIN.indexOf('function applyFreedvAudioMute('));
-  assert.ok(/activeRigId: settings\.activeRigId \|\| null/.test(vfoState), 'VFO state carries activeRigId');
-  assert.ok(/customCatButtons: CustomCatFollow\.capSlots\(settings\.customCatButtons\)/.test(vfoState), 'VFO list capped');
+  assert.ok(/\.\.\.customCatShown\(\)/.test(vfoState), 'VFO state carries the custom row');
+  const shown = MAIN.slice(MAIN.indexOf('function customCatShown() {'), MAIN.indexOf('function ensureRemoteClient()'));
+  assert.ok(/activeRigId: settings\.activeRigId \|\| null/.test(shown), 'VFO state carries activeRigId');
+  assert.ok(/customCatButtons: CustomCatFollow\.capSlots\(settings\.customCatButtons\)/.test(shown), 'VFO list capped');
   const rigState = MAIN.slice(MAIN.indexOf("if (win && !win.isDestroyed()) win.webContents.send('rig-state', state);") - 6000, MAIN.indexOf("if (win && !win.isDestroyed()) win.webContents.send('rig-state', state);"));
   assert.ok(/activeRigId: settings\.activeRigId \|\| null/.test(rigState), 'main window rig-state carries activeRigId');
   assert.ok(/settings\.customCatButtons = CustomCatFollow\.capSlots\(buttons\);/.test(MAIN), 'a phone save is capped at 25');

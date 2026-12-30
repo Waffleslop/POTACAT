@@ -47,13 +47,24 @@ function _parseCallsignList(str) {
   return window.WatchlistGroups.parseCallsignList(str);
 }
 
+// #1405: while this computer drives a shack whose setup is shown here (More >
+// Remote radios), shackView holds the shack's Custom CAT buttons, CW macros
+// and watchlist (lib/shack-mirror.js view()); null = this computer's own.
+// watchlistRaw, watchlistGroups and settings always stay this computer's, so
+// Settings shows and saves only those; the shown*() functions pick.
+let shackView = null;
+function shownWatchlistRaw() { return shackView && shackView.watchlist !== null ? shackView.watchlist : watchlistRaw; }
+function shownWatchlistGroups() { return shackView && shackView.watchlistGroups ? shackView.watchlistGroups : watchlistGroups; }
+function refreshShownWatchlist() { watchlist = parseWatchlist(shownWatchlistRaw()); }
+
 function rebuildWatchlistGroupLookup() {
-  watchlistGroupLookup = window.WatchlistGroups.buildGroupLookup(watchlistGroups);
+  const shown = shownWatchlistGroups();
+  watchlistGroupLookup = window.WatchlistGroups.buildGroupLookup(shown);
   // Push the colors onto :root so the CSS classes pick them up. Done here
   // so any color-picker change shows up immediately without a reload.
   const root = document.documentElement;
   for (let i = 0; i < 3; i++) {
-    root.style.setProperty(`--wl-color-${i}`, (watchlistGroups[i] && watchlistGroups[i].color) || '');
+    root.style.setProperty(`--wl-color-${i}`, (shown[i] && /^#[0-9a-f]{6}$/i.test(shown[i].color) && shown[i].color) || (watchlistGroups[i] && watchlistGroups[i].color) || '');
   }
 }
 
@@ -2319,8 +2330,8 @@ async function loadPrefs() {
   grid = settings.grid || '';
   distUnit = settings.distUnit || 'mi';
   scanDwell = parseInt(settings.scanDwell, 10) || 7;
-  watchlist = parseWatchlist(settings.watchlist);
   watchlistRaw = settings.watchlist || '';
+  refreshShownWatchlist();
   try { hydrateWatchlistGroups(settings); } catch (err) { console.warn('watchlist groups:', err && err.message); }
   // try/catch: settings application must never abort because the mute-rules
   // addon failed (an aborted loadPrefs breaks the whole session quietly).
@@ -2381,7 +2392,11 @@ async function loadPrefs() {
   // and the editor offers the operator's rigs by name.
   customActiveRigId = settings.activeRigId || null;
   customRigChoices = (settings.rigs || []).filter((r) => r && r.id).map((r) => ({ id: r.id, name: r.name || r.model || 'Radio' }));
-  if (settings.customCatButtons && Array.isArray(settings.customCatButtons)) {
+  if (customCatFromShack()) {
+    // The panel shows the shack's; this computer's own are kept for when the link ends.
+    if (Array.isArray(settings.customCatButtons)) ownCustomCatButtons = CustomCatFollow.capSlots(settings.customCatButtons).filter((b) => CustomCatFollow.isProgrammed(b));
+    loadCustomButtons();
+  } else if (settings.customCatButtons && Array.isArray(settings.customCatButtons)) {
     customCatButtons = CustomCatFollow.capSlots(settings.customCatButtons);
     // Empty slots (the old pad-to-five) are dropped, except under the
     // operator's hands in the editor.
@@ -9202,6 +9217,7 @@ async function _remoteRadiosRefreshList() {
       + '</div>'
       + '<div class="rr-meta"><b>' + _esc(t.rigModel || 'Remote rig') + '</b> · ' + _esc(reach) + ' · ' + stateLine + '</div>'
       + '<div class="rr-badges">' + trustBadgeHtml + expBadgeHtml + legBadge + '</div>'
+      + (t.mirrorOffered ? '<label class="rr-mirror" title="While connected, the Custom CAT buttons, CW macros and watchlist here are the ones on that computer, and changes are saved there. Your own come back when you disconnect."><input type="checkbox" data-mirror="' + _esc(t.id) + '"' + (t.mirrorSettings ? ' checked' : '') + '> Use this shack’s CAT buttons, CW macros and watchlist</label>' : '')
       + '<div class="rr-actions">'
       +   actionBtnHtml
       +   '<button type="button" data-act="rr-rename" data-id="' + _esc(t.id) + '" data-name="' + _esc(t.name) + '">Rename</button>'
@@ -9347,6 +9363,15 @@ async function _remoteRadiosRemove(id) {
     if (act === 'rr-rename') return _remoteRadiosRename(id, btn.dataset.name || '');
     if (act === 'rr-remove') return _remoteRadiosRemove(id);
     if (act === 'rr-repair') return _remoteRadiosRepair(id, btn);
+  });
+  if (listEl) listEl.addEventListener('change', async (e) => {
+    const box = e.target.closest('[data-mirror]');
+    if (!box) return;
+    let r = null;
+    try { r = await window.api.connectionTargetsSetMirror(box.dataset.mirror, box.checked); } catch { /* said below */ }
+    if (r && r.ok) return;
+    box.checked = !box.checked;
+    showLogToast('Could not change that.', { warn: true, duration: 5000 });
   });
 
   // Live status pushes.
@@ -11279,13 +11304,18 @@ const CW_ESM_ROLE_HINT = { 0: 'CQ', 1: 'EXCH', 2: 'TU', 3: 'MYCALL', 4: 'CALL', 
 let _cwEditorBanks = { run: [], sp: [] };
 let _cwEditorTab = 'sp';
 function cwSlotsKey(bank) { return bank === 'run' ? CW_MACRO_SLOTS_KEY + '-run' : CW_MACRO_SLOTS_KEY; }
+// #1405: whose macros the editor holds, fixed when Settings opens: null for this
+// computer's own, else the shack's, which are never written to these settings.
+let _cwEditorShack = null; // { targetId, name, slots, sp: as opened }
 function loadCwMacroSlots(bank) {
+  if (_cwEditorShack) return _cwEditorShack.slots[bank || _cwEditorTab] || 1;
   let n = parseInt(localStorage.getItem(cwSlotsKey(bank || _cwEditorTab)), 10);
   if (!Number.isFinite(n)) n = CW_MACRO_DEFAULT_SLOTS;
   return Math.min(CW_MACRO_MAX, Math.max(1, n));
 }
 function saveCwMacroSlots(n, bank) {
   n = Math.min(CW_MACRO_MAX, Math.max(1, n));
+  if (_cwEditorShack) { _cwEditorShack.slots[bank || _cwEditorTab] = n; return n; }
   try { localStorage.setItem(cwSlotsKey(bank || _cwEditorTab), String(n)); } catch {}
   return n;
 }
@@ -11322,12 +11352,29 @@ function reflectCwBankTabs() {
 // Settings opened: both banks from settings (first load copies the Hunter
 // macros into the Run bank unchanged, lib/cw-banks.js banksFromSettings).
 function loadCwMacroEditor(s) {
-  const b = CwBanks.banksFromSettings(s);
+  const v = shackView && shackView.cwBanks ? shackView : null;
+  const b = v ? v.cwBanks : CwBanks.banksFromSettings(s);
+  _cwEditorShack = v ? { targetId: v.targetId, name: v.name, slots: {}, sp: '' } : null;
+  if (v) _cwEditorShack.sp = JSON.stringify(cleanCwMacroRows(b.sp));
   _cwEditorBanks = { run: b.run, sp: b.sp };
+  const from = document.getElementById('cw-bank-from');
+  if (from) {
+    from.textContent = v ? 'These are the macros on ' + v.name + '. Changes to the Hunter (S&P) bank are saved there when you save Settings. The Activator (Run) bank can only be changed on that computer.' : '';
+    from.classList.toggle('hidden', !v);
+  }
   _cwEditorTab = appMode === 'activator' ? 'run' : 'sp';
   renderCwMacroEditor(_cwEditorBanks[_cwEditorTab]);
   const esm = document.getElementById('set-cw-esm');
   if (esm) esm.checked = s.cwEsmEnabled === true;
+}
+// Settings saved: the shack's Hunter bank goes to the shack, only if it was changed here.
+function saveShackCwMacros(sp) {
+  const src = _cwEditorShack;
+  if (!src) return;
+  const trim = (rows) => { const r = rows.slice(); while (r.length && !r[r.length - 1].label && !r[r.length - 1].text) r.pop(); return r; };
+  const rows = trim(sp);
+  if (JSON.stringify(rows) === JSON.stringify(trim(JSON.parse(src.sp)))) return;
+  shackEdit('cw-hunter', src.targetId, rows);
 }
 function switchCwBankTab(bank) {
   if (bank === _cwEditorTab) return;
@@ -11347,6 +11394,9 @@ document.querySelectorAll('.cw-bank-tab').forEach((b) => b.addEventListener('cli
   });
 }
 function renderCwMacroEditor(macros) {
+  const locked = !!_cwEditorShack && _cwEditorTab === 'run';
+  const loadEsm = document.getElementById('cw-bank-load-esm');
+  if (loadEsm) loadEsm.disabled = locked;
   const list = Array.isArray(macros) ? macros : DEFAULT_CW_MACROS;
   // Show the saved slot count, but never fewer rows than there are populated
   // macros (so an imported/larger set isn't hidden).
@@ -11377,7 +11427,7 @@ function renderCwMacroEditor(macros) {
   // Footer: + Add / − Remove last + counter (mirrors the voice-macro editor).
   const footer = document.createElement('div');
   footer.style.cssText = 'display:flex;gap:8px;align-items:center;margin-top:4px;';
-  if (slots < CW_MACRO_MAX) {
+  if (!locked && slots < CW_MACRO_MAX) {
     const addBtn = document.createElement('button');
     addBtn.type = 'button';
     addBtn.textContent = '+ Add macro';
@@ -11393,7 +11443,7 @@ function renderCwMacroEditor(macros) {
   // was empty, so a full set of macros had no Remove at all). Removing a
   // populated row discards its content in the EDITOR only — nothing is
   // persisted until Settings Save, so Cancel still restores it.
-  if (slots > 1) {
+  if (!locked && slots > 1) {
     const remBtn = document.createElement('button');
     remBtn.type = 'button';
     remBtn.textContent = '− Remove last';
@@ -11411,13 +11461,14 @@ function renderCwMacroEditor(macros) {
   counter.textContent = slots + ' / ' + CW_MACRO_MAX;
   footer.appendChild(counter);
   cwMacroEditorEl.appendChild(footer);
+  if (locked) cwMacroEditorEl.querySelectorAll('input').forEach((el) => { el.readOnly = true; });
   reflectCwBankTabs();
 }
 // Both banks, trimmed labels, for Settings Save.
+function cleanCwMacroRows(rows) { return (rows || []).map((m) => ({ label: String(m.label || '').trim(), text: String(m.text || '') })); }
 function readCwMacroEditor() {
   _cwEditorBanks[_cwEditorTab] = readCwMacroRows();
-  const clean = (rows) => rows.map((m) => ({ label: String(m.label || '').trim(), text: String(m.text || '') }));
-  return { sp: clean(_cwEditorBanks.sp || []), run: clean(_cwEditorBanks.run || []) };
+  return { sp: cleanCwMacroRows(_cwEditorBanks.sp), run: cleanCwMacroRows(_cwEditorBanks.run) };
 }
 
 
@@ -16218,7 +16269,7 @@ function render() {
       const wlMatch = lookupWatchlistGroup(s.callsign, s.locationDesc);
       if (wlMatch) {
         tr.classList.add(`wl-group-${wlMatch.idx}`);
-        const wlName = (watchlistGroups[wlMatch.idx] && watchlistGroups[wlMatch.idx].name) || '';
+        const wlName = ((shownWatchlistGroups()[wlMatch.idx] || {}).name) || '';
         if (wlName) tr.title = `Watchlist: ${wlName}`;
       } else if (isEventWatched(s.callsign)) {
         // Event watchlist (e.g. 13 Colonies) — subtle accent so an enabled
@@ -16458,7 +16509,7 @@ function render() {
       if (wlMatch && wlMatch.emoji) {
         const wlEmojiEl = document.createElement('span');
         wlEmojiEl.className = 'watchlist-emoji';
-        const wlName = (watchlistGroups[wlMatch.idx] && watchlistGroups[wlMatch.idx].name) || '';
+        const wlName = ((shownWatchlistGroups()[wlMatch.idx] || {}).name) || '';
         wlEmojiEl.title = wlName ? `Watchlist: ${wlName}` : 'Watchlist';
         wlEmojiEl.textContent = wlMatch.emoji;
         callTd.appendChild(wlEmojiEl);
@@ -18535,7 +18586,7 @@ hideSpotMenu.addEventListener('click', (e) => {
 // Empty/unnamed group slots are skipped. If the callsign is already in a
 // list we show "Remove from <name>" instead so the menu is symmetric.
 function _hasInGeneralWatchlist(callsign) {
-  const raw = watchlistRaw || '';
+  const raw = shownWatchlistRaw() || '';
   const up = callsign.toUpperCase();
   return raw.split(/[\s,;]+/).map(s => s.split(':')[0].trim().toUpperCase()).includes(up);
 }
@@ -18551,7 +18602,7 @@ function _addToGeneralWatchlist(callsign) {
   const sep = raw && !raw.endsWith(',') && !raw.endsWith('\n') ? ', ' : '';
   const next = (raw + sep + callsign).replace(/^[,\s]+/, '');
   watchlistRaw = next;
-  watchlist = parseWatchlist(next);
+  refreshShownWatchlist();
   // Keep the Settings textarea in sync in case it's open behind the menu.
   if (setWatchlist) setWatchlist.value = next;
   window.api.saveSettings({ watchlist: next });
@@ -18572,7 +18623,7 @@ function _removeFromGeneralWatchlist(callsign) {
   }
   next = next.replace(/^[,\s]+|[,\s]+$/g, '');
   watchlistRaw = next;
-  watchlist = parseWatchlist(next);
+  refreshShownWatchlist();
   if (setWatchlist) setWatchlist.value = next;
   window.api.saveSettings({ watchlist: next });
 }
@@ -18606,6 +18657,17 @@ function _removeFromGroupCallsigns(idx, callsign) {
   window.api.saveSettings({ watchlistGroups: partial });
 }
 
+// The shack's watchlist, changed by operation as a phone does it: the shack
+// applies it to its list as it is then.
+function shackWatchlistMenu(callsign, mkBtn) {
+  const up = callsign.toUpperCase();
+  const mine = String(shackView.watchlist || '').split(',').map((e) => e.trim()).filter((e) => e.split(':')[0].trim().toUpperCase() === up);
+  const listed = _hasInGeneralWatchlist(callsign);
+  if (!shackView.canEditWatchlist || (listed && !mine.length)) return;
+  mkBtn((listed ? 'Remove from ' : 'Add to ') + shackView.name + '\u2019s watchlist', '',
+    () => shackEdit('watchlist', shackView.targetId, listed ? { remove: mine } : { add: [callsign] }));
+}
+
 function renderWatchlistAddButtons(callsign) {
   const host = document.getElementById('hide-spot-watch-buttons');
   if (!host) return;
@@ -18624,11 +18686,14 @@ function renderWatchlistAddButtons(callsign) {
     host.appendChild(b);
   };
   // General watchlist
-  if (_hasInGeneralWatchlist(callsign)) {
+  if (shackView && shackView.watchlist !== null) {
+    shackWatchlistMenu(callsign, mkBtn);
+  } else if (_hasInGeneralWatchlist(callsign)) {
     mkBtn(`Remove from Watchlist`, '', () => _removeFromGeneralWatchlist(callsign));
   } else {
     mkBtn(`Add to Watchlist`, '', () => _addToGeneralWatchlist(callsign));
   }
+  if (shackView && shackView.watchlistGroups) return; // the shack's groups are changed on the shack
   // Per group (skip empty / unnamed slots)
   for (let i = 0; i < watchlistGroups.length; i++) {
     const g = watchlistGroups[i];
@@ -20608,8 +20673,8 @@ settingsSave.addEventListener('click', async () => {
     cwSidetone: cwSidetoneVal,
     cwSidetonePitch: cwSidetonePitchVal,
     cwSidetoneVolume: cwSidetoneVolumeVal,
-    cwMacros: cwBanksVal.sp,      // the Hunter (S&P) bank; phones read it as remoteCwMacros
-    cwMacrosRun: cwBanksVal.run,  // the Activator (Run) bank (#741)
+    // The Hunter (S&P) bank (phones read it as remoteCwMacros) and the Activator (Run) bank (#741). Never the shack's (#1405).
+    ...(_cwEditorShack ? {} : { cwMacros: cwBanksVal.sp, cwMacrosRun: cwBanksVal.run }),
     cwEsmEnabled: !!(cwEsmEl && cwEsmEl.checked), // Enter Sends Message: off unless the operator turns it on
     hotkeys: hotkeyBindings,
     enableRemote: remoteEnabled,
@@ -20637,6 +20702,7 @@ settingsSave.addEventListener('click', async () => {
     ...(selectedRig ? { remoteAudioInput: selectedRig.remoteAudioInput || '', remoteAudioOutput: selectedRig.remoteAudioOutput || '' } : {}),
     appMode: document.querySelector('input[name="set-app-mode"]:checked')?.value || 'hunter',
   });
+  saveShackCwMacros(cwBanksVal.sp);
   // Reflect the Mercury enable state in the More ▾ menu without a reload.
   var mercuryViewBtn = document.getElementById('view-mercury-btn');
   // mercuryChatWindow has no switch in Settings: read it back from main.
@@ -20653,7 +20719,7 @@ settingsSave.addEventListener('click', async () => {
   sotaMaxAgeMin = sotaMaxAgeVal;
   dxcMaxAgeMin = dxcMaxAgeVal;
   scanDwell = dwellVal;
-  watchlist = parseWatchlist(watchlistRaw);
+  refreshShownWatchlist();
   // Hot-update the in-memory groups + lookup so the table reflects the
   // change immediately, without needing a reload. Main's response push
   // (watchlist-groups-updated) will reconcile remoteEntries when the
@@ -21032,7 +21098,7 @@ window.api.onDonorCallsigns((list) => {
 // A mobile device edited the watchlist (ECHOCAT watchlist sync).
 if (window.api.onWatchlistUpdated) window.api.onWatchlistUpdated((raw) => {
   watchlistRaw = String(raw || '');
-  watchlist = parseWatchlist(watchlistRaw);
+  refreshShownWatchlist();
   if (setWatchlist && document.activeElement !== setWatchlist) setWatchlist.value = watchlistRaw;
   if (typeof render === 'function') render();
 });
@@ -25773,7 +25839,7 @@ let _cwEsmEnabled = false;
 let _cwHomeState = '';
 async function reloadCwEsmSettings(s) {
   s = s || await window.api.getSettings();
-  _cwBanks = CwBanks.banksFromSettings(s);
+  _cwBanks = shackView && shackView.cwBanks ? shackView.cwBanks : CwBanks.banksFromSettings(s);
   _cwEsmEnabled = s.cwEsmEnabled === true;
   _cwHomeState = s.homeState || '';
   _cwMacroCache = null;
@@ -25805,6 +25871,13 @@ async function updateCwMacroBar() {
     });
     cwMacroBtns.appendChild(btn);
   });
+  if (shackView && shackView.cwBanks) {
+    const from = document.createElement('span');
+    from.className = 'cw-macro-from';
+    from.textContent = shackView.name;
+    from.title = 'These are the CW macros on ' + shackView.name + '.';
+    cwMacroBtns.appendChild(from);
+  }
 }
 // Invalidate cache when settings are saved so macro bar picks up edits
 function invalidateCwMacroCache() { _cwMacroCache = null; _cwBanks = null; reloadCwEsmSettings().catch(() => {}); }
@@ -28187,6 +28260,12 @@ customCatButtons = customCatButtons.filter((b) => CustomCatFollow.isProgrammed(b
 let customCatEditing = false;   // the editing rows are open ("Edit" reads "Done")
 let customActiveRigId = null;   // settings.activeRigId, kept current by loadPrefs and rig-state
 let customRigChoices = [];      // [{ id, name }] from settings.rigs, for the Radios choice
+// #1405: customCatButtons is the shack's list while shackView carries one.
+// This computer's own waits here and is what local storage and settings hold.
+let ownCustomCatButtons = [];
+function customCatFromShack() { return !!(shackView && shackView.customCatButtons); }
+function shownCustomRigId() { return customCatFromShack() ? shackView.activeRigId : customActiveRigId; }
+function shownCustomRigChoices() { return customCatFromShack() ? shackView.rigs : customRigChoices; }
 
 // Session-only last-sent state for custom TOGGLE controls. Deliberately not
 // persisted: POTACAT cannot parse arbitrary rigs' replies for user-typed raw
@@ -28426,7 +28505,7 @@ function createCustomSlot(i) {
         const tpl = cmdInput.value.trim();
         if (!tpl) return;
         window.api.rigControl({ action: 'send-custom-cat', command: customSliderCommand(tpl, +range.value) });
-        if (customCatButtons[i]) { customCatButtons[i].value = +range.value; saveCustomButtons(); }
+        if (customCatButtons[i]) { customCatButtons[i].value = +range.value; if (!customCatFromShack()) saveCustomButtons(); }
       }, 150);
     });
     slot.appendChild(minInput);
@@ -28458,6 +28537,7 @@ function createCustomSlot(i) {
 // or one or more of the operator's rigs by name. A button tied to radios
 // shows only while one of them is the active rig.
 function createRigsChoice(i) {
+  const choices = shownCustomRigChoices();
   const wrap = document.createElement('details');
   wrap.className = 'rig-custom-rigs';
   const sum = document.createElement('summary');
@@ -28475,15 +28555,15 @@ function createRigsChoice(i) {
     return box;
   };
   const allBox = mkBox('', 'All');
-  const rigBoxes = customRigChoices.map((r) => mkBox(r.id, r.name));
-  if (!customRigChoices.length) {
+  const rigBoxes = choices.map((r) => mkBox(r.id, r.name));
+  if (!choices.length) {
     const none = document.createElement('div');
     none.className = 'rig-custom-rigs-none';
     none.textContent = 'Add a radio in Settings to pick one here.';
     list.appendChild(none);
   }
   wrap.appendChild(list);
-  const nameOf = (id) => (customRigChoices.find((r) => r.id === id) || {}).name || 'a removed radio';
+  const nameOf = (id) => (choices.find((r) => r.id === id) || {}).name || 'a removed radio';
   const sync = () => {
     const ids = CustomCatFollow.slotRigs(customCatButtons[i]);
     allBox.checked = !ids.length;
@@ -28524,7 +28604,7 @@ function renderCustomSlots() {
 // editing row's Send / toggle / slider would.
 function renderCustomView() {
   rigCustomView.innerHTML = '';
-  const shown = CustomCatFollow.visibleSlots(customCatButtons, customActiveRigId);
+  const shown = CustomCatFollow.visibleSlots(customCatButtons, shownCustomRigId());
   if (!shown.length) {
     const empty = document.createElement('div');
     empty.className = 'rig-custom-empty';
@@ -28563,7 +28643,7 @@ function renderCustomView() {
           const tpl = String(b.command || '').trim();
           if (!tpl) return;
           window.api.rigControl({ action: 'send-custom-cat', command: customSliderCommand(tpl, +range.value) });
-          if (customCatButtons[i]) { customCatButtons[i].value = +range.value; saveCustomButtons(); }
+          if (customCatButtons[i]) { customCatButtons[i].value = +range.value; if (!customCatFromShack()) saveCustomButtons(); }
         }, 150);
       });
       row.appendChild(lbl);
@@ -28614,6 +28694,11 @@ function renderCustomView() {
 // Header ("Custom CAT  12 / 25  Edit"), + Add, and whichever mode is open.
 function renderCustomCat() {
   customToggleReflectors = [];
+  const titleEl = document.querySelector('.rig-custom-title');
+  if (titleEl) {
+    titleEl.textContent = customCatFromShack() ? 'Custom CAT, ' + shackView.name : 'Custom CAT';
+    titleEl.title = customCatFromShack() ? 'These are the buttons on ' + shackView.name + '. Changes are saved there.' : '';
+  }
   if (rigCustomCount) rigCustomCount.textContent = customCatButtons.length + ' / ' + CustomCatFollow.MAX_SLOTS;
   if (rigCustomEditLink) rigCustomEditLink.textContent = customCatEditing ? 'Done' : 'Edit';
   // Add beside Edit: shown while the buttons are on view and there is room.
@@ -28642,6 +28727,16 @@ function loadCustomButtons() {
 }
 
 function saveCustomButtons() {
+  if (customCatFromShack()) {
+    // Never into this computer's storage. Refused: show what the shack has.
+    shackEdit('custom-cat', shackView.targetId, customCatButtons).then((ok) => {
+      if (ok || !customCatFromShack()) return;
+      customCatEditing = false;
+      customCatButtons = shackCustomCatButtons();
+      renderCustomCat();
+    });
+    return;
+  }
   localStorage.setItem('custom-cat-buttons', JSON.stringify(customCatButtons));
   window.api.saveSettings({ customCatButtons });
 }
@@ -28667,10 +28762,48 @@ if (rigCustomEditLink) {
         customCatButtons = kept;
         customToggleState = {};
         saveCustomButtons();
-      }
+      } else if (customCatFromShack()) customCatButtons = shackCustomCatButtons(); // anything another device changed meanwhile
     }
     renderCustomCat();
   });
+}
+
+function shackCustomCatButtons() { return JSON.parse(JSON.stringify(shackView.customCatButtons)).filter((b) => CustomCatFollow.isProgrammed(b)); }
+/** Send an edit to the shack; true when it went. A refusal is said, never dropped. */
+async function shackEdit(kind, targetId, payload) {
+  let r = null;
+  try { r = await window.api.shackMirrorEdit(kind, targetId, payload); } catch { /* said below */ }
+  if (r && r.ok) return true;
+  showLogToast((r && r.error) || 'Not saved to the shack.', { warn: true, duration: 7000 });
+  return false;
+}
+/** The shack's setup came, changed or went (main's shack-mirror). */
+function applyShackView(v) {
+  const was = shackView;
+  const wasCat = customCatFromShack();
+  const nowCat = !!(v && v.customCatButtons);
+  const swap = wasCat !== nowCat || (wasCat && was.targetId !== v.targetId);
+  if (swap) {
+    // Text still in a row belongs to the list it was typed in: let it save there first.
+    if (rigCustomEditor && rigCustomEditor.contains(document.activeElement)) document.activeElement.blur();
+    for (const k of Object.keys(_customSliderTimers)) clearTimeout(_customSliderTimers[k]);
+    customCatEditing = false;
+    customToggleState = {};
+    if (!wasCat) ownCustomCatButtons = customCatButtons.filter((b) => CustomCatFollow.isProgrammed(b));
+  }
+  shackView = v || null;
+  if (nowCat) { if (!customCatEditing) customCatButtons = shackCustomCatButtons(); } else if (wasCat) customCatButtons = ownCustomCatButtons;
+  if ((nowCat || wasCat) && !customCatEditing) renderCustomCat();
+  refreshShownWatchlist();
+  rebuildWatchlistGroupLookup();
+  invalidateCwMacroCache();
+  updateCwMacroBar();
+  if (typeof render === 'function') render();
+}
+if (window.api.onShackMirror) {
+  let pushed = false; // a push is newer than the answer to the question asked at start
+  window.api.onShackMirror((v) => { pushed = true; applyShackView(v); });
+  window.api.shackMirrorGet().then((v) => { if (v && !pushed) applyShackView(v); }).catch(() => {});
 }
 
 if (rigCustomAddBtn) {
@@ -31844,6 +31977,12 @@ async function setCwEsmEnabled(on) {
   const patch = { cwEsmEnabled: !!on };
   if (on) {
     const b = _cwBanks || CwBanks.banksFromSettings(await window.api.getSettings());
+    if (!CwBanks.esmReady(b.run) && shackView && shackView.cwBanks) {
+      // The Run bank shown is the shack's, and there is no message that changes it.
+      showLogToast('Enter Sends Message stays off: the Activator macros on ' + shackView.name + ' are not in the contest layout. Change them on that computer.', { warn: true, duration: 7000 });
+      updateEsmBadges();
+      return;
+    }
     if (!CwBanks.esmReady(b.run)) {
       if (!window.confirm('Enter Sends Message needs the Activator (Run) macros in the contest layout: F1 CQ, F2 exchange, F3 TU, F4 my call, F5 their call, F7 park-to-park exchange, F8 AGN?.\n\nLoad that layout into the Activator macros now? Your Hunter macros are not touched.')) {
         updateEsmBadges();

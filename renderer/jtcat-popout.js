@@ -209,8 +209,8 @@ function _applyPopoutTheme(payload) {
     // lookup the Spots list uses and expose the group colors to CSS.
     // Evaluated at popout open — group edits mid-session apply on reopen.
     if (window.WatchlistGroups) {
-      wlGroupLookup = window.WatchlistGroups.buildGroupLookup(s.watchlistGroups);
-      var wlGroupsArr = Array.isArray(s.watchlistGroups) ? s.watchlistGroups : [];
+      wlGroupLookup = window.WatchlistGroups.buildGroupLookup(s.watchlistGroupsShown || s.watchlistGroups);
+      var wlGroupsArr = Array.isArray(s.watchlistGroupsShown) ? s.watchlistGroupsShown : []; // a remote shack's while its setup is shown (#1405)
       for (var wi = 0; wi < 3; wi++) {
         if (wlGroupsArr[wi] && wlGroupsArr[wi].color) {
           document.documentElement.style.setProperty('--jp-wl-color-' + wi, wlGroupsArr[wi].color);
