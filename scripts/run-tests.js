@@ -175,6 +175,7 @@ const TESTS = [
   'test/hunt-chase-state-test.js',
   'test/remote-audio-answerer-test.js',
   'test/remote-ptt-test.js',
+  'test/tx-at-quit-test.js', // #1446: closing while keyed lets the radio go first (sound-card PTT, the real rigctld)
   'test/rig-switch-tx-release-test.js', // a rig switch releases transmit on the old radio first
   'test/vfo-remote-mic-loop-test.js', // #1346: the VFO window PTT opens no local mic chain while driving a remote shack
   'test/voice-ptt-route-test.js', // a voice PTT press while driving a remote shack keys the shack, never the local radio's LAN route (VFO window, ECHOCAT phone)
@@ -430,6 +431,7 @@ const TESTS = [
   'test/kenwood-split-mode-other-test.js', // #1204: Split up copies the receive VFO's mode to the TX VFO on a TS-480/TS-590 (FR1; MD; FR0; FT1;) and Split off puts B's own mode back
   'test/vfo-freq-entry-test.js', // #672: the Small VFO's frequency is typed in place, a click grows to the keypad; Enter never tunes a hidden buffer
   'test/main-window-layout-fixes-test.js', // #285 Log button "L", #284 HF Nets check mark, #298 HOLD TO TALK off screen
+  'test/header-ka-test.js', // K and A in the top bar: an option, off by default, one set of limits with Conditions
   'test/status-bar-wrap-test.js', // spot count ran off a narrow window
   'test/wd3d-activator-test.js', // WD3D: toolbar wraps at full screen; a two-fer/n-fer spot fills every P2P park
   'test/wspr-run-time-test.js', // WSPR beacon runs as long as the operator sets (K2BDE); a PTT port keys on RTS by default (K5LEB)
@@ -595,6 +597,7 @@ const TESTS = [
   'test/wspr-power-memory-test.js',
   'test/wspr-scheduler-test.js', // #268: a beacon never keys two slots in a row unless TX % is over 50
   'test/wspr-hop-atu-test.js', // #747: a receive-only WSPR hop runs no band-change ATU tune
+  'test/wspr-beacon-never-raises-test.js', // #1448: a saved beacon level never raises the radio above its own power setting, and the screen shows the beacon's power
   'test/wspr-beacon-power-test.js', // #268: the beacon keeps the operator's RF power; rigctld reports the radio's power
   'test/wspr-beacon-power-scale-test.js', // #521: the beacon's level on each rig's scale (KX3, G90, Icom, Yaesu, Flex), never above the entry; none entered = power left alone
   'test/wspr-reported-dbm-test.js', // #268: the beacon reports the power it runs at (5 W = 37 dBm), or the operator's fixed pick, 0..60 dBm
@@ -671,6 +674,7 @@ const TESTS = [
   'test/lz3aw-round6-test.js',
   'test/cw-auto-sync-test.js',
   'test/remote-launcher-test.js',
+  'test/launcher-mac-start-test.js', // Remote Launcher on a Mac: Start and Restart open the app through macOS, once, and say why when they fail
   'test/launcher-unix-pids-test.js', // Remote Launcher on Linux/macOS: its own tray process and helpers are not "POTACAT is running"
   'test/launcher-cloud-test.js', // restart from anywhere: device token, tunnel policy, the launcher's own connector
   'test/echocat-token-test.js',

@@ -69,8 +69,14 @@ test('900 px: two rows: Band to Logbook, then the view group with the status chi
   assert.ok(d900.views.top > d900.band.bottom, 'view group on the second row');
   assert.ok(Math.abs(d900.statusBar.top - d900.views.top) <= 6, 'status chips on the same row as the view group');
 });
-const wide = data['dark-1920'];
-test('1920 px: one row, as before', () => {
+test('K and A: not there until switched on, then beside the UTC clock', () => {
+  for (const [key, d] of Object.entries(data)) {
+    if (!key.endsWith('-ka')) { assert.strictEqual(d.ka.right - d.ka.left, 0, key); continue; }
+    assert.ok(d.ka.right > d.ka.left && d.ka.right <= d.clock.left && Math.abs((d.ka.top + d.ka.bottom) - (d.clock.top + d.clock.bottom)) <= 6, key + JSON.stringify([d.ka, d.clock]));
+  }
+});
+for (const key of ['dark-1920', 'dark-1920-ka']) test(`${key}: one row, as before`, () => {
+  const wide = data[key];
   assert.ok(Math.abs(wide.views.top - wide.band.top) <= 2 && Math.abs(wide.statusBar.top - wide.band.top) <= 6);
 });
 
