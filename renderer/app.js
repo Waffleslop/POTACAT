@@ -1080,6 +1080,7 @@ const rigEditorTitle = document.getElementById('rig-editor-title');
 const setRigName = document.getElementById('set-rig-name');
 const rigModelSelect = document.getElementById('set-rig-model-select');
 const setRadioNr = document.getElementById('set-radio-nr');
+const catSwrEditor = window.CatSwrGuard.editor(document);
 const rigSaveBtn = document.getElementById('rig-save-btn');
 const rigCancelBtn = document.getElementById('rig-cancel-btn');
 const setRigModel = document.getElementById('set-rig-model');
@@ -2735,7 +2736,7 @@ function updateRadioSubPanels() {
   if (dxlabCommanderConfig) dxlabCommanderConfig.classList.toggle('hidden', type !== 'dxlab-commander');
   const nocatConfig = document.getElementById('nocat-config');
   if (nocatConfig) nocatConfig.classList.toggle('hidden', type !== 'nocat');
-  // Voice in DATA mode runs in the rig controller: serial, Icom, Hamlib and flrig links.
+  catSwrEditor.show(type, rigModelSelect?.value, rigModelData);
   const voiceAsDataRow = document.getElementById('rig-voice-as-data');
   if (voiceAsDataRow) voiceAsDataRow.classList.toggle('hidden', !['serialcat', 'icom', 'civ-tcp', 'icom-network', 'hamlib', 'rigctldnet', 'flrig', 'dxlab-commander', 'yaesu-lan'].includes(type));
   // Where the sound card interface plugs in (#153, lib/rig-audio-jack.js): radios that take one.
@@ -4112,6 +4113,7 @@ let _keyPortBeforeRigEditor = null;
 async function openRigEditor(mode, rigId) {
   rigEditorMode = mode;
   editingRigId = rigId || null;
+  catSwrEditor.load(mode === 'edit' ? currentRigs.find(r => r.id === rigId) : null);
   if (setCwKeyPort && _keyPortBeforeRigEditor === null) _keyPortBeforeRigEditor = setCwKeyPort.value || '';
   setRigRxLevelField(0); // a new rig starts at unity; edit mode restores the rig's own below
   hamlibFieldsLoaded = false;
@@ -4331,6 +4333,8 @@ async function saveRigEditor() {
   const name = setRigName.value.trim() || 'Unnamed Rig';
   const rigCatLabelVal = (document.getElementById('set-rig-cat-label')?.value || '').trim().toUpperCase().slice(0, 4);
   const catTarget = buildCatTargetFromForm();
+  const catSwrGuard = catSwrEditor.read();
+  if (catSwrGuard === null) return false;
   if (catTarget && catTarget.type === 'tci') {
     const bad = window.TciTarget.validate(catTarget);
     if (bad) { rigTciFields.result.textContent = bad; return false; }
@@ -4429,6 +4433,7 @@ async function saveRigEditor() {
       rig.name = name;
       rig.model = model;
       rig.catTarget = catTarget;
+      rig.catSwrGuard = catSwrGuard;
       rig.remoteAudioInput = rigAudioIn;
       rig.remoteAudioOutput = rigAudioOut;
       rig.rxLevelDb = rigRxLevelDb;
@@ -4461,8 +4466,6 @@ async function saveRigEditor() {
       { const rb = rigBandsToSave(); if (rb) rig.bands = rb; else delete rig.bands; }
     }
   } else {
-    // One record shape for a new radio, shared with the first run's "which
-    // radio" step (lib/rig-record.js; test/rig-record-test.js).
     const newRig = window.RigRecord.newRigRecord({
       id: 'rig_' + Date.now(),
       name,
@@ -4489,6 +4492,7 @@ async function saveRigEditor() {
       voiceDataSwitch: rigVoiceDataSwitch,
       allowPowerOffNoWake: rigPowerOffStored,
       ampDriveLimitW: rigAmpDriveW,
+      catSwrGuard,
       txAudioInput: rigTxAudioInput,
       txLeftOnly: rigTxLeftOnly,
       icomUsbDataModOff: rigIcomUsbDataModOff,
@@ -4506,11 +4510,7 @@ async function saveRigEditor() {
 
   renderRigList(currentRigs, currentActiveRigId);
   closeRigEditor({ saved: true });
-  // Persist the rig edit IMMEDIATELY as a partial save. It used to sit in
-  // currentRigs until the outer Settings Save — closing Settings without it
-  // silently discarded the edit (K3SBP's status labels, 2026-08-16), and
-  // nothing in the editor said so. A {rigs}-only save is partial, so main's
-  // save handler persists WITHOUT touching the CAT connection.
+  // Save the rig immediately without reconnecting CAT.
   const _ssSave = window.api.saveSettings({ rigs: currentRigs });
   // Learn the names of the devices just picked, so a later ID change can be
   // followed (lib/audio-device-heal.js).
