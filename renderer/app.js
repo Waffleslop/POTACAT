@@ -2295,7 +2295,7 @@ async function loadPrefs() {
   // already set to its localStorage default before settings.json was
   // even read. (bjh report on v1.5.7 — earlier 5230570 fix only
   // reconciled inside openSettingsDialog, which the user never opened.)
-  setQsosTodayEnabled(settings.showQsosToday !== false); // #1239, on by default
+  setQsosTodayEnabled(settings.showQsosToday !== false); headerKA.show(settings.showHeaderKA === true); // #1239 on by default; K and A off
   if (typeof settings.showMeterBox === 'boolean') {
     meterBoxVisible = settings.showMeterBox;
     try { localStorage.setItem('meterBoxVisible', meterBoxVisible); } catch {}
@@ -19498,7 +19498,7 @@ async function openSettingsDialog(tab) {
     syncMeterBoxShown();
   }
   document.getElementById('set-show-meter').checked = meterBoxVisible;
-  document.getElementById('set-show-qsos-today').checked = s.showQsosToday !== false; // #1239
+  document.getElementById('set-show-qsos-today').checked = s.showQsosToday !== false; document.getElementById('set-show-header-ka').checked = s.showHeaderKA === true;
   setEnableBandActivity.checked = s.enableBandActivity === true;
   setShowBearing.checked = s.showBearing === true;
   setEnableSplitView.checked = s.enableSplitView !== false;
@@ -20213,8 +20213,8 @@ settingsSave.addEventListener('click', async () => {
   localStorage.setItem('meterBoxVisible', meterBoxVisible);
   quickShowMeter.checked = meterBoxVisible;
   syncMeterBoxShown();
-  const showQsosTodayVal = document.getElementById('set-show-qsos-today').checked; // #1239
-  setQsosTodayEnabled(showQsosTodayVal);
+  const showQsosTodayVal = document.getElementById('set-show-qsos-today').checked, showHeaderKA = document.getElementById('set-show-header-ka').checked;
+  setQsosTodayEnabled(showQsosTodayVal); headerKA.show(showHeaderKA);
   const bandActivityEnabled = setEnableBandActivity.checked;
   const showBearingEnabled = setShowBearing.checked;
   const enableSplitViewVal = setEnableSplitView.checked;
@@ -20426,7 +20426,7 @@ settingsSave.addEventListener('click', async () => {
     colorRows: colorRowsEnabled,
     enableSolar: solarEnabled,
     showMeterBox: meterBoxVisible,
-    showQsosToday: showQsosTodayVal,
+    showQsosToday: showQsosTodayVal, showHeaderKA,
     enableBandActivity: bandActivityEnabled,
     showBearing: showBearingEnabled,
     enableSplitView: enableSplitViewVal,
@@ -24883,9 +24883,9 @@ catLogClearBtn.addEventListener('click', () => {
   });
 })();
 
-// Solar conditions (SFI, K, A) live in the Conditions window only
-// (renderer/conditions-popout.js); the top bar no longer shows them
-// (Casey 2026-10-27).
+// Solar conditions live in the Conditions window (renderer/conditions-popout.js,
+// Casey 2026-10-27); K and A can be put back in the top bar as an option.
+const headerKA = window.HeaderKA.mount(document, window.api);
 
 
 
