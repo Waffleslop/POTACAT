@@ -380,6 +380,15 @@
   --source-rbn: #00757a;
 }
 
+.full-power-check {
+  margin: 4px 0 8px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--warn);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  max-width: 560px;
+}
+.full-power-check[hidden] { display: none; }
 .help-text {
   color: var(--text-tertiary);
   font-size: 0.85em;
