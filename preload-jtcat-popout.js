@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld('api', {
   onCatSmeter: (cb) => ipcRenderer.on('cat-smeter', (_e, val) => cb(val)),
   onCatSwr: (cb) => ipcRenderer.on('cat-swr', (_e, val) => cb(val)),
   onCatSwrRatio: (cb) => ipcRenderer.on('cat-swr-ratio', (_e, val) => cb(val)),
+  onCatAlc: (cb) => ipcRenderer.on('cat-alc', (_e, val) => cb(val)),
   // Measured forward power (watts) from the Flex TX bridge — frames only flow
   // during TX; main sends 0 shortly after they stop.
   onCatFwdPower: (cb) => ipcRenderer.on('cat-fwd-power', (_e, val) => cb(val)),

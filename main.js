@@ -6178,9 +6178,8 @@ function sendCatSwr(val) {
 }
 
 // The SWR and ALC meters read only while transmitting, so on receive their
-// last TX value used to stay on every display (davidcappello IC-9700: "SWR
-// stays at the last TX value"). Back on receive they read rest: SWR 1.0
-// (wire 0), ALC 0.
+// last TX value used to stay on every display (davidcappello IC-9700).
+// Back on receive they read rest: SWR 1.0 (wire 0), ALC 0.
 function txMetersRestOnRx() {
   if (_currentSwr) sendCatSwr(0);
   if (_currentAlc) sendCatAlc(0);
@@ -6198,6 +6197,7 @@ function sendCatAlc(val) {
   }
   if (win && !win.isDestroyed()) win.webContents.send('cat-alc', val);
   if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) vfoPopoutWin.webContents.send('cat-alc', val);
+  if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('cat-alc', val);
   _currentAlc = val;
   if (remoteServer && remoteServer.running) remoteServer.sendToClient({ type: 'alc', value: val });
 }

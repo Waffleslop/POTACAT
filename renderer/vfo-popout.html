@@ -968,6 +968,7 @@
 <script src="../lib/vfo-audio-reattach.js"></script>
 <script src="../lib/vfo-monitor-tx-mute.js"></script>
 <script src="../lib/swr-display.js"></script>
+<script src="../lib/alc-meter.js"></script>
 <script src="../lib/vfo-ptt-mic.js"></script>
 <script src="../lib/vfo-ptt-row.js"></script>
 <script src="../lib/sdr-failure.js"></script>
@@ -3690,19 +3691,8 @@ window.api.onSwrRatio((swr) => {
 });
 
 window.api.onAlc((val) => {
-  const pct = Math.min(1, val / 255);
-  const color = pct <= 0 ? '#666' : pct < 0.4 ? '#4ecca3' : pct < 0.7 ? '#ffd740' : pct < 0.9 ? '#f0a500' : '#e94560';
-  alcBar.style.width = (pct * 100) + '%';
-  alcBar.style.background = pct <= 0 ? '#333' : color;
-  // A reading of ZERO is a reading. Rendering it as an em dash made it
-  // identical to "this rig reports no ALC at all", so a K3 running with
-  // drive set correctly — no ALC action, which is how Elecraft tell you to
-  // run it — looked like a broken meter (jbkerkhoff 2026-09-03, whose SWR
-  // worked on the same rig in the same session). The dash now means only
-  // "nothing has arrived yet": it is the markup's initial text, and the
-  // first callback replaces it, zero or not.
-  alcText.textContent = Math.round(pct * 100) + '%';
-  alcText.style.color = color;
+  const color = AlcMeter.draw(alcBar, alcText, val);
+  if (color) alcText.style.color = color;
 });
 
 // --- PTT ---
