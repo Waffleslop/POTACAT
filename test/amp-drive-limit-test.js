@@ -251,7 +251,7 @@ test('#1433 ...and main rebuilds the client, so the corrected number is used', (
   assert.strictEqual(activeChanged(rigs(12), rigs(12), 'a'), false);
   assert.strictEqual(activeChanged(rigs(12), rigs(null), 'b'), false, 'another rig');
   const m = readSrc(path.join(__dirname, '..', 'main.js'));
-  assert.ok(/if \(isPartialSave && fullPowerChanged && !settings\.enableWsjtx\) connectCatSafe\('Full power changed'\);/.test(m));
+  assert.ok(/if \(isPartialSave && fullPowerChanged && !settings\.enableWsjtx\) \{ releaseTxBeforeRigSwitch\('Full power changed'\); connectCatSafe\('Full power changed'\);/.test(m), 'transmit is released before the link drops');
   const at = m.indexOf('RigFullPower.activeChanged(settings.rigs, newSettings.rigs');
   assert.ok(at > 0 && m.indexOf('settings = { ...settings, ...newSettings };', at) > at, 'compared before the save is merged');
 });
@@ -293,6 +293,19 @@ test('#1433 TCI with no Radio Model: a share of 100 W, then of the confirmed Ful
   assert.strictEqual(AmpDrive.currentFlexPctLimit(), 2);
   AmpDrive.setLimitSource(() => AmpDrive.forRig({ rig: { ...rig, fullPowerConfirmedW: 5 }, model: null }));
   assert.strictEqual(AmpDrive.currentFlexPctLimit(), 40);
+});
+
+test('#1433 SmartSDR connected beside another radio (panadapter spots) does not loosen its limit', () => {
+  const vm = require('vm');
+  const m = readSrc(path.join(__dirname, '..', 'main.js'));
+  const i = m.indexOf('function activeAmpDriveLimitW()');
+  const src = m.slice(i, m.indexOf('\nAmpDrive.setLimitSource', i));
+  const lim = (o) => vm.runInNewContext(src + ';activeAmpDriveLimitW()', { settings: {}, activeAmpDrive: () => ({ realW: 14, watts: 1.68 }), AmpDrive, detectRigType: () => 'yaesu', tciRigTarget: () => null, cat: { connected: true }, smartSdr: null, ...o });
+  assert.strictEqual(lim({}), 1.68);
+  assert.strictEqual(lim({ smartSdr: { connected: true, canTune: true, mode: 'bound' } }), 1.68, 'spots only');
+  assert.strictEqual(lim({ smartSdr: { connected: true }, detectRigType: () => 'flex' }), 14);
+  assert.strictEqual(lim({ smartSdr: { connected: true, canTune: true, mode: 'self' } }), 14, 'Flex Direct');
+  assert.strictEqual(lim({ tciRigTarget: () => ({}) }), 14);
 });
 
 // ── The question in the rig editor ──────────────────────────────────────

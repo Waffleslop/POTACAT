@@ -4043,18 +4043,17 @@ function noCatBandNote(mhz) {
 // (lib/rig-full-power.js, W5LEE's 5 W Hermes Lite behind deskHPSDR's 100 W
 // TS-2000 emulation). One wrapper, so every return path below gets it: the
 // codecs, the power sliders, the caps and the logged TX power agree.
-// The active rig's amplifier drive limit, read by the radio clients on every
-// power command (lib/amp-drive-limit.js). Read live, so a rig switch or a
-// rig-editor save applies to the next command.
-// Lower than entered while Full power (W) is in doubt, on the scale the live client was built with (#1433).
+// The active rig's amplifier drive limit, read live by the radio clients on every power command
+// (lib/amp-drive-limit.js). On the scale the live client was built with, Full power (W) in doubt or not (#1433).
 function activeAmpDrive() {
   const rig = settings && (settings.rigs || []).find(x => x && x.id === settings.activeRigId);
   const codec = cat && cat._codec;
-  let model = codec ? codec._model : (cat && cat._pcModel);
-  try { model = model || getActiveRigModel(); } catch { model = null; }
+  const model = (codec ? codec._model : (cat && cat._pcModel)) || getActiveRigModel();
   return AmpDrive.forRig({ rig, model, catInRealWatts: !!(codec && codec.powerInRealWatts && codec.powerInRealWatts()) });
 }
-function activeAmpDriveLimitW() { return settings ? activeAmpDrive()[(smartSdr && smartSdr.connected) || tciRigTarget() ? 'realW' : 'watts'] : 0; }
+function activeAmpDriveLimitW() {
+  return settings ? activeAmpDrive()[tciRigTarget() || AmpDrive.flexApiSetsPower(smartSdr, detectRigType(), cat) ? 'realW' : 'watts'] : 0;
+}
 AmpDrive.setLimitSource(() => (settings ? activeAmpDrive() : null));
 
 /**
@@ -57903,7 +57902,7 @@ function cloudShackNotice(text, kind) {
     // catRelevantChanged) — a spot-source toggle must never respawn rigctld
     // (N4RDX crash). refreshSpots still runs on every full save so source
     // toggles take effect immediately.
-    if (isPartialSave && fullPowerChanged && !settings.enableWsjtx) connectCatSafe('Full power changed');
+    if (isPartialSave && fullPowerChanged && !settings.enableWsjtx) { releaseTxBeforeRigSwitch('Full power changed'); connectCatSafe('Full power changed'); }
     if (!isPartialSave) {
       // connectCatSafe, not bare: this is the path a user exercises when they
       // SELECT a new transport in Settings (the K6RBJ RS-BA1 selection) —
