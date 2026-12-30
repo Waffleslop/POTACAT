@@ -251,6 +251,8 @@
       <div id="qsos-today-panel" class="qsos-today-panel hidden" role="dialog" aria-label="Today"></div>
     </div>
     <div class="status-bar">
+      <!-- K and A (lib/header-ka.js): Settings > Display, off unless switched on. -->
+      <button type="button" id="header-ka" class="header-ka hidden">K <b id="header-k"></b> A <b id="header-a"></b></button>
       <span id="utc-clock" class="utc-clock"></span>
       <!-- WSJT-X Mode flag (#547, lib/wsjtx-mode-notice.js): first among the chips,
            amber, shown whenever WSJT-X Mode is on. Click = the CAT menu with the
@@ -3469,6 +3471,8 @@
       <label class="checkbox-label"><input type="checkbox" id="set-show-qsos-today" checked> QSOs today</label>
       <span class="help-text" style="margin-left:12px;margin-bottom:6px;display:block;">The number of contacts in your log for this UTC day, beside the VFO button. It starts over at 0000z. Click it for today's bands, modes and latest contacts.</span>
       <span class="help-text" style="margin-left:12px;margin-bottom:6px;display:block;">Floating meter box on the table view showing signal strength and SWR. Draggable.</span>
+      <label class="checkbox-label"><input type="checkbox" id="set-show-header-ka"> K and A indices in the top bar</label>
+      <span class="help-text" style="margin-left:12px;margin-bottom:6px;display:block;">The geomagnetic K and A indices beside the UTC clock. Green is quiet, red is disturbed. Click them to open Conditions.</span>
       <label class="checkbox-label"><input type="checkbox" id="set-enable-band-activity"> Band Activity Heatmap</label>
       <span class="help-text" style="margin-left:12px;margin-bottom:6px;display:block;">A strip under the Spots map: spots in the last hour by band and continent</span>
       <label class="checkbox-label"><input type="checkbox" id="set-enable-split-view" checked> Enable split view</label>
@@ -5785,6 +5789,7 @@
   <script src="../lib/banner-station-geo.js"></script>
   <script src="../lib/rig-bands.js"></script>
   <script src="../lib/qsos-today.js"></script>
+  <script src="../lib/header-ka.js"></script>
   <script src="qsos-today-widget.js"></script>
   <script src="../lib/event-checklist-score.js"></script>
   <script src="../lib/home-region.js"></script>

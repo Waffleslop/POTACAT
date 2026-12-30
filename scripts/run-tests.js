@@ -430,6 +430,7 @@ const TESTS = [
   'test/kenwood-split-mode-other-test.js', // #1204: Split up copies the receive VFO's mode to the TX VFO on a TS-480/TS-590 (FR1; MD; FR0; FT1;) and Split off puts B's own mode back
   'test/vfo-freq-entry-test.js', // #672: the Small VFO's frequency is typed in place, a click grows to the keypad; Enter never tunes a hidden buffer
   'test/main-window-layout-fixes-test.js', // #285 Log button "L", #284 HF Nets check mark, #298 HOLD TO TALK off screen
+  'test/header-ka-test.js', // K and A in the top bar: an option, off by default, one set of limits with Conditions
   'test/status-bar-wrap-test.js', // spot count ran off a narrow window
   'test/wd3d-activator-test.js', // WD3D: toolbar wraps at full screen; a two-fer/n-fer spot fills every P2P park
   'test/wspr-run-time-test.js', // WSPR beacon runs as long as the operator sets (K2BDE); a PTT port keys on RTS by default (K5LEB)
