@@ -178,6 +178,7 @@ const TESTS = [
   'test/remote-audio-answerer-test.js',
   'test/remote-ptt-test.js',
   'test/tx-at-quit-test.js', // #1446: closing while keyed lets the radio go first (sound-card PTT, the real rigctld)
+  'test/sstv-at-quit-test.js', // #1445: SSTV's clean-up runs when POTACAT closes, and never touches transmit
   'test/rig-switch-tx-release-test.js', // a rig switch releases transmit on the old radio first
   'test/vfo-remote-mic-loop-test.js', // #1346: the VFO window PTT opens no local mic chain while driving a remote shack
   'test/voice-ptt-route-test.js', // a voice PTT press while driving a remote shack keys the shack, never the local radio's LAN route (VFO window, ECHOCAT phone)

@@ -630,6 +630,7 @@ const EventsFeedSource = require('./lib/events-feed-source'); // POTACAT_EVENTS_
 const CloudAnnounce = require('./lib/cloud-announcements'); // Cloud's GET /v1/announcements, hourly, same popup
 const EventMeter = require('./lib/event-meter'); // counter events with a target: unique count, wolf meter
 const { SstvManager } = require('./lib/sstv-manager');
+const { stopSstvAtQuit } = require('./lib/sstv-at-quit');
 const sstvPost = require('./lib/sstv-post');
 const { FreedvReporterClient } = require('./lib/freedv-reporter');
 const FreedvSpotMerge = require('./lib/freedv-spot-merge'); // #742: one row per FreeDV station across PSKReporter + FreeDV Reporter
@@ -56166,8 +56167,7 @@ function gracefulCleanup() {
   try { closeNocatPttPort(); } catch {}
   try { closeTciRig(); } catch {}
   try { stopJtcat(); } catch {}
-  try { stopSstv(); } catch {}
-  try { stopSstvMulti(); } catch {}
+  stopSstvAtQuit({ cancelWait: () => sstvQuietCancel('POTACAT closing'), manager: sstvManager, heartbeat: _sstvHeartbeatTimer });
   try { stopAutoSstvTimer(); } catch {}
   try { hamrsBridge.stop(); } catch {}
   try { extraUdpBridge.stop(); } catch {}
