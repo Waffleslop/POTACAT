@@ -2500,7 +2500,7 @@
             <label style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">Maximum SWR
               <input type="number" id="set-cat-swr-limit" min="1.5" max="5" step="0.1" value="2.5" required disabled style="width:72px;" aria-describedby="cat-swr-help"> : 1
             </label>
-            <span class="help-text" id="cat-swr-help" style="display:block;line-height:1.4;">Stops POTACAT and ECHOCAT transmissions, including voice, on the first reading above the limit. Requires live SWR over CAT. If the radio sends no reading, the guard cannot trip.</span>
+            <span class="help-text" id="cat-swr-help" style="display:block;line-height:1.4;">Stops what POTACAT and ECHOCAT transmit, voice and CW included, when two SWR readings in a row are over the limit. That takes a few seconds, because POTACAT reads the meter about every two seconds. If the radio sends no reading, nothing is stopped. <span id="cat-swr-range"></span></span>
           </div>
         </div>
         <div id="rig-amp-drive" style="margin-top:8px;">
@@ -5876,6 +5876,7 @@
   <script src="../lib/qso-sounds.js"></script>
   <script src="../lib/sound-guard.js"></script>
   <script src="sounds.js"></script>
+  <script src="app/great-circle.js"></script>
   <script src="app/settings-open.js"></script>
   <script src="app/settings-save.js"></script>
   <script src="app.js"></script>

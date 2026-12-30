@@ -2736,6 +2736,7 @@ function updateRadioSubPanels() {
   if (dxlabCommanderConfig) dxlabCommanderConfig.classList.toggle('hidden', type !== 'dxlab-commander');
   const nocatConfig = document.getElementById('nocat-config');
   if (nocatConfig) nocatConfig.classList.toggle('hidden', type !== 'nocat');
+  // Voice in DATA mode runs in the rig controller: serial, Icom, Hamlib and flrig links.
   catSwrEditor.show(type, rigModelSelect?.value, rigModelData);
   const voiceAsDataRow = document.getElementById('rig-voice-as-data');
   if (voiceAsDataRow) voiceAsDataRow.classList.toggle('hidden', !['serialcat', 'icom', 'civ-tcp', 'icom-network', 'hamlib', 'rigctldnet', 'flrig', 'dxlab-commander', 'yaesu-lan'].includes(type));
@@ -4466,6 +4467,8 @@ async function saveRigEditor() {
       { const rb = rigBandsToSave(); if (rb) rig.bands = rb; else delete rig.bands; }
     }
   } else {
+    // One record shape for a new radio, shared with the first run's "which
+    // radio" step (lib/rig-record.js; test/rig-record-test.js).
     const newRig = window.RigRecord.newRigRecord({
       id: 'rig_' + Date.now(),
       name,
@@ -4510,7 +4513,11 @@ async function saveRigEditor() {
 
   renderRigList(currentRigs, currentActiveRigId);
   closeRigEditor({ saved: true });
-  // Save the rig immediately without reconnecting CAT.
+  // Persist the rig edit IMMEDIATELY as a partial save. It used to sit in
+  // currentRigs until the outer Settings Save — closing Settings without it
+  // silently discarded the edit (K3SBP's status labels, 2026-08-16), and
+  // nothing in the editor said so. A {rigs}-only save is partial, so main's
+  // save handler persists WITHOUT touching the CAT connection.
   const _ssSave = window.api.saveSettings({ rigs: currentRigs });
   // Learn the names of the devices just picked, so a later ID change can be
   // followed (lib/audio-device-heal.js).
@@ -12859,37 +12866,7 @@ let propShowPskr = true;  // source toggle: show PSKReporter spots on propagatio
 
 // RBN_BAND_COLORS is now managed by RBN_BAND_COLORS_ACTIVE (see colorblind palettes above)
 
-// Compute intermediate points along a great circle arc (geodesic)
-function greatCircleArc(lat1, lon1, lat2, lon2, numPoints) {
-  const toRad = Math.PI / 180;
-  const toDeg = 180 / Math.PI;
-  const p1 = lat1 * toRad, l1 = lon1 * toRad;
-  const p2 = lat2 * toRad, l2 = lon2 * toRad;
-
-  const d = Math.acos(
-    Math.min(1, Math.max(-1,
-      Math.sin(p1) * Math.sin(p2) + Math.cos(p1) * Math.cos(p2) * Math.cos(l2 - l1)
-    ))
-  );
-
-  if (d < 1e-10) return [[lat1, lon1], [lat2, lon2]];
-
-  const points = [];
-  for (let i = 0; i <= numPoints; i++) {
-    const f = i / numPoints;
-    const a = Math.sin((1 - f) * d) / Math.sin(d);
-    const b = Math.sin(f * d) / Math.sin(d);
-    const x = a * Math.cos(p1) * Math.cos(l1) + b * Math.cos(p2) * Math.cos(l2);
-    const y = a * Math.cos(p1) * Math.sin(l1) + b * Math.cos(p2) * Math.sin(l2);
-    const z = a * Math.sin(p1) + b * Math.sin(p2);
-    points.push([
-      Math.atan2(z, Math.sqrt(x * x + y * y)) * toDeg,
-      Math.atan2(y, x) * toDeg,
-    ]);
-  }
-  return points;
-}
-
+// moved: renderer/app/great-circle.js
 // Pick the copy of lon (lon, lon-360, lon+360) closest to refLon
 // Used to keep activation map bounds tight across the antimeridian
 function wrapLon(refLon, lon) {
