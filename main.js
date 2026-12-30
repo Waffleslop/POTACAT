@@ -2987,7 +2987,7 @@ function voiceTxCheckEnd() {
 // or explicit override). SWR is only measurable DURING TX, so there is
 // deliberately no pre-TX prediction from stale readings.
 // CAT radios (lib/cat-swr-guard.js, opt-in per rig) trip the same latch.
-const catSwrWatch = CatSwrGuard.createWatch(); // two CAT readings in a row over the limit
+const catSwrWatch = CatSwrGuard.createWatch((message) => { sendCatLog('[SWR] ' + message); if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message, warn: true, duration: 15000 }); }); // two CAT readings in a row over the limit
 let _catTripLimit = null; // captured at trip time, independent of the Flex/TCI setting
 let _swrTripped = false;
 let _swrTripMessage = '';       // the operator-readable trip reason, for the JS8 banner
@@ -5034,7 +5034,7 @@ function catFrequencyHandler(hz) {
   // frequency (kg6odijohn, IC-7100 repeater memory: POTACAT acted on the
   // offset). The controller drops them too; this is the net for every path.
   if (_remoteTxState || (cat && cat._transmitting)) return;
-  noteBandLastFreq(hz);
+  noteBandLastFreq(hz); catSwrWatch.check(_activeRigForMeters(), getActiveRigModel, cat);
   sendCatFrequency(hz);
 }
 
@@ -52784,7 +52784,7 @@ function cloudShackNotice(text, kind) {
     // mode — this PC's rigs are not the radio then).
     if (has('rigs') && !isRemoteMode()) {
       const rigNow = (settings.rigs || []).find(r => r && r.id === settings.activeRigId);
-      if (_catTripLimit && !CatSwrGuard.config(rigNow, CatSwrGuard.maxLimit(rigNow, getActiveRigModel(), cat && cat._codec)).enabled) clearSwrTrip('CAT SWR guard disabled');
+      if (_catTripLimit && !CatSwrGuard.config(rigNow, CatSwrGuard.maxLimit(rigNow, getActiveRigModel(), cat && cat._codec)).enabled) clearSwrTrip('CAT SWR guard disabled'); if (!activeRigChanged) catSwrWatch.check(rigNow, getActiveRigModel, cat);
       const lvl = rigNow && rigNow.rxLevelDb != null ? Math.round(Number(rigNow.rxLevelDb)) : 0;
       if (Number.isFinite(lvl) && lvl !== currentRxLevel()) ipcMain.emit('rx-level-set', null, lvl);
       applyRigModeOptions(cat, { onSave: true }); // Voice in DATA mode, CW sideband: now, not at the next restart

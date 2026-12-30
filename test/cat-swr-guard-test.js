@@ -124,6 +124,39 @@ test('TS-890S and TS-990S: no cutoff through Hamlib or flrig either, however the
   assert.equal(row.hidden, false, 'the Hamlib number counts only for Hamlib');
 });
 
+test('the cutoff is on but the radio gives no SWR to trust: said once, when the link has named it', () => {
+  // main.js's own notice and its two calls, on a pretend radio
+  const line = source.match(/const catSwrWatch = [^\n]*/)[0];
+  const onRead = source.match(/noteBandLastFreq\(hz\); (catSwrWatch\.check\([^;]*;)/)[1];
+  const onSave = source.match(/clearSwrTrip\('CAT SWR guard disabled'\); (if \(!activeRigChanged\) catSwrWatch\.check\([^;]*;)/)[1];
+  const shown = [], logged = [];
+  const cat = { connected: true, _codec: { _xcvr: null } };
+  let radio = { ...rig('flrig'), id: 'a' };
+  const ctx = vm.createContext({ CatSwrGuard: guard, cat, getActiveRigModel: () => FT710, sendCatLog: (m) => logged.push(m),
+    win: { isDestroyed: () => false, webContents: { send: (ev, d) => shown.push([ev, d.message]) } }, _activeRigForMeters: () => radio });
+  vm.runInContext(line.replace('const ', 'var '), ctx);
+  const read = () => vm.runInContext(onRead, ctx);
+  const save = (activeRigChanged = false) => { ctx.rigNow = radio; ctx.activeRigChanged = activeRigChanged; vm.runInContext(onSave, ctx); };
+  read(); save();
+  assert.equal(shown.length, 0, 'the link has not named the radio');
+  cat._codec._xcvr = 'TS-890S';
+  read(); read(); save();
+  const text = 'High SWR cutoff is off for this radio: POTACAT cannot trust its SWR reading over this connection.';
+  assert.deepEqual(shown, [['app-notice', text]]);
+  assert.deepEqual(logged, ['[SWR] ' + text]);
+  radio = { ...radio, catSwrGuard: { enabled: false, limit: 2.5 } }; save(); read();
+  assert.equal(shown.length, 1, 'off: nothing to say');
+  radio = { ...radio, catSwrGuard: { enabled: true, limit: 2.5 } }; save();
+  assert.equal(shown.length, 2, 'turned on again in the rig editor');
+  radio = { ...rig('flrig'), id: 'e' }; save(true);
+  assert.equal(shown.length, 2, 'another rig chosen: the link is still the old radio\'s');
+  radio = { ...rig('rigctldnet'), id: 'b' }; cat._codec = { _hamlibRigId: 2039 }; read();
+  assert.equal(shown.length, 3, 'a network Hamlib');
+  radio = { ...rig('flrig'), id: 'c' }; cat._codec = { _xcvr: 'IC-7300' }; read();
+  radio = { ...rig('tcp'), flexApiHost: 'radio', id: 'd' }; read();
+  assert.equal(shown.length, 3, 'a trusted radio, and a Flex, which has its own guard');
+});
+
 test('the rig editor says what is and is not covered', () => {
   const html = require('fs').readFileSync(require('path').join(__dirname, '../renderer/index.html'), 'utf8');
   const help = html.slice(html.indexOf('id="cat-swr-help"'), html.indexOf('id="cat-swr-range"'));
