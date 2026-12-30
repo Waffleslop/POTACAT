@@ -4818,7 +4818,7 @@ function _applyPopoutTheme(payload) {
       if (wsprTxEnable) wsprTxEnable.checked = !!(st && st.enabled);
       if (st && st.runAsked) wsprRunAsked = true;
       if (st && st.runMin != null && wsprRunEl && !wsprRunAskVisible()) wsprRunEl.value = String(st.runMin);
-      if (st && st.dBm != null) { wsprDbmFromHost = true; wsprRenderDbm(st); }
+      if (st && st.dBm != null) { wsprDbmFromHost = true; wsprRenderDbm(st); window.WsprDbm.showPower(document.getElementById('jp-wspr-power'), st); }
       // Per-slot feedback. A beacon that says nothing during listen slots is
       // indistinguishable from a dead one (N7BBQ armed at 20%, watched 5
       // silent minutes — a 51% outcome — and reported TX broken).

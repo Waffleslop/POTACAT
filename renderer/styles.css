@@ -380,6 +380,15 @@
   --source-rbn: #00757a;
 }
 
+.full-power-check {
+  margin: 4px 0 8px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--warn);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  max-width: 560px;
+}
+.full-power-check[hidden] { display: none; }
 .help-text {
   color: var(--text-tertiary);
   font-size: 0.85em;
@@ -1004,6 +1013,20 @@ button:hover {
   border-radius: 3px;
   font-weight: bold;
   font-size: 11px;
+}
+
+/* Text-field padding keeps the volume thumb from reaching the track ends. */
+#remote-audio-volume {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--ok);
+  cursor: pointer;
+  outline: none;
+}
+#remote-audio-volume:focus-visible {
+  outline: 2px solid var(--info);
+  outline-offset: 2px;
 }
 
 .status.connected {
