@@ -46,7 +46,7 @@ function shack(o) {
   vm.createContext(c);
   vm.runInContext(slice('const jtcatHuntCallers = new', 'function jtcatRunCallersWindowMs()')
     + slice('async function jtcatTryAnswerDirectCaller(', '// One give-up executor')
-    + '\nthis.tick = jtcatHuntCallersTick; this.late = jtcatHuntLateAnswerTick; this.answer = jtcatTryAnswerDirectCaller; this.q = jtcatHuntCallers;', c);
+    + '\nthis.tick = jtcatHuntCallersTick; this.late = jtcatHuntLateAnswerTick; this.answer = jtcatTryAnswerDirectCaller; this.q = jtcatHuntCallers; this.txOff = (v) => { _jtcatHuntTxOff = v; };', c);
   // One decode cycle in the order the decode handler runs it.
   c.cycle = async (results) => {
     c.now += 15000;
@@ -131,6 +131,51 @@ const inQso = (call) => ({ mode: 'reply', phase: 'r+report', call, _hunt: true }
   await nobody('worked meanwhile', (c) => { c.worked = ['N8PFK']; });
   await nobody('the setting was turned off', (c) => { c.settings.jtcatAnswerCallers = false; });
 
+  await test('a station the operator cancelled is not called again, whatever it sends', async () => {
+    for (const x of ['R-07', 'RR73']) {
+      const c = shack({ popoutJtcatQso: inQso('K9XYZ') });
+      await c.cycle([dec('W1ME K9XYZ R-07', -9)]);
+      c.q.drop('K9XYZ'); c.popoutJtcatQso = null; c.ft8Engine._txEnabled = false;
+      assert.strictEqual(await c.cycle([dec('W1ME K9XYZ ' + x, -9)]), false);
+      assert.strictEqual(c.ft8Engine._txEnabled, false);
+      assert.ok(!c.sent.some(Boolean));
+    }
+  });
+
+  await test('TX off during a contact: a caller heard after it is not answered later; TX on again, it is', async () => {
+    const c = shack({ popoutJtcatQso: inQso('K9XYZ') });
+    c.txOff(true); c.ft8Engine._txEnabled = false;
+    await c.cycle([dec('W1ME N8PFK EM79', -10)]);
+    await c.cycle([dec('W1ME N8PFK EM79', -10)]);
+    c.popoutJtcatQso = null;
+    assert.strictEqual(await c.cycle([]), false);
+    assert.strictEqual(c.ft8Engine._txEnabled, false);
+    c.popoutJtcatQso = inQso('K9XYZ'); c.ft8Engine._txEnabled = true;
+    await c.cycle([dec('W1ME N8PFK EM79', -10)]);
+    c.popoutJtcatQso = null;
+    assert.strictEqual(await c.cycle([]), true);
+  });
+
+  await test('given up on twice without ever going back: Hunt still goes back', async () => {
+    const c = shack({ popoutJtcatQso: hunting('K2BBB') });
+    c.q.noteAbandoned('K1AAA|20M|FT8'); c.q.noteAbandoned('K1AAA|20M|FT8');
+    await c.cycle([dec('W1ME K1AAA -07', -11)]);
+    assert.strictEqual(c.popoutJtcatQso.call, 'K1AAA');
+  });
+
+  await test('the phone owns the QSO: the late answer goes to the phone\'s', async () => {
+    const c = shack({ jtcatAutoCqOwner: 'remote', remoteJtcatQso: hunting('K2BBB') });
+    c.q.noteAbandoned('K1AAA|20M|FT8');
+    await c.cycle([dec('W1ME K1AAA -07', -11)]);
+    assert.strictEqual(c.remoteJtcatQso.call, 'K1AAA');
+    assert.strictEqual(c.popoutJtcatQso, null);
+  });
+
+  await test('wiring: Cancel and Skip, in the window and on the phone, drop the station', () => {
+    assert.ok(main.includes('if (remoteJtcatQso) jtcatHuntCallers.drop(remoteJtcatQso.call);'));
+    assert.strictEqual(main.split('jtcatHuntCallers.drop(q.call);').length, 4);
+  });
+
   await test('the station just worked is not a waiting caller', async () => {
     const c = shack({ popoutJtcatQso: inQso('K9XYZ') });
     await c.cycle([dec('W1ME K9XYZ R-07', -5)]);
@@ -144,8 +189,8 @@ const inQso = (call) => ({ mode: 'reply', phase: 'r+report', call, _hunt: true }
     const late = main.indexOf("jtcatHuntLateAnswerTick();", done);
     const guard = main.indexOf("if (jtcatAutoCqMode !== 'off' && !popoutJtcatQso && !remoteJtcatQso) {", late);
     assert.ok(feed > 0 && done > feed && late > done && guard > late);
-    assert.ok(/if \(m === 'off'\) jtcatHuntCallers\.clear\(\);/.test(slice('function setJtcatHuntMode(', '\n}\n')));
-    assert.strictEqual(main.split('if (!enabled) jtcatHuntCallers.clear();').length, 3);
+    assert.ok(/if \(m === 'off'\) \{\s*jtcatAutoCqWorkedSession\.clear\(\);\s*jtcatHuntCallers\.clear\(\);/.test(slice('function setJtcatHuntMode(', '\n}\n')));
+    assert.strictEqual(main.split('_jtcatHuntTxOff = !enabled;').length, 3);
     assert.ok(/if \(qso\._hunt && qso\.call\) \{[\s\S]{0,200}jtcatHuntCallers\.noteAbandoned/.test(slice('function jtcatHandleRetryStall(', '\n}\n')));
   });
 

@@ -22831,6 +22831,7 @@ function jtcatRunCallerBlocked(call, band, mode) {
 // Hunt's own queue of the same kind (#323, #1320): who called us while Hunt
 // was busy with somebody else, answered in the order they called.
 const jtcatHuntCallers = new JtcatRunCallers.RunCallerQueue();
+let _jtcatHuntTxOff = false; // the operator turned TX off (not: a QSO ended)
 
 function jtcatHuntServesCallers() {
   return jtcatAutoCqMode !== 'off' && settings.jtcatAnswerCallers !== false && _autoSeqEnabled()
@@ -22840,7 +22841,10 @@ function jtcatHuntServesCallers() {
 /** Feed one decode cycle to Hunt's queue. The station of a QSO in progress is
  *  not waiting: its own machine is listening to it. */
 function jtcatHuntCallersTick(results) {
-  if (!jtcatHuntServesCallers()) { jtcatHuntCallers.clear(); return; }
+  // TX turned off by the operator: nobody who called is remembered until TX is
+  // on again, or a caller would turn it back on later.
+  if (_jtcatHuntTxOff && ft8Engine && ft8Engine._txEnabled) _jtcatHuntTxOff = false;
+  if (_jtcatHuntTxOff || !jtcatHuntServesCallers()) { jtcatHuntCallers.clear({ keepDropped: true }); return; }
   const myCall = onAirCall();
   if (!myCall) return;
   const { band, mode } = jtcatCurrentBandMode(ft8Engine);
@@ -22864,7 +22868,7 @@ function jtcatHuntCallerPick() {
     isBlocked: (call) => ((HuntFilters.isIgnored(call, jtcatIgnoreList()) || jtcatLogReviews.holds(call, band, mode)
       || jtcatWorkedInfo(call, band, mode).blocking) ? 'not answered' : ''),
     slotOk: (slot) => JtcatTxSlot.workableUnderLock(jtcatTxSlotLock(), slot),
-    rank: (list) => JtcatRunCallers.huntOrder(list, (call) => jtcatHuntCallers.mayRetry(jtcatSessionKey(call, band, mode))),
+    rank: (list) => JtcatRunCallers.huntOrder(list, (call) => jtcatHuntCallers.mayGoBack(jtcatSessionKey(call, band, mode))),
   }).best;
 }
 
@@ -22880,7 +22884,7 @@ function jtcatHuntLateAnswerTick() {
   const best = jtcatHuntCallerPick();
   if (!JtcatRunCallers.lateAnswer({
     qso, best, txEnabled: ft8Engine._txEnabled, txActive: ft8Engine._txActive,
-    isRetry: (call) => jtcatHuntCallers.mayRetry(jtcatSessionKey(call, band, mode)),
+    isRetry: (call) => jtcatHuntCallers.mayGoBack(jtcatSessionKey(call, band, mode)),
   })) return false;
   sendCatLog(`[JTCAT Hunt] ${best.call} is answering late: leaving ${qso.call}, who has not replied`);
   ft8Engine._txEnabled = false;
@@ -23174,7 +23178,6 @@ function setJtcatHuntMode(mode, owner) {
   // A fresh hunt explains itself again.
   _jtcatSpottedHuntLogged.clear();
   const m = mode || 'off';
-  if (m === 'off') jtcatHuntCallers.clear();
   const wasHunting = jtcatAutoCqMode !== 'off' || !!jtcatHuntFallbackMode;
   const runOn = jtcatFullAutoCq && !jtcatHuntFallbackMode; // the operator's own Run keeps its own timer
   if (jtcatHuntFallbackMode) {
@@ -23196,6 +23199,7 @@ function setJtcatHuntMode(mode, owner) {
   if (m !== 'off' && jtcatModeHopEnabled()) { _jtcatModeHopNote = ''; sendCatLog(jtcatModeHopStatusLine()); }
   if (m === 'off') {
     jtcatAutoCqWorkedSession.clear();
+    jtcatHuntCallers.clear();
     // Selecting Off does NOT abandon a QSO already in progress: the state
     // machine keeps advancing it (processPopoutJtcatQso gates on Auto-Seq, not
     // on hunt mode) while the caller selection refuses to start anything new.
@@ -24883,7 +24887,7 @@ async function jtcatTryAnswerDirectCaller(results, myCall, myGrid) {
   if (waiting) { results = [caller]; jtcatHuntCallers.forget(senderCall); }
   // Gone back to once: not again after a second give-up (#1320).
   const backKey = jtcatSessionKey(senderCall, callerBm.band, callerBm.mode);
-  if (jtcatHuntCallers.mayRetry(backKey)) jtcatHuntCallers.noteAbandoned(backKey);
+  if (jtcatHuntCallers.mayGoBack(backKey)) jtcatHuntCallers.noteGoneBack(backKey);
 
   // CQ-side QSO shell — identical shape to a CQ we called and they answered.
   const qso = { mode: 'cq', phase: 'cq', call: null, grid: null, txMsg: '',
@@ -35066,7 +35070,8 @@ function connectRemote() {
   remoteServer.on('jtcat-enable-tx', ({ enabled }) => {
     if (enabled) jtcatNoteOperatorAtRadio(); // turning TX on is the operator (transmit watchdog)
     else jtcatRr73WatchClear('TX turned off'); // #1243
-    if (!enabled) jtcatHuntCallers.clear(); // nobody who called before is answered later
+    _jtcatHuntTxOff = !enabled;
+    if (!enabled) jtcatHuntCallers.clear({ keepDropped: true }); // nobody who called is answered later
     if (ft8Engine) ft8Engine._txEnabled = enabled;
   });
 
@@ -35783,6 +35788,7 @@ function connectRemote() {
     if (remoteJtcatQso && JtcatSpotTarget.qsoEndClearsTarget(jtcatSpotTarget, remoteJtcatQso.call)) {
       clearSpotTarget('user');
     }
+    if (remoteJtcatQso) jtcatHuntCallers.drop(remoteJtcatQso.call);
     if (ft8Engine) {
       ft8Engine._txEnabled = false;
       ft8Engine.setTxMessage('');
@@ -35835,6 +35841,7 @@ function connectRemote() {
       // They never answered: Skip stops calling them and goes back to
       // listening (Hunt picks its next station), never a made-up exchange.
       sendCatLog(`[JTCAT] Skip: ${q.call} never answered — stopped calling them; listening`);
+      jtcatHuntCallers.drop(q.call);
       if (JtcatSpotTarget.qsoEndClearsTarget(jtcatSpotTarget, q.call)) clearSpotTarget('user');
       remoteJtcatQso = null;
       ft8Engine._txEnabled = false;
@@ -55135,6 +55142,7 @@ function cloudShackNotice(text, kind) {
       // They never answered: Skip stops calling them and goes back to
       // listening (Hunt picks its next station), never a made-up exchange.
       sendCatLog(`[JTCAT] Skip: ${q.call} never answered — stopped calling them; listening`);
+      jtcatHuntCallers.drop(q.call);
       if (JtcatSpotTarget.qsoEndClearsTarget(jtcatSpotTarget, q.call)) clearSpotTarget('user');
       popoutJtcatQso = null;
       eng._txEnabled = false;
@@ -55182,6 +55190,7 @@ function cloudShackNotice(text, kind) {
     jtcatRr73WatchClear('QSO cancelled'); // #1243
     if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'popout') stopFullAutoCq('cancelled by operator');
     const q = popoutJtcatQso;
+    if (q) jtcatHuntCallers.drop(q.call);
     // Operator abandoned a Spot Target QSO — clear the target too, or the
     // watcher would re-arm and immediately call them again.
     if (q && JtcatSpotTarget.qsoEndClearsTarget(jtcatSpotTarget, q.call)) {
@@ -61456,7 +61465,8 @@ function cloudShackNotice(text, kind) {
   ipcMain.on('jtcat-enable-tx', (_e, enabled) => {
     if (enabled) jtcatNoteOperatorAtRadio(); // turning TX on is the operator (transmit watchdog)
     else jtcatRr73WatchClear('TX turned off'); // #1243
-    if (!enabled) jtcatHuntCallers.clear(); // nobody who called before is answered later
+    _jtcatHuntTxOff = !enabled;
+    if (!enabled) jtcatHuntCallers.clear({ keepDropped: true }); // nobody who called is answered later
     if (ft8Engine) ft8Engine._txEnabled = enabled;
   });
   ipcMain.on('jtcat-halt-tx', () => { jtcatHaltTxNow('Halt TX (JTCAT window)'); });
