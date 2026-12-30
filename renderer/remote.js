@@ -11994,7 +11994,7 @@
     var expanded = CwRemoteExpand.expandForCall(text, call, qrzOpByCall, JtcatParser.baseCall).text;
     if (/\{(op_firstname|state)\}/i.test(text)) requestQrzOp(call);
     ws.send(JSON.stringify({ type: 'cw-text', text: expanded }));
-    playCwTextSidetone(expanded);
+    playCwTextSidetone(expanded.replace(/\{(?!mycall\})[^{}]*\}/gi, ' ')); // the shack fills the rest (#1483)
   }
 
   // --- Macro buttons ---

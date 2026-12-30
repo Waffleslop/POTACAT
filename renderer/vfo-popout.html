@@ -950,6 +950,7 @@
      both audio sources apply identical DSP. -->
 <script src="../lib/freq-dots.js"></script>
 <script src="../lib/cw-banks.js"></script>
+<script src="../lib/grid-macros.js"></script>
 <script src="../lib/freedv-display-mode.js"></script>
 <script src="tx-eq-chain.js"></script>
 <script src="../lib/custom-cat-follow.js"></script>
@@ -4253,6 +4254,28 @@ window.api.onTxState((state) => {
 });
 
 // --- CW Macros ---
+// The variables come from the main window, which holds the activation and the
+// contact list, so a macro sends the same text from here as from there (#1483).
+// {MYCALL} is left for main (onAirCall: the on-air call, a Guest Pass's call
+// included); an unknown {word} is dropped, never keyed.
+let cwMacroStops = 0; // Stop pressed while the values were on their way: not sent
+async function sendCwMacroText(text) {
+  const stops = cwMacroStops;
+  const vars = await window.api.cwMacroVars(cwTypedCall || cwTunedCall);
+  if (stops !== cwMacroStops) return;
+  if (!vars) { showCwNotice('Not sent: the main POTACAT window did not answer. Try again.'); return; }
+  const ex = CwBanks.expandVars(text, vars);
+  if (ex.missing.length) { showCwNotice(GridMacros.NO_GRID_TEXT); return; }
+  if (ex.unknown.length) showCwNotice('Not sent: ' + ex.unknown.join(' ') + ' is not a macro variable POTACAT knows. Fix it in Settings > Station > Macros.');
+  if (ex.text) window.api.sendCwText(ex.text);
+}
+function showCwNotice(text) {
+  vfoLockToast.textContent = text;
+  vfoLockToast.classList.add('show');
+  clearTimeout(_lockToastTimer);
+  _lockToastTimer = setTimeout(() => vfoLockToast.classList.remove('show'), 5000);
+}
+function cancelCw() { cwMacroStops++; window.api.cwCancel(); }
 async function loadCwMacros() {
   const s = await window.api.getSettings();
   // The Hunter (S&P) bank, the same set and defaults as the main window
@@ -4267,10 +4290,7 @@ async function loadCwMacros() {
     btn.textContent = m.label || '?';
     btn.title = m.text || '';
     btn.addEventListener('click', () => {
-      // {MYCALL} is left for main (onAirCall: the on-air call, a Guest
-      // Pass's call included); an unknown {word} is dropped, never keyed.
-      const ex = CwBanks.expandVars(m.text || '', { call: cwTypedCall || cwTunedCall, opFirstname: cwTunedOpName });
-      if (ex.text) window.api.sendCwText(ex.text);
+      sendCwMacroText(m.text || '');
     });
     row.appendChild(btn);
   });
@@ -4279,7 +4299,7 @@ async function loadCwMacros() {
   cancelBtn.className = 'cw-cancel-btn';
   cancelBtn.textContent = 'STOP';
   cancelBtn.title = 'Cancel CW transmission';
-  cancelBtn.addEventListener('click', () => window.api.cwCancel());
+  cancelBtn.addEventListener('click', cancelCw);
   row.appendChild(cancelBtn);
 }
 loadCwMacros().catch(e => console.error('[VFO] loadCwMacros error:', e));
@@ -4447,7 +4467,6 @@ let cwTypedCall = '';
 if (window.api && window.api.onLogPopoutCallsign) {
   window.api.onLogPopoutCallsign((c) => { cwTypedCall = String(c || '').trim().toUpperCase(); });
 }
-let cwTunedOpName = '';   // current tuned op name for CW macro {op_firstname}
 
 (async () => {
   const s = await window.api.getSettings();
@@ -4489,12 +4508,12 @@ vfoCwSync.addEventListener('click', () => { if (cwSpotWpmVal) setCwWpm(cwSpotWpm
 
 vfoCwSend.addEventListener('click', () => {
   const text = vfoCwInput.value.trim();
-  // Same {call} the macro buttons use — typed free text never expanded it.
-  if (text) { window.api.sendCwText(text.replace(/\{call\}/gi, cwTypedCall || cwTunedCall || '')); vfoCwInput.value = ''; }
+  // Typed text fills the same variables the macro buttons do.
+  if (text) { if (/\{/.test(text)) sendCwMacroText(text); else window.api.sendCwText(text); vfoCwInput.value = ''; }
 });
 vfoCwInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') { vfoCwSend.click(); e.preventDefault(); }
-  if (e.key === 'Escape') { window.api.cwCancel(); vfoCwInput.value = ''; }
+  if (e.key === 'Escape') { cancelCw(); vfoCwInput.value = ''; }
 });
 
 // CW spot WPM is updated from the existing onTunedSpot handler below
@@ -4798,12 +4817,10 @@ function renderOpInfo(spot) {
     opInfoEl.innerHTML = '<div class="op-empty">Tune a spot to see the activator here.</div>';
     cwSpotWpmVal = null;
     cwTunedCall = '';
-    cwTunedOpName = '';
     updateCwSyncBtn();
     return;
   }
   cwTunedCall = ops[0].callsign || '';
-  cwTunedOpName = ops[0].displayName ? ops[0].displayName.split(' ')[0] : '';
   let html = '';
   const n = ops.length;
   if (n === 1) {

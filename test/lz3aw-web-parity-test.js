@@ -167,7 +167,7 @@ test('log pop-out: reports on code-set values as well as typing; preloads carry 
   assert.ok((lp.match(/reportCall\(\);/g) || []).length >= 3, 'clearForm + both prefills report');
   assert.ok(/ipcRenderer\.send\('log-popout-callsign', call, 'popout'\)/.test(readSrc(path.join(__dirname, '..', 'preload-log-popout.js'))));
   assert.ok(/reportLogCallsign: \(call, source\) => ipcRenderer\.send\('log-popout-callsign', call, source\)/.test(readSrc(path.join(__dirname, '..', 'preload.js'))));
-  assert.ok(/text\.replace\(\/\\\{call\\\}\/gi, cwTypedCall \|\| cwTunedCall \|\| ''\)/.test(vfo), 'VFO pop-out free text expands {call}');
+  assert.ok(/if \(\/\\\{\/\.test\(text\)\) sendCwMacroText\(text\); else window\.api\.sendCwText\(text\);/.test(vfo), 'VFO pop-out free text expands {call}, with the macros\' own filling (#1483)');
 });
 
 console.log('\n=== round 4b (his 2026-09-18 reply) ===');
