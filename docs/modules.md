@@ -7,10 +7,11 @@
 | Area | Files in `main/` | Responsibility |
 | --- | --- | --- |
 | Station | `rig-migration.js`, `setup-sharing.js`, `rotor.js` | Upgrade rig profiles, submit setup reports and manage rotor connections |
-| Spots | `spot-processing.js`, `watchlist.js` | Normalize incoming spots, match watch rules, fetch group lists and notify the operator |
-| Conditions and awards | `solar.js`, `dxcc.js` | Cache and broadcast propagation data, build the DXCC view |
-| Winlink | `winlink-folders.js`, `winlink-gateways.js`, `winlink-catalog.js` | Manage mail folders and attachments, serialize gateway lookups and track catalog requests |
-| Logbook | `log-import.js`, `logbook-forwarding.js`, `logbook-uploads.js`, `qrz.js` | Import local logs, forward contacts and reconcile N3FJP edits, handle LoTW and Club Log transfers, look up calls and download QRZ records |
+| Spots | `reporter-feeds.js`, `spot-fetch.js`, `spot-processing.js`, `spot-merge.js`, `spot-hides.js`, `watchlist.js` | Connect the PSK Reporter and FreeDV Reporter feeds, fetch the program spots, normalize incoming spots, merge them into one list, keep the hidden spots, match watch rules, fetch group lists and notify the operator |
+| Conditions and awards | `solar.js`, `dxcc.js`, `worked-roster.js` | Cache and broadcast propagation data, build the DXCC view, keep the worked states and countries for the maps |
+| APRS | `aprs-internet.js` | Hold the one APRS-IS connection and report what the radio hears (iGate). Listening, messages and beacons stay in main.js |
+| Winlink | `winlink-files.js`, `winlink-vara.js`, `winlink-position.js`, `winlink-folders.js`, `winlink-gateways.js`, `winlink-catalog.js`, `winlink-diagnostics.js` | Find the helper programs and folders, set up VARA, give Pat its propagation source and position, manage mail folders and attachments, serialize gateway lookups, track catalog requests and keep the modem logs and recordings |
+| Logbook | `log-import.js`, `logbook-forwarding.js`, `logbook-uploads.js`, `qrz.js`, `contact-details.js` | Import local logs, index earlier contacts and show the Contact details window, forward contacts and reconcile N3FJP edits, handle LoTW and Club Log transfers, look up calls and download QRZ records |
 | Listings | `directory.js`, `events.js`, `expeditions.js` | Maintain directory data, event boards, supporter lists and DXpedition activity |
 | Application | `launcher.js`, `updates.js`, `tx-at-quit.js` | Manage the remote launcher, check for updates and coordinate transmitter release at shutdown |
 
@@ -20,6 +21,17 @@
 2. Pass stable dependencies into a top-level factory. For replaceable objects such as settings or windows, use a getter or update the module through `shareWithMain()` after each assignment. Paths to bundled assets use the application root supplied by `main.js`.
 3. Preserve the original registration order. For example, `main/logbook-uploads.js` creates its timer and installs its handlers when `app.whenReady()` calls `register()`. The Logbook and Settings use the same upload functions and lock.
 4. Run `node scripts/file-size.js --lower`, `node scripts/run-tests.js main-process-names main-modules` and the feature tests. Run `node scripts/check-packaged-start.js` against the checkout and pass the executable path to check a packaged build.
+
+## Main window
+
+`renderer/app.js` is being split into `renderer/app/*.js`: plain scripts that `renderer/index.html` loads before `app.js`. All of them share one set of top-level names, so a moved function finds what it uses without being handed it.
+
+| File in `renderer/app/` | Responsibility |
+| --- | --- |
+| `settings-open.js` | Fill every control in Settings from the saved settings and show the dialog |
+| `settings-save.js` | Read every control in Settings, save, and apply the result to the window |
+
+A file there only declares functions and starting values. Code that runs at load (adding a listener, finding an element) stays in `app.js`, which keeps the line `// moved: renderer/app/<name>.js` where the code was. `test/renderer-app-files-test.js` checks this.
 
 ## Historical file notes
 

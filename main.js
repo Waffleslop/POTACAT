@@ -1867,9 +1867,6 @@ function pushSstvDecoderState({ force = false } = {}) {
 let scopePopoutWin = null;   // pop-out Band Scope window (the FT-710's own spectrum over USB)
 let bandspreadPopoutWin = null; // pop-out bandspread window
 let logPopoutWin = null;     // pop-out Log QSO window (W9TEF "ragchew logger" feature)
-let contactCardWin = null;   // Contact details: Details in the Logbook and in Log QSO (lib/contact-card.js)
-let contactCardReq = null;   // what it shows: { call, idx, identity }
-let contactCardSeq = 0;      // the newest request wins when two answers race
 let lastMergedSpots = [];        // most recent dedupe'd spot list, cached so the
                                  // bandspread-popout-push handler can substitute
                                  // the renderer's table-filtered payload with the
@@ -2362,11 +2359,8 @@ let agClient = null; // 4O3A Antenna Genius client
 let agLastBand = null; // last band we switched to (avoid redundant commands)
 let tgxlClient = null; // FlexRadio TunerGenius 1x3 client
 let tgxlLastBand = null;
-let freedvReporter = null; // FreeDV Reporter (qso.freedv.org) client
 let freedvEngine = null;   // FreeDV codec engine (started on tune to FreeDV spot)
 let _freedvAudioMuted = false; // true when ECHOCAT audio is muted for FreeDV
-let freedvReporterSpots = []; // accumulates FreeDV spots
-let freedvReporterFlushTimer = null;
 let workedQsos = new Map(); // callsign -> [{date, ref}] from QSO log (all QSOs, not just confirmed)
 /** Size of the local log — the Cloud prompt's trigger (lib/cloud-billing-ui.js). */
 function localQsoCount() {
@@ -2381,9 +2375,7 @@ function localQsoCount() {
 // only tracks date+ref for the "hide already worked" filter) because the
 // log form wants mode/freq/band/comment too. Built from parseAllRawQsos at
 // startup and on log-path change; appended to incrementally on each save.
-let qsoDetails = new Map(); // callsign -> [{date, time, mode, freq, band, comment, ref}, ...]
 let rosterWorkedDxcc = new Set();  // "EntityName|20m" — DXCC entities worked per band
-let workedRoster = WorkedRoster.empty(); // lib/worked-roster.js: states/entities × band × mode, worked + confirmed (pushed as 'worked-roster')
 let rosterWorkedCalls = new Set(); // "K1ABC" — all callsigns ever worked
 let rosterWorkedGrids = new Set(); // "FN42" — all grids ever worked
 // Stations the operator worked here from their other POTACAT, whose log holds
@@ -2480,12 +2472,6 @@ const CHANNELS_CATALOG = (() => {
   try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'channels.json'), 'utf8')); }
   catch (e) { console.warn('[Channels] starter catalog unreadable:', e.message); return { version: 1, channels: [] }; }
 })();
-let pskr = null;
-let pskrSpots = [];       // streaming PSKReporter FreeDV spots (FIFO, max 500)
-let pskrFlushTimer = null; // throttle timer for PSKReporter -> renderer updates
-let pskrMap = null;            // PskrClient for dedicated PSKReporter Map view
-let pskrMapSpots = [];         // receiver spots for PSKReporter Map (FIFO, max 500)
-let pskrMapFlushTimer = null;  // throttle timer for PSKReporter Map -> renderer
 let keyer = null;          // IambicKeyer instance for CW MIDI keying
 // THE paddle-to-rig router (Flex API, main-port DTR/RTS, CW Key Port,
 // WinKeyer, rigctld refusal), built once where the ECHOCAT keyer output is
@@ -10983,9 +10969,9 @@ function sendPropStatus() {
       spotCount: rbnSpots.length,
     },
     pskr: {
-      connected: !!(pskrMap && pskrMap.connected),
-      spotCount: pskrMapSpots.length,
-      nextPollAt: pskrMap ? pskrMap.nextPollAt : null,
+      connected: !!(pskrMapClient() && pskrMapClient().connected),
+      spotCount: currentPskrMapSpots().length,
+      nextPollAt: pskrMapClient() ? pskrMapClient().nextPollAt : null,
       ...pskrMapPollState(),
     },
   });
@@ -11684,75 +11670,13 @@ const WINLINK_NOTICE_TEXT = 'Winlink is amateur radio: no business or commercial
 
 function winlinkLog(msg) { sendCatLog(`[Winlink] ${msg}`); }
 
-function winlinkDir() {
-  const call = String(settings.activeProfile || settings.myCallsign || '').trim();
-  return call ? path.join(profileDir(call), 'winlink') : path.join(app.getPath('userData'), 'winlink');
-}
-
-function winlinkPaths() {
-  const dir = winlinkDir();
-  return {
-    dir,
-    config: path.join(dir, 'pat-config.json'),
-    mbox: path.join(dir, 'mailbox'),
-    log: path.join(dir, 'pat.log'),
-    eventLog: path.join(dir, 'pat-events.json'),
-    forms: path.join(dir, 'forms'),
-    downloads: path.join(dir, 'downloads'),
-    ardopLogs: path.join(dir, 'ardop-logs'),
-  };
-}
-
-function _findBinary(candidates, bareName) {
-  for (const p of candidates) {
-    try { fs.accessSync(p, fs.constants.X_OK); return { path: p, found: true }; } catch { /* next */ }
-  }
-  return { path: bareName, found: false };
-}
-
-function findPat() {
-  return _findBinary(WinlinkPat.patPathCandidates({
-    settings, isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appDir: __dirname, platform: process.platform,
-  }), WinlinkPat.patBinaryName(process.platform));
-}
-
-let _direwolfSkipLogged = '';
-function findDirewolf() {
-  // #1031: say so once when a configured path is ignored (this also runs on status polls).
-  const skipMsg = DirewolfProcess.skippedConfiguredPathMessage(settings, fs.statSync, (p) => fs.accessSync(p, fs.constants.X_OK));
-  if (skipMsg !== _direwolfSkipLogged) {
-    _direwolfSkipLogged = skipMsg;
-    if (skipMsg) console.log('[Winlink] ' + skipMsg);
-  }
-  return _findBinary(DirewolfProcess.direwolfPathCandidates({
-    settings, isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appDir: __dirname, platform: process.platform,
-  }), DirewolfProcess.direwolfBinaryName(process.platform));
-}
-
-function _winlinkAgwPort() {
-  const n = parseInt(settings.winlinkAgwPort, 10);
-  return n > 0 && n < 65536 ? n : DirewolfProcess.DIREWOLF_DEFAULTS.agwPort;
-}
-
-function findArdop() {
-  return _findBinary(ArdopProcess.ardopPathCandidates({
-    settings, isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appDir: __dirname, platform: process.platform,
-  }), ArdopProcess.ardopBinaryName(process.platform));
-}
-
-/** First port in [lo, hi] that 127.0.0.1 can bind right now. */
-function winlinkFreePort([lo, hi]) {
-  return new Promise((resolve) => {
-    const tryPort = (p) => {
-      if (p > hi) return resolve(0);
-      const probe = _wlNet.createServer();
-      probe.once('error', () => tryPort(p + 1));
-      probe.once('listening', () => probe.close(() => resolve(p)));
-      probe.listen(p, '127.0.0.1');
-    };
-    tryPort(lo);
-  });
-}
+// --- Winlink's folders and helper programs: main/winlink-files.js ---
+const winlinkFiles = require('./main/winlink-files')({
+  app, fs, path, appRoot: __dirname, profileDir, WinlinkPat, DirewolfProcess, ArdopProcess, _wlNet,
+});
+const {
+  winlinkDir, winlinkPaths, _findBinary, findPat, findDirewolf, _winlinkAgwPort, findArdop, winlinkFreePort,
+} = winlinkFiles;
 
 function winlinkActiveRig() {
   return (settings.rigs || []).find((r) => r && r.id === settings.activeRigId) || null;
@@ -11780,203 +11704,15 @@ function winlinkModes() {
   });
 }
 
-function _winlinkVaraPort() {
-  const n = parseInt(settings.winlinkVaraPort, 10);
-  return n > 0 && n < 65536 ? n : WinlinkPat.PAT_DEFAULTS.varaPort;
-}
-/** Where the operator's VARA runs (#287): 127.0.0.1 unless they named another computer. */
-function _winlinkVaraHost(kind) { return VaraProcess.varaHostFor(settings, kind); }
-/** A typed host that is not a computer name or address ('' when fine). */
-function _winlinkVaraHostBad(kind) {
-  const raw = kind === 'fm' ? settings.winlinkVaraFmHost : settings.winlinkVaraHost;
-  return raw != null && String(raw).trim() && !VaraProcess.normalizeVaraHost(raw) ? String(raw).slice(0, 60) : '';
-}
-/** POTACAT starts VARA only on Windows, for a copy on this PC (#287). */
-function _winlinkVaraLaunches(kind) { return VaraProcess.canLaunchVara({ platform: process.platform, host: _winlinkVaraHost(kind) }); }
-function _winlinkVaraFmPort() {
-  const n = parseInt(settings.winlinkVaraFmPort, 10);
-  return n > 0 && n < 65536 ? n : WinlinkPat.PAT_DEFAULTS.varaFmPort;
-}
-/** POTACAT's own serial ports (CAT, separate PTT, CW key): VARA must never name one. */
-function winlinkPotacatComPorts() {
-  const rig = winlinkActiveRig();
-  const out = [];
-  for (const t of [settings.catTarget, rig && rig.catTarget]) {
-    if (!t) continue;
-    for (const k of ['path', 'serialPort', 'pttPort']) if (t[k]) out.push(String(t[k]));
-  }
-  if (settings.cwKeyPort) out.push(String(settings.cwKeyPort));
-  return [...new Set(out.map((p) => VaraSetup.comPortName(p)).filter(Boolean))];
-}
-
-/** The operator turned this VARA on (the old hidden `winlinkShowVara` switch counts as VARA HF on). */
-function _winlinkVaraEnabled(kind) {
-  if (kind === 'fm') return settings.enableVaraFm === true;
-  if (settings.enableVaraHf != null) return settings.enableVaraHf === true;
-  return settings.winlinkShowVara === true;
-}
-function findVara(kind) {
-  return _findBinary(VaraProcess.varaPathCandidates({ settings, kind }), VaraProcess.varaBinaryName(kind));
-}
-
-/**
- * VARA configured FROM THE RADIO (lib/vara-setup.js has the rules; Casey
- * 2026-10-23: "part of the rig control layer, all VARA settings
- * pre-configured based on the radio"). The rig's audio source decides the
- * route: a network-audio rig (Flex Direct, Icom Network) gets the two
- * virtual cables; every other rig has VARA open its own sound card, the
- * devices POTACAT's ARDOP pick already resolved. PTT is VOX always. VARA's
- * ini is written only while VARA is closed (it rewrites the file at exit),
- * after a backup, on named lines only. Runs from the Settings button (with
- * the renderer's device list and the rig's device labels), before a session
- * starts VARA, and on a rig switch — so VARA matches the radio in use.
- * @returns {Promise<{ok, route?, plan?, iniChanged?, bin?, port?, error?, step?}>}
- */
-async function winlinkVaraConfigure({ kind: k, devices, inputLabel, outputLabel, quiet } = {}) {
-  const kind = k === 'fm' ? 'fm' : 'hf';
-  const name = VaraProcess.varaName(kind);
-  if (process.platform !== 'win32') return { ok: false, error: `${name} runs on Windows only` };
-  const bin = findVara(kind);
-  if (!bin.found) return { ok: false, step: 'program', error: `${name} is not installed (looked for ${VaraProcess.varaBinaryName(kind)} in the usual places). Install it from rosmodem.wordpress.com, or set its path below, then click again.` };
-  const rig = winlinkActiveRig();
-  const { route, why } = VaraSetup.varaRouteFor({ audioSource: settings.audioSource });
-  let plan;
-  if (route === 'direct') {
-    const a = await winlinkAutoAudio({ inputLabel, outputLabel });
-    plan = VaraSetup.planDirect({ capture: a && a.ok && a.capture, playback: a && a.ok && a.playback });
-    if (!plan.ok) return { ok: false, step: 'devices', error: (a && a.error ? a.error + '. ' : '') + plan.advice };
-    // VARA's names come from a LIVE MME listing, saved labels included: a
-    // renderer label is not the name VARA compares (n5xhi 2026-11-04).
-    let mme = null;
-    try { if (findArdop().found) { const l = await listArdopDevices(); if (l && l.ok) mme = l.devices; } } catch { mme = null; }
-    const avoid = (rig && rig.varaMissingNames && rig.varaMissingNames[kind]) || null;
-    const names = VaraSetup.resolveDirectNames({ capture: plan.capture, playback: plan.playback, mme, avoid });
-    if (!names.ok) { winlinkLog(`${name}: sound devices not written — ${names.advice}`); return { ok: false, step: 'devices', error: names.advice }; }
-    for (const s of names.substituted) winlinkLog(`${name}: VARA reported "${s.from}" missing last time — using the next closest ${s.side === 'input' ? 'recording' : 'playback'} device it lists, "${s.to}"`);
-    plan.vara = { inputName: names.inputName, outputName: names.outputName, fromListing: true };
-  } else {
-    if (Array.isArray(devices) && devices.length) {
-      // VARA's names come from the same kind of listing VARA uses (MME, via
-      // ardopcf); the renderer's labels only identify the cables.
-      let mme = null;
-      try { if (findArdop().found) { const l = await listArdopDevices(); if (l && l.ok) mme = l.devices; } } catch { mme = null; }
-      plan = VaraSetup.planCables(devices, { mme });
-      if (plan.ok && !plan.vara.fromListing) winlinkLog(`${name}: no MME device listing — VARA's device names are the Windows labels cut to 31 characters (check VARA's SoundCard menu if it says a device is missing)`);
-    } else {
-      plan = VaraSetup.planCablesFromSaved(rig && rig.modemCable);
-    }
-    if (!plan.ok) return { ok: false, step: 'cables', found: plan.found, error: plan.advice };
-  }
-  const port = kind === 'fm' ? _winlinkVaraFmPort() : _winlinkVaraPort();
-  const probe = await VaraProcess.probeVaraPort(port, { timeoutMs: 1500 });
-  if (probe.ok) return { ok: false, step: 'running', route, plan, error: `${name} is running. Close it (its settings file is written only while it is closed), then click Set up again.` };
-  // VARA's own settings file, beside the program.
-  const iniPath = path.join(path.dirname(bin.path), kind === 'fm' ? 'VARAFM.ini' : 'VARA.ini');
-  let iniText = '';
-  try { iniText = fs.readFileSync(iniPath, 'utf8'); } catch { iniText = ''; }
-  // Port lines are never rewritten: VARA FM read a blanked one as COM0 and
-  // put up a box nobody can click from ECHOCAT (#183). A line naming one of
-  // POTACAT's own ports is reported here and the launch is refused with
-  // advice (winlinkVaraReady); VARA FM's PTT option is the operator's.
-  const patched = VaraSetup.planVaraIniPatch(iniText, { inputName: plan.vara.inputName, outputName: plan.vara.outputName, port, ownPorts: winlinkPotacatComPorts(), pttVia: VaraSetup.varaPttViaFor(kind), kind });
-  const portClash = VaraSetup.describePortConflicts(name, patched.conflicts);
-  if (portClash) winlinkLog(portClash.replace(/^.*? was not started: /, `${name}: `));
-  const noPort = VaraSetup.describeNoPort(name, VaraSetup.varaIniNoPortValues(patched.text));
-  if (noPort) winlinkLog(noPort);
-  if (patched.changes.length) {
-    try {
-      if (iniText) fs.copyFileSync(iniPath, iniPath + '.potacat-' + new Date().toISOString().replace(/[:.]/g, '-') + '.bak');
-      fs.writeFileSync(iniPath, patched.text);
-    } catch (e) {
-      return { ok: false, step: 'ini', error: `Could not write ${iniPath}: ${e.message}. Set VARA's SoundCard to ${plan.vara.inputName} / ${plan.vara.outputName} and PTT to VOX by hand.` };
-    }
-    winlinkLog(`${name} configured for ${rig && rig.name ? rig.name : 'the radio'} (${route}: ${why}) — wrote ${iniPath}: ${patched.changes.map((c) => c.section + '.' + c.key + '=' + c.to).join(', ')}`);
-  } else if (!quiet) {
-    winlinkLog(`${name} already matches ${rig && rig.name ? rig.name : 'the radio'} (${route})`);
-  }
-  // POTACAT's side, saved on the rig: the cable ends it opens (cable route) or none (direct).
-  if (rig) {
-    if (route === 'cable') {
-      rig.modemCable = { inputId: plan.potacat.inputId, outputId: plan.potacat.outputId, inputLabel: plan.potacat.inputLabel, outputLabel: plan.potacat.outputLabel, varaInputName: plan.vara.inputName, varaOutputName: plan.vara.outputName };
-    } else {
-      rig.modemCable = null;
-    }
-  }
-  if (kind === 'fm') settings.enableVaraFm = true; else settings.enableVaraHf = true;
-  if (bin.path && !(kind === 'fm' ? settings.winlinkVaraFmPath : settings.winlinkVaraHfPath)) {
-    if (kind === 'fm') settings.winlinkVaraFmPath = bin.path; else settings.winlinkVaraHfPath = bin.path;
-  }
-  saveSettings(settings);
-  if (route === 'cable') winlinkLog(`${name} cables — radio→VARA ${plan.toVara.name} (POTACAT plays ${plan.potacat.outputLabel}; VARA records "${plan.vara.inputName}"), VARA→radio ${plan.fromVara.name} (VARA plays "${plan.vara.outputName}"; POTACAT records ${plan.potacat.inputLabel})`);
-  return { ok: true, route, plan, iniChanged: !!patched.changes.length, bin, port };
-}
-
-/** The Settings button: configure for this radio, start VARA, read its log for the verdict. */
-async function winlinkVaraSetup({ kind: k, devices, inputLabel, outputLabel } = {}) {
-  const kind = k === 'fm' ? 'fm' : 'hf';
-  const name = VaraProcess.varaName(kind);
-  // A VARA on another computer (#287) is set up there, by its operator: this
-  // button writes the settings of a VARA on this PC only.
-  if (!_winlinkVaraLaunches(kind)) {
-    return { ok: false, step: 'remote', error: `${name} is set to run on another computer (${_winlinkVaraHost(kind)}). Set it up on that computer: its TCP port, and PTT set to VOX. To use ${name} on this PC instead, clear the Host box and save.` };
-  }
-  const c = await winlinkVaraConfigure({ kind, devices, inputLabel, outputLabel });
-  if (!c.ok) return c;
-  const { plan, bin, port } = c;
-  let version = '';
-  const launchedAt = Date.now();
-  try {
-    await winlinkVaraReady(VaraProcess.varaModeId(kind), { configured: true });
-    const p2 = await VaraProcess.probeVaraPort(port, { timeoutMs: 1500 });
-    version = (p2 && p2.version) || '';
-  } catch (e) {
-    return { ok: false, step: 'start', error: e.message };
-  }
-  // VARA checks its devices within ~10 s of starting and complains in its log
-  // (older builds every 10 s). Only lines written after THIS launch count.
-  await new Promise((r) => setTimeout(r, 12000));
-  let problem = '';
-  try {
-    const logPath = path.join(path.dirname(bin.path), kind === 'fm' ? 'VARAFM.log' : 'VARAHF.log');
-    const st = fs.statSync(logPath);
-    if (st.mtimeMs >= launchedAt - 2000) {
-      const fd = fs.openSync(logPath, 'r');
-      const len = Math.min(st.size, 8192);
-      const buf = Buffer.alloc(len);
-      fs.readSync(fd, buf, 0, len, st.size - len);
-      fs.closeSync(fd);
-      const tail = buf.toString('utf8');
-      problem = VaraSetup.varaLogDeviceProblem(tail, launchedAt);
-      const portProblem = VaraSetup.varaLogPortProblem(tail, launchedAt);
-      if (portProblem) problem = problem ? problem + ' ' + portProblem : portProblem;
-      // Direct route: remember the names VARA refused, so the next setup (with
-      // VARA closed) writes the next closest name it lists — one retry, logged.
-      const miss = VaraSetup.varaLogMissingSides(tail, launchedAt);
-      const rig = winlinkActiveRig();
-      if (c.route === 'direct' && rig && (miss.input || miss.output)) {
-        const prev = (rig.varaMissingNames && rig.varaMissingNames[kind]) || { input: [], output: [] };
-        const tried = (prev.input || []).length + (prev.output || []).length;
-        const next = {
-          input: miss.input ? [...new Set([...(prev.input || []), plan.vara.inputName])] : (prev.input || []),
-          output: miss.output ? [...new Set([...(prev.output || []), plan.vara.outputName])] : (prev.output || []),
-        };
-        if (!tried) {
-          rig.varaMissingNames = { ...(rig.varaMissingNames || {}), [kind]: next };
-          saveSettings(settings);
-          problem += ` POTACAT will try the next closest device name ${name} lists: close ${name}, then click Set up again.`;
-        }
-      } else if (rig && rig.varaMissingNames && rig.varaMissingNames[kind] && !problem) {
-        delete rig.varaMissingNames[kind];
-        saveSettings(settings);
-      }
-    }
-  } catch { /* no log yet: nothing to report */ }
-  if (problem) { winlinkLog(`${name} setup: ${problem}`); return { ok: false, step: 'devices', error: problem, cable: plan.potacat || null }; }
-  const text = VaraSetup.describeSetup({ kind, plan, path: bin.path, port, version, iniChanged: c.iniChanged });
-  winlinkLog(`${name} setup: ${text}`);
-  winlinkPush();
-  return { ok: true, route: c.route, text, cable: plan.potacat || null, path: bin.path, version };
-}
+// --- VARA's settings: main/winlink-vara.js ---
+const winlinkVara = require('./main/winlink-vara')({
+  path, fs, WinlinkPat, VaraProcess, VaraSetup, saveSettings, winlinkActiveRig, _findBinary, findArdop, winlinkAutoAudio,
+  listArdopDevices, winlinkLog, winlinkVaraReady, winlinkPush,
+});
+const {
+  _winlinkVaraPort, _winlinkVaraHost, _winlinkVaraHostBad, _winlinkVaraLaunches, _winlinkVaraFmPort, winlinkPotacatComPorts,
+  _winlinkVaraEnabled, findVara, winlinkVaraConfigure, winlinkVaraSetup,
+} = winlinkVara;
 
 /**
  * The operator's VARA must be running before Pat is pointed at it: probe its
@@ -12346,69 +12082,13 @@ async function winlinkRefreshMailboxes(boxes = WinlinkStateLib.FOLDERS) {
   if (listed.includes('in')) winlinkCatalogScan('mail');
 }
 
-/**
- * Which propagation engine Pat gets (lib/winlink-pat.js predictionConfig):
- * the operator's own VOACAP when one is installed, else POTACAT's hosted one,
- * else nothing when they turned ranking off. Logged once per launch so the
- * gateway order is explainable from the log.
- */
-function winlinkPredictionConfig() {
-  const enabled = settings.winlinkPrediction !== false;
-  let localVoacap = false;
-  if (enabled) {
-    if (process.platform === 'win32') {
-      try { fs.accessSync('C:\\itshfbc\\bin_win\\voacapw.exe'); localVoacap = true; } catch { /* none */ }
-    } else {
-      localVoacap = (process.env.PATH || '').split(path.delimiter).some((d) => {
-        try { fs.accessSync(path.join(d, 'voacapl'), fs.constants.X_OK); return true; } catch { return false; }
-      });
-    }
-  }
-  const cfg = WinlinkPat.predictionConfig({ enabled, localVoacap, serviceUrl: settings.winlinkPredictionUrl, serviceUp: _voacapService.up });
-  const how = cfg.engine === 'voacap' ? 'your own VOACAP install'
-    : cfg.engine !== 'disabled' ? `POTACAT's VOACAP service (${cfg.voacap_api.base_url})`
-    : enabled ? `nearest first this run — POTACAT's VOACAP service is not available (${_voacapService.why})`
-    : 'off — gateways nearest first';
-  if (how !== _winlinkPredictionLogged) { _winlinkPredictionLogged = how; winlinkLog(`gateway ranking: ${how}`); }
-  return cfg;
-}
-let _winlinkPredictionLogged = '';
-// POTACAT's hosted VOACAP, checked once per Winlink start (#278). null = not
-// checked; false = checked and not there, so Pat is not pointed at it.
-const _voacapService = { up: null, why: '' };
-async function winlinkCheckVoacapService() {
-  if (settings.winlinkPrediction === false) return;
-  const base = String(settings.winlinkPredictionUrl || '').trim().replace(/\/+$/, '') || WinlinkPat.PAT_DEFAULTS.predictionUrl;
-  let status = 0, error = '';
-  try {
-    const r = await fetch(`${base}/version`, { signal: AbortSignal.timeout(5000) });
-    status = r.status;
-  } catch (e) { error = (e && (e.name === 'TimeoutError' ? 'no answer in 5 s' : e.message)) || String(e); }
-  const v = WinlinkPat.voacapServiceVerdict({ status, error });
-  _voacapService.up = v.use;
-  _voacapService.why = v.why;
-}
-
-// #346: Pat's forms read the position from GPSd only; POTACAT answers as one,
-// with the centre of the Settings grid (no grid: no fix). 127.0.0.1 on a port
-// chosen at start; only POTACAT's own Pat config points at it.
-let _winlinkGpsd = null;
-async function startWinlinkGpsd() {
-  if (_winlinkGpsd) return;
-  const g = WinlinkGpsd.createGridGpsd({ getGrid: () => settings.grid });
-  try {
-    await g.start();
-    _winlinkGpsd = g;
-    winlinkLog(`forms: the grid's position for Pat's forms on 127.0.0.1:${g.port}`);
-  } catch (e) {
-    winlinkLog(`forms: no position for Pat's forms (${e.message})`);
-  }
-}
-function stopWinlinkGpsd() {
-  if (!_winlinkGpsd) return;
-  _winlinkGpsd.stop().catch(() => {});
-  _winlinkGpsd = null;
-}
+// --- Winlink propagation and position: main/winlink-position.js ---
+const winlinkPosition = require('./main/winlink-position')({
+  fs, path, WinlinkPat, WinlinkGpsd, winlinkLog,
+});
+const {
+  winlinkPredictionConfig, _voacapService, winlinkCheckVoacapService, currentWinlinkGpsd, startWinlinkGpsd, stopWinlinkGpsd,
+} = winlinkPosition;
 
 /** The service codes in the config Pat was last given (winlinkGateways downloads again when they changed). */
 let _patServiceCodes = ['PUBLIC'];
@@ -12435,7 +12115,7 @@ function writePatConfig({ varaAddr, ardopBw } = {}) {
     },
     prediction: winlinkPredictionConfig(),
     // #346: the Settings grid's centre for Pat's forms, from POTACAT's GPSd stand-in (lib/winlink-gpsd.js).
-    gpsdAddr: _winlinkGpsd ? `127.0.0.1:${_winlinkGpsd.port}` : '',
+    gpsdAddr: currentWinlinkGpsd() ? `127.0.0.1:${currentWinlinkGpsd().port}` : '',
     // MERCURY gateways only when the operator has chosen Mercury (Settings, own VARA HF, Mercury box).
     mercury: WinlinkPat.mercuryChosen(settings),
     // Settings' Other service codes: a club's own gateways (plan docs/winlink-custom-gateways-plan.md 2.2).
@@ -13080,140 +12760,6 @@ function stopWinlinkAudio() {
   if (winlinkAudio) { try { winlinkAudio.close(); } catch {} winlinkAudio = null; }
 }
 
-// ── Winlink diagnostics (#295; docs/ardop-macos-plan.md layer L5) ─────────────
-// The modem's own story in the session log (ardopcf writes it only to its
-// debug file), the audio's health per session, and an optional one-session
-// recording of the audio crossing the modem socket. lib/winlink-diag.js.
-let _ardopTail = null;
-function newestModemLog(prefix) {
-  try {
-    const dir = winlinkPaths().ardopLogs;
-    const files = fs.readdirSync(dir).filter((n) => n.startsWith(prefix) && n.endsWith('.log'))
-      .map((n) => ({ f: path.join(dir, n), t: fs.statSync(path.join(dir, n)).mtimeMs }))
-      .sort((a, b) => b.t - a.t);
-    return files.length ? files[0].f : null;
-  } catch { return null; }
-}
-/** Follow ardopcf's debug log from its current end; each event that matters becomes one [Winlink] ardop: line. */
-function startArdopTail() {
-  stopArdopTail();
-  const t = { file: null, pos: 0, carry: '', log: new WinlinkDiag.ModemEventLog(), timer: null };
-  const pick = () => {
-    const f = newestModemLog('ARDOPDebug');
-    if (f && f !== t.file) { t.file = f; try { t.pos = fs.statSync(f).size; } catch { t.pos = 0; } t.carry = ''; }
-  };
-  pick();
-  const read = () => {
-    if (!t.file) { pick(); if (!t.file) return; }
-    let size;
-    try { size = fs.statSync(t.file).size; } catch { return; }
-    if (size < t.pos) t.pos = 0;
-    if (size === t.pos) {
-      // ardopcf starts a new file at midnight UTC: follow it from its start.
-      const f = newestModemLog('ARDOPDebug');
-      if (f && f !== t.file) { t.file = f; t.pos = 0; t.carry = ''; }
-      return;
-    }
-    const len = Math.min(size - t.pos, 256 * 1024);
-    const b = Buffer.alloc(len);
-    let fd = null;
-    try { fd = fs.openSync(t.file, 'r'); fs.readSync(fd, b, 0, len, t.pos); } catch { return; } finally { if (fd != null) try { fs.closeSync(fd); } catch {} }
-    t.pos += len;
-    const lines = (t.carry + b.toString('utf8')).split(/\r?\n/);
-    t.carry = lines.pop();
-    const now = Date.now();
-    for (const l of lines) {
-      const ev = WinlinkDiag.classifyArdopDebugLine(l);
-      if (ev && _winlinkLinkStory) _winlinkLinkStory.note(ev); // its last state, and which side ended the link (#425)
-      if (ev && !ev.quiet) for (const o of t.log.feed(ev, now)) winlinkLog('ardop: ' + o);
-    }
-  };
-  t.read = read;
-  t.timer = setInterval(read, 500);
-  _ardopTail = t;
-}
-function stopArdopTail() {
-  const t = _ardopTail;
-  _ardopTail = null;
-  if (!t) return;
-  clearInterval(t.timer);
-  try { t.read(); } catch {}
-  for (const o of t.log.flush()) winlinkLog('ardop: ' + o);
-}
-
-let _winlinkRec = null;
-let _winlinkAudioDiagOn = false;
-function winlinkAudioDiagStart() {
-  if (!winlinkAudio) return;
-  _winlinkAudioDiagOn = true;
-  winlinkAudio.resetMeters();
-  const rate = winlinkAudio.modemRate;
-  if (winlinkIpAudioRoute()) winlinkLog(`audio: ${winlinkAudioRouteName()}, no sound card; modem side ${rate} samples/s`);
-  else winlinkLog(`audio: capture "${modemBridge.captureLabel || 'unknown'}" at ${modemBridge.sampleRate || '?'} Hz, playback "${modemBridge.playbackLabel || 'unknown'}" at ${modemBridge.playbackSampleRate || '?'} Hz; modem side ${rate} samples/s`);
-  if (settings.winlinkRecordModemAudio) {
-    _winlinkRec = { rx: new WinlinkDiag.PcmRecorder({ rate, seconds: 30 }), tx: new WinlinkDiag.PcmRecorder({ rate, seconds: 30 }), at: new Date() };
-    winlinkAudio.tap = {
-      rx: (b) => { const r = _winlinkRec; if (r && r.rx.push(b) && r.tx.full) winlinkRecordingSave('30 seconds each way'); },
-      tx: (b) => { const r = _winlinkRec; if (r && r.tx.push(b) && r.rx.full) winlinkRecordingSave('30 seconds each way'); },
-    };
-    winlinkLog('recording what the modem hears and sends, 30 seconds each (Settings > Station > Winlink)');
-  }
-}
-function winlinkRecordingSave(why) {
-  const r = _winlinkRec;
-  _winlinkRec = null;
-  if (winlinkAudio) winlinkAudio.tap = null;
-  if (!r) return;
-  const dir = winlinkPaths().ardopLogs;
-  try { fs.mkdirSync(dir, { recursive: true }); } catch {}
-  const stamp = r.at.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z').replace('T', '-');
-  const saved = [];
-  for (const [k, name] of [['rx', 'modem-hears'], ['tx', 'modem-sends']]) {
-    if (!r[k].count) continue;
-    const f = path.join(dir, `${name}-${stamp}.wav`);
-    try { fs.writeFileSync(f, r[k].toWav()); saved.push(`${path.basename(f)} (${(r[k].count / r[k].rate).toFixed(1)} s)`); }
-    catch (e) { winlinkLog(`could not save the modem recording: ${e.message}`); }
-  }
-  settings.winlinkRecordModemAudio = false; // one session only
-  try { saveSettings(settings); } catch {}
-  winlinkLog(saved.length
-    ? `modem audio recorded (${why}): ${saved.join(', ')}, in the Winlink folder's ardop-logs; the recording setting is off again`
-    : 'modem audio recording: no audio crossed the modem link, nothing saved');
-}
-function winlinkAudioDiagEnd() {
-  if (!_winlinkAudioDiagOn) return;
-  _winlinkAudioDiagOn = false;
-  if (_winlinkRec) winlinkRecordingSave('the session ended');
-  if (!winlinkAudio) return;
-  const rate = winlinkAudio.modemRate;
-  _winlinkAudioSummary = WinlinkDiag.audioSummaryText({ rx: winlinkAudio.rxMeter.snapshot(rate), tx: winlinkAudio.txMeter.snapshot(rate), rxDropped: winlinkAudio.stats.rxDropped, rate });
-  winlinkLog(_winlinkAudioSummary);
-}
-
-// Dire Wolf's recent output, for Report a Bug (its frames also go to the session log, capped).
-const _direwolfRing = [];
-function direwolfRingPush(line) {
-  _direwolfRing.push(String(line).slice(0, 300));
-  if (_direwolfRing.length > 400) _direwolfRing.shift();
-}
-
-/** The modem's own logs for Report a Bug: ardopcf's last run, Dire Wolf's last lines, any recordings. */
-function winlinkModemReport() {
-  winlinkSummariesLoad(); // after a restart the sessions from before it are still reported (#425)
-  const out = { ardop: null, ardopSession: null, direwolf: null, recordings: [], sessions: WinlinkOutcome.summaryLines(_winlinkSummaries) };
-  const recent = (f) => { try { return Date.now() - fs.statSync(f).mtimeMs < 2 * 24 * 3600 * 1000; } catch { return false; } };
-  const dbg = newestModemLog('ARDOPDebug');
-  if (dbg && recent(dbg)) { try { out.ardop = { file: path.basename(dbg), ...WinlinkDiag.ardopReportTail(fs.readFileSync(dbg, 'utf8')) }; } catch {} }
-  const ses = newestModemLog('ARDOPSession');
-  if (ses && recent(ses)) { try { out.ardopSession = { file: path.basename(ses), ...WinlinkDiag.lastArdopRun(fs.readFileSync(ses, 'utf8'), { maxLines: 60, maxChars: 5000, keepDebug: true }) }; } catch {} }
-  if (_direwolfRing.length) out.direwolf = WinlinkDiag.capTail(_direwolfRing, { maxLines: 120, maxChars: 9000 });
-  try {
-    const dir = winlinkPaths().ardopLogs;
-    out.recordings = fs.readdirSync(dir).filter((n) => /^modem-(hears|sends)-.*\.wav$/.test(n) && recent(path.join(dir, n))).sort().slice(-4);
-  } catch {}
-  return out;
-}
-
 /**
  * Everything a socket-audio modem needs before it is launched, for any rig:
  * the audio server at the modem's rate, the radio's audio path up (Flex
@@ -13254,6 +12800,17 @@ const modemBridge = {
   // hears (the radio's receive audio). Session-only, radio side or not.
   cable: { state: 'off', error: '', captureLabel: '', playbackLabel: '', sampleRate: 0, level: 0 },
 };
+
+// --- Winlink diagnostics: main/winlink-diagnostics.js ---
+const winlinkDiagnostics = require('./main/winlink-diagnostics')({
+  fs, path, WinlinkDiag, WinlinkOutcome, winlinkPaths, winlinkLog, saveSettings, winlinkIpAudioRoute, winlinkAudioRouteName,
+  winlinkSummariesLoad, _winlinkSummaries, modemBridge, currentWinlinkAudio: () => winlinkAudio,
+  currentLinkStory: () => _winlinkLinkStory, keepAudioSummary: (s) => { _winlinkAudioSummary = s; },
+});
+const {
+  startArdopTail, stopArdopTail, winlinkAudioDiagStart, winlinkAudioDiagEnd, direwolfRingPush, winlinkModemReport,
+} = winlinkDiagnostics;
+
 const _modemBridgeWaiters = [];
 const _modemBridgeCableWaiters = [];
 function modemBridgeDevices() {
@@ -14638,65 +14195,18 @@ function aprsListenSet(on, opts = {}) {
   }
 }
 
-// ── APRS phase 4: the receive-only iGate ──────────────────────────────────────
-// "Report what I hear to APRS-IS (iGate)" (settings.aprsIgate, off by default):
-// while the radio listens to APRS (the window's switch or the APRS idle mode),
-// each packet Dire Wolf hears goes to APRS-IS through the one uplink under a
-// verified login. Every rule is lib/aprs-igate.js (receive only, never
-// internet to radio; no TCPIP/TCPXX/NOGATE/RFONLY; no generic queries; third
-// party unwrapped; ,qAO,<call> added and nothing else; no duplicate in 30 s).
-// Everything gated is in the log, the audit trail of what went out under the
-// operator's callsign. Small marks in the APRS window and Settings; no pop-ups.
-let aprsIgate = null;      // lib/aprs-igate.js createIgate, for this run (counts survive a stop)
-let _aprsIgateCall = '';
-/** A Guest Pass session is on this station: active, ending soon, or the owner holding the radio back. */
-function aprsGuestPassOn() {
-  const st = passEnforcement && passEnforcement.getState ? passEnforcement.getState() : 'idle';
-  return st !== 'idle' && st !== 'ended';
-}
-/** Why the iGate gates nothing now (a Guest Pass, Casey 2026-11-19), or null (lib/aprs-igate.js igatePause). */
-function aprsIgatePause() { return AprsIgate.igatePause({ guestPass: aprsGuestPassOn() }); }
-function aprsIgateWanted() {
-  return settings.aprsIgate === true && aprsListen.on &&
-    (aprsListen.state === 'starting' || aprsListen.state === 'listening' || aprsListen.state === 'paused') &&
-    !aprsIgatePause() && // a Guest Pass: nothing is gated, whoever started listening, and the uplink is let go
-    !aprsEcho.guestListening(); // phase 6: listening a Guest Pass started never gates under the owner's callsign
-}
-function aprsIgateSync() {
-  const want = aprsIgateWanted();
-  if (want !== _aprsUplinkUsers.has('igate')) aprsUplinkWant('igate', want);
-}
-/** One line Dire Wolf heard on the radio (TNC2). Gated only with the setting on and a verified login. */
-function aprsIgateOfferRf(line) {
-  if (!aprsIgateWanted() || !aprsUplink) return;
-  if (!aprsIgate || _aprsIgateCall !== aprsUplink.call) {
-    _aprsIgateCall = aprsUplink.call;
-    aprsIgate = AprsIgate.createIgate({ call: _aprsIgateCall, send: (l) => !!(aprsUplink && aprsUplink.send(l)), paused: () => aprsIgatePause() });
-  }
-  const r = aprsIgate.offer(line);
-  if (r.ok) sendCatLog('[APRS iGate] gated: ' + r.out);
-  aprsIgatePush();
-}
-function aprsIgateStatus() {
-  const login = AprsIgate.uplinkLogin(settings.myCallsign);
-  const st = aprsIgate ? aprsIgate.stats() : { gated: 0, lastAt: 0, lastFrom: '' };
-  const link = aprsUplink && _aprsUplinkUsers.has('igate') ? aprsUplink.status().state : 'stopped';
-  const pause = settings.aprsIgate === true ? aprsIgatePause() : null;
-  return {
-    on: settings.aprsIgate === true,
-    active: aprsIgateWanted(),
-    call: login.ok ? login.call : '',
-    sentence: settings.aprsIgate === true && !login.ok ? login.sentence : '',
-    link,               // 'stopped'|'connecting'|'connected'|'verified'|'unverified'|'waiting'
-    paused: pause ? pause.sentence : '', // "iGate paused: a guest has the radio" while a Guest Pass runs
-    gated: st.gated, lastAt: st.lastAt, lastFrom: st.lastFrom,
-  };
-}
-function aprsIgatePush() {
-  const s = aprsIgateStatus();
-  aprsWinSend('aprs-igate', s);
-  if (win && !win.isDestroyed()) { try { win.webContents.send('aprs-igate-status', s); } catch {} }
-}
+// --- APRS over the internet: main/aprs-internet.js ---
+const aprsInternet = require('./main/aprs-internet')({
+  app, AprsIgate, aprsListen, sendCatLog, aprsWinSend, js8PushStatus, aprsMessagesRun, aprsMessagesPush,
+  aprsGuestListening: () => aprsEcho.guestListening(),
+  currentPassEnforcement: () => passEnforcement,
+  currentAprsMessenger: () => aprsMsgr,
+  currentAprsWindow: () => aprsWin,
+});
+const {
+  _aprsUplinkUsers, currentAprsUplink, APRS_IS_DEV_SERVER, aprsIsServer, aprsUplinkWant, aprsGuestPassOn, aprsIgateSync,
+  aprsIgateOfferRf, aprsIgateStatus, aprsIgatePush,
+} = aprsInternet;
 
 // ── APRS phase 5: the beacon over APRS-IS (never on the air) ──────────────────
 // The APRS window's Beacon section: "Beacon now" and a timer (Off, 10, 20 or
@@ -14836,9 +14346,9 @@ async function aprsBeaconSend(why) {
   aprsBeaconPush();
   aprsUplinkWant('beacon', true);
   const end = Date.now() + 10000;
-  while (Date.now() < end && !(aprsUplink && (aprsUplink.verified || aprsUplink.state === 'unverified'))) await new Promise((r) => setTimeout(r, 200));
+  while (Date.now() < end && !(currentAprsUplink() && (currentAprsUplink().verified || currentAprsUplink().state === 'unverified'))) await new Promise((r) => setTimeout(r, 200));
   aprsBeacon.sending = false;
-  const u = aprsUplink;
+  const u = currentAprsUplink();
   if (!u || !u.verified) {
     // Unverified: APRS-IS takes nothing from this login, and nothing is sent.
     aprsBeaconRefuse(u && u.state === 'unverified'
@@ -14938,10 +14448,10 @@ function aprsMessenger() {
   try { saved = JSON.parse(fs.readFileSync(aprsMessagesPath(), 'utf8')); } catch { /* none yet */ }
   aprsMsgr = AprsMessenger.createMessenger({
     myCall: call, myBase: login.ok ? login.base : '', state: saved,
-    canSend: () => !!(aprsUplink && aprsUplink.verified && aprsIsServer()),
+    canSend: () => !!(currentAprsUplink() && currentAprsUplink().verified && aprsIsServer()),
     send: (line) => {
-      if (!aprsUplink || !aprsUplink.verified || !aprsIsServer()) return false;
-      const ok = aprsUplink.send(line);
+      if (!currentAprsUplink() || !currentAprsUplink().verified || !aprsIsServer()) return false;
+      const ok = currentAprsUplink().send(line);
       if (ok) sendCatLog('[APRS message] sent: ' + line);
       return ok;
     },
@@ -14970,7 +14480,7 @@ function aprsMessagesState() {
   const m = aprsMessenger();
   const login = AprsIgate.uplinkLogin(settings.myCallsign);
   const link = !aprsIsServer() ? 'test-build' : !login.ok ? 'no-call'
-    : aprsUplink ? aprsUplink.state : 'stopped';
+    : currentAprsUplink() ? currentAprsUplink().state : 'stopped';
   if (_aprsMsgViewing) m.markRead(_aprsMsgViewing);
   return {
     call: login.ok ? login.call : '', sentence: login.ok ? '' : login.sentence, link,
@@ -17862,7 +17372,7 @@ function js8PushStatus() {
     hbAck: js8HbAck,                       // ⚙ auto-reply to heartbeats (session-only)
     swrAutoTune: !!settings.swrAutoTune,   // ⚙ run the ATU once on an SWR-guard trip
     aprsGate: !!settings.js8AprsGate,      // ⚙ RF→APRS-IS gateway opt-in
-    aprsGateUp: !!(settings.js8AprsGate && _aprsUplinkUsers.has('js8') && aprsUplink && aprsUplink.verified),
+    aprsGateUp: !!(settings.js8AprsGate && _aprsUplinkUsers.has('js8') && currentAprsUplink() && currentAprsUplink().verified),
     groups: js8CustomGroups(),             // joined @NETS (⚙ gear)
     mailUnread: _js8Mailbox ? _js8Mailbox.unread : 0,   // count only — content stays owner-side
     mailHold: settings.js8MailHold !== false,        // ⚙ hold mail for other stations
@@ -17984,63 +17494,6 @@ function js8HandleRx(d) {
   if (msg.to === '@APRSIS') js8GateAprs(msg);
 }
 
-// ── The one APRS-IS uplink: JS8 gateway, APRS iGate (phase 4), APRS beacon (phase 5) ──
-// One verified connection (lib/aprs-is.js AprsIsClient), logged in as the
-// Settings callsign with SSID -10 (lib/aprs-igate.js uplinkLogin: the APRS SSID
-// recommendation for internet stations and iGates). Each user asks for it with
-// aprsUplinkWant(user, on); it closes when no user is left. Lines it receives
-// are never read: nothing from APRS-IS reaches the radio. The passcode is
-// computed for the Settings callsign inside the login line and nowhere else.
-let aprsUplink = null;               // AprsIsClient while any user wants it
-const _aprsUplinkUsers = new Set();  // 'js8' | 'igate' | 'beacon' | 'messages' (A1)
-// Dev only (never in a packaged build): POTACAT_APRS_IS_SERVER=127.0.0.1:14580
-// points the feed and the uplink at a local fake server
-// (test/fixtures/fake-aprs-is-server.js). With recorded RF frames playing
-// (POTACAT_APRS_DEV_FRAMES) and no fake server, the uplink never connects, so
-// recorded packets can never reach the real APRS-IS.
-const APRS_IS_DEV_SERVER = (() => {
-  if (app.isPackaged || !process.env.POTACAT_APRS_IS_SERVER) return null;
-  const m = /^([^:\s]+):(\d{1,5})$/.exec(String(process.env.POTACAT_APRS_IS_SERVER).trim());
-  return m ? { host: m[1], port: Number(m[2]) } : null;
-})();
-function aprsIsServer() {
-  if (APRS_IS_DEV_SERVER) return APRS_IS_DEV_SERVER;
-  if (!app.isPackaged && process.env.POTACAT_APRS_DEV_FRAMES) return null;
-  return { host: null, port: null }; // the client's own default (rotate.aprs2.net:14580)
-}
-function aprsUplinkWant(user, on) {
-  if (user) { if (on) _aprsUplinkUsers.add(user); else _aprsUplinkUsers.delete(user); }
-  const login = AprsIgate.uplinkLogin(settings.myCallsign);
-  const server = aprsIsServer();
-  const want = _aprsUplinkUsers.size > 0 && login.ok && !!server;
-  if (aprsUplink && (!want || aprsUplink.call !== login.call)) {
-    const u = aprsUplink;
-    aprsUplink = null;
-    try { u.removeAllListeners(); u.disconnect(); } catch { /* gone */ }
-    sendCatLog('[APRS-IS] uplink closed');
-    aprsUplinkChanged();
-  }
-  if (!want || aprsUplink) return;
-  const { AprsIsClient } = require('./lib/aprs-is');
-  const u = new AprsIsClient({ call: login.call, version: app.getVersion(), host: server.host, port: server.port });
-  aprsUplink = u;
-  u.on('connected', () => sendCatLog(`[APRS-IS] connected — logging in as ${u.call}`));
-  u.on('logresp', (line) => sendCatLog('[APRS-IS] server answered: ' + AprsIgate.logrespForLog(line)));
-  u.on('verified', () => { sendCatLog(`[APRS-IS] login verified (${u.call})`); aprsUplinkChanged(); });
-  u.on('status', (st) => { if (st.state === 'unverified') sendCatLog(`[APRS-IS] login NOT verified (${u.call}) — nothing will be sent`); aprsUplinkChanged(); });
-  u.on('disconnected', () => { sendCatLog('[APRS-IS] disconnected'); aprsUplinkChanged(); });
-  u.on('error', (err) => sendCatLog('[APRS-IS] ' + (err.message || err)));
-  u.connect();
-  aprsUplinkChanged();
-}
-function aprsUplinkChanged() {
-  try { js8PushStatus(); } catch { /* JS8 not up */ }
-  try { aprsIgatePush(); } catch { /* not yet */ }
-  // A1: a message waiting for the link goes as soon as the login is verified.
-  if (aprsMsgr && aprsMsgr.needsLink()) setImmediate(() => { try { aprsMessagesRun(); } catch { /* not yet */ } });
-  if (aprsWin && !aprsWin.isDestroyed()) setImmediate(() => { try { aprsMessagesPush(); } catch { /* not yet */ } });
-}
-
 // ── JS8 → APRS-IS gateway ────────────────────────────────────────────────────
 let _aprsGateStamps = [];            // global rate window
 const _aprsGatePerCall = new Map();  // per-source last-gated ms
@@ -18058,7 +17511,7 @@ function disconnectAprsGate() {
  *  source 1/min, global 10/min) and fully logged — everything forwarded under
  *  the operator's callsign must be visible to them. */
 function js8GateAprs(msg) {
-  if (!settings.js8AprsGate || !_aprsUplinkUsers.has('js8') || !aprsUplink || !aprsUplink.verified) return; // the uplink is shared: only JS8's own use gates (a Guest Pass drops it)
+  if (!settings.js8AprsGate || !_aprsUplinkUsers.has('js8') || !currentAprsUplink() || !currentAprsUplink().verified) return; // the uplink is shared: only JS8's own use gates (a Guest Pass drops it)
   const src = String(msg.from || '').toUpperCase();
   if (!src || src.startsWith('<') || src.startsWith('@')) return;
   const now = Date.now();
@@ -18070,7 +17523,7 @@ function js8GateAprs(msg) {
   }
   const { buildGatePacket, buildPositionPacket } = require('./lib/aprs-is');
   const text = String(msg.text || '').replace(/^@APRSIS\s*/i, '').trim();
-  const gate = aprsUplink.call; // the uplink's login (the Settings callsign with -10)
+  const gate = currentAprsUplink().call; // the uplink's login (the Settings callsign with -10)
   let packet = null;
   let what = '';
   const cmd = /^CMD\s+(.+)$/is.exec(text);
@@ -18078,7 +17531,7 @@ function js8GateAprs(msg) {
   if (cmd) { packet = buildGatePacket(src, gate, cmd[1]); what = 'CMD'; }
   else if (grid) { packet = buildPositionPacket(src, gate, grid[1], 'JS8'); what = 'GRID ' + grid[1].toUpperCase(); }
   if (!packet) return;   // not a gateable form — never guess at raw payloads
-  if (aprsUplink.send(packet)) {
+  if (currentAprsUplink().send(packet)) {
     _aprsGatePerCall.set(src, now);
     _aprsGateStamps.push(now);
     // The full packet in the log IS the audit trail: everything gated under
@@ -18673,416 +18126,16 @@ function pushJs8Tail(entry) {
 }
 
 
-// --- PSKReporter FreeDV integration ---
-function sendPskrStatus(s) {
-  if (win && !win.isDestroyed()) win.webContents.send('pskr-status', s);
-}
-
-function connectPskr() {
-  if (pskr) {
-    pskr.disconnect();
-    pskr.removeAllListeners();
-    pskr = null;
-  }
-  pskrSpots = [];
-
-  const wantPskr = settings.enablePskr === true || settings.enableFreedv === true ||
-    panadapterWantsSource('pskr');
-  if (!wantPskr) {
-    sendPskrStatus({ connected: false });
-    return;
-  }
-
-  pskr = new PskrClient();
-  const myPos = gridToLatLon(settings.grid);
-  const myEntity = (ctyDb && settings.myCallsign) ? resolveCallsign(settings.myCallsign, ctyDb) : null;
-
-  pskr.on('spot', (raw) => {
-    const spot = {
-      source: 'pskr',
-      callsign: raw.callsign,
-      frequency: raw.frequency,
-      freqMHz: raw.freqMHz,
-      mode: raw.mode,
-      reference: '',
-      parkName: `heard by ${raw.spotter}${raw.snr != null ? ` (${raw.snr} dB)` : ''}`,
-      locationDesc: '',
-      distance: null,
-      lat: null,
-      lon: null,
-      band: raw.band,
-      spotTime: raw.spotTime,
-    };
-
-    // Resolve DXCC entity for location + approximate coordinates
-    if (ctyDb) {
-      const entity = resolveCallsign(raw.callsign, ctyDb);
-      if (entity) {
-        spot.locationDesc = entity.name;
-        spot.continent = entity.continent || '';
-        if (entity.lat != null && entity.lon != null) {
-          spot.lat = entity.lat;
-          spot.lon = entity.lon;
-          if (myPos && entity !== myEntity) {
-            spot.distance = Math.round(haversineDistanceMiles(myPos.lat, myPos.lon, entity.lat, entity.lon));
-            spot.bearing = Math.round(bearing(myPos.lat, myPos.lon, entity.lat, entity.lon));
-          }
-        }
-      }
-    }
-
-    // Watchlist notification
-    const pskrWatchRules = parseWatchlist(settings.watchlist);
-    if (watchlistMatch(pskrWatchRules, raw.callsign, spot.band, raw.mode)) {
-      notifyWatchlistSpot({
-        callsign: raw.callsign,
-        frequency: raw.frequency,
-        mode: raw.mode,
-        source: 'pskr',
-        reference: '',
-        locationDesc: spot.locationDesc,
-      });
-    }
-
-    // Dedupe: keep latest per callsign+band
-    const idx = pskrSpots.findIndex(s => s.callsign === spot.callsign && s.band === spot.band);
-    if (idx !== -1) pskrSpots.splice(idx, 1);
-    pskrSpots.push(spot);
-    if (pskrSpots.length > 500) {
-      pskrSpots = pskrSpots.slice(-500);
-    }
-
-    // Throttle: flush to renderer at most once every 2s
-    if (!pskrFlushTimer) {
-      pskrFlushTimer = setTimeout(() => {
-        pskrFlushTimer = null;
-        sendMergedSpots();
-      }, 2000);
-    }
-  });
-
-  pskr.on('status', (s) => {
-    sendPskrStatus({ ...s, spotCount: pskrSpots.length, nextPollAt: pskr.nextPollAt });
-    // Flush spots immediately on connect (don't wait for 2s throttle)
-    if (s.connected && pskrSpots.length > 0) {
-      if (pskrFlushTimer) { clearTimeout(pskrFlushTimer); pskrFlushTimer = null; }
-      sendMergedSpots();
-    }
-  });
-
-  pskr.on('pollDone', () => {
-    // Lightweight update — sends nextPollAt + spotCount without triggering the toast
-    sendPskrStatus({ connected: pskr.connected, nextPollAt: pskr.nextPollAt, spotCount: pskrSpots.length, pollUpdate: true });
-  });
-
-  pskr.on('log', (msg) => {
-    sendCatLog(`[FreeDV] ${msg}`);
-  });
-
-  pskr.on('error', (msg) => {
-    console.error(msg);
-    sendCatLog(`[FreeDV] ${msg}`);
-    sendPskrStatus({ connected: false, error: msg });
-  });
-
-  pskr.connect();
-}
-
-function disconnectPskr() {
-  if (pskrFlushTimer) {
-    clearTimeout(pskrFlushTimer);
-    pskrFlushTimer = null;
-  }
-  if (pskr) {
-    pskr.disconnect();
-    pskr.removeAllListeners();
-    pskr = null;
-  }
-  pskrSpots = [];
-  sendPskrStatus({ connected: false });
-}
-
-// --- FreeDV Reporter (qso.freedv.org) ---
-
-function connectFreedvReporter() {
-  disconnectFreedvReporter();
-  if (!settings.enableFreedv) return;
-
-  freedvReporter = new FreedvReporterClient();
-  const myPos = gridToLatLon(settings.grid);
-
-  freedvReporter.on('connected', () => {
-    sendCatLog('[FreeDV Reporter] Connected to qso.freedv.org');
-  });
-  freedvReporter.on('disconnected', () => {
-    sendCatLog('[FreeDV Reporter] Disconnected');
-  });
-  freedvReporter.on('error', (err) => {
-    sendCatLog(`[FreeDV Reporter] Error: ${err.message}`);
-  });
-
-  // A station that leaves FreeDV Reporter leaves the list (#742).
-  freedvReporter.on('remove', (ev) => {
-    if (!ev || !ev.callsign) return;
-    const before = freedvReporterSpots.length;
-    freedvReporterSpots = FreedvSpotMerge.dropFreedvStation(freedvReporterSpots, ev.callsign);
-    if (freedvReporterSpots.length !== before && !freedvReporterFlushTimer) {
-      freedvReporterFlushTimer = setTimeout(() => {
-        freedvReporterFlushTimer = null;
-        sendMergedSpots();
-      }, 2000);
-    }
-  });
-
-  freedvReporter.on('spot', (raw) => {
-    if (!raw.callsign || !raw.frequency) return;
-    const freqHz = typeof raw.frequency === 'number' ? raw.frequency : parseInt(raw.frequency, 10);
-    if (!freqHz || freqHz < 100000) return;
-    const freqKhz = freqHz / 1000;
-    const freqMHz = freqHz / 1000000;
-
-    // Resolve mode string for display
-    let mode = 'FREEDV';
-    if (raw.mode && raw.mode !== 'FREEDV') mode = 'FREEDV-' + raw.mode;
-
-    let distance = null;
-    let spotBearing = null;
-    if (myPos && raw.grid && raw.grid.length >= 4) {
-      const pos = gridToLatLon(raw.grid);
-      if (pos) {
-        distance = Math.round(haversineDistanceMiles(myPos.lat, myPos.lon, pos.lat, pos.lon));
-        spotBearing = Math.round(bearing(myPos.lat, myPos.lon, pos.lat, pos.lon));
-      }
-    }
-
-    const spot = {
-      source: 'freedv',
-      callsign: raw.callsign,
-      frequency: String(freqKhz),
-      freqMHz,
-      mode,
-      reference: '',
-      parkName: '',
-      locationDesc: raw.grid || '',
-      distance,
-      bearing: spotBearing,
-      lat: null,
-      lon: null,
-      band: freqToBand(freqMHz),
-      spotTime: new Date().toISOString(),
-      continent: '',
-      snr: raw.snr,
-      transmitting: raw.transmitting,
-    };
-
-    // Dedup by callsign (keep latest)
-    freedvReporterSpots = freedvReporterSpots.filter(s => s.callsign !== spot.callsign);
-    freedvReporterSpots.push(spot);
-    // Cap at 200
-    if (freedvReporterSpots.length > 200) freedvReporterSpots = freedvReporterSpots.slice(-200);
-
-    // Throttle flush to renderer (every 2s)
-    if (!freedvReporterFlushTimer) {
-      freedvReporterFlushTimer = setTimeout(() => {
-        freedvReporterFlushTimer = null;
-        sendMergedSpots();
-      }, 2000);
-    }
-  });
-
-  sendCatLog('[FreeDV Reporter] Connecting to qso.freedv.org...');
-  freedvReporter.connect();
-}
-
-function disconnectFreedvReporter() {
-  if (freedvReporterFlushTimer) {
-    clearTimeout(freedvReporterFlushTimer);
-    freedvReporterFlushTimer = null;
-  }
-  if (freedvReporter) {
-    freedvReporter.disconnect();
-    freedvReporter.removeAllListeners();
-    freedvReporter = null;
-  }
-  freedvReporterSpots = [];
-}
-
-// --- PSKReporter Map view ---
-// Poll outcome carried on every status push, so an empty Propagation table
-// can say "checked at 00:32z, nobody heard you" vs "HTTP 526 since 00:32z"
-// (lib/prop-empty-state.js).
-function pskrMapPollState() {
-  if (!pskrMap) return {};
-  return {
-    lastOkAt: pskrMap.lastOkAt || null,
-    lastError: pskrMap.lastError || null,
-    lastErrorAt: pskrMap.lastErrorAt || null,
-    nextPollAt: pskrMap.nextPollAt || null,
-  };
-}
-
-function sendPskrMapStatus(s) {
-  s = { ...pskrMapPollState(), ...s };
-  if (win && !win.isDestroyed()) win.webContents.send('pskr-map-status', s);
-  // sendToClient() guards on readyState; mirror broadcastSpots() rather than
-  // hasClient() to avoid the silent-drop on auto-auth connections.
-  if (remoteServer) {
-    remoteServer.sendToClient({ type: 'pskr-map-status', ...s });
-  }
-  sendPropStatus();
-}
-
-function sendPskrMapSpots() {
-  if (win && !win.isDestroyed()) win.webContents.send('pskr-map-spots', pskrMapSpots);
-  if (propPopoutWin && !propPopoutWin.isDestroyed()) propPopoutWin.webContents.send('pskr-map-spots', pskrMapSpots);
-  // Forward to mobile Prop tab. (Gap 15.)
-  if (remoteServer) {
-    remoteServer.sendToClient({ type: 'pskr-map-spots', spots: pskrMapSpots });
-  }
-  sendPropStatus();
-}
-
-// FT8/FT4 TX started — pull the PSKReporter map early (once, ~90s later)
-// instead of leaving the operator staring at an empty map until the next
-// 5-minute poll. The client self-guards cadence, so calling this on every
-// tx-start is safe. K3SBP 2026-07-18.
-function nudgePskrMapAfterTx() {
-  if (pskrMap) { try { pskrMap.pollSoon(); } catch {} }
-}
-
-function connectPskrMap() {
-  if (pskrMap) {
-    pskrMap.disconnect();
-    pskrMap.removeAllListeners();
-    pskrMap = null;
-  }
-  pskrMapSpots = [];
-
-  // Auto-connect whenever a callsign is configured. See connectRbn() rationale.
-  if (!onAirCall()) {
-    sendPskrMapStatus({ connected: false });
-    return;
-  }
-
-  pskrMap = new PskrClient();
-  const myPos = gridToLatLon(settings.grid);
-  const myCall = onAirCall(); // "where am I heard" — the station's call, the guest's under a lease
-
-  const PSKR_MAP_PER_BAND_CAP = 500; // reports kept per band (24 h max-age prune below)
-  pskrMap.on('spot', (raw) => {
-    // Only keep spots where WE are the sender
-    if (raw.callsign.toUpperCase() !== myCall) return;
-
-    // Resolve receiver location: prefer receiverGrid, fallback to cty.dat
-    let lat = null, lon = null, locationDesc = '';
-    if (raw.receiverGrid && raw.receiverGrid.length >= 4) {
-      const pos = gridToLatLon(raw.receiverGrid);
-      if (pos) { lat = pos.lat; lon = pos.lon; }
-    }
-    if (ctyDb) {
-      const entity = resolveCallsign(raw.spotter, ctyDb);
-      if (entity) {
-        locationDesc = entity.name;
-        if (lat == null && entity.lat != null && entity.lon != null) {
-          lat = entity.lat;
-          lon = entity.lon;
-        }
-      }
-    }
-
-    let distance = null, bear = null;
-    if (myPos && lat != null && lon != null) {
-      distance = Math.round(haversineDistanceMiles(myPos.lat, myPos.lon, lat, lon));
-      bear = Math.round(bearing(myPos.lat, myPos.lon, lat, lon));
-    }
-
-    const spot = {
-      receiver: raw.spotter,
-      callsign: raw.callsign,
-      frequency: raw.frequency,
-      freqMHz: raw.freqMHz,
-      mode: raw.mode,
-      band: raw.band,
-      snr: raw.snr,
-      spotTime: raw.spotTime,
-      lat, lon,
-      locationDesc,
-      distance,
-      bearing: bear,
-      receiverGrid: raw.receiverGrid || '',
-    };
-
-    // Dedupe: keep latest per receiver+band
-    const idx = pskrMapSpots.findIndex(s => s.receiver === spot.receiver && s.band === spot.band);
-    if (idx !== -1) pskrMapSpots.splice(idx, 1);
-    pskrMapSpots.push(spot);
-    // Capped PER BAND: one shared cap of 500 let a busy 40m session push
-    // every 20m report out, and a poll only reaches back 15 minutes, so they
-    // never came back — "40m reports but no 20m for the last day" (K3SBP
-    // 2026-10-19, while 104 stations were hearing him on 20m).
-    const sameBand = pskrMapSpots.filter((s) => s.band === spot.band);
-    if (sameBand.length > PSKR_MAP_PER_BAND_CAP) {
-      const drop = new Set(sameBand.slice(0, sameBand.length - PSKR_MAP_PER_BAND_CAP));
-      pskrMapSpots = pskrMapSpots.filter((s) => !drop.has(s));
-    }
-
-    // Throttle: flush to renderer at most once every 2s
-    if (!pskrMapFlushTimer) {
-      pskrMapFlushTimer = setTimeout(() => {
-        pskrMapFlushTimer = null;
-        sendPskrMapSpots();
-      }, 2000);
-    }
-  });
-
-  pskrMap.on('status', (s) => {
-    sendPskrMapStatus({ ...s, spotCount: pskrMapSpots.length, nextPollAt: pskrMap.nextPollAt });
-    if (s.connected && pskrMapSpots.length > 0) {
-      if (pskrMapFlushTimer) { clearTimeout(pskrMapFlushTimer); pskrMapFlushTimer = null; }
-      sendPskrMapSpots();
-    }
-  });
-
-  pskrMap.on('pollDone', () => {
-    // A fetched report never left the array: the map carried every receiver
-    // since launch, capped only at 500. Drop what no max-age filter would
-    // show (24 h) and re-push if anything went, so the pop-out and the
-    // mobile Prop tab are not handed a day of history each poll.
-    const cutoff = Date.now() - 24 * 3600 * 1000;
-    const before = pskrMapSpots.length;
-    pskrMapSpots = pskrMapSpots.filter((s) => { const t = Date.parse(s.spotTime); return !(t > 0) || t >= cutoff; });
-    if (pskrMapSpots.length !== before) sendPskrMapSpots();
-    sendPskrMapStatus({ connected: pskrMap.connected, nextPollAt: pskrMap.nextPollAt, spotCount: pskrMapSpots.length, pollUpdate: true });
-  });
-
-  pskrMap.on('log', (msg) => {
-    sendCatLog(`[PSKRMap] ${msg}`);
-  });
-
-  pskrMap.on('error', (msg) => {
-    console.error(msg);
-    sendCatLog(`[PSKRMap] ${msg}`);
-    // The client schedules its retry right after emitting 'error'; wait a
-    // tick so the push carries the retry time.
-    setImmediate(() => sendPskrMapStatus({ connected: false, error: msg }));
-  });
-
-  pskrMap.connect({ senderCallsign: myCall });
-}
-
-function disconnectPskrMap() {
-  if (pskrMapFlushTimer) {
-    clearTimeout(pskrMapFlushTimer);
-    pskrMapFlushTimer = null;
-  }
-  if (pskrMap) {
-    pskrMap.disconnect();
-    pskrMap.removeAllListeners();
-    pskrMap = null;
-  }
-  pskrMapSpots = [];
-  sendPskrMapStatus({ connected: false });
-}
+// --- PSK Reporter and FreeDV Reporter: main/reporter-feeds.js ---
+const reporterFeeds = require('./main/reporter-feeds')({
+  PskrClient, FreedvReporterClient, FreedvSpotMerge, freqToBand, gridToLatLon, haversineDistanceMiles, bearing, resolveCallsign,
+  parseWatchlist, watchlistMatch, notifyWatchlistSpot, panadapterWantsSource, onAirCall, sendMergedSpots, sendPropStatus, sendCatLog,
+});
+const {
+  sendPskrStatus, connectPskr, disconnectPskr, connectFreedvReporter, disconnectFreedvReporter, pskrMapPollState, sendPskrMapStatus,
+  sendPskrMapSpots, nudgePskrMapAfterTx, connectPskrMap, disconnectPskrMap, clearPskrMapSpots,
+  pskrClient, currentPskrSpots, pskrMapClient, currentPskrMapSpots, currentFreedvReporterSpots,
+} = reporterFeeds;
 
 // --- Shared QSO save logic ---
 // Module-scoped so WSJT-X, Echo CAT, and IPC handlers can all use it
@@ -20516,7 +19569,7 @@ function connectWsjtx() {
     // Match callsign to a spotted POTA/SOTA activator and mark park as worked
     const call = (qso.dxCall || '').toUpperCase();
     if (call) {
-      const spot = lastPotaSotaSpots.find(s => s.callsign.toUpperCase() === call);
+      const spot = currentPotaSotaSpots().find(s => s.callsign.toUpperCase() === call);
       const freqHz = qso.txFrequency || 0;
       const freqKhz = freqHz > 100000 ? freqHz / 1000 : freqHz; // WSJT-X sends Hz
       const band = freqKhz ? (freqToBand(freqKhz / 1000) || '') : '';
@@ -20605,7 +19658,7 @@ function updateWsjtxHighlights() {
 
   // Build set of active POTA/SOTA callsigns
   const activators = new Set();
-  for (const spot of lastPotaSotaSpots) {
+  for (const spot of currentPotaSotaSpots()) {
     if (spot.callsign) activators.add(spot.callsign.toUpperCase());
   }
 
@@ -21345,7 +20398,7 @@ function jtcatHuntProgramMatchOne(d, filterMode) {
   if (filterMode === 'wanted-state') {
     const { band, mode } = jtcatCurrentBandMode(ft8Engine);
     const opts = workedOverlayOpts(band, mode);
-    stateWanted = GridState.huntMayAnswer(d.state, (c) => WorkedRoster.isWanted(workedRoster, 'state', c, opts));
+    stateWanted = GridState.huntMayAnswer(d.state, (c) => WorkedRoster.isWanted(currentWorkedRoster(), 'state', c, opts));
   }
   // The station-based targets read the flags the decode already carries, so
   // Hunt answers exactly what the badges and highlights show.
@@ -30961,47 +30014,13 @@ async function probeOriginForTunnel() {
   return OriginHealth.decideOriginState({ tunnelEnabled: tunnel.enabled, tunnelStatus: tunnel.status, port, server, probe });
 }
 
-// --- Hidden spots: ONE list, here (K8IKO 2026-10-01) ---
-// The desktop window, ECHOCAT Web and the mobile app all render this list and
-// change it only through changeSpotHides(). null = forever (lib/spot-hides.js).
-function spotHidesNow() {
-  const r = SpotHides.pruneHides(SpotHides.normalizeHides(settings.spotHides), Date.now());
-  if (r.changed) { settings.spotHides = r.hides; saveSettings(settings); }
-  return r.hides;
-}
-// Skips sync too, but only as a "not now": memory only, gone at 0000Z and on
-// restart (the app's contract; Casey agreed 2026-10-01).
-let spotSkips = [];
-let spotSkipsDay = '';
-function spotSkipsNow() {
-  const day = new Date().toISOString().slice(0, 10);
-  if (day !== spotSkipsDay) { spotSkipsDay = day; spotSkips = []; }
-  return spotSkips;
-}
-function publishSpotHides() {
-  const hides = spotHidesNow();
-  const skips = spotSkipsNow();
-  if (win && !win.isDestroyed()) win.webContents.send('spot-hides', { hides, skips });
-  if (remoteServer) remoteServer.sendSpotHides(hides, skips);
-}
-function changeSpotSkips(call, frequency, skipped) {
-  const r = SpotHides.applySkip(spotSkipsNow(), call, frequency, !!skipped);
-  if (r.changed) spotSkips = r.skips;
-  publishSpotHides();
-}
-// At 0000Z the skips go everywhere at once, not at the next click.
-setInterval(() => {
-  const had = spotSkips.length;
-  spotSkipsNow();
-  if (had && !spotSkips.length) publishSpotHides();
-}, 60000);
-// Every op answers with a push, changed or not: the surface that asked
-// settles on the echo (and a refused or no-op request snaps back).
-function changeSpotHides(op) {
-  const r = op(spotHidesNow());
-  if (r.changed) { settings.spotHides = r.hides; saveSettings(settings); }
-  publishSpotHides();
-}
+// --- Hidden spots: main/spot-hides.js ---
+const hiddenSpots = require('./main/spot-hides')({
+  SpotHides, saveSettings,
+});
+const {
+  spotHidesNow, spotSkipsNow, changeSpotSkips, changeSpotHides,
+} = hiddenSpots;
 
 // Builds THE paddle-to-rig router once and keeps it in paddleKeyRig. It used
 // to live inside connectRemote(), so with ECHOCAT switched off it was never
@@ -31759,15 +30778,15 @@ function connectRemote() {
     if (rbnSpots && rbnSpots.length > 0) {
       remoteServer.sendToClient({ type: 'rbn-prop-spots', spots: rbnSpots });
     }
-    if (pskrMapSpots && pskrMapSpots.length > 0) {
-      remoteServer.sendToClient({ type: 'pskr-map-spots', spots: pskrMapSpots });
+    if (currentPskrMapSpots() && currentPskrMapSpots().length > 0) {
+      remoteServer.sendToClient({ type: 'pskr-map-spots', spots: currentPskrMapSpots() });
     }
-    if (pskrMap) {
+    if (pskrMapClient()) {
       remoteServer.sendToClient({
         type: 'pskr-map-status',
-        connected: !!pskrMap.connected,
-        spotCount: pskrMapSpots.length,
-        nextPollAt: pskrMap.nextPollAt || null,
+        connected: !!pskrMapClient().connected,
+        spotCount: currentPskrMapSpots().length,
+        nextPollAt: pskrMapClient().nextPollAt || null,
       });
     }
 
@@ -32968,7 +31987,7 @@ function connectRemote() {
         payload = AwardTables.buildDxccTable(await buildDxccData(), AwardTables.DXCC_BANDS, { mode, band });
         payload.enabled = settings.enableDxcc === true;
       } else {
-        payload = AwardTables.buildWasTable(workedRoster, { mode, count });
+        payload = AwardTables.buildWasTable(currentWorkedRoster(), { mode, count });
         payload.enabled = true;
       }
       remoteServer.sendAwardTable(ws, { ...payload, reqId });
@@ -36961,6 +35980,14 @@ function pushSpotsToTci(spots) {
   tciClient.pruneStaleSpots();
 }
 
+// --- Merging the spot sources: main/spot-merge.js ---
+const spotMerge = require('./main/spot-merge')({
+  resolveCallsign, DxRule,
+});
+const {
+  ctyEntityByName, dedupeCrossSource, stampSpotDx, stampParkEntityZones,
+} = spotMerge;
+
 // --- CW Keyer ---
 
 // A keyboard paddle (Vail / VBand adapter: Left Ctrl = dit, Right Ctrl = dah)
@@ -37065,36 +36092,6 @@ const {
   processParcSpots, processTilesSpots,
 } = spotProcessing;
 
-// Tiles polling has its own cadence, decoupled from the user's spot-
-// refresh interval — the tilesontheair.com operator foots the Supabase
-// Edge Function bill, and aggregate POTACAT polling drove a quota
-// incident on 2026-06-02. The new polite-poll discipline:
-//
-//   - **30 s base cadence** (was 20 s). Per the operator: anything 10-30 s
-//     catches new spots well within their 30-min lifetime.
-//   - **Incremental polls via `since`** — track the newest spot's created_at
-//     and ask only for spots newer than that. Each response is ~empty most
-//     of the time, which is what keeps total quota down.
-//   - **Periodic full resync** every 10 polls (~5 min) replaces the cache
-//     wholesale. Catches anything we missed during a brief network hiccup
-//     and forgets stale entries beyond the 30-min window without needing
-//     local TTL bookkeeping.
-//   - **429 Retry-After** is honored — when the server tells us to back
-//     off, we DON'T poll until the deadline, regardless of cadence. The
-//     UI keeps serving the cached list during the pause.
-//
-// Per-instance budget at 30 s = 2 req/min worst case (full snapshot poll)
-// or whatever Tiles' server-side throttle allows (currently 4 req/min/key).
-// (KK4ODA 2026-06-02 follow-up.)
-const TILES_POLL_MS = 30000;
-const TILES_FULL_RESYNC_EVERY_POLLS = 10; // ~5 min at 30 s
-let _tilesLastFetch = 0;
-let _tilesCache = [];
-let _tilesSinceTs = null;            // ISO of newest spot in cache
-let _tilesPollsSinceFullSync = 0;
-let _tilesBackoffUntil = 0;          // epoch ms; while now < this, skip fetch
-
-let lastPotaSotaSpots = []; // cache of last fetched POTA+SOTA+WWFF+LLOTA+WWBOTA spots
 
 // --- Net Reminder helpers ---
 
@@ -37196,123 +36193,11 @@ function getActiveNetSpots() {
   return spots;
 }
 
-// Priority order for cross-source dedup. Same callsign + same kHz across these
-// sources is the same activator; we collapse to one row whose `source` is the
-// highest-priority hit (drives the badge color + bandspread color), with a
-// `sources` array listing every source that reported it. Sources outside this
-// map (rbn / pskr / freedv / net) pass through untouched — they're per-skimmer
-// reception reports, not "the same spot from another spotter".
-// gma sits just below wwff: it re-publishes WWFF/other spots, so when the same
-// call+freq comes from both the dedicated WWFF/SOTA source and GMA, the native
-// source stays primary and GMA is folded in as an additional `sources` entry.
-const _DEDUPE_PRIORITY = { pota: 0, sota: 1, llota: 2, wwff: 3, parc: 4, gma: 5, cwspots: 6, dxc: 7 };
-
-function dedupeCrossSource(spots) {
-  const groups = new Map();
-  const passthrough = [];
-  for (const s of spots) {
-    if (_DEDUPE_PRIORITY[s.source] == null) { passthrough.push(s); continue; }
-    const fkhz = Math.round(parseFloat(s.frequency) || 0);
-    const key = (s.callsign || '').toUpperCase() + '_' + fkhz;
-    if (!key || fkhz === 0) { passthrough.push(s); continue; }
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(s);
-  }
-  const collapsed = [];
-  for (const group of groups.values()) {
-    if (group.length === 1) {
-      // Still tag with sources:[s.source] so renderer code has a single path.
-      const s = group[0];
-      collapsed.push(s.sources ? s : { ...s, sources: [s.source] });
-      continue;
-    }
-    group.sort((a, b) => _DEDUPE_PRIORITY[a.source] - _DEDUPE_PRIORITY[b.source]);
-    const sources = [];
-    const seen = new Set();
-    for (const s of group) {
-      // Honor a pre-existing sources array (the POTA↔WWFF dual-park merge
-      // already tags the survivor with ['pota','wwff']) so we don't drop the
-      // WWFF tag when a DX/CW spot also matches the same call+freq.
-      const tagged = Array.isArray(s.sources) && s.sources.length > 0 ? s.sources : [s.source];
-      for (const src of tagged) {
-        if (!seen.has(src)) { seen.add(src); sources.push(src); }
-      }
-    }
-    // Clone the survivor so we don't mutate the source-of-truth arrays
-    // (lastPotaSotaSpots / clusterSpots / cwSpots).
-    const survivor = { ...group[0], sources };
-    // Preserve secondary program references on the survivor so the log
-    // dialog (and ADIF writer) can include them on a dual-program contact.
-    // KK4DF report: K4FR was spotted on both POTA AND SOTA; without this,
-    // the dedup kept only the POTA reference and the SOTA ref vanished.
-    for (const s of group) {
-      if (s.source === 'pota' && s.reference && !survivor.potaReference) survivor.potaReference = s.reference;
-      if (s.source === 'sota' && s.reference && !survivor.sotaReference) survivor.sotaReference = s.reference;
-      if (s.source === 'llota' && s.reference && !survivor.llotaReference) survivor.llotaReference = s.reference;
-      if (s.source === 'wwff' && s.reference && !survivor.wwffReference) survivor.wwffReference = s.reference;
-      // Park names too, for the info display in the log dialog.
-      if (s.source === 'sota' && s.parkName && !survivor.sotaParkName) survivor.sotaParkName = s.parkName;
-      if (s.source === 'llota' && s.parkName && !survivor.llotaParkName) survivor.llotaParkName = s.parkName;
-      // CW speed lives only on RBN / cluster spots; a POTA survivor used to
-      // drop it, so the WPM "Sync" (and auto-sync) had nothing to match on
-      // the spots CW hunters work most (KE4WLE 2026-09-25).
-      if (s.wpm && !survivor.wpm) survivor.wpm = s.wpm;
-      // The POTA park's entity, when a cluster copy of the spot survives (#662).
-      if (s.parkEntity && !survivor.parkEntity) survivor.parkEntity = s.parkEntity;
-    }
-    collapsed.push(survivor);
-  }
-  return [...passthrough, ...collapsed];
-}
-
-// The DX flag on every spot, every source (lib/dx-rule.js). Entities are
-// cached per callsign: the merged list is rebuilt every couple of seconds.
-const _dxEntityCache = new Map();
-function dxEntityOf(call) {
-  if (!ctyDb || !call) return '';
-  const key = String(call).toUpperCase();
-  if (_dxEntityCache.has(key)) return _dxEntityCache.get(key);
-  if (_dxEntityCache.size > 5000) _dxEntityCache.clear();
-  let name = '';
-  try { const e = resolveCallsign(key, ctyDb); name = (e && e.name) || ''; } catch { /* unknown call */ }
-  _dxEntityCache.set(key, name);
-  return name;
-}
-function dxRuleOpts() {
-  return { hfMi: settings.dxDistanceHf, vhfMi: settings.dxDistanceVhf };
-}
-// A cty.dat entity by its name (a POTA park's entity, lib/park-entity.js).
-function ctyEntityByName(name) {
-  if (!ctyDb || !name) return null;
-  return ctyDb.entities.find((e) => e.name === name) || null;
-}
-function stampSpotDx(spots) {
-  const myEntity = dxEntityOf(settings.myCallsign);
-  const opts = dxRuleOpts();
-  for (const sp of spots) {
-    if (!sp || sp.source === 'net') continue;
-    // A POTA activator signing his home call abroad is DX by the park (#662).
-    const theirEntity = sp.parkEntity || dxEntityOf(sp.callsign);
-    sp.isDx = DxRule.isDx({ myEntity, theirEntity, distanceMi: sp.distance, freqKhz: parseFloat(sp.frequency) }, opts);
-  }
-}
-// Zones of a spot whose POTA park is in another entity than its call: the
-// park entity's, not the home call's (#662).
-function stampParkEntityZones(spots) {
-  for (const sp of spots) {
-    if (!sp || !sp.parkEntity) continue;
-    const e = ctyEntityByName(sp.parkEntity);
-    if (!e) continue;
-    sp.cqZone = e.cqZone || null;
-    sp.ituZone = e.ituZone || null;
-  }
-}
-
 function sendMergedSpots() {
   if (!win || win.isDestroyed()) return;
   const netSpots = getActiveNetSpots();
   // A PSKReporter FreeDV spot folds into the FreeDV Reporter one (#742).
-  const raw = FreedvSpotMerge.mergeFreedvSpots([...netSpots, ...lastPotaSotaSpots, ...clusterSpots, ...cwSpots, ...rbnWatchSpots, ...pskrSpots, ...freedvReporterSpots]);
+  const raw = FreedvSpotMerge.mergeFreedvSpots([...netSpots, ...currentPotaSotaSpots(), ...clusterSpots, ...cwSpots, ...rbnWatchSpots, ...currentPskrSpots(), ...currentFreedvReporterSpots()]);
   // A CW spot with no speed (POTA/SOTA/WWFF) takes the speed a skimmer
   // measured on the same station and frequency in the last 15 minutes.
   const merged = cwSpeeds.fillSpots(dedupeCrossSource(raw));
@@ -37394,214 +36279,14 @@ function sendMergedSpots() {
   }
 }
 
-const spotSourceCache = createSpotSourceCache({ log: (l) => sendCatLog(l) });
-
-async function refreshSpots() {
-  try {
-    // A source fetches if either the table side wants it (settings.enableX)
-    // or the panadapter has independently asked for it. Without the OR-in
-    // there's no way to feed "DX on panadapter only / POTA on table only"
-    // workflows (K0OTC 2026-04-30).
-    const enablePota = settings.enablePota !== false || panadapterWantsSource('pota');
-    const enableSota = settings.enableSota === true   || panadapterWantsSource('sota');
-    const enableWwff = settings.enableWwff === true   || panadapterWantsSource('wwff');
-    const enableLlota = settings.enableLlota === true || panadapterWantsSource('llota');
-    // WWBOTA defaults ON (Casey 2026-06-01) — matches POTA. Users who don't
-    // care about bunker spots can untick in Settings → Spots.
-    const enableWwbota = settings.enableWwbota !== false || panadapterWantsSource('wwbota');
-    const enableTiles = settings.enableTiles !== false || panadapterWantsSource('tiles');
-    // GMA defaults OFF — opt-in, niche (mountain/summit) program. (Luk 2026-06-13.)
-    const enableGma = settings.enableGma === true || panadapterWantsSource('gma');
-    const enableParc = settings.enableParc === true || panadapterWantsSource('parc'); // default OFF, opt-in (N3FMC)
-
-    // A failed fetch stands in with that source's last good list
-    // (lib/spot-source-cache.js): one failed POTA fetch used to empty every
-    // POTA row until the next good one (wayne 2026-10-31).
-    const fetches = [];
-    const keep = (name, p) => spotSourceCache.wrap(name, p);
-    if (enablePota) fetches.push(keep('POTA', fetchPotaSpots().then(processPotaSpots)));
-    if (enableSota) fetches.push(keep('SOTA', fetchSotaSpots().then(processSotaSpots)));
-    if (enableWwff) fetches.push(keep('WWFF', fetchWwffSpots().then(processWwffSpots)));
-    if (enableLlota) fetches.push(keep('LLOTA', fetchLlotaSpots().then(processLlotaSpots)));
-    if (enableWwbota) fetches.push(keep('WWBOTA', fetchWwbotaSpots().then(processWwbotaSpots)));
-    else wwbotaDisconnect(); // close the SSE stream when WWBOTA is off (idempotent)
-    if (enableGma) fetches.push(keep('GMA', fetchGmaSpots().then(processGmaSpots)));
-    if (enableParc) fetches.push(keep('PARC', fetchParcSpots().then(processParcSpots)));
-    if (enableTiles) {
-      // Tiles fetch with operator-friendly cadence + since-incremental
-      // polling + 429 backoff. See TILES_POLL_MS comment block above
-      // for the rationale.
-      const now = Date.now();
-      const dueByCadence = now - _tilesLastFetch >= TILES_POLL_MS;
-      const inBackoff = now < _tilesBackoffUntil;
-      if (dueByCadence && !inBackoff) {
-        _tilesLastFetch = now;
-        const isFullSync = !_tilesSinceTs
-          || _tilesPollsSinceFullSync >= TILES_FULL_RESYNC_EVERY_POLLS;
-        const tilesOpts = isFullSync ? {} : { since: _tilesSinceTs };
-        fetches.push(
-          fetchTilesSpots(tilesOpts)
-            .then(processTilesSpots)
-            .then((spots) => {
-              if (isFullSync) {
-                _tilesCache = spots;
-                _tilesPollsSinceFullSync = 0;
-              } else if (spots.length > 0) {
-                // Merge new spots into cache, dedupe by call+freq+spotTime.
-                // (processTilesSpots doesn't surface the API's row id, and
-                // these three together are unique enough — same activator
-                // re-spotting on the same freq at the same instant doesn't
-                // happen.) Server only returns rows newer than _tilesSinceTs,
-                // so collisions here are rare retries of in-flight spots.
-                const keyOf = (s) => s.callsign + '|' + s.frequency + '|' + s.spotTime;
-                const seen = new Set(_tilesCache.map(keyOf));
-                const fresh = spots.filter((s) => !seen.has(keyOf(s)));
-                _tilesCache = _tilesCache.concat(fresh);
-              }
-              // Drop spots older than 30 min — matches the server's own
-              // active window so the cache doesn't grow unboundedly
-              // between full resyncs.
-              const ageCutoff = Date.now() - 30 * 60 * 1000;
-              _tilesCache = _tilesCache.filter((s) => {
-                const t = Date.parse(s.spotTime || '');
-                return !isFinite(t) || t >= ageCutoff;
-              });
-              // Track newest seen for next `since`.
-              for (const s of _tilesCache) {
-                const t = s.spotTime;
-                if (t && (!_tilesSinceTs || t > _tilesSinceTs)) _tilesSinceTs = t;
-              }
-              _tilesPollsSinceFullSync++;
-              return _tilesCache;
-            })
-            .catch((err) => {
-              if (err && err.name === 'TilesRateLimitError') {
-                _tilesBackoffUntil = Date.now() + err.retryAfter * 1000;
-                console.warn(`[Tiles] rate-limited; pausing polls for ${err.retryAfter}s (server Retry-After honored)`);
-              } else if (err && err.message) {
-                console.warn('[Tiles] fetch failed:', err.message);
-              }
-              return _tilesCache;
-            })
-        );
-      } else {
-        fetches.push(Promise.resolve(_tilesCache));
-      }
-    }
-
-    const results = await Promise.allSettled(fetches);
-    const allSpots = results
-      .filter((r) => r.status === 'fulfilled')
-      .flatMap((r) => r.value);
-
-    // Cross-reference all program sources (POTA/SOTA/WWFF/LLOTA/Tiles):
-    // when the same callsign appears at the same frequency from multiple
-    // program APIs, that's one operator activating multiple programs at
-    // once (very common — a park is often also a WWFF site, and lately
-    // also a Tiles square). Collapse the duplicates into one row whose
-    // primary `reference` is the highest-priority program's ref, with the
-    // others decorated as <source>Reference / <source>ParkName.
-    //
-    // Priority order is "what the operator most likely cares about
-    // logging first": POTA > SOTA > WWFF > LLOTA > Tiles. Adjust here
-    // if community usage shifts. (Casey 2026-05-04.)
-    // gma is last — as an aggregator it's the least-authoritative source for a
-    // ref also reported by POTA/SOTA/WWFF, so a native program wins the primary
-    // slot and GMA decorates as gmaReference. A GMA-only ref is still primary
-    // (it's the only member of its group). (Luk 2026-06-13.)
-    const PROGRAM_PRIORITY = ['pota', 'sota', 'wwff', 'llota', 'wwbota', 'tiles', 'parc', 'gma'];
-    const SECONDARY_FIELDS = {
-      pota: { ref: 'potaReference', name: 'potaParkName' },
-      sota: { ref: 'sotaReference', name: 'sotaParkName' },
-      wwff: { ref: 'wwffReference', name: 'wwffParkName' },
-      llota: { ref: 'llotaReference', name: 'llotaParkName' },
-      wwbota: { ref: 'wwbotaReference', name: 'wwbotaParkName' },
-      tiles: { ref: 'tilesReference', name: 'tilesParkName' },
-      parc: { ref: 'parcReference', name: 'parcParkName' },
-      gma: { ref: 'gmaReference', name: 'gmaParkName' },
-    };
-    const programSpots = allSpots.filter(s => PROGRAM_PRIORITY.includes(s.source));
-    const otherSpots = allSpots.filter(s => !PROGRAM_PRIORITY.includes(s.source));
-
-    if (programSpots.length > 0) {
-      const groups = new Map();
-      for (const s of programSpots) {
-        const key = (s.callsign || '').toUpperCase() + '|' + String(Math.round(parseFloat(s.frequency || 0)));
-        if (!groups.has(key)) groups.set(key, []);
-        groups.get(key).push(s);
-      }
-      const dropped = new Set();
-      const merged = [];
-      for (const group of groups.values()) {
-        // Sort by priority — primary is the first program in the order
-        group.sort((a, b) => PROGRAM_PRIORITY.indexOf(a.source) - PROGRAM_PRIORITY.indexOf(b.source));
-        const primary = group[0];
-        if (group.length > 1) {
-          primary.sources = group.map(s => s.source);
-          for (let i = 1; i < group.length; i++) {
-            const sec = group[i];
-            const fields = SECONDARY_FIELDS[sec.source];
-            if (fields) {
-              primary[fields.ref] = sec.reference;
-              primary[fields.name] = sec.parkName || '';
-            }
-            dropped.add(sec);
-          }
-        }
-        // Tiles spots can ALSO carry pota_ref/sota_ref baked into the API
-        // payload itself (the Tiles back-end records the cross-program
-        // tags on the spot). Fold those into `sources` too so badges
-        // render correctly even when no separate POTA/SOTA fetch matched.
-        if (primary.source === 'tiles') {
-          if (primary.potaReference && !primary.sources) primary.sources = ['tiles', 'pota'];
-          else if (primary.potaReference && primary.sources && !primary.sources.includes('pota')) primary.sources.push('pota');
-          if (primary.sotaReference && !primary.sources) primary.sources = ['tiles', 'sota'];
-          else if (primary.sotaReference && primary.sources && !primary.sources.includes('sota')) primary.sources.push('sota');
-        }
-        merged.push(primary);
-      }
-      // Anything we didn't drop made it into `merged`; otherSpots are
-      // non-program (RBN/cluster/PSKR/etc.) which dedupe should leave alone.
-      lastPotaSotaSpots = [...merged.filter(s => !dropped.has(s)), ...otherSpots];
-    } else {
-      lastPotaSotaSpots = allSpots;
-    }
-
-    sendMergedSpots();
-
-    // Update WSJT-X callsign highlights with fresh activator list
-    if (wsjtx && wsjtx.connected && settings.wsjtxHighlight) {
-      scheduleWsjtxHighlights();
-    }
-
-    // Watchlist notifications for POTA/SOTA spots (5-min dedup in notifyWatchlistSpot)
-    const potaSotaWatchRules = parseWatchlist(settings.watchlist);
-    if (potaSotaWatchRules.length > 0) {
-      for (const spot of lastPotaSotaSpots) {
-        if (watchlistMatch(potaSotaWatchRules, spot.callsign, spot.band, spot.mode, spot.locationDesc)) {
-          notifyWatchlistSpot({
-            callsign: spot.callsign,
-            frequency: spot.frequency,
-            mode: spot.mode,
-            source: spot.source,
-            reference: spot.reference,
-            locationDesc: spot.locationDesc,
-          });
-        }
-      }
-    }
-
-    // Report errors from rejected fetches
-    const errors = results.filter((r) => r.status === 'rejected');
-    if (errors.length > 0 && lastPotaSotaSpots.length === 0 && win && !win.isDestroyed()) {
-      win.webContents.send('spots-error', errors[0].reason.message);
-    }
-  } catch (err) {
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('spots-error', err.message);
-    }
-  }
-}
+// --- Fetching the program spots: main/spot-fetch.js ---
+const spotFetch = require('./main/spot-fetch')({
+  sendCatLog, createSpotSourceCache, panadapterWantsSource, fetchPotaSpots, processPotaSpots, fetchSotaSpots, processSotaSpots,
+  fetchWwffSpots, processWwffSpots, fetchLlotaSpots, processLlotaSpots, fetchWwbotaSpots, processWwbotaSpots, wwbotaDisconnect,
+  fetchGmaSpots, processGmaSpots, fetchParcSpots, processParcSpots, fetchTilesSpots, processTilesSpots, sendMergedSpots,
+  currentWsjtx: () => wsjtx, scheduleWsjtxHighlights, parseWatchlist, watchlistMatch, notifyWatchlistSpot,
+});
+const { refreshSpots, currentPotaSotaSpots } = spotFetch;
 
 const dxcc = require('./main/dxcc')({
   path, app, fs, isSqliteFile, parseSqliteConfirmed, parseAdifFile, resolveCallsign,
@@ -37795,196 +36480,16 @@ function loadWorkedQsos() {
   rebuildWorkedRoster();
 }
 
-// --- Worked roster (WAS / worked-countries): built from the same entries as
-// everything else that asks "have I worked this", so the tracker, the map
-// tints and a decode's wanted badge can never disagree with the check mark.
-function rosterEntityOf(call) {
-  if (!ctyDb || !call) return '';
-  const e = resolveCallsign(call, ctyDb);
-  return e ? e.name : '';
-}
-
-function rebuildWorkedRoster() {
-  try {
-    workedRoster = WorkedRoster.build(workedQsos, rosterEntityOf);
-  } catch (err) {
-    console.error('[Roster] worked roster build failed:', err.message);
-    workedRoster = WorkedRoster.empty();
-  }
-  sendWorkedRoster();
-}
-
-/** Every window that draws a map with the worked tints, plus the main window. */
-function workedOverlayWindows() {
-  return [win, popoutWin, jtcatPopoutWin, jtcatMapPopoutWin].filter((w) => w && !w.isDestroyed());
-}
-
-function sendWorkedRoster() {
-  for (const w of workedOverlayWindows()) w.webContents.send('worked-roster', workedRoster);
-  sendWorkedOverlayToClients(); // the statuses ECHOCAT draws changed with the roster
-}
-
-// --- Worked overlay (map tints) state: main owns it, every map draws it ---
-// settings.workedOverlayStates / Countries (F6 / F7 or the legend boxes),
-// workedOverlayScope (F8), workedOverlayConfirmedOnly; band and mode follow
-// the dial so the map answers "what can I work right now".
-let _workedOverlayLastKey = '';
-let _workedOverlayDialTimer = null;
-let _workedOverlayGeo = null;
-
-function workedOverlayState() {
-  const o = workedOverlayOpts(_currentFreqHz ? (freqToBand(_currentFreqHz / 1e6) || '') : '', _currentMode || '');
-  return {
-    states: settings.workedOverlayStates === true,
-    countries: settings.workedOverlayCountries === true,
-    prefixes: settings.workedOverlayPrefixes === true, // F9: DXCC prefix labels (artemisstiles)
-    scope: o.scope, confirmedOnly: o.confirmedOnly, band: o.band, mode: o.mode,
-  };
-}
-
-function broadcastWorkedOverlayState(force) {
-  const st = workedOverlayState();
-  const key = JSON.stringify(st);
-  if (!force && key === _workedOverlayLastKey) return;
-  _workedOverlayLastKey = key;
-  for (const w of workedOverlayWindows()) w.webContents.send('worked-overlay-state', st);
-  sendWorkedOverlayToClients();
-}
-
-/**
- * ECHOCAT's copy (S2C worked-overlay): a device has no roster, so the shack
- * sends the STATUS of every state and DXCC entity under the current scope
- * (only the worked/confirmed ones — a few KB) plus the counts for the legend.
- */
-function workedOverlayWebPayload() {
-  const st = workedOverlayState();
-  const opts = { scope: st.scope, band: st.band, mode: st.mode, confirmedOnly: st.confirmedOnly };
-  const states = {};
-  const countries = {};
-  const stateKeys = WorkedRoster.US_STATES.concat(WorkedRoster.CA_PROVINCES).map((s) => s.code);
-  for (const c of stateKeys) { const s = WorkedRoster.status(workedRoster, 'state', c, opts); if (s !== 'none') states[c] = s; }
-  const ents = ctyDb ? ctyDb.entities.map((e) => e.name) : Object.keys((workedRoster && workedRoster.entities) || {});
-  for (const n of ents) { const s = WorkedRoster.status(workedRoster, 'entity', n, opts); if (s !== 'none') countries[n] = s; }
-  return {
-    show: { states: st.states, countries: st.countries, prefixes: st.prefixes },
-    scope: st.scope, band: st.band, mode: st.mode, confirmedOnly: st.confirmedOnly,
-    states, countries,
-    counts: {
-      states: WorkedRoster.counts(workedRoster, 'state', WorkedRoster.US_STATES.map((s) => s.code), opts),
-      countries: WorkedRoster.counts(workedRoster, 'entity', ents, opts),
-    },
-  };
-}
-
-function sendWorkedOverlayToClients() {
-  if (!(remoteServer && typeof remoteServer.sendWorkedOverlay === 'function')) return;
-  try { remoteServer.sendWorkedOverlay(workedOverlayWebPayload()); } catch (err) { console.error('[Map] worked-overlay push failed:', err.message); }
-}
-
-/** The dial moved or changed mode: re-push if the band or mode family changed (deduped, 400 ms). */
-function workedOverlayFollowDial() {
-  clearTimeout(_workedOverlayDialTimer);
-  _workedOverlayDialTimer = setTimeout(() => { try { broadcastWorkedOverlayState(false); } catch {} }, 400);
-}
-
-function applyWorkedOverlayPatch(patch, origin) {
-  const p = patch || {};
-  let changed = false;
-  if (typeof p.states === 'boolean' && settings.workedOverlayStates !== p.states) { settings.workedOverlayStates = p.states; changed = true; }
-  if (typeof p.countries === 'boolean' && settings.workedOverlayCountries !== p.countries) { settings.workedOverlayCountries = p.countries; changed = true; }
-  if (typeof p.prefixes === 'boolean' && settings.workedOverlayPrefixes !== p.prefixes) { settings.workedOverlayPrefixes = p.prefixes; changed = true; }
-  if (typeof p.scope === 'string' && WorkedRoster.SCOPES.includes(p.scope) && settings.workedOverlayScope !== p.scope) { settings.workedOverlayScope = p.scope; changed = true; }
-  if (typeof p.confirmedOnly === 'boolean' && settings.workedOverlayConfirmedOnly !== p.confirmedOnly) { settings.workedOverlayConfirmedOnly = p.confirmedOnly; changed = true; }
-  if (!changed) { broadcastWorkedOverlayState(true); return; }
-  try { saveSettings(settings); } catch (err) { console.error('[Map] worked overlay settings save failed:', err.message); }
-  const st = workedOverlayState();
-  sendCatLog(`[Map] Worked overlay: states ${st.states ? 'on' : 'off'}, countries ${st.countries ? 'on' : 'off'}, prefixes ${st.prefixes ? 'on' : 'off'}, scope ${st.scope}${st.confirmedOnly ? ' (confirmed only)' : ''}${origin ? ' — ' + origin : ''}`);
-  broadcastWorkedOverlayState(true);
-}
-
-/**
- * The polygons (assets/geo, Natural Earth, public domain) plus a point for
- * every DXCC entity no polygon stands for (islands, bases), from cty.dat.
- * Read once, served to every map window on demand.
- */
-function workedOverlayGeo() {
-  if (_workedOverlayGeo) return _workedOverlayGeo;
-  const dir = path.join(__dirname, 'assets', 'geo');
-  const read = (f) => { try { return JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch (err) { sendCatLog(`[Map] Could not read ${f}: ${err.message}`); return null; } };
-  const states = read('states.json');
-  const countries = read('countries.json');
-  const covered = new Set();
-  for (const f of (countries && countries.features) || []) for (const n of (f.properties && f.properties.dxcc) || []) covered.add(n);
-  const ents = ctyDb ? ctyDb.entities : [];
-  const points = ents
-    .filter((e) => !covered.has(e.name) && Number.isFinite(e.lat) && Number.isFinite(e.lon))
-    .map((e) => ({ name: e.name, lat: e.lat, lon: e.lon }));
-  // Every DXCC entity's main prefix at cty.dat's position for it: the
-  // Prefixes labels (F9) on every map (artemisstiles 2026-10-31).
-  const prefixLabels = ents
-    .filter((e) => e.prefix && Number.isFinite(e.lat) && Number.isFinite(e.lon))
-    .map((e) => ({ p: e.prefix, n: e.name, lat: e.lat, lon: e.lon }));
-  _workedOverlayGeo = { states, countries, points, entityNames: ents.map((e) => e.name), prefixLabels };
-  return _workedOverlayGeo;
-}
-
-/** A logged QSO just saved: fold it into the roster without a re-parse. */
-function workedRosterAdd(call, entry) {
-  try {
-    WorkedRoster.addEntry(workedRoster, call, entry, rosterEntityOf(call));
-    sendWorkedRoster();
-  } catch (err) {
-    console.error('[Roster] worked roster add failed:', err.message);
-  }
-}
-
-/**
- * The scope every "is this state / country still wanted" answer uses:
- * settings.workedOverlayScope ('any' | 'band' | 'band-mode' | 'band-exact',
- * default band + award family, Casey 2026-10-23) and workedOverlayConfirmedOnly,
- * against the band and mode the caller is looking at (the dial for a decode,
- * the spot's own for a spot).
- */
-function workedOverlayOpts(band, mode) {
-  const scope = WorkedRoster.SCOPES.includes(settings.workedOverlayScope) ? settings.workedOverlayScope : 'band-mode';
-  return { scope, band: band || '', mode: mode || '', confirmedOnly: settings.workedOverlayConfirmedOnly === true };
-}
-
-// QRZ lookups the state badge may spend on CQ callers whose grid does not
-// settle the state (no grid, or a straddler): a handful a minute, cache-first,
-// results land for the NEXT cycle. Never on a station that is not US/VE.
-let _wasQrzBudgetAt = 0;
-let _wasQrzBudget = 0;
-
-/**
- * Decode enrichment for the worked-states / worked-countries overlays, run
- * from BOTH decode sites (single and multi-slice): r.wantedCountry, and for
- * a US/VE call r.state = {code, candidates, certain, source, wanted[],
- * allWanted} + r.wantedState (any candidate wanted: the badge). Hunt uses
- * GridState.huntMayAnswer (every candidate wanted, never a QRZ guess).
- */
-function workedOverlayEnrichDecode(r, call, band, mode) {
-  try {
-    const opts = workedOverlayOpts(band, mode);
-    if (r.entity) r.wantedCountry = WorkedRoster.isWanted(workedRoster, 'entity', r.entity, opts);
-    if (!WorkedRoster.tracksEntity(r.entity)) return;
-    const cached = qrz && qrz.cached ? qrz.cached(call) : undefined;
-    const st = GridState.stateForDecode({ grid: r.grid, qrzState: cached && cached.state, entity: r.entity });
-    if (st) {
-      st.wanted = st.candidates.filter((c) => WorkedRoster.isWanted(workedRoster, 'state', c, opts));
-      st.allWanted = st.wanted.length === st.candidates.length;
-      r.state = st;
-      r.wantedState = st.wanted.length > 0;
-    }
-    if (cached === undefined && settings.enableQrz && qrz && qrz.configured && /^CQ /i.test(r.text || '') && (!st || !st.certain)) {
-      const now = Date.now();
-      if (now - _wasQrzBudgetAt > 60000) { _wasQrzBudgetAt = now; _wasQrzBudget = 6; }
-      if (_wasQrzBudget > 0) { _wasQrzBudget--; qrz.lookup(call).catch(() => {}); }
-    }
-  } catch (err) {
-    console.error('[Roster] decode state enrichment failed:', err.message);
-  }
-}
+// --- Worked roster and map tints: main/worked-roster.js ---
+const workedRosterMap = require('./main/worked-roster')({
+  appRoot: __dirname, path, fs, WorkedRoster, GridState, resolveCallsign, freqToBand, qrz, saveSettings, sendCatLog,
+  currentWorkedQsos: () => workedQsos, dialHz: () => _currentFreqHz, dialMode: () => _currentMode,
+  getWindows: () => [win, popoutWin, jtcatPopoutWin, jtcatMapPopoutWin],
+});
+const {
+  rosterEntityOf, rebuildWorkedRoster, currentWorkedRoster, workedOverlayState, sendWorkedOverlayToClients, workedOverlayFollowDial,
+  applyWorkedOverlayPatch, workedOverlayGeo, workedRosterAdd, workedOverlayOpts, workedOverlayEnrichDecode,
+} = workedRosterMap;
 
 // --- Daily QSO milestone broadcast to an ECHOCAT device (S2C qso-milestone,
 // docs/echocat-protocol.md). #1041: the rungs are QsoSounds.MILESTONES (1, 10,
@@ -38019,218 +36524,16 @@ function checkRemoteQsoMilestone(afterContact) {
   }
 }
 
-// --- qsoDetails index — for the ragchew log pop-out ---
-
-/** Strip a /SUFFIX so K3SBP/4 and K3SBP both index under K3SBP. */
-function normalizeCallForIndex(call) {
-  return String(call || '').toUpperCase().split('/')[0].trim();
-}
-
-/** Pick the best-available reference from an ADIF record (POTA/SOTA/WWFF/etc). */
-function adifRef(rec) {
-  const sp = ContactCard.sigPair(rec); // SIG + SIG_INFO, or a SIG-less POTA/WWFF-shaped SIG_INFO (#1099)
-  if (sp) return `${sp[0]} ${sp[1]}`;
-  if (rec.POTA_REF) return `POTA ${rec.POTA_REF.toUpperCase()}`;
-  if (rec.SOTA_REF) return `SOTA ${rec.SOTA_REF.toUpperCase()}`;
-  if (rec.WWFF_REF) return `WWFF ${rec.WWFF_REF.toUpperCase()}`;
-  return '';
-}
-
-/** Confirmations on an ADIF record as letters: L LoTW, P paper card, E eQSL (Contact details). */
-function qslLetters(rec) {
-  const yes = (v) => /^[YV]$/i.test(String(v || '').trim());
-  return (yes(rec.LOTW_QSL_RCVD) ? 'L' : '') + (yes(rec.QSL_RCVD) ? 'P' : '') + (yes(rec.EQSL_QSL_RCVD) ? 'E' : '');
-}
-
-/** Convert ADIF FREQ (MHz string) to integer kHz, e.g. "14.074" → 14074. */
-function adifFreqToKhz(freq) {
-  if (!freq) return null;
-  const mhz = parseFloat(freq);
-  if (!isFinite(mhz)) return null;
-  return Math.round(mhz * 1000);
-}
-
-/** Build qsoDetails Map by parsing the full ADIF log. */
-function buildQsoDetailsIndex() {
-  qsoDetails = new Map();
-  const logPath = qsoLogPath(); // the default log too (#1364)
-  if (!fs.existsSync(logPath)) return;
-  try {
-    const all = parseAllRawQsos(logPath);
-    for (const rec of all) {
-      const key = normalizeCallForIndex(rec.CALL);
-      if (!key) continue;
-      const entry = {
-        call: rec.CALL || key,
-        date: rec.QSO_DATE || '',
-        time: rec.TIME_ON || '',
-        mode: adifAppMode(rec.MODE, rec.SUBMODE),
-        freq: adifFreqToKhz(rec.FREQ),
-        band: rec.BAND || '',
-        comment: rec.COMMENT || '',
-        ref: adifRef(rec),
-        // For Contact details: confirmed or not, and what the log knows of the station.
-        qsl: qslLetters(rec),
-        rstSent: rec.RST_SENT || '',
-        rstRcvd: rec.RST_RCVD || '',
-        name: rec.NAME || '',
-        qth: rec.QTH || '',
-        state: rec.STATE || '',
-        grid: rec.GRIDSQUARE || '',
-      };
-      if (!qsoDetails.has(key)) qsoDetails.set(key, []);
-      qsoDetails.get(key).push(entry);
-    }
-    // Newest-first within each callsign's list.
-    for (const list of qsoDetails.values()) {
-      list.sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
-    }
-  } catch (err) {
-    console.error('[qsoDetails] failed to build index:', err.message);
-  }
-}
-
-/** Push a freshly-saved QSO into the in-memory index without re-parsing the log. */
-function appendToQsoDetailsIndex(qsoData) {
-  if (!qsoData || !qsoData.callsign) return;
-  const key = normalizeCallForIndex(qsoData.callsign);
-  if (!key) return;
-  // qsoData fields come from the renderer's save form. Frequency arrives as
-  // string kHz; we store as integer kHz for consistency with parsed records.
-  const freq = qsoData.frequency != null ? Math.round(parseFloat(qsoData.frequency)) : null;
-  const ref = qsoData.sig && qsoData.sigInfo
-    ? `${String(qsoData.sig).toUpperCase()} ${String(qsoData.sigInfo).toUpperCase()}`
-    : (qsoData.potaRef ? `POTA ${qsoData.potaRef}` : '');
-  const entry = {
-    call: qsoData.callsign,
-    date: (qsoData.qsoDate || '').replace(/-/g, ''),
-    time: (qsoData.timeOn || '').replace(/:/g, ''),
-    mode: qsoData.mode || '',
-    freq: isFinite(freq) ? freq : null,
-    band: qsoData.band || '',
-    comment: qsoData.comment || '',
-    ref,
-    rstSent: qsoData.rstSent || '',
-    rstRcvd: qsoData.rstRcvd || '',
-    grid: qsoData.gridsquare || qsoData.grid || '',
-  };
-  if (!qsoDetails.has(key)) qsoDetails.set(key, []);
-  // Insert at front (newest-first invariant).
-  qsoDetails.get(key).unshift(entry);
-}
-
-/** Look up past QSOs for a callsign. Optional `limit` caps the result. */
-function lookupPastQsos(call, limit) {
-  const key = normalizeCallForIndex(call);
-  const list = qsoDetails.get(key) || [];
-  return limit ? list.slice(0, limit) : list.slice();
-}
-
-// --- Contact details (Discord "Jump", 2026-11-23) ---
-// One window for the station behind a call: Details on a Logbook row (that
-// QSO, by its identity, #988) and Details beside the Log QSO call field. It
-// shows; it never writes the log. QRZ through the existing client (one more
-// lookup at most, for a record cached before the detail fields), the log's
-// own history, cty.dat for the prefix, and Open-Meteo weather only when the
-// operator turned it off (settings.contactWeather === false; on to begin with,
-// Casey 2026-11-23). Open-Meteo gets the grid-square centre, never the call.
-
-/** What cty.dat says about a call: entity, DXCC number, zones and a centre. */
-function contactPrefixInfo(call) {
-  if (!ctyDb) return null;
-  const op = resolveOperatingCall(call, ctyDb);
-  const ent = op && op.entity;
-  if (!ent) return null;
-  const z = resolveZones(call, ctyDb) || {};
-  const area = getCallAreaCoords(call, ent.name);
-  return {
-    entity: ent.name, dxcc: dxccCodeForEntity(ent.name) || null,
-    cqZone: z.cqZone, ituZone: z.ituZone,
-    lat: area ? area.lat : ent.lat, lon: area ? area.lon : ent.lon, source: area ? 'callarea' : 'cty',
-  };
-}
-
-async function contactCardData(req, opts) {
-  const call = req.call;
-  const qrzOn = !!(qrz.configured && settings.enableQrz);
-  let q = null;
-  if (qrzOn) { try { q = await qrz.lookupDetails(JtcatParser.baseCall(call)); } catch { q = null; } }
-  const qrzState = !qrzOn ? 'off' : qrz._loginFailed ? 'login-failed' : (qrz.isSubscriber ? 'subscriber' : 'no-subscription');
-  // The clicked Logbook QSO, read the way the Logbook read it (get-all-qsos).
-  let record = null;
-  if (req.identity) {
-    const logPath = settings.adifLogPath || path.join(app.getPath('userData'), 'potacat_qso_log.adi');
-    try { if (fs.existsSync(logPath)) record = ContactCard.recordFor(parseAllRawQsos(logPath), req); } catch { record = null; }
-  }
-  const input = {
-    call, qrz: q, qrzState, history: lookupPastQsos(call), record,
-    ownGrid: settings.grid || '', distUnit: settings.distUnit === 'km' ? 'km' : 'mi',
-    prefix: contactPrefixInfo(call), now: Date.now(), weather: null,
-  };
-  const weatherOn = settings.contactWeather !== false; // on unless turned off (Casey, 2026-11-23)
-  if (weatherOn && opts && opts.withWeather) {
-    try { input.weather = await contactWeather.current(ContactCard.where(input)); } catch { input.weather = null; }
-  }
-  const vm = ContactCard.build(input);
-  vm.weatherOn = weatherOn;
-  vm.weatherPending = weatherOn && !(opts && opts.withWeather) && !!ContactCard.where(input);
-  return vm;
-}
-
-/** Fill the window: everything at once, then again with the weather when it is on. */
-async function contactCardRefresh(opts) {
-  const req = contactCardReq;
-  if (!req || !contactCardWin || contactCardWin.isDestroyed()) return;
-  // Refresh: ask QRZ again for this call (the log is read fresh every time).
-  if (opts && opts.fresh) qrz.forget(JtcatParser.baseCall(req.call));
-  const seq = ++contactCardSeq;
-  const send = (vm) => {
-    if (seq !== contactCardSeq || !contactCardWin || contactCardWin.isDestroyed()) return;
-    contactCardWin.setTitle(vm.call + ' - Contact details');
-    contactCardWin.webContents.send('contact-card-show', vm);
-  };
-  contactCardWin.webContents.send('contact-card-loading', req.call);
-  try {
-    const vm = await contactCardData(req);
-    send(vm);
-    if (vm.weatherPending) send(await contactCardData(req, { withWeather: true }));
-  } catch (err) {
-    sendCatLog('[Contact details] ' + ((err && err.message) || err));
-  }
-}
-
-function openContactCard(msg) {
-  const req = ContactCard.openRequest(msg);
-  if (!req) return;
-  contactCardReq = req;
-  if (contactCardWin && !contactCardWin.isDestroyed()) {
-    if (contactCardWin.isMinimized()) contactCardWin.restore();
-    contactCardWin.show();
-    contactCardWin.focus();
-    contactCardRefresh();
-    return;
-  }
-  contactCardWin = new BrowserWindow({
-    minWidth: 520, minHeight: 480, // the cards stack below 900 px wide (renderer/contact-popout.html)
-    width: 1120, height: 860, title: 'Contact details',
-    backgroundColor: getThemeWindowBg(),
-    show: false,
-    ...windowFrame(),
-    icon: getIconPath(),
-    webPreferences: { preload: path.join(__dirname, 'preload-contact-popout.js'), contextIsolation: true, nodeIntegration: false },
-  });
-  rememberWindowPlace(contactCardWin, 'contactCardBounds', { minWidth: 520, minHeight: 480 });
-  contactCardWin.setMenuBarVisibility(false);
-  contactCardWin.loadFile(path.join(__dirname, 'renderer', 'contact-popout.html'), { query: themeQuery() });
-  contactCardWin.once('ready-to-show', () => { if (contactCardWin && !contactCardWin.isDestroyed()) contactCardWin.show(); });
-  // ready-to-show is not guaranteed on Windows after a GPU-heavy session (K4PEZ, the Logbook).
-  const fallback = setTimeout(() => { if (contactCardWin && !contactCardWin.isDestroyed() && !contactCardWin.isVisible()) contactCardWin.show(); }, 1500);
-  contactCardWin.on('closed', () => { clearTimeout(fallback); contactCardWin = null; contactCardReq = null; });
-  contactCardWin.webContents.on('did-finish-load', () => contactCardRefresh());
-  contactCardWin.webContents.on('before-input-event', (_e, input) => {
-    if (input.key === 'F12' && input.type === 'keyDown' && contactCardWin) contactCardWin.webContents.toggleDevTools();
-  });
-}
+// --- Earlier contacts and the Contact details window: main/contact-details.js ---
+const contactDetails = require('./main/contact-details')({
+  appRoot: __dirname, app, path, fs, BrowserWindow, ContactCard, contactWeather, JtcatParser, qrz, parseAllRawQsos, adifAppMode,
+  qsoLogPath, resolveOperatingCall, resolveZones, getCallAreaCoords, dxccCodeForEntity, sendCatLog, getThemeWindowBg, windowFrame,
+  getIconPath, rememberWindowPlace, themeQuery,
+});
+const {
+  buildQsoDetailsIndex, appendToQsoDetailsIndex, lookupPastQsos, contactPrefixInfo, contactCardData, contactCardRefresh,
+  openContactCard, contactCardWindow,
+} = contactDetails;
 
 // --- Call Roster "needed" sets ---
 function buildRosterSets() {
@@ -41290,12 +39593,12 @@ function createWindow() {
     if (wsjtx) {
       sendWsjtxStatus({ connected: wsjtx.connected, listening: true });
     }
-    if (pskr) {
-      sendPskrStatus({ connected: pskr.connected });
+    if (pskrClient()) {
+      sendPskrStatus({ connected: pskrClient().connected });
     }
-    if (pskrMap) {
-      sendPskrMapStatus({ connected: pskrMap.connected, spotCount: pskrMapSpots.length });
-      if (pskrMapSpots.length > 0) sendPskrMapSpots();
+    if (pskrMapClient()) {
+      sendPskrMapStatus({ connected: pskrMapClient().connected, spotCount: currentPskrMapSpots().length });
+      if (currentPskrMapSpots().length > 0) sendPskrMapSpots();
     }
     refreshSpots();
     fetchAllSolar();
@@ -41474,6 +39777,17 @@ const { checkForUpdates } = updates;
 /** Tells the files in main/ the new value of a variable they read. Called right
  *  after each assignment (test/main-process-names-test.js checks that). */
 function shareWithMain() {
+  aprsInternet.share({ win, settings });
+  winlinkPosition.share({ settings });
+  spotFetch.share({ win, settings });
+  winlinkVara.share({ settings });
+  spotMerge.share({ settings, ctyDb });
+  hiddenSpots.share({ win, settings, remoteServer });
+  winlinkFiles.share({ settings });
+  winlinkDiagnostics.share({ settings });
+  reporterFeeds.share({ win, settings, ctyDb, remoteServer, propPopoutWin });
+  workedRosterMap.share({ settings, ctyDb, remoteServer });
+  contactDetails.share({ settings, ctyDb });
   setupSharing.share({ settings });
   rotor.share({ settings });
   launcher.share({ settings, cloudTunnel });
@@ -46045,6 +44359,7 @@ function cloudShackNotice(text, kind) {
         nodeIntegration: false,
       },
     });
+    shareWithMain();
 
     rememberWindowPlace(propPopoutWin, 'propPopoutBounds', { minWidth: 480, minHeight: 360 });
     propPopoutWin.show();
@@ -46054,6 +44369,7 @@ function cloudShackNotice(text, kind) {
 
     propPopoutWin.on('closed', () => {
       propPopoutWin = null;
+      shareWithMain();
       if (win && !win.isDestroyed()) {
         win.webContents.send('prop-popout-status', false);
       }
@@ -46065,7 +44381,7 @@ function cloudShackNotice(text, kind) {
       }
       // Send current data to pop-out
       if (rbnSpots.length > 0) propPopoutWin.webContents.send('rbn-spots', rbnSpots);
-      if (pskrMapSpots.length > 0) propPopoutWin.webContents.send('pskr-map-spots', pskrMapSpots);
+      if (currentPskrMapSpots().length > 0) propPopoutWin.webContents.send('pskr-map-spots', currentPskrMapSpots());
       sendPropStatus();
     });
 
@@ -46640,7 +44956,7 @@ function cloudShackNotice(text, kind) {
 
     spotsPopoutWin.webContents.on('did-finish-load', () => {
       // Send current spots immediately
-      const merged = [...lastPotaSotaSpots, ...clusterSpots, ...rbnWatchSpots, ...pskrSpots];
+      const merged = [...currentPotaSotaSpots(), ...clusterSpots, ...rbnWatchSpots, ...currentPskrSpots()];
       spotsPopoutWin.webContents.send('spots-popout-data', spotsWithinMaxAge(merged));
       if (win && !win.isDestroyed()) {
         win.webContents.send('spots-popout-status', true);
@@ -53488,8 +51804,8 @@ function cloudShackNotice(text, kind) {
     contactCardRefresh();
   });
   ipcMain.on('contact-card-refresh', () => contactCardRefresh({ fresh: true }));
-  ipcMain.on('contact-card-minimize', () => { if (contactCardWin && !contactCardWin.isDestroyed()) contactCardWin.minimize(); });
-  ipcMain.on('contact-card-close', () => { if (contactCardWin && !contactCardWin.isDestroyed()) contactCardWin.close(); });
+  ipcMain.on('contact-card-minimize', () => { if (contactCardWindow() && !contactCardWindow().isDestroyed()) contactCardWindow().minimize(); });
+  ipcMain.on('contact-card-close', () => { if (contactCardWindow() && !contactCardWindow().isDestroyed()) contactCardWindow().close(); });
 
   // Prior contacts card (#154): the hunter table's and the FT8 decode list's
   // right-click item. The log index and the worked grid only, never QRZ. Both
@@ -54979,7 +53295,7 @@ function cloudShackNotice(text, kind) {
   });
 
   // --- Worked roster (Worked All States view, map overlays) ---
-  ipcMain.handle('worked-roster-get', () => workedRoster);
+  ipcMain.handle('worked-roster-get', () => currentWorkedRoster());
   ipcMain.handle('worked-overlay-get', () => workedOverlayState());
   ipcMain.handle('worked-overlay-geo', () => workedOverlayGeo());
   ipcMain.on('worked-overlay-set', (_e, patch) => applyWorkedOverlayPatch(patch, 'this PC'));
@@ -57532,7 +55848,7 @@ function cloudShackNotice(text, kind) {
 
   // --- PSKReporter Map IPC ---
   ipcMain.on('pskr-map-clear', () => {
-    pskrMapSpots = [];
+    clearPskrMapSpots();
     sendPskrMapSpots();
   });
 

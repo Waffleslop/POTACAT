@@ -190,7 +190,7 @@ test('main.js: attached on the serial Kenwood-protocol link, restored on every d
 });
 
 test('rig editor: the Transmit audio input row is offered for the FT-891 and saved on the rig', () => {
-  const APP = fs.readFileSync(path.join(ROOT, 'renderer', 'app.js'), 'utf8');
+  const APP = readSrc(path.join(ROOT, 'renderer', 'app.js'));
   const HTML = fs.readFileSync(path.join(ROOT, 'renderer', 'index.html'), 'utf8');
   assert.ok(/<script src="\.\.\/lib\/yaesu-tx-audio-input\.js"><\/script>/.test(HTML));
   const sync = APP.slice(APP.indexOf('function syncTxAudioInputRow('));

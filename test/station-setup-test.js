@@ -372,7 +372,8 @@ t('the test transmit refuses in CW mode, before touching power or PTT, and logs 
 // the main Settings Save, and the edit was dropped without a word.
 t('Settings Save commits an open rig editor first', () => {
   const app = readSrc(path.join(__dirname, '..', 'renderer', 'app.js')).replace(/\r\n/g, '\n');
-  const save = app.slice(app.indexOf("settingsSave.addEventListener('click'"), app.indexOf("settingsSave.addEventListener('click'") + 700);
+  assert.ok(app.includes("settingsSave.addEventListener('click', saveSettingsDialog);"));
+  const save = app.slice(app.indexOf('async function saveSettingsDialog()'), app.indexOf('async function saveSettingsDialog()') + 700);
   assert.ok(/if \(rigEditorMode\) \{\s*const committed = await saveRigEditor\(\);\s*if \(!committed\) return;/.test(save));
   assert.ok(/rigSaveBtn\.addEventListener\('click', \(\) => \{ saveRigEditor\(\); \}\);/.test(app));
 });
