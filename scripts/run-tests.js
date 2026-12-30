@@ -952,6 +952,7 @@ const TESTS = [
   'test/yaesu-lan-tx-test.js', // SCU-LAN10 TX owners (#227): one transmitter at a time; a second is refused before PTT, a release cancels only its own, nobody unkeys another's
   'test/sculan10-read-first-test.js', // FT-710 scope Enable reads SCU-LAN10 (EX030126) before writing: already ON is left alone and not turned off at close; no answer means no blind write (#113 item 7)
   'test/sculan10-scope-test.js', // SCU-LAN10 band scope: spec-shaped frames, inverted amplitude, the line is the first 850 bytes of a 4096-byte frame (#143), the boundary marker and its lock, 850-point resampling, bin-to-frequency
+  'test/yaesu-acc-scope-test.js', // #1397: a home-made ESP32 board on a Yaesu's ACC jack: both published stream formats, resync, the 791-point span, the port (DTR/RTS low, never written to, never the CAT port), backoff and what each silence says
   'test/rig-full-power-test.js', // a radio's real full power (rig.fullPowerW): W5LEE's 5 W Hermes Lite behind deskHPSDR's 100 W TS-2000 emulation, slider, PC command, readback and log in real watts
   'test/cat-rts-advice-test.js', // #849: no surface says to set the radio's CAT RTS menu to Enable; the network-link tune warning says what it saw
   'test/kenwood-ts890-om-test.js', // #850: the TS-890S sets and reads its mode with OM (USB-D = OM0D;), never MD/DA (TS-890S reference rev1 p.51)

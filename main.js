@@ -379,6 +379,8 @@ const { FlrigTransport, probeFlrig } = require('./lib/flrig-transport');
 const { CivCodec } = require('./lib/codecs/civ-codec');
 const IcomScope = require('./lib/icom-scope');
 const Sculan10Scope = require('./lib/sculan10-scope');
+const YaesuAccScope = require('./lib/yaesu-acc-scope'); // an ESP32 board on the ACC jack (#1397)
+const YaesuAccSettings = require('./lib/yaesu-acc-settings');
 const K4Pan = require('./lib/k4-pan');
 const KenwoodScope = require('./lib/kenwood-scope');
 const { CommanderCodec, commanderModel, probeCommander } = require('./lib/codecs/commander-codec');
@@ -4221,6 +4223,8 @@ function getRigCapabilities(rigType) {
     if (caps.nativeScope === 'yaesu-ft4222') delete caps.nativeScope;
     if (sculanScopeAvailable()) caps.nativeScope = 'yaesu-lan';
   }
+  // A home-made board on the ACC jack (#1397), only where the rig's editor has it on.
+  if (!caps.nativeScope && accScopeSettings()) caps.nativeScope = 'yaesu-acc';
   if (yaesuScopeSynth && !caps.nativeScope) caps.nativeScope = 'synthetic';
   // A band scope from a separate SDR (lib/sdr-scope.js) gives ANY rig one —
   // the same flag, so the More menu, ECHOCAT Web and the app light up.
@@ -33609,8 +33613,10 @@ function connectRemote() {
     const rig = (settings.rigs || []).find(r => r.id === rigId);
     if (!rig) return;
     if (rig.id !== settings.activeRigId) releaseTxBeforeRigSwitch('from a remote device');
+    const accScopeBefore = accScopeSettings();
     settings.activeRigId = rig.id;
     settings.catTarget = rig.catTarget;
+    sdrScopeSettingsChanged(accScopeBefore, accScopeSettings());
     settings.remoteAudioInput = rig.remoteAudioInput || '';
     settings.remoteAudioOutput = rig.remoteAudioOutput || '';
     // Per-rig audio source rides the switch (Flex→Icom kept 'smartsdr'
@@ -40953,7 +40959,8 @@ function scopeOverlaySync() {
 function scopeSourceFrameMs() {
   // An Icom sweeps at its own pace (about 4 a second on a 7300 at 115200): measured, not set.
   if (yaesuScopeState.source === 'icom') return icomScopeGapMs || 250;
-  const fps = yaesuScopeState.source === 'flex' ? 15 : (yaesuScopeState.source === 'sdr' || yaesuScopeState.source === 'tci') ? 12 : yaesuScopeState.source === 'sculan10' ? 25 : (settings.yaesuScopeFps || 20);
+  const fps = yaesuScopeState.source === 'flex' ? 15 : (yaesuScopeState.source === 'sdr' || yaesuScopeState.source === 'tci') ? 12 : yaesuScopeState.source === 'sculan10' ? 25
+    : yaesuScopeState.source === 'yaesu-acc' ? Math.min(25, settings.yaesuScopeFps || 20) : (settings.yaesuScopeFps || 20);
   return 1000 / fps;
 }
 
@@ -40993,7 +41000,7 @@ let _scopeNoFramesTimer = null;
 function yaesuScopeSourceName() {
   const s = yaesuScopeState.source;
   return s === 'flex' ? 'Flex panadapter' : s === 'sdr' ? 'SDR' : s === 'icom' ? ((icomScopeEntry && icomScopeEntry.name) || 'Icom') + ' scope over CI-V'
-    : s === 'sculan10' ? 'SCU-LAN10 scope' : s === 'k4' ? 'K4 panadapter' : s === 'kenwood' ? 'TS-890S bandscope' : 'radio scope';
+    : s === 'sculan10' ? 'SCU-LAN10 scope' : s === 'yaesu-acc' ? 'board on the ACC jack' : s === 'k4' ? 'K4 panadapter' : s === 'kenwood' ? 'TS-890S bandscope' : 'radio scope';
 }
 function yaesuScopeSetStatus(status, diag) {
   yaesuScopeState.status = status;
@@ -41114,6 +41121,7 @@ function startYaesuScope() {
   if (kind === 'flex') { startFlexScope(); return; }
   if (kind === 'icom') { startIcomScope(); return; }
   if (kind === 'sculan10') { startSculanScope(); return; }
+  if (kind === 'yaesu-acc') { startAccScope(); return; }
   if (kind === 'k4') { startK4Scope(); return; }
   if (kind === 'kenwood') { startKenwoodScope(); return; }
   if (yaesuScopeStopping && yaesuScopeStopping.exitCode === null && yaesuScopeStopping.signalCode === null) {
@@ -41292,6 +41300,7 @@ function stopYaesuScope(why) {
   if (tciScopeOn) { stopTciScope(why); return; }
   if (flexScopeOn) { stopFlexScope(why); return; }
   if (sculanScopeOn) { stopSculanScope(why); return; }
+  if (accScopeSource) { stopAccScope(why); return; }
   if (k4ScopeOn) { stopK4Scope(why); return; }
   if (kenwoodScopeOn) { stopKenwoodScope(why); return; }
   if (icomScopeOn || (yaesuScopeState.source === 'icom' && !yaesuScopeProc)) { stopIcomScope(why); return; }
@@ -41341,6 +41350,7 @@ function yaesuScopeOnFrame(f) {
     sendCatLog('[Scope] frames flowing (' + (f.kind === 1 ? 'synthetic signal' : yaesuScopeState.source === 'sdr' ? 'SDR' : yaesuScopeState.source === 'flex' ? 'Flex panadapter'
       : yaesuScopeState.source === 'icom' ? ((icomScopeEntry && icomScopeEntry.name) || 'Icom') + ' scope over CI-V'
       : yaesuScopeState.source === 'sculan10' ? 'SCU-LAN10 scope over the LAN'
+      : yaesuScopeState.source === 'yaesu-acc' ? 'board on the ACC jack'
       : yaesuScopeState.source === 'k4' ? 'K4 panadapter over the network'
       : yaesuScopeState.source === 'kenwood' ? 'TS-890S bandscope over CAT' : 'live radio') + ')');
     yaesuScopeSetStatus('live', null);
@@ -41504,6 +41514,8 @@ function scopeSourceKind() {
   const sculan = sculanScopeAvailable();
   const k4 = k4ScopeAvailable();
   const kenwood = !!kenwoodScopeModel();
+  // A board on the ACC jack (#1397) is set up by hand for this one rig.
+  if (accScopeSettings() && !(sdr.enabled && sdr.preferSdr)) return 'yaesu-acc';
   // A TCI rig: the server's IQ, unless the rig's SDR scope is preferred.
   if (tciRigTarget() && !(sdr.enabled && sdr.preferSdr)) return 'tci';
   if (sdr.enabled && (sdr.preferSdr || (!native && !icom && !flex && !sculan && !k4 && !kenwood))) return 'sdr';
@@ -42567,7 +42579,7 @@ function stopSculanScope(why) {
  * menu numbers differ between these radios.
  */
 async function sculanScopeReadRadio() {
-  if (!sculanScopeOn || !cat || !cat.connected || typeof cat.queryRaw !== 'function' || sculanScopeCatBusy) return;
+  if (!(sculanScopeOn || accScopeSource) || !cat || !cat.connected || typeof cat.queryRaw !== 'function' || sculanScopeCatBusy) return;
   sculanScopeCatBusy = true;
   try {
     let answered = 0;
@@ -42581,19 +42593,118 @@ async function sculanScopeReadRadio() {
     const ss00 = YaesuScope.parseSsReply(await ask('SS00;'));
     if (ss00 && ss00.p2 === 0) st.speed = YaesuScope.speedFromCode(ss00.p3);
     if (before !== JSON.stringify([st.spanHz, st.anchor, st.speed])) {
-      sendCatLog('[Scope] SCU-LAN10 radio: span ' + (st.spanHz ? YaesuScope.formatSpan(st.spanHz) : 'unknown') + ', ' + String(st.anchor).toUpperCase() + ' mode, sweep ' + (st.speed || '?'));
+      sendCatLog('[Scope] ' + (accScopeSource ? 'ACC board' : 'SCU-LAN10') + ' radio: span ' + (st.spanHz ? YaesuScope.formatSpan(st.spanHz) : 'unknown') + ', ' + String(st.anchor).toUpperCase() + ' mode, sweep ' + (st.speed || '?'));
       yaesuScopeBroadcastState();
     }
     sculanScopeCatDead = answered ? 0 : sculanScopeCatDead + 1;
     if (sculanScopeCatDead >= 3) {
       if (sculanScopeCatTimer) { clearInterval(sculanScopeCatTimer); sculanScopeCatTimer = null; }
       st.catReads = 'unanswered';
-      sendCatLog('[Scope] the radio answers none of the scope reads (SS05/SS06/SS00) over the SCU-LAN10: the span stays unknown, so the scale has no frequencies and click-to-tune is off. The picture still draws. Please mention this in a report, with your radio model.');
+      sendCatLog('[Scope] the radio answers none of the scope reads (SS05/SS06/SS00) over ' + (accScopeSource ? 'its CAT connection' : 'the SCU-LAN10') + ': the span stays unknown, so the scale has no frequencies and click-to-tune is off. The picture still draws. Please mention this in a report, with your radio model.');
       yaesuScopeBroadcastState();
     }
   } finally {
     sculanScopeCatBusy = false;
   }
+}
+
+// ═══ A home-made board on the ACC jack (lib/yaesu-acc-scope.js, #1397) ════════
+// EXPERIMENTAL. An ESP32-S3 board reads an FTDX10's or FTDX101MP's scope from
+// the ACC jack and sends it over its own USB COM port. The same state and
+// fan-out as every source above; the centre is the CAT dial and the span,
+// mode and sweep are read as for the SCU-LAN10. The port is open only while
+// somebody watches, is never written to, and is never the radio's own.
+let accScopeSource = null;
+let accScopeTimer = null;
+let accScopeClosing = null;        // the last source's close, so a restart never meets its own port
+let accScopeFrameSaved = false;    // one raw frame a session, for a report
+
+function accScopeConflict(port) {
+  return YaesuAccSettings.portConflict(port, {
+    catTarget: settings.catTarget, cwKeyPort: settings.cwKeyPort, platform: process.platform, resolve: _realSerialPath,
+    winKeyerPort: settings.cwKeyerType === 'winkeyer' ? settings.winKeyerPort : '',
+  });
+}
+
+/** { enabled, port, conflict } for the active rig, or null when it does not use a board. */
+function accScopeSettings() {
+  const cfg = YaesuAccSettings.forRig((settings.rigs || []).find((r) => r && r.id === settings.activeRigId));
+  if (!cfg) return null;
+  const c = accScopeConflict(cfg.port);
+  return { ...cfg, conflict: c ? c.message : '' };
+}
+
+function startAccScope() {
+  if (accScopeSource) return;
+  const cfg = accScopeSettings();
+  if (!cfg) return;
+  Object.assign(yaesuScopeState, {
+    source: 'yaesu-acc', kind: 0, spanCode: null, spanHz: 0, anchor: 'center', modeCode: null, modeLabel: null, speed: null, scuLan: null,
+    frames: 0, misaligned: 0, helperPath: '', catReads: null,
+    centerHz: _currentFreqHz || yaesuScopeState.centerHz || 0,
+  });
+  const refused = !cfg.port ? YaesuAccScope.diag('no-port') : cfg.conflict ? YaesuAccScope.diag('port-conflict', { detail: cfg.conflict }) : null;
+  if (refused) {
+    if (yaesuScopeState.status !== 'blocked') sendCatLog(`[Scope] ACC board: ${refused.headline}${cfg.port ? ' (' + cfg.port + ')' : ''}; the port was not opened`);
+    yaesuScopeSetStatus('blocked', refused);
+    return;
+  }
+  const { SerialPort } = require('serialport');
+  const src = new YaesuAccScope.AccScopeSource({ port: cfg.port, fps: settings.yaesuScopeFps || 20 }, {
+    createPort: (o) => new SerialPort(o), isTransmitting: yaesuScopeTxNow,
+  });
+  accScopeSource = src;
+  sculanScopeCatDead = 0;
+  src.on('log', (m) => sendCatLog('[Scope] ACC board: ' + m));
+  src.on('waiting', () => yaesuScopeSetStatus('starting', null));
+  src.on('diag', (d) => yaesuScopeSetStatus('error', d));
+  src.on('first', accScopeFirstFrame);
+  src.on('frame', yaesuScopeOnFrame);
+  sendCatLog(`[Scope] band scope from the board on the ACC jack, ${cfg.port} (experimental)`);
+  yaesuScopeSetStatus('starting', null);
+  src.start(accScopeClosing);
+  sculanScopeReadRadio();
+  accScopeTimer = setInterval(() => {
+    if (!accScopeStillRight()) return;
+    if (!yaesuScopeWanted()) { stopYaesuScope('nobody is watching'); return; }
+    if (!cat || !cat.connected) sculanScopeCatDead = 0;   // ask again once the radio is back
+    else if (sculanScopeCatDead < 3) sculanScopeReadRadio();
+  }, 2000);
+}
+
+/** False, and stopped, once the radio, its port or the whole shack is another one. */
+function accScopeStillRight() {
+  if (!accScopeSource) return false;
+  if (isRemoteMode()) { stopAccScope('driving a remote shack'); return false; }
+  const cfg = accScopeSettings();
+  if (cfg && !cfg.conflict && cfg.port === accScopeSource.port) return true;
+  stopAccScope('the radio or its scope settings changed');
+  if (yaesuScopeWanted()) startYaesuScope();
+  return false;
+}
+
+/** The first frame: described in the log, and one saved so an owner can send it. */
+function accScopeFirstFrame(f) {
+  sendCatLog('[Scope] ACC board: first frame: ' + f.text);
+  if (accScopeFrameSaved) return;
+  accScopeFrameSaved = true;
+  try {
+    const framePath = path.join(app.getPath('userData'), 'yaesu-acc-scope-frame.bin');
+    fs.writeFileSync(framePath, f.body);
+    sendCatLog(`[Scope] ACC board: saved one raw frame (${f.body.length} bytes) to ${framePath}: attach that file to a report so the scope can be checked against your radio`);
+  } catch (e) { sendCatLog('[Scope] ACC board: could not save the raw frame: ' + (e && e.message ? e.message : e)); }
+}
+
+function stopAccScope(why) {
+  const src = accScopeSource;
+  accScopeSource = null;
+  if (accScopeTimer) { clearInterval(accScopeTimer); accScopeTimer = null; }
+  if (src) {
+    accScopeClosing = src.stop();
+    src.removeAllListeners();
+    sendCatLog('[Scope] the ACC board\'s port is closed' + (why ? ' — ' + why : ''));
+  }
+  if (yaesuScopeState.status !== 'stopped') yaesuScopeSetStatus('stopped', null);
 }
 
 function startIcomScope() {
@@ -59140,6 +59251,7 @@ function cloudShackNotice(text, kind) {
     // JTCAT's receive audio has one writer too, jtcat-set-rx-source (#243).
     delete newSettings.jtcatRxSource;
     stampSstvTemplatesPatch(newSettings);
+    const accScopeBefore = accScopeSettings();
     setImmediate(() => afterSstvSettingsSaved(newSettings));
     CwKeyPortRoute.normalizeKeyPortSettings(newSettings); // #1206: a CW Key Port of "none" or "off" is saved as empty
     // The own-power tune answer has one writer too (extAtuRememberOwnPower / -forget).
@@ -59915,6 +60027,7 @@ function cloudShackNotice(text, kind) {
     // Band scope from an SDR: a changed rig.sdrScope (or a different active
     // rig) re-advertises caps and restarts a running scope on the new source.
     sdrScopeSettingsChanged(sdrScopeBefore, sdrScopeSettingsForActiveRig());
+    sdrScopeSettingsChanged(accScopeBefore, accScopeSettings()); // the same for a board on the ACC jack
 
     // Restart auto-SSTV timer if settings changed
     // rigs: a rig's "Answer Winlink calls when idle" uses the same countdown.

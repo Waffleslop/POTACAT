@@ -2598,7 +2598,7 @@ function fillPortSelect(select, manual, ports, savedPath, opts = {}) {
   if (savedPath && !found) {
     const opt = document.createElement('option');
     opt.value = savedPath;
-    opt.textContent = `${savedPath} (not found — is the radio on and plugged in?)`;
+    opt.textContent = `${savedPath} (not found — is the ${opts.device || 'radio'} on and plugged in?)`;
     opt.selected = true;
     select.insertBefore(opt, select.firstChild && opts.noneLabel ? select.firstChild.nextSibling : select.firstChild);
   }
@@ -3855,6 +3855,73 @@ function readSdrScopeForm() {
   if (en) en.addEventListener('change', () => { if (en.checked && sdrScopeKind() === 'sdrconnect') sdrConnectRefresh(); });
 }
 
+// Band scope from an ESP32 board on the ACC jack (lib/yaesu-acc-settings.js,
+// #1397): per rig, rig.accScope, only on the radios it is for.
+let _accScopePorts = [];
+let _accScopeLoadSeq = 0;
+function accScopeModel() { return rigModelSelect ? rigModelSelect.value : ''; }
+function accScopeShown() { return YaesuAccSettings.supportsModel(accScopeModel()) && getSelectedRadioType() !== 'yaesu-lan'; }
+function readAccScopeForm() {
+  return YaesuAccSettings.toSave({
+    enabled: document.getElementById('set-acc-scope-enabled').checked,
+    port: document.getElementById('set-acc-scope-port').value,
+  });
+}
+/** Why the chosen port cannot be the board's, or ''. */
+function accScopePortProblem() {
+  const cfg = readAccScopeForm();
+  if (!cfg || !cfg.enabled) return '';
+  if (!cfg.port) return 'Choose the COM port of the board on the ACC jack. Plug in its USB cable and press Refresh if it is not in the list.';
+  const c = YaesuAccSettings.portConflict(cfg.port, {
+    catTarget: buildCatTargetFromForm(), cwKeyPort: setCwKeyPort ? setCwKeyPort.value : '', ports: _accScopePorts, platform: window.api.platform,
+    winKeyerPort: setCwKeyerType && setCwKeyerType.value === 'winkeyer' ? setWinKeyerPort.value : '',
+  });
+  return c ? c.message : '';
+}
+function syncAccScopeForm() {
+  const box = document.getElementById('rig-acc-scope');
+  if (!box) return;
+  box.classList.toggle('hidden', !accScopeShown());
+  const on = document.getElementById('set-acc-scope-enabled').checked;
+  document.getElementById('acc-scope-config').style.display = on ? '' : 'none';
+  const st = document.getElementById('acc-scope-status');
+  st.textContent = accScopeShown() ? accScopePortProblem() : '';
+  st.style.color = 'var(--accent-red-text, var(--accent-red, #e94560))';
+}
+async function loadAccScopePorts(savedPort) {
+  const seq = ++_accScopeLoadSeq;
+  let ports = [];
+  try { ports = await window.api.listPorts(); } catch { /* the list stays empty */ }
+  if (seq !== _accScopeLoadSeq) return;   // another rig was opened meanwhile
+  _accScopePorts = YaesuAccSettings.pickerPorts(ports);
+  const boards = _accScopePorts.filter((p) => p.board);
+  // One board plugged in and nothing chosen yet: it is that one.
+  const want = savedPort || (boards.length === 1 ? boards[0].path : '');
+  fillPortSelect(document.getElementById('set-acc-scope-port'), null, _accScopePorts, want, { noneLabel: 'Choose a port', device: 'board' });
+  syncAccScopeForm();
+}
+function fillAccScopeForm(cfg) {
+  const box = document.getElementById('rig-acc-scope');
+  if (!box) return;
+  _accScopeLoadSeq++;
+  const c = YaesuAccSettings.normalize(cfg);
+  document.getElementById('set-acc-scope-enabled').checked = c.enabled;
+  box.open = c.enabled;
+  fillPortSelect(document.getElementById('set-acc-scope-port'), null, c.port ? [{ path: c.port, friendlyName: 'saved' }] : [], c.port, { noneLabel: 'Choose a port' });
+  syncAccScopeForm();
+  if (c.enabled) loadAccScopePorts(c.port);
+}
+{
+  const en = document.getElementById('set-acc-scope-enabled');
+  const port = document.getElementById('set-acc-scope-port');
+  const refresh = document.getElementById('acc-scope-refresh');
+  if (en) en.addEventListener('change', () => { syncAccScopeForm(); if (en.checked) loadAccScopePorts(port.value); });
+  if (port) port.addEventListener('change', syncAccScopeForm);
+  if (refresh) refresh.addEventListener('click', () => loadAccScopePorts(port.value));
+  if (rigModelSelect) rigModelSelect.addEventListener('change', syncAccScopeForm);
+  document.querySelectorAll('input[name="radio-type"]').forEach((r) => r.addEventListener('change', syncAccScopeForm));
+}
+
 // ── Bands this radio is used on (lib/rig-bands.js) ──────────────────────
 // Pre-ticked with the model's own bands; the operator can add a band (a
 // transverter) or untick one. Saved as rig.bands only once touched, so an
@@ -4176,6 +4243,7 @@ async function openRigEditor(mode, rigId) {
       // different rig doesn't show the previous rig's selections.
       buildFlexBandAntennaMap(rig.flexBandAntennaMap || {});
       fillSdrScopeForm(rig.sdrScope);
+      fillAccScopeForm(rig.accScope);
     }
   } else {
     rigEditorTitle.textContent = 'Add Rig';
@@ -4194,6 +4262,7 @@ async function openRigEditor(mode, rigId) {
     updateRadioSubPanels();
     buildFlexBandAntennaMap({});
     fillSdrScopeForm(null);
+    fillAccScopeForm(null);
     { const v = document.getElementById('set-voice-as-data'); if (v) v.checked = false; }
     loadRigAudioJack(null); // #153: a new rig starts on the data jack, following the global setting
     { const v = document.getElementById('set-allow-power-off'); if (v) v.checked = false; }
@@ -4365,6 +4434,12 @@ async function saveRigEditor() {
     if (!ok) return false;
   }
 
+  // The ACC jack board (#1397) has a COM port of its own, never the radio's.
+  if (accScopeShown()) {
+    const bad = accScopePortProblem();
+    if (bad) { alert('Band scope from an ESP32 board: ' + bad); return false; }
+  }
+
   const rigAudioIn = rigRemoteAudioInput.value || '';
   const rigAudioOut = rigRemoteAudioOutput.value || '';
   const rigRxLevelDb = readRigRxLevelField();
@@ -4424,6 +4499,7 @@ async function saveRigEditor() {
   // rigs — empty map serializes as `{}`, no runtime impact).
   const flexBandAntennaMap = getFlexBandAntennaMap();
   const rigSdrScope = readSdrScopeForm();
+  const rigAccScope = YaesuAccSettings.supportsModel(model) ? readAccScopeForm() : undefined;
   if (rigEditorMode === 'edit' && editingRigId) {
     const rig = currentRigs.find(r => r.id === editingRigId);
     if (rig) {
@@ -4458,6 +4534,7 @@ async function saveRigEditor() {
       if (rigCwSideband) rig.cwSideband = rigCwSideband; else delete rig.cwSideband; // absent = Automatic (#753)
       rig.flexBandAntennaMap = flexBandAntennaMap;
       if (rigSdrScope) rig.sdrScope = rigSdrScope;
+      if (rigAccScope) rig.accScope = rigAccScope; else delete rig.accScope; // absent = off
       rig.setupDone = [...rigSetupDone];
       { const rb = rigBandsToSave(); if (rb) rig.bands = rb; else delete rig.bands; }
     }
@@ -4497,6 +4574,7 @@ async function saveRigEditor() {
       cwSideband: rigCwSideband,
       flexBandAntennaMap,
       sdrScope: rigSdrScope,
+      accScope: rigAccScope,
       setupDone: [...rigSetupDone],
       bands: rigBandsToSave(),
     });
