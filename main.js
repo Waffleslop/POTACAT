@@ -44358,7 +44358,7 @@ const {
 } = eventBoards;
 
 // --- Update check: main/updates.js ---
-const updates = require('./main/updates')({ app, fs, path, ipcMain, sendCatLog });
+const updates = require('./main/updates')({ app, fs, path, ipcMain, sendCatLog, txAtQuit });
 const { checkForUpdates } = updates;
 /** Tells the files in main/ the new value of a variable they read. Called right
  *  after each assignment (test/main-process-names-test.js checks that). */
@@ -46110,6 +46110,7 @@ function sstvHaltTxNow({ keepWait = false } = {}) {
 }
 
 function gatedSetTransmit(state, emission) {
+  if (state && txAtQuit.closing) return false; // #1446
   // SCU-LAN10 with the LAN as the audio source: no transmit audio exists, so
   // a CAT key-down from ANY path here would be a silent carrier. The
   // external-ATU tune carrier (an AM/CW carrier on purpose) stays allowed;

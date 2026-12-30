@@ -3,7 +3,7 @@
 // messages. Started once by main.js, which hands over what does not change and
 // calls share() when it assigns the main window or the Cloud tunnel. No 'use
 // strict': main.js has none, and a move changes nothing.
-module.exports = function startUpdates({ app, fs, path, ipcMain, sendCatLog }) {
+module.exports = function startUpdates({ app, fs, path, ipcMain, sendCatLog, txAtQuit }) {
 let win = null;
 let cloudTunnel = null;
 function share(now) { ({ win, cloudTunnel } = now); }
@@ -178,13 +178,16 @@ ipcMain.on('install-update', async () => {
     try { require('electron').shell.openExternal('https://github.com/Waffleslop/POTACAT/releases/latest'); } catch {}
   }, 20000);
   if (typeof stall.unref === 'function') stall.unref();
-  try {
-    getAutoUpdater().quitAndInstall();
-  } catch (err) {
-    clearTimeout(stall);
-    sendCatLog('[update] quitAndInstall threw: ' + (err && err.message || err));
-    if (win && !win.isDestroyed()) win.webContents.send('update-error', 'The update could not be applied: ' + (err && err.message || err));
-  }
+  // A keyed radio is let go before the installer starts (#1446).
+  txAtQuit.before(() => {
+    try {
+      getAutoUpdater().quitAndInstall();
+    } catch (err) {
+      clearTimeout(stall);
+      sendCatLog('[update] quitAndInstall threw: ' + (err && err.message || err));
+      if (win && !win.isDestroyed()) win.webContents.send('update-error', 'The update could not be applied: ' + (err && err.message || err));
+    }
+  });
 });
 ipcMain.on('check-for-updates', () => { checkForUpdates({ manual: true }); });
 

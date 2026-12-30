@@ -5,7 +5,6 @@
 const { dialog } = require('electron');
 const { createTxAtQuit, createPinState, rigctldReleasePending } = require('../lib/tx-at-quit');
 
-const PIN_RETRY_MS = 200;
 const WARN_MS = 15000; // the warning closes itself: a PC with nobody at it still has to finish closing
 
 module.exports = function startTxAtQuit({ getWin, getCat, isRemoteMode, sendCatLog, HEADLESS, release }) {
@@ -22,10 +21,14 @@ module.exports = function startTxAtQuit({ getWin, getCat, isRemoteMode, sendCatL
     return true;
   }
 
-  /** The window's answer. A release that failed while closing is sent again. */
-  function cm108PttAnswered(r) {
-    pin.result(r);
-    if (txAtQuit.closing && pin.failed(r)) setTimeout(() => { if (txAtQuit.closing && pinTarget) cm108Ptt(false, pinTarget); }, PIN_RETRY_MS);
+  /** The window's answer. */
+  function cm108PttAnswered(r) { pin.result(r); }
+
+  /** A release that failed, before the close or during it, goes out again. */
+  function resend() {
+    if (pin.needsRelease() && pinTarget) cm108Ptt(false, pinTarget);
+    const cat = getCat();
+    if (cat && cat.connected && cat._codec && cat._codec._pttReleaseRefused) { cat._codec._pttReleaseRefused = false; cat.setTransmit(false); }
   }
 
   /** The links that have not confirmed a release. */
@@ -42,6 +45,7 @@ module.exports = function startTxAtQuit({ getWin, getCat, isRemoteMode, sendCatL
   const txAtQuit = createTxAtQuit({
     release: () => (isRemoteMode() ? false : release()), // a remote shack is let go in gracefulCleanup, and has its own watchdog
     unconfirmed,
+    resend,
     log: sendCatLog,
     warn: (links) => {
       if (HEADLESS) return null;

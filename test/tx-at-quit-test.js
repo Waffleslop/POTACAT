@@ -68,7 +68,6 @@ t('while it waits, a second close is held and nothing may key', async () => {
   assert.strictEqual(s.q.closing, true);
   assert.strictEqual(s.q.hold(() => { s.order.push('twice'); }), true);
   await p;
-  assert.strictEqual(s.q.closing, false);
   assert.deepStrictEqual(s.order, ['release', 'close']);
 });
 t('the sound card\'s pin: keyed until the window says it is off', () => {
@@ -81,13 +80,60 @@ t('the sound card\'s pin: keyed until the window says it is off', () => {
   p.result({ ok: true, state: true });
   assert.strictEqual(p.mayBeKeyed(), true, 'a late answer to the key-down is not the release');
   const lost = { ok: false, state: false, error: 'write failed' };
+  assert.strictEqual(p.needsRelease(), false, 'on its way');
   p.result(lost);
   assert.strictEqual(p.mayBeKeyed(), true);
-  assert.strictEqual(p.failed(lost), true, 'sent again');
+  assert.strictEqual(p.needsRelease(), true, 'sent again');
   p.result({ ok: true, state: false });
   assert.strictEqual(p.mayBeKeyed(), false);
   p.sent(false); p.result({ ok: false, state: false, error: 'no CM108/CM119 USB sound card found' });
   assert.strictEqual(p.mayBeKeyed(), false, 'an unplugged card holds nothing');
+});
+/** main/tx-at-quit.js itself, with a window that answers as told and Electron's dialog stubbed. */
+function wiring({ answer, cat = null, keyed = false }) {
+  const Module = require('module');
+  const load = Module._load;
+  const w = { sent: [], logs: [], dialogs: 0 };
+  Module._load = function (id, ...rest) { return id === 'electron' ? { dialog: { showMessageBox: async () => { w.dialogs++; } } } : load.call(this, id, ...rest); };
+  try {
+    delete require.cache[require.resolve('../main/tx-at-quit')];
+    const win = { isDestroyed: () => false, webContents: { send: (_c, m) => { w.sent.push(m.state); const r = answer(m, w.sent.length); if (r) setTimeout(() => w.api.cm108PttAnswered(r), 10); } } };
+    w.api = require('../main/tx-at-quit')({ getWin: () => win, getCat: () => cat, isRemoteMode: () => false, sendCatLog: (l) => w.logs.push(l), HEADLESS: false, release: () => keyed });
+  } finally { Module._load = load; }
+  w.close = () => new Promise((r) => w.api.txAtQuit.before(r));
+  return w;
+}
+const PIN = { type: 'none', ptt: 'cm108', gpio: 3 };
+t('a sound-card release that failed before the close is sent again, until it works', async () => {
+  const w = wiring({ answer: (m, n) => ({ ok: m.state || n >= 4, state: m.state, error: 'write failed' }) });
+  w.api.cm108Ptt(true, PIN); w.api.cm108Ptt(false, PIN);
+  await wait(50);
+  await w.close();
+  assert.deepStrictEqual(w.sent, [true, false, false, false], 'on, off (failed), and off again twice');
+  assert.strictEqual(w.dialogs, 0);
+});
+t('a pin left on with nothing else keyed is let go', async () => {
+  const w = wiring({ answer: (m) => ({ ok: true, state: m.state }) });
+  w.api.cm108Ptt(true, PIN);
+  await wait(50);
+  await w.close();
+  assert.deepStrictEqual(w.sent, [true, false]);
+});
+t('rigctld refuses the release: sent again, and said when it never works', async () => {
+  for (const [good, dialogs] of [[3, 0], [99, 1]]) {
+    let n = 0;
+    const codec = new RigctldCodec({ brand: 'Hamlib' }, () => { n++; setTimeout(() => codec._parseLine(n >= good ? 'RPRT 0' : 'RPRT -5'), 5); });
+    const w = wiring({ keyed: true, answer: () => null, cat: { connected: true, _codec: codec, setTransmit: (on) => codec.setTransmit(on) } });
+    codec.setTransmit(false);
+    await wait(30);
+    assert.strictEqual(codec.pttReleasePending(), true, 'an error is not a release');
+    await w.close();
+    assert.strictEqual(w.dialogs, dialogs);
+    assert.strictEqual(codec.pttReleasePending(), good === 99);
+  }
+  const none = new RigctldCodec({ brand: 'Hamlib' }, () => {});
+  none.setTransmit(false); none._parseLine('RPRT -11');
+  assert.strictEqual(none.pttReleasePending(), false, 'a server that cannot key holds nothing');
 });
 t('rigctld: a T 0 is pending until its own reply', () => {
   const c = new RigctldCodec({ brand: 'Hamlib' }, () => {});
@@ -166,8 +212,8 @@ t('main.js: every way out goes through it, and first', () => {
   const covered = main.match(/txAtQuit\.before\(\(\) => \{ app\.relaunch\(\); app\.exit\(0\); \}\)/g) || [];
   assert.strictEqual(covered.length, relaunch.length, 'a restart too');
   assert.match(main, /if \(state && txAtQuit\.closing\) return false;/);
-  const pin = main.slice(main.indexOf('function cm108PttAnswered'));
-  assert.ok(pin.startsWith('function cm108PttAnswered'));
+  assert.match(main, /function gatedSetTransmit\(state, emission\) \{\n\s*if \(state && txAtQuit\.closing\) return false;/, 'FreeDV and the external tuner key here');
+  assert.match(main, /txAtQuit\.before\(\(\) => \{\n\s*try \{\n\s*getAutoUpdater\(\)\.quitAndInstall\(\);/, 'an update too');
 });
 
 (async () => {
