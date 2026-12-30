@@ -124,12 +124,21 @@ t('rigctld refuses the release: sent again, and said when it never works', async
     let n = 0;
     const codec = new RigctldCodec({ brand: 'Hamlib' }, () => { n++; setTimeout(() => codec._parseLine(n >= good ? 'RPRT 0' : 'RPRT -5'), 5); });
     const w = wiring({ keyed: true, answer: () => null, cat: { connected: true, _codec: codec, setTransmit: (on) => codec.setTransmit(on) } });
+    codec._pttOn = true; // keyed by an earlier, accepted T 1
     codec.setTransmit(false);
     await wait(30);
     assert.strictEqual(codec.pttReleasePending(), true, 'an error is not a release');
     await w.close();
     assert.strictEqual(w.dialogs, dialogs);
     assert.strictEqual(codec.pttReleasePending(), good === 99);
+  }
+  // [the reply to the key-down, the reply to the release, may still be keyed]
+  for (const [on, off, keyed] of [['RPRT 0', 'RPRT -5', true], ['RPRT 0', 'RPRT 0', false], ['RPRT -5', 'RPRT -5', true],
+    ['RPRT -4', 'RPRT -4', false], ['RPRT -1', 'RPRT -1', false], ['RPRT -11', 'RPRT -11', false], [null, 'RPRT -5', false]]) {
+    const c = new RigctldCodec({ brand: 'Hamlib' }, () => {});
+    if (on) { c.setTransmit(true); c._parseLine(on); }
+    c.setTransmit(false); c._parseLine(off);
+    assert.strictEqual(c.pttReleasePending(), keyed, `${on} then ${off}`);
   }
   const none = new RigctldCodec({ brand: 'Hamlib' }, () => {});
   none.setTransmit(false); none._parseLine('RPRT -11');
@@ -213,7 +222,7 @@ t('main.js: every way out goes through it, and first', () => {
   assert.strictEqual(covered.length, relaunch.length, 'a restart too');
   assert.match(main, /if \(state && txAtQuit\.closing\) return false;/);
   assert.match(main, /function gatedSetTransmit\(state, emission\) \{\n\s*if \(state && txAtQuit\.closing\) return false;/, 'FreeDV and the external tuner key here');
-  assert.match(main, /txAtQuit\.before\(\(\) => \{\n\s*try \{\n\s*getAutoUpdater\(\)\.quitAndInstall\(\);/, 'an update too');
+  assert.match(main, /txAtQuit\.before\(\(\) => \{[\s\S]{0,900}const stall = setTimeout[\s\S]{0,1200}getAutoUpdater\(\)\.quitAndInstall\(\);/, 'an update too, its 20 s started after the wait');
 });
 
 (async () => {
