@@ -154,7 +154,7 @@ function starts(ast) {
     const c = d.init;
     if (!c || c.type !== 'CallExpression' || !mainRequire(c.callee)) continue;
     const o = c.arguments[0];
-    if (c.arguments.length !== 1 || o.type !== 'ObjectExpression' || !o.properties.every((p) => p.type === 'Property' && !p.computed && !(p.value.type === 'ObjectExpression' && p.value.properties.length))) continue;
+    if (c.arguments.length !== 1 || o.type !== 'ObjectExpression' || !o.properties.every((p) => p.type === 'Property' && p.kind === 'init' && !p.computed && !(p.value.type === 'ObjectExpression' && p.value.properties.length))) continue;
     good.add(c.callee); calls.push({ file: c.callee.arguments[0].value, call: c });
   }
   (function each(n) {
@@ -185,7 +185,7 @@ function staleHandovers(src) {
 function staleReturns(src) {
   const ast = parse(src), { found } = uses(ast), out = [];
   const start = ast.body.map((s) => s.type === 'ExpressionStatement' && s.expression.type === 'AssignmentExpression' && s.expression.right).find((f) => f && /Function/.test(f.type));
-  if (!start) return ['module.exports = function startX({ ... }) { ... } is missing'];
+  if (!start || start.params.length !== 1 || start.params[0].type !== 'ObjectPattern') return ['module.exports = function startX({ ... }) { ... } is missing'];
   const params = new Set(start.params.flatMap((p) => patternNames(p)));
   const inner = (u) => u.scope && u.scope.names.has(u.name) && params.has(u.name);
   for (const u of found) if (u.write && inner(u)) out.push(`${u.name} was handed in and is assigned (line ${u.node.loc.start.line})`);
@@ -199,7 +199,25 @@ function staleReturns(src) {
   return out;
 }
 
-module.exports = { parse, uses, undeclared, edges, staleHandovers, staleReturns, starts };
+/** Names main.js shares through shareWithMain() whose assignment is not followed
+ *  at once by a shareWithMain() call: the main/ files would keep the old value. */
+function unshared(src) {
+  const ast = parse(src), { found, top } = uses(ast);
+  const fn = ast.body.find((s) => s.type === 'FunctionDeclaration' && s.id.name === 'shareWithMain');
+  if (!fn) return [];
+  const shared = new Set();
+  for (const s of fn.body.body) for (const p of s.expression.arguments[0].properties) shared.add(p.value.name);
+  const isCall = (s) => s && s.type === 'ExpressionStatement' && s.expression.type === 'CallExpression' && s.expression.callee.name === 'shareWithMain';
+  const good = new Set(); // the target of `x = ...;` with the call right after it
+  (function each(n) {
+    if (!n || typeof n !== 'object') return;
+    if (!Array.isArray(n)) { for (const k of Object.keys(n)) if (k !== 'loc') each(n[k]); return; }
+    n.forEach((s, i) => { if (s && s.type === 'ExpressionStatement' && s.expression.type === 'AssignmentExpression' && isCall(n[i + 1])) good.add(s.expression.left); each(s); });
+  })(ast);
+  return found.filter((u) => u.write && u.scope === top && shared.has(u.name) && !good.has(u.node)).map((u) => `${u.name} (line ${u.node.loc.start.line})`);
+}
+
+module.exports = { parse, uses, undeclared, edges, staleHandovers, staleReturns, starts, unshared };
 
 if (require.main === module) {
   const [file, ...rest] = process.argv.slice(2);

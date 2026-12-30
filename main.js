@@ -836,11 +836,6 @@ const { resolveSetupNotes, radioTypeFromCatTarget, icomScopeBaudAction } = requi
 const StationSetup = require('./lib/station-setup');
 const ReviewAsk = require('./lib/review-ask'); // one-time "Rate ECHOCAT" card
 const SetupShare = require('./lib/setup-share');
-// electron-updater is about 110 files: 0.1 s warm, close to 3 s from a cold
-// hard disk, all before the first window. Nothing needs it until the update
-// check 5 s after start (or a Settings click), so getAutoUpdater() loads and
-// wires it on first use.
-let _autoUpdater = null;
 let registerCloudIpc;
 try { registerCloudIpc = require('./lib/cloud-ipc').registerCloudIpc; } catch { registerCloudIpc = null; }
 const { CloudTunnelManager } = require('./lib/cloud-tunnel');
@@ -2422,9 +2417,6 @@ let wsjtxHighlightTimer = null; // throttle timer for highlight updates
 // Re-checked every few seconds so the 60 s edge is seen without a packet.
 let _wsjtxHeard = false;
 let _wsjtxHeardTimer = null;
-let donorCallsigns = new Set(); // supporter callsigns from potacat.com
-let expeditionCallsigns = new Set(); // active DX expeditions from Club Log + danplanet iCal
-let expeditionMeta = new Map(); // callsign -> { entity, startDate, endDate, description }
 let activeEvents = [];                // events fetched from remote endpoint
 const EVENTS_CACHE_PATH = path.join(app.getPath('userData'), 'events-cache.json');
 // Contests: the server-resolved feed (docs/contests-feed.md), with the
@@ -32574,6 +32566,7 @@ function connectRemote() {
   sendCatLog('[Echo CAT] Access: ' + RemoteAccess.describeRemoteAccess(remoteAccess));
 
   remoteServer = new RemoteServer();
+  shareWithMain();
   for (const hook of _remoteServerHooks) {
     try { hook(remoteServer); } catch (err) { sendCatLog('[Echo CAT] wiring hook failed: ' + (err && err.message ? err.message : err)); }
   }
@@ -36078,6 +36071,7 @@ function disconnectRemote() {
     remoteServer.removeAllListeners();
     remoteServer.stop();
     remoteServer = null;
+    shareWithMain();
   }
   destroyRemoteAudioWindow();
 }
@@ -43923,6 +43917,7 @@ function createWindow() {
       autoplayPolicy: 'no-user-gesture-required',
     },
   });
+  shareWithMain();
 
   // Restore the saved place after creation (#1159: its own monitor, maximized
   // if it was, mixed DPI re-applied), and save it on move, resize and close.
@@ -43987,7 +43982,7 @@ function createWindow() {
   // outlives its frame and every `if (win && !win.isDestroyed())` guard in the
   // file still passes — which is how a closed window kept receiving meter
   // updates until the process exited.
-  win.on('closed', () => { win = null; });
+  win.on('closed', () => { win = null; shareWithMain(); });
 
   win.on('close', () => {
     // The place itself (getNormalBounds, so a window kept maximized still
@@ -44345,378 +44340,9 @@ function fetchAllWatchlistGroupsRemote() {
   }
 }
 
-function fetchDonorList() {
-  const https = require('https');
-  const req = https.get('https://api.potacat.com/v1/supporters', (res) => {
-    let body = '';
-    res.on('data', (chunk) => { body += chunk; });
-    res.on('end', () => {
-      try {
-        const arr = JSON.parse(body);
-        if (!Array.isArray(arr)) return;
-        donorCallsigns = new Set(arr.map(cs => cs.toUpperCase()));
-        if (win && !win.isDestroyed()) {
-          win.webContents.send('donor-callsigns', [...donorCallsigns]);
-        }
-        if (remoteServer && remoteServer.running) {
-          remoteServer.broadcastDonorCallsigns([...donorCallsigns]);
-        }
-      } catch { /* silently ignore parse errors */ }
-    });
-  });
-  req.on('error', () => { /* silently ignore — no internet is fine */ });
-}
-
-// --- DX Expeditions (Club Log + potacat community feed) ---
-//
-// Two complementary sources:
-//   - Club Log: callsigns that have uploaded logs in the last 7 days.
-//     Signal = "this op is actually on the air right now."
-//   - POTACAT community feed (Cloudflare Worker aggregator):
-//     callsigns announced across DX-World, DXNews, NG3K. Signal =
-//     "this op is planning to be / currently active per the
-//     DXpedition press." Includes per-call metadata (title, link,
-//     contributing sources for corroboration weight).
-//
-// Replaces the danplanet iCal path (lib/dxcal.js) which was very thin
-// in coverage. The community feed picks up where the iCal didn't.
-
-const POTACAT_DXP_FEED = 'https://dxpeditions.potacat.com/feeds/dxpeditions.json';
-
-function fetchPotacatExpeditions() {
-  return new Promise((resolve) => {
-    const https = require('https');
-    const req = https.get(
-      POTACAT_DXP_FEED,
-      { headers: { 'User-Agent': `POTACAT-Desktop/${app.getVersion ? app.getVersion() : '0'}` } },
-      (res) => {
-        let body = '';
-        res.on('data', (chunk) => { body += chunk; });
-        res.on('end', () => {
-          try {
-            const parsed = JSON.parse(body);
-            // Schema v1: { version, generated, count, sources, records: [{ call, title, link, publishedAt, firstSeen, source }] }
-            if (!parsed || !Array.isArray(parsed.records)) {
-              resolve([]);
-              return;
-            }
-            resolve(parsed.records);
-          } catch {
-            resolve([]);
-          }
-        });
-      },
-    );
-    req.on('error', () => resolve([]));
-    // Defensive timeout — the worker is fast (KV reads + edge cache) but
-    // network can stall. 10s is generous; we'd rather have stale
-    // expeditionCallsigns than a hung fetch.
-    req.setTimeout(10000, () => { try { req.destroy(); } catch { /* noop */ } });
-  });
-}
-
-// Derive a clean "entity" + structured fields from a worker record.
-//
-// Source-specific title/description shapes:
-//   NG3K title:       "Country: <dates> -- CALL -- QSL via: MGR"
-//   NG3K desc:        "<dates> -- Country -- CALL -- QSL: X -- Source: Y -- By <ops>; <bands>; <modes>; <ctx>"
-//   DX-World title:   "CALL — Country" or "Country – CALL"
-//   DX-World desc:    free-form first paragraph of the post
-//   DXNews title:     "CALL Country. From DXNews.com"
-//   DXNews desc:      first paragraph, "X will be active as CALL from <place>"
-//
-// NG3K's description is the most structured; the regex below pulls
-// operator(s) / bands / modes / QSL info. For the other sources we hand
-// the raw description to the renderer so it can still surface useful
-// text on hover even without per-field parsing.
-function _summarizePotacatRecord(rec) {
-  const title = rec.title || '';
-  const description = rec.description || '';
-  let entity = '';
-
-  // NG3K
-  let m = title.match(/^([^:]+):\s*[^-]+--\s*[A-Z0-9/]+/);
-  if (m) entity = m[1].trim();
-  if (!entity) {
-    m = title.match(/^[A-Z0-9/]+\s+[–—-]\s+(.+?)(?:,|$)/);
-    if (m) entity = m[1].trim();
-  }
-  if (!entity) {
-    m = title.match(/^[A-Z0-9/]+\s+(.+?)\.\s+From\s+DXNews/i);
-    if (m) entity = m[1].trim();
-  }
-
-  // Structured pulls from NG3K description (best-effort, regex-based).
-  let operators = '';
-  let bands = '';
-  let modes = '';
-  let qsl = '';
-  let dates = '';
-  if (description) {
-    // NG3K date field is the leading "Mar 25-May 31, 2026" before the
-    // first "--". Captures month-day ranges within one line.
-    const dm = description.match(/^([A-Z][a-z]+\s+\d+-[A-Z][a-z]+\s+\d+,?\s*\d{4})/);
-    if (dm) dates = dm[1].replace(/\s*,\s*/, ', ');
-    // "By <ops>" — the operator credit line. Stops at the first ";" or end.
-    const om = description.match(/\bBy\s+([^;\.]+?)(?:[;\.]|$)/);
-    // NG3K appends the location: "By LA6VM LA9DL LA7X fm Longyearbyen".
-    if (om) operators = om[1].replace(/\s+fm\s+.*$/, '').trim();
-    // QSL field — NG3K writes "QSL: X" or "QSL via: X".
-    const qm = description.match(/QSL(?:\s+via)?:\s*([^-]+?)(?:--|$)/i);
-    if (qm) qsl = qm[1].trim();
-    // Bands string — NG3K shorthand like "HF", "40-6m", "160-6m". Look
-    // for a token after operators that ends in 'm' or is "HF"/"VHF"/"UHF".
-    const bm = description.match(/[;,]\s*((?:HF|VHF|UHF|160m|80m|40m|20m|17m|15m|12m|10m|6m|2m|\d+-\d+m))\s*[;,]/i);
-    if (bm) bands = bm[1].trim();
-    // Modes — comma/space separated list of standard mode names.
-    const mm = description.match(/\b(CW|SSB|FM|AM|RTTY|FT8|FT4|JT65|PSK31|EME|SAT|DIGITAL)\b(?:[\s,]+\b(?:CW|SSB|FM|AM|RTTY|FT8|FT4|JT65|PSK31|EME|SAT|DIGITAL)\b){0,5}/);
-    // Case-sensitive on purpose: NG3K writes modes in capitals, and its "fm"
-    // means "from" ("fm Longyearbyen"), which the old /i flag read as FM.
-    if (mm) modes = mm[0].replace(/\s+/g, ' ').trim();
-  }
-
-  return {
-    // The feed supplies an entity of its own; use it when the title parse finds none.
-    entity: entity || rec.entity || '',
-    description,
-    title,
-    operators,
-    bands,
-    modes,
-    qsl,
-    dates,
-    // Structured window for the Contests view. The feed declares start/end
-    // (null as of 2026-10-07); until it fills them, NG3K's date text is parsed
-    // (lib/dxpedition-contests.js). DX-World prose stays undated.
-    ...(() => {
-      if (rec.start) return { startDate: String(rec.start).slice(0, 10), endDate: String(rec.end || rec.start).slice(0, 10) };
-      const w = require('./lib/dxpedition-contests').parseDxpDates(dates || (/ng3k/.test(rec.source || '') ? title : ''));
-      return w ? { startDate: w.start, endDate: w.end } : { startDate: '', endDate: '' };
-    })(),
-    sources: rec.source || '',
-    link: rec.link || '',
-    aliasOf: rec.aliasOf || null,   // bare call split from a slash form (K0CD of FS/K0CD)
-  };
-}
-
-// ── Club Log QSO upload (lib/clublog.js owns the pure builders) ──────────
-// POTACAT's application API key is granted per-app by the Club Log team
-// and must stay out of this public repo, so it's served by
-// api.potacat.com and cached for the session. settings.clublogApiKey is
-// a dev/self-host override.
-let _clublogKeyCache = null;
-function getClublogApiKey() {
-  if (settings.clublogApiKey) return Promise.resolve(settings.clublogApiKey);
-  if (_clublogKeyCache) return Promise.resolve(_clublogKeyCache);
-  return new Promise((resolve) => {
-    const https = require('https');
-    const req = https.get('https://api.potacat.com/clublog-key', { timeout: 10000 }, (res) => {
-      let body = '';
-      res.on('data', (d) => { body += d; });
-      res.on('end', () => {
-        let key = '';
-        if (res.statusCode === 200) {
-          try { key = String(JSON.parse(body).key || '').trim(); }
-          catch { key = body.trim(); }
-        }
-        // A key is a short token — an HTML error page is not a key.
-        if (key && key.length <= 128 && !/[<>\s]/.test(key)) { _clublogKeyCache = key; resolve(key); }
-        else resolve('');
-      });
-    });
-    req.on('timeout', () => { req.destroy(); resolve(''); });
-    req.on('error', () => resolve(''));
-  });
-}
-
-function postToClublog(url, contentType, body) {
-  return new Promise((resolve) => {
-    const https = require('https');
-    const u = new URL(url);
-    const req = https.request({
-      hostname: u.hostname,
-      path: u.pathname + u.search,
-      method: 'POST',
-      headers: { 'Content-Type': contentType, 'Content-Length': Buffer.byteLength(body) },
-      timeout: 60000,
-    }, (res) => {
-      let out = '';
-      res.on('data', (d) => { out += d; });
-      res.on('end', () => resolve({ status: res.statusCode, body: out }));
-    });
-    req.on('timeout', () => { req.destroy(new Error('timeout')); });
-    req.on('error', (e) => resolve({ status: 0, body: e.message }));
-    req.write(body);
-    req.end();
-  });
-}
-
-// Realtime per-QSO uploads: lib/clublog-outbox.js (initClublogOutbox), #142.
-
-function fetchClubLogExpeditions() {
-  return new Promise((resolve) => {
-    const https = require('https');
-    const req = https.get('https://clublog.org/expeditions.php?api=1', (res) => {
-      let body = '';
-      res.on('data', (chunk) => { body += chunk; });
-      res.on('end', () => {
-        try {
-          const arr = JSON.parse(body);
-          const cutoff = Date.now() - 7 * 24 * 3600000;
-          const calls = [];
-          for (const entry of arr) {
-            const lastQso = new Date(entry[1] + 'Z').getTime();
-            if (lastQso >= cutoff) calls.push(entry[0].toUpperCase());
-          }
-          resolve(calls);
-        } catch { resolve([]); }
-      });
-    });
-    req.on('error', () => resolve([]));
-  });
-}
-
-// Which tracked DXpedition calls are being spotted (PSKReporter, RBN, DX
-// cluster, POTA/SOTA/WWFF) — api.potacat.com's on-air collector, one request
-// for every feed call. Feeds the Contests view's "on air" rows. Cached 5 min.
-let _dxpActivity = { at: 0, calls: {} };
-function fetchDxpeditionActivity() {
-  if (Date.now() - _dxpActivity.at < 5 * 60 * 1000) return Promise.resolve(_dxpActivity.calls);
-  return new Promise((resolve) => {
-    const https = require('https');
-    const req = https.get('https://api.potacat.com/v1/dxpeditions/spots.json',
-      { headers: { 'User-Agent': `POTACAT-Desktop/${app.getVersion ? app.getVersion() : '0'}` }, timeout: 10000 }, (res) => {
-        let body = '';
-        res.on('data', (c) => { body += c; });
-        res.on('end', () => {
-          try {
-            const j = JSON.parse(body);
-            if (res.statusCode === 200 && j && j.calls && typeof j.calls === 'object') _dxpActivity = { at: Date.now(), calls: j.calls };
-          } catch { /* keep the last good copy */ }
-          resolve(_dxpActivity.calls);
-        });
-      });
-    req.on('timeout', () => req.destroy());
-    req.on('error', () => resolve(_dxpActivity.calls));
-  });
-}
-
-let _jtcatDxpDials = [];
-function sendJtcatDxpeditions() {
-  if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-dxpeditions', _jtcatDxpDials);
-}
-
-async function fetchExpeditions() {
-  const [clubLogResult, potacatResult] = await Promise.allSettled([
-    fetchClubLogExpeditions(),
-    fetchPotacatExpeditions(),
-  ]);
-
-  const merged = new Set();
-  const meta = new Map();
-
-  // Club Log: bare callsigns of ops who uploaded logs in the last 7 days.
-  // Tag each with source='clublog' in meta so the renderer can offer
-  // per-source visibility toggles in the Spots dropdown alongside the
-  // community-feed sources. POTACAT-side merge below may overwrite the
-  // metadata with a richer entry; in that case we union the source list.
-  if (clubLogResult.status === 'fulfilled') {
-    for (const cs of clubLogResult.value) {
-      const upper = String(cs).toUpperCase();
-      merged.add(upper);
-      meta.set(upper, { entity: '', description: '', startDate: '', endDate: '', sources: 'clublog', link: '' });
-    }
-  }
-
-  // POTACAT community feed: structured records with title / source list /
-  // link / publishedAt. Richer than Club Log; supplies the tooltip text
-  // and the "in N feeds" corroboration signal.
-  // An operator's home call listed beside the operation's slash call (K0CD of
-  // FS/K0CD) is not the operation: labelling it would mark their ordinary spots
-  // from home DXP or CONTEST (lib/dxpedition-contests.js findAliases).
-  const dxpAliases = potacatResult.status === 'fulfilled'
-    ? require('./lib/dxpedition-contests').findAliases(potacatResult.value) : new Map();
-  if (potacatResult.status === 'fulfilled') {
-    for (const rec of potacatResult.value) {
-      if (!rec || !rec.call) continue;
-      const upper = String(rec.call).toUpperCase();
-      if (dxpAliases.has(upper)) continue;
-      merged.add(upper);
-      const summary = _summarizePotacatRecord(rec);
-      // If we already have a Club Log entry, merge the sources lists so the
-      // renderer's per-source visibility toggles can see ALL contributing
-      // feeds. Worker title/entity/link beat Club Log's empty fields.
-      const prev = meta.get(upper);
-      if (prev) {
-        const prevSources = new Set(String(prev.sources || '').split(',').filter(Boolean));
-        for (const s of String(summary.sources || '').split(',').filter(Boolean)) prevSources.add(s);
-        summary.sources = [...prevSources].sort().join(',');
-      }
-      meta.set(upper, summary);
-    }
-  }
-
-  // Contest station or DXpedition (lib/dxpedition-contests.js classifyOperations).
-  // The feed announces both; a contest station is labelled CONTEST everywhere
-  // and never gets a DXpedition's priority or map pin. A contest call named only
-  // inside another announcement ("... contest as CQ3W") is added so its spots
-  // are labelled too. Club Log's list is DXpeditions.
-  for (const m of meta.values()) if (!m.kind) m.kind = 'dxpedition';
-  if (potacatResult.status === 'fulfilled') {
-    const kinds = require('./lib/dxpedition-contests').classifyOperations(potacatResult.value);
-    // The feed classifies at the source since Worker ea019b3a (2026-10-08):
-    // its own kind/contest/viaCall win; the classifier covers records without
-    // them (older cached feeds) and contest calls named only inside another
-    // announcement (CQ3W), which the feed has no record for.
-    for (const rec of potacatResult.value) {
-      if (!rec || !rec.call || (rec.kind !== 'contest' && rec.kind !== 'dxpedition')) continue;
-      kinds.set(String(rec.call).toUpperCase(), {
-        kind: rec.kind,
-        contest: rec.contest || (kinds.get(String(rec.call).toUpperCase()) || {}).contest || null,
-        ...(rec.viaCall ? { viaCall: String(rec.viaCall).toUpperCase() } : {}),
-      });
-    }
-    for (const [call, k] of kinds) {
-      if (dxpAliases.has(call)) continue;
-      let m = meta.get(call);
-      if (!m) {
-        const parent = k.viaCall ? meta.get(k.viaCall) : null;
-        m = {
-          entity: (parent && parent.entity) || '', description: '', title: '', operators: '', bands: '', modes: '', qsl: '',
-          dates: '', startDate: '', endDate: '', sources: (parent && parent.sources) || '', link: (parent && parent.link) || '',
-        };
-        meta.set(call, m);
-        merged.add(call);
-      }
-      m.kind = k.kind;
-      m.contest = k.contest || '';
-      if (k.viaCall) m.viaCall = k.viaCall;
-    }
-  }
-
-  expeditionCallsigns = merged;
-  expeditionMeta = meta;
-  // DXpedition FT8/FT4 dials for the JTCAT window's band menu (the feed's
-  // `freqs`, lib/dxpedition-dials.js).
-  if (potacatResult.status === 'fulfilled') {
-    _jtcatDxpDials = jtcatDxpeditionDials(potacatResult.value);
-    sendJtcatDxpeditions();
-  }
-
-  if (win && !win.isDestroyed()) {
-    const metadata = {};
-    for (const [cs, m] of meta) metadata[cs] = m;
-    win.webContents.send('expedition-callsigns', {
-      callsigns: [...merged],
-      metadata,
-    });
-  }
-  // ECHOCAT too — the web Spots menu has the same DX Expeditions sources (LZ3AW).
-  _lastExpeditionPayload = { callsigns: [...merged], metadata: Object.fromEntries(meta) };
-  if (remoteServer && typeof remoteServer.setExpeditions === 'function') remoteServer.setExpeditions(_lastExpeditionPayload);
-}
-// The last list, for a server rebuilt by connectRemote (onRemoteServer below).
-let _lastExpeditionPayload = null;
+// --- Supporters and DXpeditions: main/expeditions.js ---
+const expeditions = require('./main/expeditions')({ app, jtcatDxpeditionDials });
+const { fetchDonorList, fetchExpeditions, fetchDxpeditionActivity, getClublogApiKey, postToClublog } = expeditions;
 
 // --- Active Events (remote endpoint) ---
 // Built-in event definitions — remote endpoint overrides these.
@@ -45852,337 +45478,15 @@ function checkEventQso(qsoData) {
   }
 }
 
-// --- Update check (electron-updater for installed, manual fallback for portable) ---
-// Squirrel.Mac's ShipIt replaces the .app bundle at quit — and when it
-// can't, it FAILS SILENTLY and relaunches the old version, which reads
-// as "I clicked Restart and I'm still on 1.10.3". Detect the three
-// bundle-irreplaceable states up front so the user gets the actual fix
-// instead of a fake restart.
-function macUpdateBlocker() {
-  if (process.platform !== 'darwin') return null;
-  const execPath = process.execPath;
-  if (execPath.includes('/AppTranslocation/')) {
-    return 'macOS is running POTACAT from its quarantine sandbox (App Translocation), so the update cannot replace the app. In Finder, move POTACAT.app into Applications, then launch it from there — auto-update will work from then on.';
-  }
-  if (execPath.startsWith('/Volumes/')) {
-    return 'POTACAT is running from the disk image, which is read-only — the update cannot be applied. Drag POTACAT.app into Applications and launch it from there.';
-  }
-  const appBundle = execPath.replace(/\/Contents\/MacOS\/[^/]+$/, '');
-  try {
-    fs.accessSync(appBundle, fs.constants.W_OK);
-    fs.accessSync(path.dirname(appBundle), fs.constants.W_OK);
-  } catch {
-    return 'POTACAT.app is not writable by this user (installed by a different account?), so the update cannot replace it. Reinstall the new version from its DMG under this account, or fix ownership of ' + appBundle + '.';
-  }
-  return null;
+// --- Update check: main/updates.js ---
+const updates = require('./main/updates')({ app, fs, path, ipcMain, sendCatLog });
+const { checkForUpdates } = updates;
+/** Tells the files in main/ the new value of a variable they read. Called right
+ *  after each assignment (test/main-process-names-test.js checks that). */
+function shareWithMain() {
+  updates.share({ win, cloudTunnel });
+  expeditions.share({ win, settings, remoteServer, jtcatPopoutWin });
 }
-
-// --- Manual check feedback (GitHub #186) ---
-// A manual check (Settings > Check for Updates, F5) must ALWAYS end in a
-// visible message: it used to close Settings and show at most a 2 s toast,
-// and the GitHub fallback swallowed every failure. One pending manual check at
-// a time; each updater outcome, the fallback, and a watchdog resolve it.
-const updateFeedback = require('./lib/update-feedback');
-const MANUAL_CHECK_TIMEOUT_MS = 45000;
-let manualUpdateCheck = null; // { timer, canAutoInstall } while a manual check is pending
-
-function sendUpdateCheckStatus(outcome, info) {
-  const msg = updateFeedback.manualCheckMessage(outcome, Object.assign({ currentVersion: app.getVersion() }, info));
-  try { sendCatLog('[update] manual check: ' + outcome + ' - ' + msg.text); } catch {}
-  if (win && !win.isDestroyed()) win.webContents.send('update-check-status', Object.assign({ outcome }, msg));
-}
-
-function startManualCheck(canAutoInstall) {
-  if (manualUpdateCheck) clearTimeout(manualUpdateCheck.timer);
-  const timer = setTimeout(() => {
-    reportManualCheck('error', { message: 'No answer from the update server after ' + Math.round(MANUAL_CHECK_TIMEOUT_MS / 1000) + ' seconds.' });
-  }, MANUAL_CHECK_TIMEOUT_MS);
-  if (typeof timer.unref === 'function') timer.unref();
-  manualUpdateCheck = { timer, canAutoInstall };
-  sendUpdateCheckStatus('checking', {});
-}
-
-/** Resolve the pending manual check, if any. Returns true if one was pending. */
-function reportManualCheck(outcome, info) {
-  if (!manualUpdateCheck) return false;
-  clearTimeout(manualUpdateCheck.timer);
-  const canAutoInstall = manualUpdateCheck.canAutoInstall;
-  manualUpdateCheck = null;
-  sendUpdateCheckStatus(outcome, Object.assign({ canAutoInstall }, info));
-  return true;
-}
-
-// Loaded on first use (see _autoUpdater). The body keeps its top-level
-// indentation so each handler still reads as it did.
-function getAutoUpdater() {
-if (_autoUpdater) return _autoUpdater;
-const { autoUpdater } = require('electron-updater');
-_autoUpdater = autoUpdater;
-autoUpdater.autoDownload = false;
-autoUpdater.autoInstallOnAppQuit = false;
-// Route updater activity through sendCatLog, not just the console — a
-// user's "the update didn't apply" report is undiagnosable when the
-// updater's own story never reaches session.log (first Mac field test,
-// 2026-08-14: still on 1.10.3 after Restart, zero evidence in the log).
-autoUpdater.logger = {
-  info: (...args) => sendCatLog('[updater] ' + args.join(' ')),
-  warn: (...args) => sendCatLog('[updater] WARN: ' + args.join(' ')),
-  error: (...args) => sendCatLog('[updater] ERROR: ' + args.join(' ')),
-  debug: (...args) => console.log('[updater:debug]', ...args),
-};
-
-autoUpdater.on('update-available', (info) => {
-  reportManualCheck('available', { latestVersion: info && info.version });
-  if (win && !win.isDestroyed()) {
-    win.webContents.send('update-available', {
-      version: info.version,
-      releaseName: info.releaseName || '',
-      releaseNotes: info.releaseNotes || '',
-    });
-  }
-});
-
-autoUpdater.on('download-progress', (progress) => {
-  if (win && !win.isDestroyed()) {
-    win.webContents.send('update-download-progress', { percent: Math.round(progress.percent) });
-  }
-});
-
-autoUpdater.on('update-downloaded', () => {
-  // Log the blocker at download time too, so a bug report shows the
-  // problem even if the user never clicks Restart.
-  const blocker = macUpdateBlocker();
-  if (blocker) sendCatLog('[update] downloaded, but Restart will NOT apply it: ' + blocker);
-  if (win && !win.isDestroyed()) {
-    win.webContents.send('update-downloaded');
-  }
-});
-
-autoUpdater.on('update-not-available', (info) => {
-  // A manual check gets the version-naming message; the launch check keeps
-  // its short "You're up to date!" toast.
-  if (reportManualCheck('up-to-date', { latestVersion: info && info.version })) return;
-  if (win && !win.isDestroyed()) {
-    win.webContents.send('update-up-to-date');
-  }
-});
-
-autoUpdater.on('error', (err) => {
-  console.error('autoUpdater error:', err);
-  try { sendCatLog('[update] error: ' + (err && err.message || err)); } catch {}
-  if (reportManualCheck('error', { message: updateFeedback.describeUpdateError(err) })) return;
-  if (win && !win.isDestroyed()) {
-    win.webContents.send('update-error', err?.message || String(err));
-  }
-});
-return autoUpdater;
-}
-
-ipcMain.on('start-download', () => { getAutoUpdater().downloadUpdate(); });
-ipcMain.on('install-update', async () => {
-  // Kill cloudflared and WAIT for it to actually exit before the NSIS installer
-  // runs. cloudflared.exe ships inside the install tree; a running .exe holds a
-  // Windows image lock until the process fully exits, and if the installer
-  // overwrites the folder while that lock is held Windows forces a reboot to
-  // finish (reported on 1.10.1). Bounded so a wedged child can't block the
-  // update; gracefulCleanup's own kill still runs on the ensuing quit.
-  try {
-    if (cloudTunnel && typeof cloudTunnel.shutdownAndWait === 'function') {
-      sendCatLog('[update] stopping cloudflared before install to avoid a locked-file reboot');
-      await cloudTunnel.shutdownAndWait(2500);
-    }
-  } catch (err) {
-    console.error('[update] cloudflared shutdown before install failed:', err && err.message);
-  }
-  // A blocked Mac bundle makes quitAndInstall a fake restart (ShipIt
-  // fails silently and relaunches the OLD version) — refuse with the
-  // real fix instead. The renderer's update-error toast shows it.
-  const blocker = macUpdateBlocker();
-  if (blocker) {
-    sendCatLog('[update] REFUSING install: ' + blocker);
-    if (win && !win.isDestroyed()) win.webContents.send('update-error', blocker);
-    return;
-  }
-  sendCatLog('[update] quitAndInstall — applying the downloaded update now');
-  // "Restart to Upgrade doesn't do anything" (two machines, two OSes, from
-  // 1.11.3): quitAndInstall can return without quitting — Squirrel.Mac still
-  // finishing its own copy of the download, a Windows installer spawn that
-  // failed, an AppImage it could not replace — and the button just sat
-  // there. If POTACAT is still running 20 s later, say so and hand the
-  // operator the download, instead of leaving them clicking.
-  const stall = setTimeout(() => {
-    sendCatLog('[update] STALLED: still running 20 s after quitAndInstall — the updater did not restart POTACAT (see the [updater] lines above). Offered the manual download.');
-    if (win && !win.isDestroyed()) win.webContents.send('update-error', 'The update downloaded but did not start. Install it by hand this once — the download page is opening — and automatic updates carry on from there.');
-    try { require('electron').shell.openExternal('https://github.com/Waffleslop/POTACAT/releases/latest'); } catch {}
-  }, 20000);
-  if (typeof stall.unref === 'function') stall.unref();
-  try {
-    getAutoUpdater().quitAndInstall();
-  } catch (err) {
-    clearTimeout(stall);
-    sendCatLog('[update] quitAndInstall threw: ' + (err && err.message || err));
-    if (win && !win.isDestroyed()) win.webContents.send('update-error', 'The update could not be applied: ' + (err && err.message || err));
-  }
-});
-ipcMain.on('check-for-updates', () => { checkForUpdates({ manual: true }); });
-
-// Fallback where electron-updater is not used (unpackaged/dev runs, unsigned
-// macOS builds): ask the GitHub API for the latest release and offer the
-// download link. Failures used to be silently ignored, and a rate-limited 403
-// read as "up to date" (#186); now a manual check always hears the outcome,
-// while the launch check stays quiet on errors.
-function checkForUpdatesManual() {
-  const https = require('https');
-  const currentVersion = require('./package.json').version;
-  const options = {
-    hostname: 'api.github.com',
-    path: '/repos/Waffleslop/POTACAT/releases/latest',
-    headers: { 'User-Agent': 'POTACAT/' + currentVersion },
-    timeout: 10000,
-  };
-  const req = https.get(options, (res) => {
-    let body = '';
-    res.on('data', (chunk) => { body += chunk; });
-    res.on('end', () => {
-      const r = updateFeedback.interpretLatestRelease({ statusCode: res.statusCode, body, currentVersion });
-      if (r.outcome === 'available') {
-        reportManualCheck('available', { latestVersion: r.version });
-        if (win && !win.isDestroyed()) {
-          win.webContents.send('update-available', { version: r.version, url: r.url, headline: r.headline });
-        }
-      } else if (r.outcome === 'up-to-date') {
-        if (!reportManualCheck('up-to-date', { latestVersion: r.version }) && win && !win.isDestroyed()) {
-          win.webContents.send('update-up-to-date');
-        }
-      } else {
-        sendCatLog('[update] GitHub release check failed: HTTP ' + res.statusCode + ' - ' + r.message);
-        reportManualCheck('error', { message: r.message });
-      }
-    });
-  });
-  req.on('timeout', () => { req.destroy(Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' })); });
-  req.on('error', (err) => {
-    sendCatLog('[update] GitHub release check failed: ' + (err && err.message || err));
-    reportManualCheck('error', { message: updateFeedback.describeUpdateError(err) });
-  });
-}
-
-function isNewerVersion(current, latest) {
-  const a = current.split('.').map(Number);
-  const b = latest.split('.').map(Number);
-  for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    const av = a[i] || 0;
-    const bv = b[i] || 0;
-    if (bv > av) return true;
-    if (bv < av) return false;
-  }
-  return false;
-}
-
-let _macSignedCache = null;
-/**
- * Is this macOS build signed with a Developer ID (and thus notarized)?
- * Squirrel.Mac refuses to apply an update unless the running app carries a
- * valid Developer ID signature, so an ad-hoc/unsigned build must NOT offer
- * auto-updates (they'd download and then fail at the swap). Self-detecting so
- * the feature turns on the instant a signed build ships and stays off for
- * unsigned dev/ad-hoc builds — no manual flag to flip, no risk to existing
- * users. VERDICTS are cached; a check that could not run (codesign spawn
- * failure/timeout) is deliberately not — caching a boot-storm hiccup as
- * "unsigned" parked the whole session on the manual download link with no
- * way back but a relaunch (W3DFX on 1.10.11, 2026-08-28). Only ever runs
- * on macOS. Non-mac returns true (irrelevant).
- */
-function macBuildIsSigned() {
-  if (process.platform !== 'darwin') return true;
-  if (_macSignedCache !== null) return _macSignedCache;
-  try {
-    const { spawnSync } = require('child_process');
-    // /Applications/POTACAT.app/Contents/MacOS/POTACAT → the .app bundle.
-    const appPath = process.execPath.replace(/\/Contents\/MacOS\/[^/]+$/, '');
-    const r = spawnSync('codesign', ['-dv', '--verbose=2', appPath],
-      { encoding: 'utf8', timeout: 5000 });
-    if (r.error) {
-      // codesign COULD NOT RUN - that is not a verdict on the signature.
-      // Fail safe for THIS check (no fake auto-update offer) but leave the
-      // cache empty so the next check retries instead of pinning the
-      // session to the manual download link.
-      sendCatLog('[update] codesign check could not run (' + r.error.message + ') - treating as unsigned for this check only');
-      return false;
-    }
-    const out = (r.stderr || '') + (r.stdout || ''); // codesign writes to stderr
-    _macSignedCache = /Authority=Developer ID Application/.test(out);
-    if (!_macSignedCache) {
-      sendCatLog('[update] codesign verdict: NOT a Developer ID build (status=' + r.status + '): ' + out.trim().split('\n').slice(0, 3).join(' | '));
-    }
-  } catch (err) {
-    sendCatLog('[update] codesign check threw (' + (err && err.message) + ') - treating as unsigned for this check only');
-    return false;
-  }
-  return _macSignedCache;
-}
-
-function checkForUpdates(opts) {
-  const manual = !!(opts && opts.manual);
-  // macOS auto-update requires a Developer ID signature + notarization —
-  // Squirrel.Mac rejects the update swap otherwise (an ad-hoc DMG gave a
-  // "Downloading… → Upgrade" flash with no actual update; WZ1H v1.5.23,
-  // K3SBP 2026-05-15). So gate on the running build ACTUALLY being signed:
-  // signed → electron-updater; ad-hoc/unsigned → the manual GitHub-notify
-  // fallback, exactly as before. Windows/Linux are unaffected.
-  const macOsAutoUpdateUnsupported = process.platform === 'darwin' && !macBuildIsSigned();
-  const autoUpdater = getAutoUpdater();
-  if (autoUpdater.isUpdaterActive() && !macOsAutoUpdateUnsupported) {
-    // Installed build — use electron-updater
-    sendCatLog('[update] checking via electron-updater (installed, Developer ID-signed build)' + (manual ? ' - manual' : ''));
-    if (manual) startManualCheck(true);
-    // Rejections also emit 'error', which reports the manual check; the
-    // .catch only keeps an unhandled rejection out of the log.
-    autoUpdater.checkForUpdates().catch(() => {});
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('updater-active', true);
-    }
-  } else {
-    // Portable build (or macOS) — manual GitHub release check
-    // Say WHY, in the log a bug report carries - the branch choice was
-    // invisible when W3DFX's Mac started offering the download link
-    // instead of auto-updating (2026-08-28).
-    sendCatLog('[update] checking via manual GitHub notify - reason: ' +
-      (!autoUpdater.isUpdaterActive() ? 'updater inactive (portable/dev build)'
-        : 'macOS build not verified as Developer ID signed'));
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('updater-active', false);
-    }
-    if (manual) startManualCheck(false);
-    checkForUpdatesManual();
-  }
-}
-
-// --- Fetch release notes for a specific version ---
-ipcMain.handle('get-release-notes', async (_event, version) => {
-  const https = require('https');
-  const tag = version.startsWith('v') ? version : `v${version}`;
-  return new Promise((resolve) => {
-    const options = {
-      hostname: 'api.github.com',
-      path: `/repos/Waffleslop/POTACAT/releases/tags/${tag}`,
-      headers: { 'User-Agent': 'POTACAT/' + require('./package.json').version },
-      timeout: 10000,
-    };
-    const req = https.get(options, (res) => {
-      let body = '';
-      res.on('data', (chunk) => { body += chunk; });
-      res.on('end', () => {
-        try {
-          const data = JSON.parse(body);
-          resolve({ name: data.name || '', body: data.body || '' });
-        } catch { resolve(null); }
-      });
-    });
-    req.on('error', () => resolve(null));
-    req.on('timeout', () => { req.destroy(); resolve(null); });
-  });
-});
 
 // --- Anonymous telemetry ---
 // On by default for NEW installs only (Casey 2026-10-01): the fresh-install
@@ -49510,6 +48814,7 @@ app.whenReady().then(() => {
     console.error('[multi-op] nested-profile migration failed:', err.message);
   }
   settings = loadSettings();
+  shareWithMain();
   healActiveRigNow('startup');
   // A port typed as Device Manager shows it ("COM Port 10") never opened.
   // Repair what is already saved, once, and say so (lib/serial-path.js).
@@ -49616,6 +48921,7 @@ app.whenReady().then(() => {
       // Reload so the merged-shape `settings` matches what every
       // consumer expects after migration.
       settings = loadSettings();
+      shareWithMain();
       console.log('[multi-op] migration complete; activeProfile=' + settings.activeProfile);
     } catch (err) {
       console.error('[multi-op] migration failed:', err.message);
@@ -49634,6 +48940,7 @@ app.whenReady().then(() => {
       if (profs.length === 1) {
         setActiveProfilePointer(profs[0]);
         settings = loadSettings();
+        shareWithMain();
         console.log('[multi-op] healed missing activeProfile pointer -> ' + profs[0]);
       } else if (profs.length > 1) {
         console.log('[multi-op] activeProfile pointer missing and ' + profs.length + ' profiles exist — leaving for the operator picker');
@@ -50013,6 +49320,7 @@ function cloudShackNotice(text, kind) {
         return { deviceId: settings.cloudDeviceId, name: require('os').hostname() || 'POTACAT', rigModel: (rig && (rig.model || rig.name)) || '' };
       },
     });
+    shareWithMain();
     // One shack per Cloud address (KQ5O, 2026-11-03): another desktop on the
     // same account already holds it. Never start both silently: ask.
     cloudTunnel.on('conflict', (c) => { cloudTunnelAskConflict(c).catch((e) => sendCatLog('[cloud-tunnel] conflict prompt failed: ' + (e.message || e))); });
@@ -50116,7 +49424,7 @@ function cloudShackNotice(text, kind) {
   // A rebuilt server starts with no alt hosts; don't leave it that way for 10 min.
   onRemoteServer(() => _refreshAltHosts());
   // A rebuilt server starts with no expedition list — hand it the last one.
-  onRemoteServer((rs) => { if (_lastExpeditionPayload && typeof rs.setExpeditions === 'function') rs.setExpeditions(_lastExpeditionPayload); });
+  onRemoteServer((rs) => { if (expeditions.lastPayload() && typeof rs.setExpeditions === 'function') rs.setExpeditions(expeditions.lastPayload()); });
 
   ipcMain.handle('cloud-tunnel-get-state', () => {
     return cloudTunnel ? cloudTunnel.getState() : { enabled: false, status: 'off' };
@@ -52217,6 +51525,7 @@ function cloudShackNotice(text, kind) {
         backgroundThrottling: false,
       },
     });
+    shareWithMain();
     rememberWindowPlace(jtcatPopoutWin, 'jtcatPopoutBounds', { minWidth: 760, minHeight: 480 });
     jtcatPopoutWin.show();
     jtcatPopoutWin.setMenuBarVisibility(false);
@@ -52231,6 +51540,7 @@ function cloudShackNotice(text, kind) {
     }
     jtcatPopoutWin.on('closed', () => {
       jtcatPopoutWin = null;
+      shareWithMain();
       // The operator closed the window an idle-RX session was running in (a
       // teardown that closes it itself clears the flag first). The session is
       // over — without this its flag outlived the engine.
@@ -55122,7 +54432,7 @@ function cloudShackNotice(text, kind) {
   });
 
   ipcMain.on('jtcat-follow-radio', () => { jtcatFollowRadioNow('the JTCAT window'); });
-  ipcMain.handle('jtcat-dxpeditions-get', () => _jtcatDxpDials);
+  ipcMain.handle('jtcat-dxpeditions-get', () => expeditions.dials());
 
   ipcMain.on('jtcat-popout-skip-phase', async (_e, opts) => {
     // The retry cap stopped a QSO whose RR73 never came (#807): the notice's
@@ -55809,7 +55119,7 @@ function cloudShackNotice(text, kind) {
     // A DXpedition's own link (DX-World, DXNews, QRZ) is allowed when the
     // current feed names that exact URL — data-driven, like contest links.
     const dxpLink = /^https?:\/\//i.test(url)
-      && [...expeditionMeta.values()].some((m) => m && m.link === url);
+      && [...expeditions.meta().values()].some((m) => m && m.link === url);
     if (eventUrlAllowed(url) || landmarksFeed.urlAllowed(url) || dxpLink) {
       shell.openExternal(url);
       return true;
@@ -57206,7 +56516,7 @@ function cloudShackNotice(text, kind) {
   // plus who is being spotted right now (lib/dxpedition-contests.js builds rows).
   ipcMain.handle('get-dxpeditions', async () => {
     const metadata = {};
-    for (const [cs, m] of expeditionMeta) metadata[cs] = m;
+    for (const [cs, m] of expeditions.meta()) metadata[cs] = m;
     const activity = await fetchDxpeditionActivity().catch(() => ({}));
     return { metadata, activity };
   });
@@ -58691,6 +58001,7 @@ function cloudShackNotice(text, kind) {
       restoreSecrets(imported, settings);
       imported.smartSdrClientId = settings.smartSdrClientId;
       settings = { ...settings, ...imported };
+      shareWithMain();
       saveSettings(settings);
       return true;
     } catch (err) {
@@ -59600,6 +58911,7 @@ function cloudShackNotice(text, kind) {
     const _actWasActive = !!settings.activationActive;
     const _entered = settings.activeProfile ? null : ProfileSwitchGuard.enteredKeys(settings, newSettings); // #1413
     settings = { ...settings, ...newSettings };
+    shareWithMain();
     activationClockFollow(!_actWasActive && !!settings.activationActive); // #147: a desktop Start starts the activation clock, an End clears it
     if (JSON.stringify(resolveTheme()) !== _themeBefore) broadcastAppTheme();
     // The rig editor saved a receive level for the active rig: route it through

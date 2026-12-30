@@ -11,10 +11,10 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const { readFileOnly, readMainProcess } = require('./_src');
-const { parse, undeclared, staleHandovers, staleReturns, starts, edges } = require('../scripts/js-names');
+const { parse, undeclared, staleHandovers, staleReturns, starts, unshared, edges } = require('../scripts/js-names');
 const ROOT = path.join(__dirname, '..');
 
-const GLOBALS = new Set([...Object.getOwnPropertyNames(globalThis), 'require', 'module', 'exports', 'undefined'].filter((n) => !require('module').builtinModules.includes(n) || n === 'console' || n === 'process'));
+const GLOBALS = new Set([...Object.getOwnPropertyNames(globalThis).filter((n) => !require('module').builtinModules.includes(n) || n === 'console' || n === 'process'), 'require', 'module', 'exports', 'undefined']);
 // In main/ these two mean main/, not the app's folder: a preload path built from
 // them opens a dead window. main.js hands over the path instead.
 const MAIN_ONLY = new Set([...GLOBALS, '__dirname', '__filename']);
@@ -44,6 +44,13 @@ test('nothing main.js assigns again is handed to a main/ file by value', () => {
 test('no main/ file assigns what it was handed, or returns a changing value', () => {
   for (const f of files.slice(1)) assert.deepStrictEqual(staleReturns(readFileOnly(path.join(ROOT, f))), [], f);
 });
+test('main.js tells the main/ files each new value of a variable they read', () => {
+  assert.deepStrictEqual(unshared(readFileOnly(path.join(ROOT, 'main.js'))), []);
+  const src = (after) => `let w = null; function shareWithMain() { u.share({ w }); }\nfunction o() { w = 1; ${after} }`;
+  assert.deepStrictEqual(unshared(src('shareWithMain();')), []);
+  assert.deepStrictEqual(unshared(src('w.x();')), ['w (line 2)']);
+  assert.deepStrictEqual(unshared(src('w.x(); shareWithMain();')), ['w (line 2)']);
+});
 test('every file the main process requires by path is there', () => {
   for (const f of files) {
     const from = path.dirname(path.join(ROOT, f));
@@ -65,12 +72,14 @@ test('the check itself: scopes, hoisting, patterns, writes', () => {
     ['switch(1){case 1:let m;m}m', 'm'], ['function o(){function i(){}} i()', 'i'],
   ]) assert.strictEqual(names(src), want, src);
   assert.deepStrictEqual(staleHandovers("let w=null,k=1;const s={};const {f}=require('./main/x')({w,k,s,g:()=>w});function o(){w=1}"), ['w (assigned at line 1)']);
-  for (const odd of ["require('./main/x').start({w})", "const x=require('./main/x'); x({w})", "const d={w}; const y=require('./main/x')(d)", "const y=require('./main/x')({n:{w}})", "const y=require('./main/x')(w)", "function f(){ const y=require('./main/x')({w}) }"]) {
+  for (const odd of ["require('./main/x').start({w})", "const x=require('./main/x'); x({w})", "const d={w}; const y=require('./main/x')(d)", "const y=require('./main/x')({n:{w}})", "const y=require('./main/x')(w)", "const y=require('./main/x')({get w(){return w}})", "function f(){ const y=require('./main/x')({w}) }"]) {
     assert.strictEqual(staleHandovers('let w=null;' + odd).length, 1, odd);
   }
   const m = (body, args = '{ w }') => staleReturns(`module.exports = function startX(${args}) {\n${body}\n};`);
   assert.deepStrictEqual(m('function go() { w = 1; } return { go };'), ['w was handed in and is assigned (line 2)']);
   assert.deepStrictEqual(m('let n = 0; function go() { n++; } return { go, n };').length, 1);
+  assert.strictEqual(m('function go() { deps.w = 1; } return { go };', 'deps').length, 1);
+  assert.strictEqual(undeclared('module.exports = function startX({ w }) { return { now: () => w }; };', GLOBALS).size, 0);
   assert.deepStrictEqual(m('let n = 0; function go(w) { w = 1; n++; } return { go, now: () => n };', '{ q }'), []);
   assert.strictEqual([...undeclared('path;fs;__dirname', GLOBALS).keys()].join(), 'path,fs,__dirname');
   const e = edges('let a,b;\nfunction m(){a=b;h()}\nfunction h(){m()}', 2, 2);
