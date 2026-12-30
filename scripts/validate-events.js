@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Validate an event catalog — the website feed (events/active.json) or the
-// BUILTIN_EVENTS fallback in main.js — before it ships.
+// BUILTIN_EVENTS fallback in main/events.js — before it ships.
 //
 // The recipe for a checklist event (13 Colonies, WRTC, Route 66) is "one
 // definition, two identical copies, exact-match patterns"; every rule below
@@ -12,7 +12,7 @@
 // on itself, and a fallback copy that differs from the feed gives a
 // first-launch install a different event from everyone else.
 //
-//   node scripts/validate-events.js                  # BUILTIN_EVENTS in main.js
+//   node scripts/validate-events.js                  # BUILTIN_EVENTS in main/events.js
 //   node scripts/validate-events.js path/active.json # a feed file as well
 //   node scripts/validate-events.js path/active.json --compare --require 13colonies-2026,wrtc-2026,route66-2026
 //        # ...and assert those BUILTIN entries deep-equal the feed's
@@ -189,12 +189,12 @@ function validateEventsCatalog(data, opts = {}) {
   return problems;
 }
 
-/** BUILTIN_EVENTS out of main.js without booting Electron. */
+/** BUILTIN_EVENTS out of main/events.js without booting Electron. */
 function loadBuiltinEvents(mainPath) {
-  const src = fs.readFileSync(mainPath || path.join(__dirname, '..', 'main.js'), 'utf8');
+  const src = fs.readFileSync(mainPath || path.join(__dirname, '..', 'main', 'events.js'), 'utf8');
   const start = src.indexOf('const BUILTIN_EVENTS = ');
   const end = src.indexOf('\nfunction loadEventsCache()', start);
-  if (start < 0 || end < 0) throw new Error('BUILTIN_EVENTS block not found in main.js');
+  if (start < 0 || end < 0) throw new Error('BUILTIN_EVENTS block not found in main/events.js');
   const body = src.slice(start + 'const BUILTIN_EVENTS = '.length, end).trim().replace(/;\s*$/, '');
   return new Function(`return (${body});`)(); // eslint-disable-line no-new-func
 }
