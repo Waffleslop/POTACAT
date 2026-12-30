@@ -202,7 +202,7 @@ test('the radio beacon is reachable only as aprs-beacon-rf, owner only, through 
 });
 test('listening a guest started never gates under the owner\'s callsign', () => {
   const fn = mainSrc.slice(mainSrc.indexOf('function aprsIgateWanted()'), mainSrc.indexOf('function aprsIgateWanted()') + 400);
-  assert.ok(/aprsEcho\.guestListening\(\)/.test(fn));
+  assert.ok(/aprsGuestListening\(\)/.test(fn) && /aprsGuestListening: \(\) => aprsEcho\.guestListening\(\),/.test(mainSrc));
 });
 test('closing the APRS window keeps the feed and a device\'s listening for a watching device', () => {
   const at = mainSrc.indexOf("aprsWin.on('closed'");
