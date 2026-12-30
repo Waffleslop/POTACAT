@@ -33,20 +33,37 @@ function readMainProcess(root = ROOT) {
   const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.js')).sort() : [];
   const sub = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => !f.endsWith('.js')) : [];
   if (sub.length) throw new Error('main/ holds only .js files, no folders: the tests would not see ' + sub.join(', '));
+  // The first code line that requires each file, found in one pass: this runs in
+  // tests whose timers are ticking, so it must stay quick.
+  const lineOf = new Map();
+  for (const m of text.matchAll(/require\('\.\/main\/([\w-]+)(?:\.js)?'\)/g)) {
+    const at = text.lastIndexOf('\n', m.index) + 1;
+    if (!lineOf.has(m[1]) && !/^[ \t]*\/\//.test(text.slice(at, m.index))) lineOf.set(m[1], at);
+  }
+  const puts = [];
+  let end = '';
   for (const f of files) {
     const body = readFileOnly(path.join(dir, f));
-    const at = text.search(new RegExp(`^(?![ \\t]*//).*require\\('\\./main/${f.slice(0, -3).replace(/[^\w-]/g, '\\$&')}(\\.js)?'\\)`, 'm'));
+    const at = lineOf.has(f.slice(0, -3)) ? lineOf.get(f.slice(0, -3)) : -1;
     let eol = at < 0 ? -1 : text.indexOf('\n', at);
     // `require('./main/x')({` over several lines: after the line that closes it.
-    if (eol > 0 && /\(\{\s*$/.test(text.slice(at, eol))) { const end = text.indexOf('\n})', eol); if (end > 0) eol = text.indexOf('\n', end + 1); }
-    if (eol < 0) text += (text.endsWith('\n') ? '' : '\n') + body;
-    else text = text.slice(0, eol + 1) + body + (body.endsWith('\n') ? '' : '\n') + text.slice(eol + 1);
+    if (eol > 0 && /\(\{\s*$/.test(text.slice(at, eol))) { const close = text.indexOf('\n})', eol); if (close > 0) eol = text.indexOf('\n', close + 1); }
+    if (eol < 0) end += body.endsWith('\n') ? body : body + '\n';
+    else puts.push({ at: eol + 1, body: body.endsWith('\n') ? body : body + '\n' });
   }
+  puts.sort((x, y) => x.at - y.at);
+  let from = 0;
+  const parts = [];
+  for (const { at, body } of puts) { parts.push(text.slice(from, at), body); from = at; }
+  text = parts.join('') + text.slice(from);
+  if (end) text += (text.endsWith('\n') ? '' : '\n') + end;
   return text;
 }
 
+let mainProcess = null; // read once in a test's process
 function readSrc(p) {
-  return path.resolve(String(p)) === path.join(ROOT, 'main.js') ? readMainProcess() : readFileOnly(p);
+  if (path.resolve(String(p)) !== path.join(ROOT, 'main.js')) return readFileOnly(p);
+  return mainProcess || (mainProcess = readMainProcess());
 }
 
 module.exports = { readSrc, readFileOnly, readMainProcess };

@@ -139,7 +139,7 @@ test('the JS8 gateway gates only while JS8 itself holds the shared uplink (a Gue
 
 test('a Guest Pass pauses the iGate (any listening), the status says why, and the pass ending resumes it', () => {
   const on = fnBody(main, 'aprsGuestPassOn');
-  assert.ok(/passEnforcement\.getState\(\)/.test(on));
+  assert.ok(/currentPassEnforcement\(\)\.getState\(\)/.test(on) && /currentPassEnforcement: \(\) => passEnforcement,/.test(main));
   assert.ok(/st !== 'idle' && st !== 'ended'/.test(on), 'active, expiring or the owner holding the radio back');
   assert.ok(/!aprsIgatePause\(\)/.test(fnBody(main, 'aprsIgateWanted')), 'not wanted while paused: the uplink is let go');
   assert.ok(/paused: \(\) => aprsIgatePause\(\)/.test(fnBody(main, 'aprsIgateOfferRf')), 'the iGate itself refuses too');
