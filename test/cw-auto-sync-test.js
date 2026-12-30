@@ -19,7 +19,8 @@ const js = R('renderer/remote.js');
 const main = R('main.js');
 
 test('the spot dedupe keeps an RBN/cluster WPM on a POTA survivor', () => {
-  const d = main.slice(main.indexOf('function dedupeCrossSource('), main.indexOf('function sendMergedSpots('));
+  const d = main.slice(main.indexOf('function dedupeCrossSource('), main.indexOf('const _dxEntityCache'));
+  assert.ok(d.length > 1000 && d.length < 9000);
   assert.ok(/if \(s\.wpm && !survivor\.wpm\) survivor\.wpm = s\.wpm;/.test(d));
 });
 

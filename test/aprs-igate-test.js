@@ -31,7 +31,7 @@ test('receive only: RF to APRS-IS, and nothing from APRS-IS goes anywhere', () =
   assert.deepStrictEqual(Object.keys(ig).sort(), ['offer', 'stats']);
   // main.js: lines the uplink receives are never handed on (no listener at all).
   const main = readSrc(path.join(__dirname, '..', 'main.js'));
-  assert.ok(!/aprsUplink\.on\(\s*['"]line['"]/.test(main), 'the uplink has no line listener in main.js');
+  assert.ok(!/(?:aprsUplink|currentAprsUplink\(\)|\bu)\.on\(\s*['"]line['"]/.test(main), 'the uplink has no line listener in main.js');
   assert.ok(/aprsIgateOfferRf\(/.test(main), 'RF frames reach the iGate');
 });
 
