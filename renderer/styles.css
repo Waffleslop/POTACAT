@@ -380,6 +380,15 @@
   --source-rbn: #00757a;
 }
 
+.full-power-check {
+  margin: 4px 0 8px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--warn);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  max-width: 560px;
+}
+.full-power-check[hidden] { display: none; }
 .help-text {
   color: var(--text-tertiary);
   font-size: 0.85em;
@@ -2088,6 +2097,22 @@ thead th {
 }
 
 /* UTC Clock */
+.header-ka {
+  padding: 2px 6px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 1px solid transparent;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.header-ka:hover { border-color: var(--border-primary); }
+.header-ka b { color: var(--text-primary); }
+.header-ka #header-k { margin-right: 6px; }
+.header-ka b.good { color: var(--cond-good); }
+.header-ka b.warn { color: var(--cond-warn); text-shadow: var(--cond-warn-shadow); }
+.header-ka b.bad { color: var(--cond-bad); }
+
 .utc-clock {
   font-family: Consolas, "Courier New", monospace;
   font-size: 13px;

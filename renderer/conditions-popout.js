@@ -125,8 +125,8 @@ function _applyPopoutTheme(payload) {
 
     const sfiClass = p.sfi >= 120 ? 'good' : p.sfi >= 90 ? 'warn' : 'bad';
     const snClass  = (p.sunspots ?? 0) >= 100 ? 'good' : (p.sunspots ?? 0) >= 40 ? 'warn' : 'bad';
-    const kClass   = p.kIndex <= 2 ? 'good' : p.kIndex <= 4 ? 'warn' : 'bad';
-    const aClass   = p.aIndex <= 7 ? 'good' : p.aIndex <= 20 ? 'warn' : 'bad';
+    const kClass   = window.HeaderKA.kTone(p.kIndex); // one set of limits with the top bar (lib/header-ka.js)
+    const aClass   = window.HeaderKA.aTone(p.aIndex);
 
     const xrayLetter = (p.xray || '').trim().charAt(0).toUpperCase();
     const xrayClass = (xrayLetter === 'A' || xrayLetter === 'B') ? 'good'

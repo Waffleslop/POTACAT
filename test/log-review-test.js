@@ -148,7 +148,7 @@ test('wiring: only the window prompts, a phone never does, and a held call count
   assert.ok(!remote.includes('fromWindow'));
   assert.ok(/jtcatLogReviews\.holds\(c, band, mode\)/.test(main));
   assert.ok(!Object.keys(require('../lib/remote-bridge').JTCAT_PREFS).includes('jtcatLogPrompt'), 'never sent to a shack, where nobody may be sitting');
-  assert.ok(/app\.on\('before-quit', \(e\) => \{\s+if \(jtcatLogReviews\.size\)/.test(main), 'quitting writes what is waiting');
+  assert.ok(/app\.on\('before-quit', \(e\) => \{\s+(?:if \(txAtQuit\.hold\([^\n]*\s+)?if \(jtcatLogReviews\.size\)/.test(main), 'quitting writes what is waiting');
   const html = R('renderer/jtcat-popout.html');
   assert.ok(html.includes('id="jp-log-prompt"'));
   assert.ok(R('renderer/log-popout.html').includes('<option value="FT2">FT2</option>'));

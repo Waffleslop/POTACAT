@@ -1619,15 +1619,16 @@ function setRigRxLevelField(v) {
   rigRxLevel.value = String(n);
   if (rigRxLevelVal) rigRxLevelVal.textContent = fmtRxLevelDb(n);
 }
-// Full power (W), rig.fullPowerW (lib/rig-full-power.js): blank = the model's.
+// Full power (W), rig.fullPowerW (lib/rig-full-power.js): blank = the model's; below it, lib/rig-full-power-check.js asks (#1433).
+const rigFullPowerEl = document.getElementById('set-rig-full-power');
+RigFullPowerCheck.attach(rigFullPowerEl, { models: async () => { await populateRigModelDropdown(); return rigModelData; }, modelName: () => rigSetupModelName(), type: () => getSelectedRadioType() });
 function readRigFullPowerField() {
-  const el = document.getElementById('set-rig-full-power');
-  const v = el ? parseFloat(el.value) : NaN;
+  const v = parseFloat(rigFullPowerEl.value);
   return Number.isFinite(v) && v > 0 && v <= 2000 ? Math.round(v * 10) / 10 : null;
 }
-function setRigFullPowerField(v) {
-  const el = document.getElementById('set-rig-full-power');
-  if (el) el.value = Number(v) > 0 ? String(v) : '';
+function setRigFullPowerField(rig) {
+  rigFullPowerEl.value = rig && Number(rig.fullPowerW) > 0 ? String(rig.fullPowerW) : '';
+  RigFullPowerCheck.load(rig);
 }
 function readRigRxLevelField() {
   if (!rigRxLevel) return 0;
@@ -2294,7 +2295,7 @@ async function loadPrefs() {
   // already set to its localStorage default before settings.json was
   // even read. (bjh report on v1.5.7 — earlier 5230570 fix only
   // reconciled inside openSettingsDialog, which the user never opened.)
-  setQsosTodayEnabled(settings.showQsosToday !== false); // #1239, on by default
+  setQsosTodayEnabled(settings.showQsosToday !== false); headerKA.show(settings.showHeaderKA === true); // #1239 on by default; K and A off
   if (typeof settings.showMeterBox === 'boolean') {
     meterBoxVisible = settings.showMeterBox;
     try { localStorage.setItem('meterBoxVisible', meterBoxVisible); } catch {}
@@ -2314,6 +2315,7 @@ async function loadPrefs() {
     showLogToast(window.AppTheme.migrationNotice(settings.themeNotice), { sticky: true, onClick: () => openSettingsDialog('display') });
     window.api.saveSettings({ themeNotice: null });
   }
+  populateRigModelDropdown().then(() => { const held = RigFullPowerCheck.heldNotice(settings, rigModelData); if (held) showLogToast(held, { warn: true, sticky: true, onClick: () => openSettingsDialog('radio') }); }); // #1433
   applyColorblindMode(settings.colorblindMode === true);
   applyWcagMode(settings.wcagMode === true);
   grid = settings.grid || '';
@@ -4139,7 +4141,7 @@ async function openRigEditor(mode, rigId) {
       }
       await populateRigAudioDevices(rig.remoteAudioInput, rig.remoteAudioOutput);
       setRigRxLevelField(rig.rxLevelDb);
-      setRigFullPowerField(rig.fullPowerW);
+      setRigFullPowerField(rig);
       // Restore per-rig CW key port
       if (setCwKeyPort) setCwKeyPort.value = RigEditorKeyPort.keyPortForEditor('edit', rig); // #1247: never another rig's
       // Restore per-rig CW keying line (DTR/RTS override; default 'auto')
@@ -4399,11 +4401,8 @@ async function saveRigEditor() {
   const ampDriveWEl = document.getElementById('set-amp-drive-w');
   // The amplifier drive limit: ticked and a positive number, else none. Same
   // rule as lib/amp-drive-limit.js parseField (0.1 W steps, at most 2000 W).
-  const rigAmpDriveW = (() => {
-    if (!(ampDriveOnEl && ampDriveOnEl.checked)) return 0;
-    const n = parseFloat(ampDriveWEl ? ampDriveWEl.value : '');
-    return Number.isFinite(n) && n > 0 ? Math.min(2000, Math.round(n * 10) / 10) : 0;
-  })();
+  const ampN = ampDriveOnEl && ampDriveOnEl.checked && ampDriveWEl ? parseFloat(ampDriveWEl.value) : 0;
+  const rigAmpDriveW = ampN > 0 ? Math.min(2000, Math.round(ampN * 10) / 10) : 0;
   const txAudioInputEl = document.getElementById('set-tx-audio-input');
   const rigTxAudioInput = txAudioInputEl && (((txAudioInputEl.value === 'front' || txAudioInputEl.value === 'rear') && window.TxAudioInput && window.TxAudioInput.hasChoice(model))
       || (window.YaesuTxAudioInput && window.YaesuTxAudioInput.savedValueOk(model, txAudioInputEl.value))) ? txAudioInputEl.value : ''; // #594, FT-891 / FT-991A #602
@@ -4433,7 +4432,7 @@ async function saveRigEditor() {
       rig.remoteAudioInput = rigAudioIn;
       rig.remoteAudioOutput = rigAudioOut;
       rig.rxLevelDb = rigRxLevelDb;
-      rig.fullPowerW = readRigFullPowerField();
+      rig.fullPowerW = readRigFullPowerField(); rig.fullPowerConfirmedW = RigFullPowerCheck.read(); // #1433
       rig.audioSource = rigAudioSource;
       rig.cwKeyPort = rigCwKeyPortVal;
       rig.cwKeyLine = rigCwKeyLineVal;
@@ -4473,6 +4472,7 @@ async function saveRigEditor() {
       remoteAudioOutput: rigAudioOut,
       rxLevelDb: rigRxLevelDb,
       fullPowerW: readRigFullPowerField(),
+      fullPowerConfirmedW: RigFullPowerCheck.read(),
       audioSource: rigAudioSource,
       cwKeyPort: rigCwKeyPortVal,
       cwKeyLine: rigCwKeyLineVal,
@@ -19498,7 +19498,7 @@ async function openSettingsDialog(tab) {
     syncMeterBoxShown();
   }
   document.getElementById('set-show-meter').checked = meterBoxVisible;
-  document.getElementById('set-show-qsos-today').checked = s.showQsosToday !== false; // #1239
+  document.getElementById('set-show-qsos-today').checked = s.showQsosToday !== false; document.getElementById('set-show-header-ka').checked = s.showHeaderKA === true;
   setEnableBandActivity.checked = s.enableBandActivity === true;
   setShowBearing.checked = s.showBearing === true;
   setEnableSplitView.checked = s.enableSplitView !== false;
@@ -20213,8 +20213,8 @@ settingsSave.addEventListener('click', async () => {
   localStorage.setItem('meterBoxVisible', meterBoxVisible);
   quickShowMeter.checked = meterBoxVisible;
   syncMeterBoxShown();
-  const showQsosTodayVal = document.getElementById('set-show-qsos-today').checked; // #1239
-  setQsosTodayEnabled(showQsosTodayVal);
+  const showQsosTodayVal = document.getElementById('set-show-qsos-today').checked, showHeaderKA = document.getElementById('set-show-header-ka').checked;
+  setQsosTodayEnabled(showQsosTodayVal); headerKA.show(showHeaderKA);
   const bandActivityEnabled = setEnableBandActivity.checked;
   const showBearingEnabled = setShowBearing.checked;
   const enableSplitViewVal = setEnableSplitView.checked;
@@ -20426,7 +20426,7 @@ settingsSave.addEventListener('click', async () => {
     colorRows: colorRowsEnabled,
     enableSolar: solarEnabled,
     showMeterBox: meterBoxVisible,
-    showQsosToday: showQsosTodayVal,
+    showQsosToday: showQsosTodayVal, showHeaderKA,
     enableBandActivity: bandActivityEnabled,
     showBearing: showBearingEnabled,
     enableSplitView: enableSplitViewVal,
@@ -24883,9 +24883,9 @@ catLogClearBtn.addEventListener('click', () => {
   });
 })();
 
-// Solar conditions (SFI, K, A) live in the Conditions window only
-// (renderer/conditions-popout.js); the top bar no longer shows them
-// (Casey 2026-10-27).
+// Solar conditions live in the Conditions window (renderer/conditions-popout.js,
+// Casey 2026-10-27); K and A can be put back in the top bar as an option.
+const headerKA = window.HeaderKA.mount(document, window.api);
 
 
 

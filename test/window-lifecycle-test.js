@@ -37,7 +37,7 @@ function test(name, fn) {
 
 /** The main window's close handler, brace-matched from its opening line. */
 function mainWindowCloseHandler() {
-  const start = SRC.indexOf("win.on('close', () => {");
+  const start = SRC.indexOf("  win.on('close', (e) => {\n    if (txAtQuit.hold(");
   assert.ok(start > 0, "the main window's close handler was not found — renamed?");
   let depth = 0;
   for (let i = SRC.indexOf('{', start); i < SRC.length; i++) {
