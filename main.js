@@ -22438,6 +22438,17 @@ function jtcatHuntStatusWorking(call) {
     try { remoteServer.sendToClient({ type: 'jtcat-hunt-status', ...status }); } catch { /* no client */ }
   }
 }
+/** Hunt is on but the operator turned TX off. */
+function jtcatHuntStatusTxOff() {
+  if (_jtcatHuntStatusLast && _jtcatHuntStatusLast.txOff) return;
+  const status = { txOff: true, text: 'Hunt: waiting, TX is off. Turn TX on to go on.' };
+  _jtcatHuntStatusLast = status;
+  sendCatLog('[JTCAT Hunt] TX is off: calling and answering nobody until TX is turned on');
+  if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-hunt-status', status);
+  if (remoteServer && remoteServer.hasClient && remoteServer.hasClient()) {
+    try { remoteServer.sendToClient({ type: 'jtcat-hunt-status', ...status }); } catch { /* no client */ }
+  }
+}
 function jtcatHuntStatusClear() {
   if (!_jtcatHuntStatusLast) return;
   _jtcatHuntStatusLast = null;
@@ -22833,6 +22844,13 @@ function jtcatRunCallerBlocked(call, band, mode) {
 const jtcatHuntCallers = new JtcatRunCallers.RunCallerQueue();
 let _jtcatHuntTxOff = false; // the operator turned TX off (not: a QSO ended)
 
+/** The operator turned TX off and has not turned it on or called anyone since:
+ *  Hunt starts nothing, because every start turns TX on (#1320). */
+function jtcatHuntTxHeld() {
+  if (_jtcatHuntTxOff && ft8Engine && ft8Engine._txEnabled) _jtcatHuntTxOff = false;
+  return _jtcatHuntTxOff;
+}
+
 function jtcatHuntServesCallers() {
   return jtcatAutoCqMode !== 'off' && settings.jtcatAnswerCallers !== false && _autoSeqEnabled()
     && !jtcatFdContext() && !settings.jtcatHoundMode;
@@ -22843,8 +22861,7 @@ function jtcatHuntServesCallers() {
 function jtcatHuntCallersTick(results) {
   // TX turned off by the operator: nobody who called is remembered until TX is
   // on again, or a caller would turn it back on later.
-  if (_jtcatHuntTxOff && ft8Engine && ft8Engine._txEnabled) _jtcatHuntTxOff = false;
-  if (_jtcatHuntTxOff || !jtcatHuntServesCallers()) { jtcatHuntCallers.clear({ keepDropped: true }); return; }
+  if (jtcatHuntTxHeld() || !jtcatHuntServesCallers()) { jtcatHuntCallers.clear({ keepDropped: true }); return; }
   const myCall = onAirCall();
   if (!myCall) return;
   const { band, mode } = jtcatCurrentBandMode(ft8Engine);
@@ -23140,7 +23157,8 @@ function jtcatHuntCqFallbackTick(results, mode) {
   }
   // Not currently filling: only a plain Hunt session can fall back. An
   // operator-started Run is theirs and is left alone.
-  if (jtcatAutoCqMode === 'off' || jtcatFullAutoCq) { jtcatHuntQuietPeriods = 0; return; }
+  // TX off: Run's CQ would turn it back on.
+  if (jtcatAutoCqMode === 'off' || jtcatFullAutoCq || jtcatHuntTxHeld()) { jtcatHuntQuietPeriods = 0; return; }
   // Hopping to a mode where somebody might already be calling is cheaper
   // than manufacturing activity ourselves, so the carousel goes first.
   if (jtcatModeHopDefersCqFallback()) { jtcatHuntQuietPeriods = 0; return; }
@@ -23215,7 +23233,7 @@ function setJtcatHuntMode(mode, owner) {
   // The session limit starts when Hunt goes on; another target while on is the same session.
   if (m === 'off') { if (!runOn) JtcatSessionLimit.noteStop(_jtcatSessionLimit, 'hunt'); }
   else if (!wasHunting && !runOn) jtcatSessionLimitStart('hunt', owner);
-  if (m !== 'off' && !wasHunting) jtcatHuntCallers.clear();
+  if (m !== 'off' && !wasHunting) { jtcatHuntCallers.clear(); _jtcatHuntTxOff = false; } // starting Hunt asks for TX
   broadcastAutoCqState();
 }
 
@@ -24875,6 +24893,7 @@ async function jtcatTryAnswerDirectCaller(results, myCall, myGrid) {
       parts[1] !== myCall &&
       JtcatParser.looksLikeCallsign(parts[1]) &&
       !jtcatWorkedInfo(parts[1], callerBm.band, callerBm.mode).blocking &&
+      !jtcatHuntCallers.isDropped(parts[1]) && // the operator cancelled or skipped them
       !HuntFilters.isIgnored(parts[1], jtcatIgnoreList()))
     // A caller in our own locked slot can't be worked without moving.
     .filter(({ d }) => JtcatTxSlot.workableUnderLock(jtcatTxSlotLock(), d.slot));
@@ -25940,6 +25959,7 @@ function startJtcat(mode) {
     }
 
     // --- Auto-CQ Response ---
+    if (jtcatAutoCqMode !== 'off' && jtcatHuntTxHeld()) jtcatHuntStatusTxOff();
     if (data.mode !== 'MSK144') jtcatHuntLateAnswerTick();
     // "Stop Run and Hunt after N minutes": checked again here, so a QSO that
     // ended this period after the deadline stops Hunt before a new call starts.
@@ -25948,7 +25968,7 @@ function startJtcat(mode) {
     if (jtcatAutoCqMode !== 'off' && !popoutJtcatQso && !remoteJtcatQso) {
       const myCall = onAirCall();
       const myGrid = (settings.grid || '').toUpperCase().substring(0, 4);
-      if (myCall && myGrid && ft8Engine && !jtcatSwrLatchBlocksHunt()) {
+      if (myCall && myGrid && ft8Engine && !jtcatSwrLatchBlocksHunt() && !jtcatHuntTxHeld()) {
         const results = data.results || [];
         // Answer a station calling us DIRECTLY first (abandoned callbacks, late
         // answers) — see jtcatTryAnswerDirectCaller. Only hunt a fresh CQ if we
@@ -35791,9 +35811,6 @@ function connectRemote() {
       clearSpotTarget('user');
     }
     if (remoteJtcatQso) jtcatHuntCallers.drop(remoteJtcatQso.call);
-    // The phone's TX button sends this for "TX off", so it counts as that.
-    _jtcatHuntTxOff = true;
-    jtcatHuntCallers.clear({ keepDropped: true });
     if (ft8Engine) {
       ft8Engine._txEnabled = false;
       ft8Engine.setTxMessage('');

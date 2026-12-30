@@ -60,7 +60,7 @@ async function huntAnswers({ reworkDays, entries, spottedRefs }) {
     processRemoteJtcatQso() {},
     jtcatHuntStatusWorking() {},
     jtcatHuntCallerPick: () => null, // nobody waiting: test/jtcat-hunt-callers-test.js has the queue
-    jtcatHuntCallers: { mayGoBack: () => false },
+    jtcatHuntCallers: { isDropped: () => false, mayGoBack: () => false },
     jtcatSessionKey: (c, b, m) => [c, b, m].join('|'),
     jtcatSessionMark: (c) => marks.push(c),
     sendCatLog() {},

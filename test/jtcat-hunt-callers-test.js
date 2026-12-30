@@ -46,12 +46,13 @@ function shack(o) {
   vm.createContext(c);
   vm.runInContext(slice('const jtcatHuntCallers = new', 'function jtcatRunCallersWindowMs()')
     + slice('async function jtcatTryAnswerDirectCaller(', '// One give-up executor')
-    + '\nthis.tick = jtcatHuntCallersTick; this.late = jtcatHuntLateAnswerTick; this.answer = jtcatTryAnswerDirectCaller; this.q = jtcatHuntCallers; this.txOff = (v) => { _jtcatHuntTxOff = v; };', c);
+    + '\nthis.tick = jtcatHuntCallersTick; this.late = jtcatHuntLateAnswerTick; this.answer = jtcatTryAnswerDirectCaller; this.q = jtcatHuntCallers; this.txOff = (v) => { _jtcatHuntTxOff = v; }; this.txHeld = jtcatHuntTxHeld;', c);
   // One decode cycle in the order the decode handler runs it.
   c.cycle = async (results) => {
     c.now += 15000;
     c.tick(results);
     c.late();
+    if (c.jtcatAutoCqMode !== 'off' && c.txHeld()) return false; // as the handler: wiring test below
     if (c.jtcatAutoCqMode !== 'off' && !c.popoutJtcatQso && !c.remoteJtcatQso && !c.swr) return c.answer(results, ME, 'FN42');
     return false;
   };
@@ -132,7 +133,7 @@ const inQso = (call) => ({ mode: 'reply', phase: 'r+report', call, _hunt: true }
   await nobody('the setting was turned off', (c) => { c.settings.jtcatAnswerCallers = false; });
 
   await test('a station the operator cancelled is not called again, whatever it sends', async () => {
-    for (const x of ['R-07', 'RR73']) {
+    for (const x of ['R-07', 'RR73', 'EM79', '-07']) {
       const c = shack({ popoutJtcatQso: inQso('K9XYZ') });
       await c.cycle([dec('W1ME K9XYZ R-07', -9)]);
       c.q.drop('K9XYZ'); c.popoutJtcatQso = null; c.ft8Engine._txEnabled = false;
@@ -183,11 +184,51 @@ const inQso = (call) => ({ mode: 'reply', phase: 'r+report', call, _hunt: true }
     q.drop('K9XYZ'); q.clear();
     assert.strictEqual(heard(), true);
     assert.ok(/jtcatHuntCallers\.undrop\(newCall\);/.test(slice('async function jtcatSupersedeQsos(', '\n}\n')));
-    assert.ok(/if \(m !== 'off' && !wasHunting\) jtcatHuntCallers\.clear\(\);/.test(main));
   });
 
-  await test('wiring: the phone\'s TX off arrives as a cancel, and counts as TX off', () => {
-    assert.ok(/_jtcatHuntTxOff = true;\s*jtcatHuntCallers\.clear\(\{ keepDropped: true \}\);/.test(slice("remoteServer.on('jtcat-cancel-qso'", '\n  });')));
+  await test('after a cancel, others who call are still answered; the cancelled station is not', async () => {
+    const c = shack();
+    c.q.drop('K9XYZ'); c.ft8Engine._txEnabled = false;
+    assert.strictEqual(await c.cycle([dec('W1ME K9XYZ EM79', 9), dec('W1ME N8PFK EM79', -15)]), true);
+    assert.strictEqual(c.popoutJtcatQso.call, 'N8PFK');
+    // Not in the queue (Field Day): straight from the decode, the same.
+    const f = shack({ jtcatFdContext: () => ({ myExch: '1D CT' }) });
+    f.q.drop('K9XYZ'); f.ft8Engine._txEnabled = false;
+    assert.strictEqual(await f.cycle([dec('W1ME K9XYZ EM79', 9)]), false);
+    assert.strictEqual(f.ft8Engine._txEnabled, false);
+  });
+
+  await test('TX off with nothing running: a caller in the next decode does not turn TX back on', async () => {
+    const c = shack();
+    c.txOff(true); c.ft8Engine._txEnabled = false;
+    for (const x of ['EM79', '-07', 'R-07']) assert.strictEqual(await c.cycle([dec('W1ME N8PFK ' + x, 3)]), false);
+    assert.strictEqual(c.ft8Engine._txEnabled, false);
+    assert.deepStrictEqual(c.sent, []);
+    c.ft8Engine._txEnabled = true; // TX on, or a call of the operator's own
+    assert.strictEqual(await c.cycle([dec('W1ME N8PFK EM79', 3)]), true);
+  });
+
+  await test('TX off: Hunt picks no CQ, and does not fall back to calling CQ', () => {
+    // One condition stands before both the callers and the CQs.
+    assert.ok(/if \(jtcatAutoCqMode !== 'off' && !popoutJtcatQso && !remoteJtcatQso\) \{[\s\S]{0,200}if \([^\n]* && !jtcatHuntTxHeld\(\)\) \{[\s\S]{0,500}jtcatTryAnswerDirectCaller\([\s\S]{0,300}jtcatWorkableCallers\(/.test(main));
+    let period = 0, started = 0;
+    const c = { settings: { jtcatHuntCqFallback: true, ultracat: true }, ft8Engine: { _txEnabled: false }, onAirCall: () => ME, popoutJtcatQso: null, remoteJtcatQso: null,
+      jtcatHuntFallbackMode: '', jtcatAutoCqMode: 'all', jtcatFullAutoCq: false, jtcatHuntQuietPeriods: 0, _jtcatHuntQuietPeriod: '', JTCAT_HUNT_FALLBACK_PERIODS: 3,
+      jtcatModeHopDefersCqFallback: () => false, jtcatWorkableCallers: () => [], jtcatPeriodUtc: () => ++period, jtcatHuntFallbackStart: () => { started++; } };
+    vm.createContext(c);
+    vm.runInContext('let _jtcatHuntTxOff = true;' + slice('function jtcatHuntTxHeld() {', '\n}\n') + '\n}\n' + slice('function jtcatHuntCqFallbackTick(', '\n}\n') + '\n}\nthis.t = jtcatHuntCqFallbackTick;', c);
+    for (let i = 0; i < 8; i++) c.t([], 'FT8');
+    assert.strictEqual(started, 0);
+    c.ft8Engine._txEnabled = true;
+    for (let i = 0; i < 3; i++) c.t([], 'FT8');
+    assert.strictEqual(started, 1);
+  });
+
+  await test('wiring: a Cancel is not TX off; the web page\'s TX button sends TX off; switching Hunt on asks for TX', () => {
+    assert.ok(!/_jtcatHuntTxOff/.test(slice("remoteServer.on('jtcat-cancel-qso'", '\n  });')));
+    const web = readSrc(path.join(__dirname, '..', 'renderer', 'remote.js'));
+    assert.ok(/ft8Send\(\{ type: 'jtcat-cancel-qso' \}\);\s*ft8Send\(\{ type: 'jtcat-enable-tx', enabled: false \}\);/.test(web));
+    assert.ok(/!wasHunting\) \{ jtcatHuntCallers\.clear\(\); _jtcatHuntTxOff = false; \}/.test(slice('function setJtcatHuntMode(', '\n}\n')));
   });
 
   await test('wiring: Cancel and Skip, in the window and on the phone, drop the station', () => {

@@ -76,7 +76,10 @@ Rule: a setting that is operating policy is per profile; a setting about this ma
 - A station Hunt gave up on (q._hunt, noteAbandoned) that answers while Hunt is calling another who has not replied:
   jtcatHuntLateAnswerTick drops that call and answers them, once per station. Never an operator's own pick, never a
   station that has answered, never while the radio is transmitting.
-- A station the operator cancels or skips is never answered from the queue until Hunt is switched off (drop).
+- A station the operator cancels or skips is not answered when it calls us until Hunt is switched off (drop), from the
+  queue or straight from a decode.
+- TX off by the operator: Hunt starts nothing (no caller, no CQ, no fallback Run) until TX is on again, the operator
+  calls someone, or Hunt is switched on (jtcatHuntTxHeld); the Hunt line says it is waiting. A Cancel alone is not TX off.
 - Emptied by Hunt off, Halt, TX off (and kept empty until TX is on again), a Run, or the setting off. Not in Field Day or hound mode.
 
 ### Chimes (jtcatChimeCall, jtcatChimeStop; machine-wide; Casey 2026-11-24)
