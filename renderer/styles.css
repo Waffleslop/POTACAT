@@ -1006,6 +1006,20 @@ button:hover {
   font-size: 11px;
 }
 
+/* Text-field padding keeps the volume thumb from reaching the track ends. */
+#remote-audio-volume {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--ok);
+  cursor: pointer;
+  outline: none;
+}
+#remote-audio-volume:focus-visible {
+  outline: 2px solid var(--info);
+  outline-offset: 2px;
+}
+
 .status.connected {
   background: var(--tint-green);
   color: var(--accent-green);
