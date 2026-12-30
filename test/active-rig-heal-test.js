@@ -64,7 +64,7 @@ test('healActiveRig adopts the rig whose target is in use, never clears, never t
 
 test('main.js heals at startup and before every connect, logging and saving', () => {
   const main = R('main.js');
-  assert.ok(/settings = loadSettings\(\);\n\s*healActiveRigNow\('startup'\);/.test(main), 'startup');
+  assert.ok(/settings = loadSettings\(\);\n\s*shareWithMain\(\);\n\s*healActiveRigNow\('startup'\);/.test(main), 'startup');
   assert.ok(/killRigctld\(\);\n\s*healActiveRigNow\('connect'\);\n\s*let target = settings\.catTarget;/.test(main), 'connectCat, before the target is read');
   assert.ok(/function healActiveRigNow\(where\) \{[\s\S]*?sendCatLog\(`\[CAT\] activeRigId named no rig[\s\S]*?saveSettings\(settings\)/.test(main), 'logs and saves on a repair');
 });

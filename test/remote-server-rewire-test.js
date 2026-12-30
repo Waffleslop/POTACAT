@@ -27,7 +27,7 @@ console.log('remote server rewire');
 test('connectRemote runs every onRemoteServer hook on the new server', () => {
   assert.ok(start > 0 && end > start, 'connectRemote/disconnectRemote not found');
   const body = lines.slice(start, end).join('\n');
-  assert.ok(/remoteServer = new RemoteServer\(\);\n\s*for \(const hook of _remoteServerHooks\)/.test(body));
+  assert.ok(/remoteServer = new RemoteServer\(\);\n\s*shareWithMain\(\);\n\s*for \(const hook of _remoteServerHooks\)/.test(body));
 });
 
 test('no listener or one-time setter is attached to remoteServer outside connectRemote', () => {

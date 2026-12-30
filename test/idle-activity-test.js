@@ -214,7 +214,7 @@ test('the idle session ends when the operator takes the radio from ECHOCAT or cl
     assert.ok(at > 0, ev);
     assert.ok(/markUserActive\((\{ operatorTook: [^}]*\})?\);/.test(MAIN.slice(at, at + 700)), `${ev} counts as the operator returning`);
   }
-  assert.ok(/jtcatPopoutWin = null;\s*\/\/[\s\S]{0,300}if \(autoIdleJtcatActive\) markUserActive\(\);/.test(MAIN), 'JTCAT window closed');
+  assert.ok(/jtcatPopoutWin = null;\s*shareWithMain\(\);\s*\/\/[\s\S]{0,300}if \(autoIdleJtcatActive\) markUserActive\(\);/.test(MAIN), 'JTCAT window closed');
   assert.ok(/js8PopoutWin = null;\s*if \(autoIdleJs8Active\) markUserActive\(\);/.test(MAIN), 'JS8 window closed');
 });
 

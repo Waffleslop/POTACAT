@@ -147,7 +147,7 @@ test('DXE: protocol entry, cached server push, re-applied on rebuild', () => {
   assert.ok(/setExpeditions\(payload\)/.test(server));
   assert.ok(/if \(this\._expeditions\) this\._sendTo\(ws, \{ type: 'expedition-callsigns'/.test(server), 'hydrated at connect');
   assert.ok(/remoteServer\.setExpeditions\(_lastExpeditionPayload\)/.test(main));
-  assert.ok(/onRemoteServer\(\(rs\) => \{ if \(_lastExpeditionPayload && typeof rs\.setExpeditions === 'function'\) rs\.setExpeditions\(_lastExpeditionPayload\); \}\);/.test(main));
+  assert.ok(/onRemoteServer\(\(rs\) => \{ if \(expeditions\.lastPayload\(\) && typeof rs\.setExpeditions === 'function'\) rs\.setExpeditions\(expeditions\.lastPayload\(\)\); \}\);/.test(main));
 });
 test('DXE: web Spots menu toggles save the desktop settings and badge spots', () => {
   assert.ok(html.includes('id="rc-dxe"'));
