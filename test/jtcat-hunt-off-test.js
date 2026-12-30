@@ -56,7 +56,7 @@ test('a QSO in progress keeps advancing regardless of hunt mode', () => {
 test('choosing Off mid-QSO says what it is about to do', () => {
   const at = MAIN.indexOf('function setJtcatHuntMode(');
   assert.notStrictEqual(at, -1);
-  const body = MAIN.slice(at, at + 2000);
+  const body = MAIN.slice(at, MAIN.indexOf('\n}\n', at));
   assert.ok(/popoutJtcatQso \|\| remoteJtcatQso/.test(body),
     'no check for a QSO in progress when switching Off');
   assert.ok(/finishing the QSO in progress/.test(body),
