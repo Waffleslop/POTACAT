@@ -884,6 +884,7 @@ const TESTS = [
   'test/cloud-tab-ui-test.js',
   'test/jtcat-slider-wheel-test.js',
   'test/alc-meter-test.js',
+  'test/pwr-scale-test.js',
   'test/jtcat-rx-slider-range-test.js',
   'test/cloud-phase2-ui-test.js',
   'test/onair-callsign-test.js',
