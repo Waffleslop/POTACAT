@@ -24883,12 +24883,6 @@ catLogClearBtn.addEventListener('click', () => {
   });
 })();
 
-// Solar conditions (SFI, K, A) live in the Conditions window only
-// (renderer/conditions-popout.js); the top bar no longer shows them
-// (Casey 2026-10-27).
-
-
-
 // --- Band Activity Heatmap ---
 // ── Bands this radio is used on (main.js activeRigBands, lib/rig-bands.js) ──
 // null = not restricted. Every band picker and band button in this window

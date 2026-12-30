@@ -493,28 +493,47 @@ body {
 
 header {
   background: var(--bg-secondary);
-  padding: 10px 16px;
+  padding: 8px 16px;
   display: flex;
-  justify-content: flex-start; /* the status bar keeps right with margin-left: auto */
   align-items: center;
-  gap: 16px;
-  border-bottom: 1px solid var(--border-primary);
-  position: relative;
-  flex-shrink: 0;
-  /* A narrow window wraps the status bar under the filters instead of pushing
-     the spot count off the right edge (Discord report 2026-11-24). */
   flex-wrap: wrap;
   row-gap: 6px;
   column-gap: 12px;
+  border-bottom: 1px solid var(--border-primary);
+  position: relative;
+  flex-shrink: 0;
 }
 
-/* The filter row's groups are the header's own items, so a narrow or
-   vertical screen breaks the header cleanly between whole groups: Band to
-   Logbook on top, then Table / Map / pop-out / More / VFO with the status
-   chips on the right, instead of pushing the last buttons off the edge. */
-.filters {
-  display: contents;
+/* Filters and UTC occupy the first row. Views and station controls share
+   the second, with room for either group to wrap on smaller screens. */
+.filters, .header-views {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
 }
+.filters { flex: 0 0 100%; min-width: 0; }
+.header-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+}
+.header-info .utc-clock { padding-right: 0; }
+#header-conditions {
+  display: inline-flex;
+  gap: 12px;
+  align-items: center;
+  padding: 4px 8px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+#header-conditions b { color: var(--text-primary); }
+#header-conditions .good { color: var(--cond-good); }
+#header-conditions .warn { color: var(--cond-warn); text-shadow: var(--cond-warn-shadow); }
+#header-conditions .bad { color: var(--cond-bad); }
+#header-conditions:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
 
 /* Multi-select dropdowns */
 .multi-dropdown {
@@ -995,7 +1014,17 @@ button:hover {
 /* Narrower still, the status bar wraps too, from the right, so no chip
    (HOLD TO TALK, Rig, the spot count) is ever off screen. */
 .status-bar { flex-wrap: wrap; justify-content: flex-end; row-gap: 6px; }
-.status-bar > #remote-shack-status { flex: 0 1 auto; min-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Lay out the remote controls with the minimum station label first. Let
+   the name use spare space instead of forcing a third row at laptop widths. */
+.status-bar:has(#remote-shack-status:not(.hidden)) { flex: 1 1 540px; }
+.status-bar > #remote-shack-status {
+  flex: 1 1 64px;
+  min-width: 64px;
+  max-width: max-content;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .status-bar > .cw-popover,
 .status-bar > .rig-popover { position: absolute; }
 
@@ -7441,7 +7470,8 @@ a.settings-echocat-badge-link:hover {
 /* === Event Focus — contest-only spot lens (mobile parity) === */
 /* While focused the banner replaces the filter row: hide every sibling but
    keep their state intact (display, not detach). */
-.filters.event-focused > *:not(.event-focus-banner) { display: none !important; }
+.filters.event-focused > *:not(.event-focus-banner, .header-info),
+.filters.event-focused + .header-views { display: none !important; }
 .event-focus-chip {
   display: inline-flex;
   align-items: center;
@@ -9048,6 +9078,8 @@ body.activator-spots-on header {
   display: flex !important;
   order: 3;
 }
+body.activator-spots-on .filters { flex-basis: auto; }
+body.activator-spots-on .header-views:has(.qsos-today.hidden),
 body.activator-spots-on .status-bar {
   display: none !important;
 }
@@ -9068,7 +9100,7 @@ body.activator-spots-on #table-pane {
 /* Hide redundant header elements in activator-spots mode (already on activator toolbar) */
 body.activator-spots-on .view-toggle,
 body.activator-spots-on #spot-count,
-body.activator-spots-on #utc-clock,
+body.activator-spots-on .header-info,
 body.activator-spots-on #settings-dropdown,
 body.activator-spots-on #logbook-btn,
 body.activator-spots-on #hotkeys-hint,

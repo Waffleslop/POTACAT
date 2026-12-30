@@ -125,9 +125,7 @@ function _applyPopoutTheme(payload) {
 
     const sfiClass = p.sfi >= 120 ? 'good' : p.sfi >= 90 ? 'warn' : 'bad';
     const snClass  = (p.sunspots ?? 0) >= 100 ? 'good' : (p.sunspots ?? 0) >= 40 ? 'warn' : 'bad';
-    const kClass   = p.kIndex <= 2 ? 'good' : p.kIndex <= 4 ? 'warn' : 'bad';
-    const aClass   = p.aIndex <= 7 ? 'good' : p.aIndex <= 20 ? 'warn' : 'bad';
-
+    const { k, a } = window.GeomagneticIndices.describe(p);
     const xrayLetter = (p.xray || '').trim().charAt(0).toUpperCase();
     const xrayClass = (xrayLetter === 'A' || xrayLetter === 'B') ? 'good'
                     : (xrayLetter === 'C') ? 'warn'
@@ -151,14 +149,6 @@ function _applyPopoutTheme(payload) {
     const heSub  = !Number.isNaN(heNum) ? (heNum >= 150 ? 'strong' : heNum >= 100 ? 'moderate' : 'weak') : 'helium';
     const swSub  = !Number.isNaN(swNum) ? (swNum < 400 ? 'calm' : swNum < 600 ? 'elevated' : 'high') : 'km/s';
     const bzSub  = !Number.isNaN(bzNum) ? (bzNum >= 0 ? 'northward' : bzNum > -5 ? 'mild south' : 'storm-prone') : 'nT';
-    const kSub   = p.kIndex <= 1 ? 'very quiet' : p.kIndex <= 2 ? 'quiet'
-                 : p.kIndex <= 3 ? 'unsettled' : p.kIndex <= 4 ? 'active'
-                 : p.kIndex <= 5 ? 'minor storm' : p.kIndex <= 6 ? 'moderate storm'
-                 : p.kIndex <= 7 ? 'strong storm' : 'severe storm';
-    const aSub   = p.aIndex <= 7 ? 'quiet' : p.aIndex <= 15 ? 'unsettled'
-                 : p.aIndex <= 30 ? 'active' : p.aIndex <= 50 ? 'minor storm'
-                 : 'major storm';
-
     const TIP = {
       sfi:    'Solar Flux Index — 10.7 cm radio flux from the Sun, a proxy for ionization. >120 supports good HF DX; <90 means weak F-layer.',
       sn:     'International Sunspot Number — Wolf number. Higher = more solar activity = better HF propagation.',
@@ -219,15 +209,15 @@ function _applyPopoutTheme(payload) {
       <div class="cond-card card-geo">
         <h3>Geomagnetic</h3>
         <div class="cond-hero-row">
-          <div class="cond-hero ${kClass}" title="${TIP.k}">
+          <div class="cond-hero ${k.tone}" title="${TIP.k}">
             <div class="hero-label">K-index</div>
-            <div class="hero-value">${p.kIndex}</div>
-            <div class="hero-sub">${kSub}</div>
+            <div class="hero-value">${k.value}</div>
+            <div class="hero-sub">${k.label}</div>
           </div>
-          <div class="cond-hero ${aClass}" title="${TIP.a}">
+          <div class="cond-hero ${a.tone}" title="${TIP.a}">
             <div class="hero-label">A-index</div>
-            <div class="hero-value">${p.aIndex}</div>
-            <div class="hero-sub">${aSub}</div>
+            <div class="hero-value">${a.value}</div>
+            <div class="hero-sub">${a.label}</div>
           </div>
           <div class="cond-hero ${swClass}" title="${TIP.sw}">
             <div class="hero-label">SW Speed</div>

@@ -207,6 +207,15 @@
       <button id="scan-btn" title="Scan through spots">Scan</button>
       <button type="button" id="settings-btn" title="Settings">Settings</button>
       <button id="logbook-btn" title="View/Edit Logbook (F2)">Logbook</button>
+      <div class="header-info">
+        <button type="button" id="header-conditions" title="Open Conditions">
+          <span>K <b id="header-k">—</b></span>
+          <span>A <b id="header-a">—</b></span>
+        </button>
+        <span id="utc-clock" class="utc-clock"></span>
+      </div>
+    </div>
+    <div class="header-views">
       <div class="view-toggle">
         <button id="view-table-btn" class="view-btn active" title="Table view">Table</button>
         <button id="view-map-btn" class="view-btn" title="Map view">Map</button>
@@ -251,7 +260,6 @@
       <div id="qsos-today-panel" class="qsos-today-panel hidden" role="dialog" aria-label="Today"></div>
     </div>
     <div class="status-bar">
-      <span id="utc-clock" class="utc-clock"></span>
       <!-- WSJT-X Mode flag (#547, lib/wsjtx-mode-notice.js): first among the chips,
            amber, shown whenever WSJT-X Mode is on. Click = the CAT menu with the
            WSJT-X Mode panel at the top. -->
@@ -5860,6 +5868,8 @@
   <script src="../lib/qso-sounds.js"></script>
   <script src="../lib/sound-guard.js"></script>
   <script src="sounds.js"></script>
+  <script src="../lib/geomagnetic-indices.js"></script>
+  <script src="header-conditions.js"></script>
   <script src="app.js"></script>
   <script src="station-setup.js"></script>
   <script src="first-run-radio.js"></script>

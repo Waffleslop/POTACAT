@@ -36,7 +36,10 @@ test('#284: the HF Nets button column fits "Remove" and is never clipped; freque
 test('#298: only the shack chip shrinks, with "...", and its title carries the whole line', () => {
   assert.ok(/\.status-bar \{ min-width: 0; flex-shrink: 1; \}/.test(css));
   assert.ok(/\.status-bar > \* \{ flex: none; \}/.test(css));
-  assert.ok(/\.status-bar > #remote-shack-status \{ flex: 0 1 auto; min-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; \}/.test(css));
+  const chip = css.match(/\.status-bar > #remote-shack-status \{([^}]+)\}/)[1];
+  assert.match(chip, /flex: 1 1 64px;/);
+  assert.match(chip, /min-width: 64px;/);
+  assert.match(chip, /overflow: hidden;\s*text-overflow: ellipsis;\s*white-space: nowrap;/);
   assert.ok(/chip\.title = \(name \+ rig \+ leg \+ rtt \+ also \+ silent\) \+ '\\n' \+/.test(app));
 });
 

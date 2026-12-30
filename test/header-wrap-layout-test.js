@@ -69,10 +69,26 @@ test('900 px: two rows: Band to Logbook, then the view group with the status chi
   assert.ok(d900.views.top > d900.band.bottom, 'view group on the second row');
   assert.ok(Math.abs(d900.statusBar.top - d900.views.top) <= 6, 'status chips on the same row as the view group');
 });
-const wide = data['dark-1920'];
-test('1920 px: one row, as before', () => {
-  assert.ok(Math.abs(wide.views.top - wide.band.top) <= 2 && Math.abs(wide.statusBar.top - wide.band.top) <= 6);
-});
+for (const [key, d] of Object.entries(data)) {
+  test(`${key}: K and A sit next to UTC at the right edge`, () => {
+    assert.ok(d.conditions.right <= d.clock.left && d.width - d.clock.right < 24);
+    assert.ok(d.clock.top >= d.conditions.top && d.clock.bottom <= d.conditions.bottom);
+  });
+  test(`${key}: Today stays with the views below the filters`, () => {
+    assert.ok(d.views.top > d.conditions.bottom && d.views.top > d.band.bottom);
+    assert.ok(d.today.left >= d.views.right && Math.abs(d.today.top - d.views.top) <= 6);
+  });
+  test(`${key}: remote station, PTT, volume and spot count stay visible`, () => {
+    for (const b of d.remote) {
+      assert.ok(b.left >= 0 && b.right <= d.width && b.right > b.left);
+      if (d.width >= 1080) assert.ok(Math.abs(b.top - d.views.top) <= 8, 'remote controls beside views');
+    }
+  });
+  if (d.width >= 1080) test(`${key}: two rows on wide screens`, () => {
+    assert.ok(Math.abs(d.conditions.top - d.band.top) <= 6);
+    assert.ok(Math.abs(d.statusBar.top - d.views.top) <= 6);
+  });
+}
 
 console.log(`\nHeader wrap layout: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

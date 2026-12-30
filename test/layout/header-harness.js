@@ -12,7 +12,7 @@ app.disableHardwareAcceleration();
 app.commandLine.appendSwitch('force-device-scale-factor', '1');
 app.on('window-all-closed', () => {});
 
-const WIDTHS = [1920, 1440, 1080, 900, 760, 600];
+const WIDTHS = [2240, 1920, 1440, 1080, 900, 760, 600];
 
 function page(theme) {
   const html = rd('index.html');
@@ -25,7 +25,10 @@ function page(theme) {
 
 // The chips an operator with a connected radio sees, plus fixed text.
 const MEASURE = `(() => {
-  for (const id of ['cw-keyer-status', 'rig-panel-btn', 'parks-stats-toggle', 'remote-ptt-btn']) { const e = document.getElementById(id); if (e) e.classList.remove('hidden'); }
+  for (const id of ['qsos-today', 'cw-keyer-status', 'rig-panel-btn', 'parks-stats-toggle', 'remote-ptt-btn']) { const e = document.getElementById(id); if (e) e.classList.remove('hidden'); }
+  document.getElementById('qsos-today-n').textContent = '47';
+  document.getElementById('header-k').textContent = '5';
+  document.getElementById('header-a').textContent = '123';
   document.getElementById('utc-clock').textContent = '14:02:33z';
   document.getElementById('cat-status').textContent = 'IC-7300';
   document.getElementById('spot-count').textContent = '66 spots';
@@ -37,11 +40,18 @@ const MEASURE = `(() => {
     if (!b.width || e.offsetParent === null || getComputedStyle(e).display === 'none') return;
     controls.push({ id: e.id || e.textContent.trim().slice(0, 16), left: b.left, right: b.right, top: b.top });
   });
+  const statusBar = box('.status-bar');
+  document.getElementById('cw-keyer-status').classList.add('hidden');
+  document.getElementById('cat-status').textContent = 'RMT';
+  document.getElementById('remote-shack-status').textContent = 'Remote station with a long computer name · ICOM IC-7300 · CLOUD · 55 ms';
+  for (const id of ['remote-shack-status', 'remote-audio-ctl']) document.getElementById(id).classList.remove('hidden');
+  const remote = ['remote-shack-status', 'remote-ptt-btn', 'remote-audio-ctl', 'rig-panel-btn', 'parks-stats-toggle', 'spot-count'].map(id => box('#' + id));
   return {
     width: document.documentElement.clientWidth,
     controls,
     band: box('#band-filter'), logbook: box('#logbook-btn'), views: box('.view-toggle'),
-    statusBar: box('.status-bar'), clock: box('#utc-clock'),
+    statusBar, remote, clock: box('#utc-clock'),
+    conditions: box('#header-conditions'), today: box('#qsos-today'),
   };
 })()`;
 
