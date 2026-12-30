@@ -335,7 +335,7 @@ test('the modem\'s own lines say its last state and which side ended the link', 
   assert.strictEqual(D.classifyArdopDebugLine(TIMEOUT_LINES[2]).quiet, true);
   assert.strictEqual(D.classifyArdopDebugLine(TIMEOUT_LINES[7]).quiet, true);
   assert.ok(!D.classifyArdopDebugLine(TIMEOUT_LINES[5]).quiet, 'the timeout is said in the session log');
-  assert.ok(/if \(ev && _winlinkLinkStory\) _winlinkLinkStory\.note\(ev\);[^\n]*\n\s*if \(ev && !ev\.quiet\) for \(const o of t\.log\.feed\(ev, now\)\) winlinkLog\('ardop: ' \+ o\);/.test(main), 'wired in the tail');
+  assert.ok(/if \(ev && currentLinkStory\(\)\) currentLinkStory\(\)\.note\(ev\);[^\n]*\n\s*if \(ev && !ev\.quiet\) for \(const o of t\.log\.feed\(ev, now\)\) winlinkLog\('ardop: ' \+ o\);/.test(main), 'wired in the tail');
   assert.strictEqual(O.endedByText({ modemEnd: t.end, mode: 'ardop' }).startsWith('this station\'s modem, on its ARQ timeout'), true);
   assert.ok(/^the gateway/.test(O.endedByText({ modemEnd: story(GATEWAY_LINES).end, mode: 'ardop' })));
   assert.strictEqual(O.endedByText({ mode: 'vara' }), 'not reported by this modem');
@@ -673,7 +673,7 @@ test('B2 wired: the modem\'s lines, the audio counters and the summary lines rea
   // The session log's own lines: the modem's events, each audio cut as it happens, and the session's audio sentence.
   assert.ok(/winlinkLog\('ardop: ' \+ o\)/.test(main));
   assert.ok(/winlinkLog\(`modem audio: \$\{c\.ms\} ms of transmit audio cut — the sound card stopped taking it \(\$\{c\.totalMs\} ms this session\)`\)/.test(main));
-  assert.ok(/_winlinkAudioSummary = WinlinkDiag\.audioSummaryText\(\{ rx: winlinkAudio\.rxMeter\.snapshot\(rate\), tx: winlinkAudio\.txMeter\.snapshot\(rate\), rxDropped: winlinkAudio\.stats\.rxDropped, rate \}\);\s*winlinkLog\(_winlinkAudioSummary\);/.test(main));
+  assert.ok(/const summary = WinlinkDiag\.audioSummaryText\(\{ rx: currentWinlinkAudio\(\)\.rxMeter\.snapshot\(rate\), tx: currentWinlinkAudio\(\)\.txMeter\.snapshot\(rate\), rxDropped: currentWinlinkAudio\(\)\.stats\.rxDropped, rate \}\);\s*keepAudioSummary\(summary\);\s*winlinkLog\(summary\);/.test(main));
   // None of it is behind a platform check: Windows gets what the Mac gets.
   for (const f of ['startArdopTail', 'stopArdopTail', 'winlinkAudioDiagStart', 'winlinkAudioDiagEnd', 'winlinkModemReport', 'startWinlinkAudio', 'winlinkSettleOutcome', 'newestModemLog']) {
     assert.ok(!/process\.platform|darwin|win32/.test(fnBody(main, f)), `${f} is the same on every platform`);

@@ -76,7 +76,7 @@ test('wiring: demux refuses a Guest Pass, main answers the asker, registry + cap
   assert.ok(/case 'award-table-get':\n\s*\/\/[^\n]*\n\s*if \(ws\._passSession\) \{ this\._sendTo\(ws, \{ type: 'award-table-refused'/.test(rs));
   assert.ok(rs.includes("'award-tables'") && rs.includes('sendAwardTable(ws, payload)'));
   assert.ok(/remoteServer\.on\('award-table-get', async \(\{ ws, table, mode, band, count, reqId \}\) => \{/.test(main));
-  assert.ok(/AwardTables\.buildDxccTable\(await buildDxccData\(\), AwardTables\.DXCC_BANDS/.test(main) && /AwardTables\.buildWasTable\(workedRoster/.test(main));
+  assert.ok(/AwardTables\.buildDxccTable\(await buildDxccData\(\), AwardTables\.DXCC_BANDS/.test(main) && /AwardTables\.buildWasTable\(currentWorkedRoster\(\)/.test(main));
   const M = require('../lib/echocat-protocol');
   const reg = M.MESSAGES || M;
   for (const t of ['award-table-get', 'award-table', 'award-table-refused']) assert.ok(reg[t], t);

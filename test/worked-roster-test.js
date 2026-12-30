@@ -184,7 +184,7 @@ test('#683: a QSO with no BAND counts on the band of its FREQ; the entry\'s band
 test('wiring: main.js builds the roster from workedQsos, adds live, serves and pushes it', () => {
   const main = readSrc(path.join(__dirname, '..', 'main.js'));
   assert.ok(main.includes("require('./lib/worked-roster')"));
-  assert.ok(/workedRoster = WorkedRoster\.build\(workedQsos, rosterEntityOf\)/.test(main));
+  assert.ok(/workedRoster = WorkedRoster\.build\(currentWorkedQsos\(\), rosterEntityOf\)/.test(main) && /currentWorkedQsos: \(\) => workedQsos/.test(main));
   assert.strictEqual((main.match(/^\s+workedRosterAdd\(call, entry\);/gm) || []).length, 2, 'both live-add sites (log save + WSJT-X bridge)');
   assert.ok(/if \(qsoData\.state\) entry\.state = /.test(main), 'a saved QSO\'s state reaches the entry');
   assert.ok(main.includes("ipcMain.handle('worked-roster-get'"));
