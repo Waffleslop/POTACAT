@@ -21371,7 +21371,7 @@ function connectWsjtx() {
       }
       // A station WSJT-X worked at a park is a park contact, as in JTCAT.
       if (!qsoData.sig) {
-        const hunted = HuntedPark.findHuntedRefs(lastMergedSpots, qsoData.callsign, { freqKhz: Math.round(freqMHz * 1000), myCall: settings.myCallsign });
+        const hunted = HuntedPark.findHuntedRefs(lastMergedSpots, qsoData.callsign, { freqKhz: Math.round(freqMHz * 1000), mode: wsjtxMode, myCall: settings.myCallsign });
         if (hunted) qsoData.hunted = hunted.refs.map((r) => ({ sig: r.sig, ref: r.ref }));
       }
       qsoData.gridHeard = !!qsoData.gridsquare; // their decoded grid, not a home QTH
@@ -22064,7 +22064,7 @@ function parseCqMessage(text) {
  *  lookup, shared by hunt selection, worked-before and QSO logging. */
 function jtcatSpottedActivator(call) {
   return HuntedPark.findHuntedRefs(lastMergedSpots, call, {
-    freqKhz: (_currentFreqHz || 0) / 1000, myCall: settings.myCallsign,
+    freqKhz: (_currentFreqHz || 0) / 1000, mode: 'FT8', myCall: settings.myCallsign,
   });
 }
 
@@ -22073,7 +22073,7 @@ function jtcatSpottedActivator(call) {
  *  Hunt reads (jtcatSpottedActivator). Run from both decode sites. */
 function jtcatSpotRefEnrichDecode(r, call, band) {
   if (!band || !lastMergedSpots || !lastMergedSpots.length) return;
-  const hit = HuntedPark.findHuntedRefs(lastMergedSpots, call, { band, sameBandOnly: true, myCall: settings.myCallsign });
+  const hit = HuntedPark.findHuntedRefs(lastMergedSpots, call, { band, sameBandOnly: true, mode: 'FT8', myCall: settings.myCallsign });
   if (hit) r.spotRef = { sig: hit.sig, ref: hit.primaryRef };
 }
 
@@ -24273,7 +24273,7 @@ async function jtcatAutoLog(qso, opts) {
   // and the WRL/N1MM park fields downstream. Coexists with activation-mode
   // mySig below — that's P2P.
   const hunted = HuntedPark.findHuntedRefs(lastMergedSpots, q.call, {
-    freqKhz, myCall: settings.myCallsign,
+    freqKhz, mode, myCall: settings.myCallsign,
   });
   if (hunted) {
     // Every ref (an n-fer, or the same site in two programs): logContact
