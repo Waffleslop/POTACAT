@@ -12443,6 +12443,7 @@ function writePatConfig({ varaAddr, ardopBw } = {}) {
     serviceCodes: settings.winlinkServiceCodes || '',
   });
   _patServiceCodes = cfg.service_codes;
+  shareWithMain();
   // Written owner-only where the OS honours it: it holds the Winlink password.
   fs.writeFileSync(p.config, JSON.stringify(cfg, null, 2), { mode: 0o600 });
   _patVaraAddr = addr;
@@ -12450,7 +12451,7 @@ function writePatConfig({ varaAddr, ardopBw } = {}) {
 }
 
 function killPat() {
-  if (patClient) { try { patClient.close(); } catch {} patClient = null; }
+  if (patClient) { try { patClient.close(); } catch {} patClient = null; shareWithMain(); }
   if (patProc) { patProc._potacatStopping = true; try { patProc.kill(); } catch {} patProc = null; }
   _patListening = false;
 }
@@ -12656,6 +12657,7 @@ async function connectWinlink() {
     return;
   }
   patClient = new WinlinkClient({ port: _patHttpPort });
+  shareWithMain();
   patClient.on('event', winlinkOnPatEvent);
   patClient.openEvents();
   if (!(await winlinkWaitPatReady())) {
@@ -12699,6 +12701,7 @@ function winlinkRestartPat(why, { listenArgs = null, ardopBw } = {}) {
       writePatConfig({ varaAddr: _patVaraAddr || undefined, ardopBw });
       await spawnPat(listenArgs);
       patClient = new WinlinkClient({ port: _patHttpPort });
+      shareWithMain();
       patClient.on('event', winlinkOnPatEvent);
       patClient.openEvents();
       if (!(await winlinkWaitPatReady(15000))) throw new Error(`its API on 127.0.0.1:${_patHttpPort} did not answer within 15 s`);
@@ -17447,279 +17450,23 @@ async function openWinlinkFormWindow({ url, origin, id, title, submit, fixAction
   w.loadURL(url).catch((e) => winlinkLog(`form window: ${e.message}`));
 }
 
-// ── Folders (#462, #475): Archive, the Deleted folder, Restore ───────────
-// Which moves exist is lib/winlink-mail-actions.js; the Deleted folder's
-// files, paths and purge are lib/winlink-deleted.js. Every move but one is
-// Pat's own (POST /api/mailbox/<to> + X-Pat-SourcePath): Pat cannot move a
-// message INTO the Outbox, so a deleted Outbox message is put back with the
-// same rename, done here.
+const winlinkFolders = require('./main/winlink-folders')({
+  WinlinkDeleted, winlinkPaths, winlinkLog, winlinkState, winlinkPushMailbox, WinlinkMailActions,
+  winlinkRefreshMailboxes, WinlinkStateLib, winlinkPush,
+});
+const {
+  winlinkRefreshDeleted, winlinkArmDeletedPurge, winlinkMailboxDir, winlinkAttachment, winlinkDelete,
+  winlinkMove, winlinkPurgeDeleted,
+} = winlinkFolders;
 
-/** Pat's mailbox directory for this station (<mbox>/<MYCALL>), or null with no callsign. */
-function winlinkMailboxDir() {
-  return WinlinkDeleted.mailboxDir(winlinkPaths().mbox, settings.myCallsign);
-}
+const gatewayLists = require('./main/winlink-gateways')({
+  WinlinkPat, winlinkLog, WinlinkModes, saveSettings, WinlinkReach, winlinkReachOpts, winlinkState,
+  WinlinkMailView, _voacapService, fs, winlinkPaths, WinlinkFav, WinlinkHistory,
+});
+const {
+  winlinkGateways, winlinkHistoryGet,
+} = gatewayLists;
 
-async function winlinkRefreshDeleted() {
-  let list = [];
-  try { list = (await WinlinkDeleted.readAll(winlinkMailboxDir())).map(WinlinkDeleted.listEntry); }
-  catch (e) { winlinkLog(`could not list Deleted: ${e.message}`); }
-  winlinkState.applyMailbox(WinlinkDeleted.DELETED, list);
-  winlinkPushMailbox(WinlinkDeleted.DELETED);
-}
-
-const _wlName = (b) => WinlinkMailActions.folderName(b);
-
-/**
- * Move one message. box 'deleted' is a Restore (to = the folder to go back
- * to; '' = where it came from); to 'deleted' is Delete. Archive and back are
- * plain Pat moves.
- */
-async function winlinkMove(box, mid, to) {
-  box = String(box || ''); mid = String(mid || ''); to = String(to || '');
-  if (box === WinlinkDeleted.DELETED) return winlinkRestore(mid, to);
-  if (to === WinlinkDeleted.DELETED) return winlinkDelete(box, mid);
-  if (!WinlinkMailActions.canMove(box, to)) return { ok: false, error: `A message cannot be moved from ${_wlName(box)} to ${_wlName(to)}.` };
-  if (!WinlinkDeleted.validMid(mid)) return { ok: false, error: 'That is not a message id.' };
-  if (!patClient) return { ok: false, error: 'Pat is not running' };
-  try {
-    await patClient.move(box, mid, to);
-  } catch (e) {
-    return { ok: false, error: `Could not move the message to ${_wlName(to)}: ${e.message}` };
-  }
-  winlinkLog(`moved message ${mid} from ${_wlName(box)} to ${_wlName(to)}`);
-  winlinkState.remove(box, mid);
-  await winlinkRefreshMailboxes([box, to]);
-  return { ok: true };
-}
-
-/**
- * Delete = move to the Deleted folder (#475). Pat's copy of the message (body
- * included) is saved first as deleted/<mid>.json with where it came from, so
- * the folder can be listed and read without Pat; then Pat moves the file.
- * In the Deleted folder itself, Delete is for good.
- */
-async function winlinkDelete(box, mid) {
-  box = String(box || ''); mid = String(mid || '');
-  if (box === WinlinkDeleted.DELETED) return winlinkDeleteForGood(mid);
-  if (!WinlinkStateLib.BOXES.includes(box)) return { ok: false, error: 'There is no such folder.' };
-  if (!WinlinkDeleted.validMid(mid)) return { ok: false, error: 'That is not a message id.' };
-  if (!patClient) return { ok: false, error: 'Pat is not running' };
-  const dir = winlinkMailboxDir();
-  if (!WinlinkDeleted.paths(dir, mid)) return { ok: false, error: 'Set your callsign in Settings first' };
-  let msg;
-  try { msg = await patClient.message(box, mid); }
-  catch (e) { return { ok: false, error: `Could not read the message to keep a copy in Deleted: ${e.message}` }; }
-  try {
-    await WinlinkDeleted.save(dir, WinlinkDeleted.makeRecord(msg, box, Date.now()));
-    await patClient.move(box, mid, WinlinkDeleted.DELETED);
-  } catch (e) {
-    await WinlinkDeleted.forget(dir, mid).catch(() => {});
-    return { ok: false, error: `Could not move the message to Deleted: ${e.message}` };
-  }
-  winlinkLog(`moved message ${mid} from ${_wlName(box)} to Deleted`);
-  winlinkState.remove(box, mid);
-  winlinkPushMailbox(box);
-  await winlinkRefreshDeleted();
-  winlinkPush();
-  return { ok: true };
-}
-
-/** Restore from Deleted: back where it came from, or to the folder asked for. */
-async function winlinkRestore(mid, to) {
-  const dir = winlinkMailboxDir();
-  const rec = WinlinkDeleted.validMid(mid) ? await WinlinkDeleted.readOne(dir, mid) : null;
-  if (!rec) return { ok: false, error: 'That message is no longer in Deleted.' };
-  const target = to || rec.fromBox;
-  if (!WinlinkMailActions.canMove(WinlinkDeleted.DELETED, target)) return { ok: false, error: `A message cannot be restored to ${_wlName(target)}.` };
-  try {
-    if (target === 'out') await WinlinkDeleted.restoreToOutbox(dir, mid);
-    else {
-      if (!patClient) return { ok: false, error: 'Pat is not running' };
-      await patClient.move(WinlinkDeleted.DELETED, mid, target);
-    }
-    await WinlinkDeleted.forget(dir, mid);
-  } catch (e) {
-    return { ok: false, error: e && e.code === 'ENOENT' ? 'The message file is no longer in the Deleted folder.' : `Could not restore the message: ${e.message}` };
-  }
-  winlinkLog(`restored message ${mid} from Deleted to ${_wlName(target)}`);
-  await winlinkRefreshMailboxes([WinlinkDeleted.DELETED, target]);
-  return { ok: true };
-}
-
-async function winlinkDeleteForGood(mid) {
-  if (!WinlinkDeleted.validMid(mid)) return { ok: false, error: 'That is not a message id.' };
-  try { await WinlinkDeleted.removeForGood(winlinkMailboxDir(), mid); }
-  catch (e) { return { ok: false, error: `Could not delete the message: ${e.message}` }; }
-  winlinkLog(`deleted message ${mid} for good`);
-  await winlinkRefreshDeleted();
-  winlinkPush();
-  return { ok: true };
-}
-
-/** Remove for good what has been in Deleted longer than the setting (winlinkDeletedDays; 0 = never). */
-async function winlinkPurgeDeleted(why) {
-  const days = WinlinkMailActions.deletedDays(settings.winlinkDeletedDays);
-  if (!days) return;
-  let removed = [];
-  try { removed = await WinlinkDeleted.purge(winlinkMailboxDir(), days, Date.now()); }
-  catch (e) { winlinkLog(`Deleted folder: could not empty it (${why}): ${e.message}`); return; }
-  if (!removed.length) return;
-  winlinkLog(`Deleted folder (${why}): removed ${removed.length} message${removed.length === 1 ? '' : 's'} deleted more than ${days} days ago`);
-  await winlinkRefreshDeleted();
-  winlinkPush();
-}
-
-// At Winlink start and once a day after that.
-let _winlinkPurgeTimer = null;
-function winlinkArmDeletedPurge() {
-  winlinkPurgeDeleted('Winlink start');
-  if (_winlinkPurgeTimer) return;
-  _winlinkPurgeTimer = setInterval(() => winlinkPurgeDeleted('daily'), 24 * 3600 * 1000);
-  if (_winlinkPurgeTimer.unref) _winlinkPurgeTimer.unref();
-}
-
-async function winlinkAttachment(box, mid, name) {
-  if (!patClient) return { ok: false, error: 'Pat is not running' };
-  try { return { ok: true, data: await patClient.attachment(box, mid, name) }; }
-  catch (e) { return { ok: false, error: e.message }; }
-}
-
-// Pat's gateway list is ONE cache file for every mode (its data dir,
-// rmslist.json), and Pat writes it by truncating and copying into it in place
-// (pat v1.0.0 internal/cmsapi GetGatewayStatusCached: os.Create + io.Copy).
-// Two requests that overlap while it is missing interleave their writes, and
-// from then on every list is "500 — invalid character ':' after object
-// key:value pair": Pat never re-downloads a cache that exists (a user picking
-// Mercury, 2026-10-24). So POTACAT asks one at a time, and a list Pat cannot
-// parse is fetched once more with force-download, which rewrites the file.
-let _winlinkRmslistChain = Promise.resolve();
-function winlinkRmslistSafe(opts) {
-  const run = async () => {
-    try {
-      return await patClient.rmslist(opts);
-    } catch (e) {
-      if (!WinlinkPat.isCorruptCacheError(e && e.message)) throw e;
-      winlinkLog(`gateway list: Pat's cached list is damaged (${e.message}) — downloading it again`);
-      return patClient.rmslist({ ...opts, forceDownload: true });
-    }
-  };
-  const p = _winlinkRmslistChain.then(run, run);
-  _winlinkRmslistChain = p.catch(() => {});
-  return p;
-}
-
-async function winlinkGateways(mode, band, { refresh = false } = {}) {
-  if (!patClient) return { ok: false, error: 'Pat is not running' };
-  // Winlink lists Mercury-capable gateways under VARA (Mercury speaks VARA's
-  // TNC protocol); the operator's own tagged list rides on top.
-  const patMode = mode === 'ardop' ? 'ardop' : mode === 'packet' ? 'packet' : mode === 'varafm' ? 'varafm' : 'varahf';
-  // An HF list with prediction on waits for Pat to rank every gateway (the
-  // VARA HF list is the longest); everything else answers in seconds.
-  const predicting = !WinlinkModes.isFmMode(mode) && settings.winlinkPrediction !== false;
-  const timeoutMs = predicting ? WINLINK_PREDICTED_LIST_MS : 30000;
-  const t0 = Date.now();
-  let listNote = '';
-  try {
-    // Pat never downloads its list file again by itself (plan 2.1). Download it
-    // when the operator pressed Refresh, when the service codes changed, and
-    // when the last download (per profile) is over 24 hours old. Always through
-    // winlinkRmslistSafe: its chain keeps list requests one at a time.
-    const listNow = Date.now();
-    let why = WinlinkPat.listDownloadReason({
-      codes: _patServiceCodes, lastCodes: settings.winlinkListCodes,
-      fetchedAt: settings.winlinkListFetchedAt, now: listNow, refresh, failedAt: _winlinkListFailedAt,
-    });
-    // A download already queued for the same automatic reason: this request
-    // waits behind it in the chain and gets the fresh file without a second one.
-    if (why && why !== 'refresh' && _winlinkListForcing) why = '';
-    const logOpts = { codeCount: _patServiceCodes.length, fetchedAt: settings.winlinkListFetchedAt, now: listNow };
-    if (why) _winlinkListForcing++;
-    let list = await winlinkRmslistSafe({ mode: patMode, band, timeoutMs, ...(why ? { forceDownload: true } : {}) })
-      .catch((e) => {
-        if (!why) throw e;
-        // Pat writes nothing when a forced download fails: its own list is still there.
-        _winlinkListFailedAt = Date.now();
-        const fellBack = WinlinkPat.listFallsBackToCache(e && e.message);
-        winlinkLog(WinlinkPat.listDownloadLogLine(why, { ...logOpts, ok: false, error: e && e.message, fellBack }));
-        if (!fellBack) throw e;
-        listNote = 'Winlink could not be reached, so this is the list downloaded before.';
-        return winlinkRmslistSafe({ mode: patMode, band, timeoutMs });
-      })
-      .finally(() => { if (why) _winlinkListForcing--; });
-    if (why && !listNote) {
-      _winlinkListFailedAt = 0;
-      settings.winlinkListCodes = _patServiceCodes.join(',');
-      settings.winlinkListFetchedAt = Date.now();
-      winlinkLog(WinlinkPat.listDownloadLogLine(why, { ...logOpts, ok: true }));
-      try { saveSettings(settings); } catch {}
-    }
-    // MERCURY gateways only in the VARA HF list and only when Mercury is chosen;
-    // then that list is Mercury gateways only. Before anything sees the list.
-    list = WinlinkPat.gatewaysForChoice(list, { mode, mercury: WinlinkPat.mercuryChosen(settings) });
-    // Gateways whose service code says they run a community modem (DATA2G and
-    // the like) go after the standard ones, marked ownModem; Connect stays allowed.
-    list = WinlinkPat.groupOwnModemGateways(list);
-    const secs = Math.round((Date.now() - t0) / 1000);
-    if (secs >= 20) winlinkLog(`gateway list (${mode}): Pat took ${secs} s to rank ${list.length} gateways by propagation`);
-    if (predicting && list.some((g) => g.quality != null)) {
-      // Remembered so the next ranking can say how long it will take (#254).
-      settings.winlinkPredictMs = { ...(settings.winlinkPredictMs || {}), [mode]: Date.now() - t0 };
-      try { saveSettings(settings); } catch {}
-    }
-    if (mode === 'mercury') {
-      const tagged = new Set((settings.winlinkMercuryGateways || []).map((c) => String(c).toUpperCase()));
-      list = list.map((g) => ({ ...g, mercury: tagged.has(g.call) }));
-    }
-    // Only gateways this radio can call (lib/winlink-reach.js): an amateur
-    // band it is set up for (Settings > Radio), inside its range. The Band
-    // picker offers only those bands, and "All" means all of them.
-    const onBands = WinlinkReach.gatewaysInReach(list, winlinkReachOpts());
-    list = onBands.list;
-    winlinkState.setGateways(mode, band, list);
-    // Pat ranks by predicted link quality when its engine answered; a row
-    // with no quality means the engine was off, unreachable, or the gateway
-    // is above HF (VOACAP stops at 30 MHz). Say which order the list is in.
-    const hf = !WinlinkModes.isFmMode(mode);
-    const predicted = list.some((g) => g.quality != null);
-    // The count left out is its own field: the mail window puts it as the
-    // last line of the gateway list instead of a sentence beside it (#254,
-    // Casey 2026-11-11: "I don't need to see that forever").
-    const leftOut = onBands.dropped || 0;
-    // No grid square: Pat has no distances and cannot predict from here, so
-    // the list is in no useful order; say what to set and where (#435).
-    const note = WinlinkMailView.gridNote(settings.grid) || WinlinkPat.rankingNote({ predicted, count: list.length, hf });
-    const tell = `gateways (${mode}${band ? ', ' + band : ''})${WinlinkMailView.hasGrid(settings.grid) ? '' : ' with no grid square set'}: ${list.length} listed${onBands.dropped ? ' (' + onBands.dropped + ' the radio cannot call left out)' : ''}, ${predicted ? list.filter((g) => g.quality != null).length + ' with a propagation prediction' : 'nearest first' + (hf && settings.winlinkPrediction !== false && list.length ? (_voacapService.up === false ? ` — POTACAT's VOACAP service is not available (${_voacapService.why})` : ' — no prediction came back') : '')}`;
-    if (tell !== _winlinkGatewaysLogged) { _winlinkGatewaysLogged = tell; winlinkLog(tell); }
-    return { ok: true, mode, band: band || '', list, predicted, note, leftOut, ...(listNote ? { listNote } : {}) };
-  } catch (e) {
-    // Said in the log: a list that never arrives was invisible in every bug
-    // report (i5ekx: VARA HF, "it no longer downloads the list of gateways").
-    winlinkLog(`gateway list (${mode}) failed after ${Math.round((Date.now() - t0) / 1000)} s: ${e.message}${predicting ? ' (Pat ranks every gateway by propagation first; Rank gateways by predicted propagation in Settings > Station, Winlink, turns that off)' : ''}`);
-    return { ok: false, error: e.message };
-  }
-}
-let _winlinkGatewaysLogged = '';
-/** When a forced list download last failed (the automatic reasons then wait an hour; lib/winlink-pat.js LIST_RETRY_MS). */
-let _winlinkListFailedAt = 0;
-/** Forced list downloads queued or running (an automatic reason does not queue a second). */
-let _winlinkListForcing = 0;
-const WINLINK_PREDICTED_LIST_MS = 120000;
-
-/**
- * Gateway history (#254): one row per gateway, mode and dial the operator has
- * called, newest first, from Pat's own event log, each marked when it is in
- * My gateways. No log yet (Pat never ran): an empty list.
- */
-async function winlinkHistoryGet() {
-  let text = '';
-  try { text = await fs.promises.readFile(winlinkPaths().eventLog, 'utf8'); }
-  catch (e) { if (e.code !== 'ENOENT') return { ok: false, error: `Could not read Pat's event log: ${e.message}` }; }
-  const favs = WinlinkFav.normalize(settings.winlinkFavourites);
-  const gateways = WinlinkHistory.gateways(WinlinkHistory.parseEvents(text))
-    .slice(0, 300)
-    .map((g) => ({ ...g, dialKhz: g.khz, saved: WinlinkFav.has(favs, g) }));
-  return { ok: true, gateways };
-}
 
 /** Save or delete one of the operator's message templates; every surface gets the list on winlink-state. */
 function winlinkTemplate(op, t) {
@@ -17735,256 +17482,14 @@ function winlinkTemplate(op, t) {
   return { ok: true, id: r.id || null };
 }
 
-// ── Winlink catalog requests (docs/winlink-catalog.md) ──────────────────────
-// Every decision is in lib/winlink-catalog.js and tested there; these
-// functions are also run, with stand-ins, by test/winlink-catalog-glue-test.js.
-// Here: the stored catalog (one file for every profile), what is kept per
-// profile in settings (the keys of lib toSettings, and the picks), and Pat.
-// Nothing here starts a session, and a request is queued only by the
-// operator's click (the window's handlers, an ECHOCAT device's messages).
-
-let _winlinkCatalog; // the stored catalog, or null; undefined until first asked for
-let _winlinkCatalogListed = null; // which folders are listed, and for which mailbox (lib noteListed)
-let _winlinkCatalogWantScan = false; // the panel was opened or the catalog asked for: look at the Inbox once
-let _winlinkCatalogOpened = false;
-let _winlinkCatalogScanning = false;
-let _winlinkCatalogScanAgain = false;
-let _winlinkCatalogBusy = false;
-
-function winlinkCatalogPath() { return path.join(app.getPath('userData'), 'winlink-catalog.json'); }
-function winlinkCatalogBox() { return String(winlinkMailboxDir() || ''); }
-
-function winlinkCatalogStored() {
-  if (_winlinkCatalog === undefined) {
-    try { _winlinkCatalog = WinlinkCatalog.cleanStored(JSON.parse(fs.readFileSync(winlinkCatalogPath(), 'utf8'))); } catch { _winlinkCatalog = null; }
-  }
-  return _winlinkCatalog;
-}
-
-/** Write the catalog. true only when the file was really written: a write that throws, or that the settings write gate refuses, is false and sets nothing. */
-function winlinkCatalogWrite(stored) {
-  const p = winlinkCatalogPath();
-  const t = Date.now();
-  try { _writeJsonAtomic(p, stored); } catch { return false; }
-  const st = _settingsWriteStatus.get(p);
-  if (!(st && st.ok && st.at >= t)) return false;
-  _winlinkCatalog = stored;
-  return true;
-}
-
-function winlinkCatalogSave() { try { saveSettings(settings); } catch { /* said in the log by the settings writer */ } }
-
-/** Keep what the rules returned (lib toSettings): a key with no value is removed. */
-function winlinkCatalogKeep(patch) {
-  for (const [k, v] of Object.entries(patch)) { if (v === undefined) delete settings[k]; else settings[k] = v; }
-}
-
-/** A refresh listed these folders without an error (winlinkRefreshMailboxes). */
-function winlinkCatalogListed(listed) {
-  _winlinkCatalogListed = WinlinkCatalog.noteListed(_winlinkCatalogListed, listed, winlinkCatalogBox());
-}
-
-/** Where the request for the full catalog stands (lib settleRequest); a request the rules say to forget is forgotten here. */
-function winlinkCatalogSettle() {
-  const s = WinlinkCatalog.settleRequest({
-    request: settings.winlinkCatalogRequest, outbox: winlinkState.list('out'), sent: winlinkState.list('sent'),
-    lists: WinlinkCatalog.noteListed(_winlinkCatalogListed, [], winlinkCatalogBox()), stored: winlinkCatalogStored(), now: Date.now(),
-  });
-  if (s.drop) { delete settings.winlinkCatalogRequest; winlinkCatalogSave(); }
-  return s;
-}
-
-function winlinkCatalogView() {
-  const s = winlinkCatalogSettle();
-  return {
-    pendingKind: s.pendingKind, requestedAt: s.requestedAt,
-    unreadable: settings.winlinkCatalogUnreadable, offer: settings.winlinkCatalogOffer,
-    picks: settings.winlinkCatalogPicks, picksAt: settings.winlinkCatalogPicksAt,
-  };
-}
-
-function winlinkCatalogStamp() { return WinlinkCatalog.stamp(winlinkCatalogStored(), winlinkCatalogView()); }
-
-/** Tell every surface the catalog, the request, an offer or the picks changed. */
-function winlinkCatalogChanged() {
-  winlinkPopoutSend('winlink-catalog-updated');
-  winlinkPush();
-}
-
-/** The panel's data. The first time it is asked for in a run, Inbox mail not examined before is looked at once (an older reply is found this way). */
-function winlinkCatalogGet() {
-  if (!_winlinkCatalogOpened) { _winlinkCatalogOpened = true; winlinkCatalogScan('opened'); }
-  return WinlinkCatalog.payload(winlinkCatalogStored(), winlinkCatalogView());
-}
-
-/** Put request messages in the Outbox, one after another, through winlinkSend. */
-async function winlinkCatalogSendAll(messages) {
-  const queued = [];
-  let sent = 0;
-  try {
-    for (const m of messages) {
-      const r = await winlinkSend({ to: m.to, subject: m.subject, body: m.body });
-      if (!r || !r.ok) return { ok: false, error: (r && r.error) || WinlinkCatalog.TEXT.sendFailed, queued, messages: sent };
-      sent++;
-      if (m.ids) queued.push(...m.ids);
-    }
-    return { ok: true, queued, messages: sent };
-  } catch (e) {
-    return { ok: false, error: e.message, queued, messages: sent };
-  }
-}
-
-const WINLINK_CATALOG_BUSY = { ok: false, busy: true, error: 'The last request is still going into the Outbox.', queued: [], messages: 0 };
-
-/** One catalog request at a time. */
-async function winlinkCatalogQueue(messages) {
-  if (_winlinkCatalogBusy) return WINLINK_CATALOG_BUSY;
-  _winlinkCatalogBusy = true;
-  try { return await winlinkCatalogSendAll(messages); } finally { _winlinkCatalogBusy = false; }
-}
-
-/** Put in Outbox: only items of the catalog in force (lib checkRequest), at most 10 IDs a message. What was queued joins the picks. */
-async function winlinkCatalogRequest(ids) {
-  if (!String(settings.myCallsign || '').trim()) return { ok: false, error: WinlinkCatalog.TEXT.noCallsign, queued: [], messages: 0 };
-  const chk = WinlinkCatalog.checkRequest(ids, (winlinkCatalogStored() || {}).items);
-  if (!chk.ok) return { ok: false, error: chk.error, queued: [], messages: 0 };
-  const r = await winlinkCatalogQueue(WinlinkCatalog.buildRequests(chk.ids));
-  if (r.queued.length) {
-    settings.winlinkCatalogPicks = WinlinkCatalog.addRecent(settings.winlinkCatalogPicks, r.queued);
-    settings.winlinkCatalogPicksAt = Date.now();
-    winlinkCatalogSave();
-    winlinkLog(`catalog: request for ${r.queued.length} item${r.queued.length === 1 ? '' : 's'} in the Outbox (${r.messages} message${r.messages === 1 ? '' : 's'}): ${r.queued.join(' ')}`);
-    winlinkPush();
-  }
-  return { ...r, over: chk.over, picks: WinlinkCatalog.normalizePicks(settings.winlinkCatalogPicks) };
-}
-
-/** The LIST requests that are in Pat's Outbox right now ({mid, date}): a fresh listing, and each catalog request's body read (never the cached list). */
-async function winlinkCatalogListsInOutbox() {
-  const found = [];
-  const out = await patClient.mailbox('out');
-  for (const mid of WinlinkCatalog.requestEntries(out)) {
-    if (WinlinkCatalog.isListBody((await patClient.message('out', mid)).body)) found.push(WinlinkCatalog.entryFor(out, mid));
-  }
-  return found;
-}
-
-/** Keep the request for the full catalog as the rules gave it; a newly queued one clears the could-not-read note (lib noteAfterRequest). */
-function winlinkCatalogKeepRequest(request, queued) {
-  winlinkCatalogKeep(WinlinkCatalog.toSettings({
-    request, offer: settings.winlinkCatalogOffer, declined: settings.winlinkCatalogDeclined, examined: settings.winlinkCatalogExamined,
-    unreadable: WinlinkCatalog.noteAfterRequest(settings.winlinkCatalogUnreadable, queued),
-  }));
-  winlinkCatalogSave();
-  winlinkPush();
-}
-
-/**
- * Get / Update / Request again: one LIST request in the Outbox, when the rules
- * allow it (lib listRule). The lock is taken before the Outbox is listed, so
- * two presses cannot both queue. A LIST already there is said in words, and
- * adopted as the request when none was recorded (lib adoptRequest).
- */
-async function winlinkCatalogRequestList(again) {
-  const none = { queued: [], messages: 0 };
-  if (!patClient) return { ok: false, error: 'Pat is not running', ...none };
-  if (!String(settings.myCallsign || '').trim()) return { ok: false, error: WinlinkCatalog.TEXT.noCallsign, ...none };
-  if (_winlinkCatalogBusy) return WINLINK_CATALOG_BUSY;
-  _winlinkCatalogBusy = true;
-  try {
-    const before = await winlinkCatalogListsInOutbox();
-    const rule = WinlinkCatalog.listRule({ inOutbox: before, kind: winlinkCatalogSettle().kind, again });
-    if (!rule.queue) {
-      winlinkCatalogKeepRequest(WinlinkCatalog.adoptRequest(settings.winlinkCatalogRequest, before, Date.now()), false);
-      return { ok: true, already: true, text: rule.text, ...none };
-    }
-    const r = await winlinkCatalogSendAll([WinlinkCatalog.listRequest()]);
-    if (!r.ok) return r;
-    let after = before;
-    try { after = await winlinkCatalogListsInOutbox(); } catch { /* the request is kept, its message unknown */ }
-    winlinkCatalogKeepRequest(WinlinkCatalog.newRequest(Date.now(), before, after), true);
-    winlinkLog('catalog: the request for the full catalog (LIST) is in the Outbox');
-    winlinkCatalogScan('asked');
-    return r;
-  } catch (e) {
-    return { ok: false, error: e.message, ...none };
-  } finally {
-    _winlinkCatalogBusy = false;
-  }
-}
-
-/** Star or unstar an item in Your picks (lib mayStar); every open surface hears of it. */
-function winlinkCatalogStar(id, on) {
-  if (!WinlinkCatalog.mayStar(id, !!on, (winlinkCatalogStored() || {}).items)) return { ok: false, error: 'Unknown item' };
-  settings.winlinkCatalogPicks = WinlinkCatalog.setStar(settings.winlinkCatalogPicks, id, !!on);
-  settings.winlinkCatalogPicksAt = Date.now();
-  winlinkCatalogSave();
-  winlinkPush();
-  return { ok: true };
-}
-
-/** "Use it" or "No thanks" on a catalog message nobody asked for. A catalog that cannot be saved leaves the offer as it was. */
-async function winlinkCatalogOfferAnswer(use) {
-  const offer = WinlinkCatalog.cleanOffer(settings.winlinkCatalogOffer);
-  if (!offer) return { ok: false, error: WinlinkCatalog.TEXT.offerGone };
-  let stored = null;
-  if (use) {
-    if (!patClient) return { ok: false, error: 'Pat is not running' };
-    try { stored = WinlinkCatalog.useOffer(await patClient.message('in', offer.mid), offer, Date.now()); } catch (e) { return { ok: false, error: `Could not open that message: ${e.message}` }; }
-    if (stored && !winlinkCatalogWrite(stored)) return { ok: false, error: WinlinkCatalog.TEXT.saveFailed };
-    if (stored) winlinkLog(`catalog: using the catalog from ${offer.from} (${stored.items.length} items), as the operator chose`);
-  }
-  // Only the offer that was answered goes: a newer one may have arrived while Pat was asked (lib afterOffer).
-  const kept = WinlinkCatalog.afterOffer({ offer: settings.winlinkCatalogOffer, declined: settings.winlinkCatalogDeclined, unreadable: settings.winlinkCatalogUnreadable }, offer, !!stored);
-  winlinkCatalogKeep(WinlinkCatalog.toSettings({ ...kept, request: settings.winlinkCatalogRequest, examined: settings.winlinkCatalogExamined }));
-  winlinkCatalogSave();
-  winlinkCatalogChanged();
-  return use && !stored ? { ok: false, error: WinlinkCatalog.TEXT.offerGone } : { ok: true };
-}
-
-/**
- * Look at Inbox mail not examined before, for a catalog (lib shouldScan,
- * scanInbox and applyScan decide everything). Reads only: a message is never
- * marked read, moved or changed.
- */
-async function winlinkCatalogScan(why) {
-  let mine = false;
-  try {
-    _winlinkCatalogWantScan = _winlinkCatalogWantScan || why !== 'mail';
-    if (!patClient) return;
-    if (_winlinkCatalogScanning) { _winlinkCatalogScanAgain = true; return; }
-    const st = winlinkCatalogSettle();
-    if (!WinlinkCatalog.shouldScan({ pending: st.pending, want: _winlinkCatalogWantScan })) return;
-    _winlinkCatalogScanning = mine = true;
-    const box = winlinkCatalogBox();
-    const pat = patClient;
-    const list = winlinkState.list('in');
-    const seen = new Set(WinlinkCatalog.cleanExamined(settings.winlinkCatalogExamined, WinlinkCatalog.EXAMINED_LIMIT));
-    const res = await WinlinkCatalog.scanInbox({
-      list, seen, stored: winlinkCatalogStored(), pending: st.pending, requestAt: st.requestedAt,
-      declined: settings.winlinkCatalogDeclined, now: Date.now(),
-      read: (mid) => { if (patClient !== pat || winlinkCatalogBox() !== box) throw new Error('Pat stopped or the operator changed'); return pat.message('in', mid); },
-      store: (stored) => winlinkCatalogBox() === box && winlinkCatalogWrite(stored),
-    });
-    if (winlinkCatalogBox() !== box) return; // another operator now: nothing of this pass is theirs
-    const now = winlinkCatalogSettle(); // the request may have gone out while Pat was asked
-    const next = WinlinkCatalog.applyScan({ request: settings.winlinkCatalogRequest, offer: settings.winlinkCatalogOffer, declined: settings.winlinkCatalogDeclined, unreadable: settings.winlinkCatalogUnreadable, examined: settings.winlinkCatalogExamined, now: Date.now(), requestInOutbox: now.inOutbox }, res, [...seen], list.length, list);
-    winlinkCatalogKeep(WinlinkCatalog.toSettings(next.state));
-    _winlinkCatalogWantScan = _winlinkCatalogWantScan && !next.lookDone;
-    _winlinkCatalogScanAgain = _winlinkCatalogScanAgain || next.again;
-    for (const line of res.logs) winlinkLog(line);
-    if (res.failed) winlinkLog('catalog: part of the Inbox could not be looked at; it is tried again at the next refresh');
-    if (next.save) winlinkCatalogSave();
-    if (next.changed) winlinkCatalogChanged();
-  } catch (e) {
-    winlinkLog(`catalog: could not look through the Inbox: ${e.message}`);
-  } finally {
-    if (mine) {
-      _winlinkCatalogScanning = false;
-      if (_winlinkCatalogScanAgain) { _winlinkCatalogScanAgain = false; winlinkCatalogScan('mail'); }
-    }
-  }
-}
+const winlinkCatalog = require('./main/winlink-catalog')({
+  path, app, winlinkMailboxDir, WinlinkCatalog, fs, _writeJsonAtomic, _settingsWriteStatus, saveSettings,
+  winlinkState, winlinkPopoutSend, winlinkPush, winlinkSend, winlinkLog,
+});
+const {
+  winlinkCatalogStamp, winlinkCatalogListed, winlinkCatalogScan, winlinkCatalogGet, winlinkCatalogRequest,
+  winlinkCatalogRequestList, winlinkCatalogOfferAnswer, winlinkCatalogStar,
+} = winlinkCatalog;
 
 /**
  * The fields of a favourite request (the mail window's invoke, an ECHOCAT
@@ -42571,6 +42076,9 @@ function shareWithMain() {
   spotProcessing.share({ settings, ctyDb });
   dxcc.share({ settings, win, ctyDb });
   solar.share({ win, remoteServer });
+  winlinkFolders.share({ settings, patClient });
+  gatewayLists.share({ settings, patClient, _patServiceCodes });
+  winlinkCatalog.share({ settings, patClient });
   updates.share({ win, cloudTunnel });
   expeditions.share({ win, settings, remoteServer, jtcatPopoutWin });
   directory.share({ win, settings, remoteServer });
