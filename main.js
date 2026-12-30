@@ -60241,8 +60241,12 @@ function cloudShackNotice(text, kind) {
           if (engine._txActive) engine.txComplete();
           return;
         }
-        // The operator's licence class, on this slice's own dial.
-        if (_swrTripped || ownTxPrivilegeRefused('DATA', s.freqKhz ? s.freqKhz * 1000 : undefined)) {
+        if (_swrTripped) {
+          engine._txEnabled = false;
+          if (engine._txActive) engine.txComplete();
+          return;
+        }
+        if (ownTxPrivilegeRefused('DATA', s.freqKhz ? s.freqKhz * 1000 : undefined)) {
           engine._txEnabled = false;
           if (engine._txActive) engine.txComplete();
           return;
