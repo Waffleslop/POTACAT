@@ -161,7 +161,7 @@ function runStepTune(state) {
   const src = fnSource(vfo, 'stepTune');
   const tunes = [];
   const f = new Function('S', 'window', 'tuneFromPopout', 'updateDisplay', 'drawVfoDial',
-    'let { vfoLocked, currentFreqHz, stepIdx, vfoAngle } = S; const STEPS = S.STEPS, STEP_ANGLE = 1;\n' + src +
+    'let { vfoLocked, currentFreqHz, stepIdx, vfoAngle, tuneSnap } = S; const STEPS = S.STEPS, STEP_ANGLE = 1;\n' + src +
     '\nconst r = stepTune(S.dir); return { r, currentFreqHz, vfoAngle };');
   const out = f(state, { VfoStepKeys: K }, (khz) => tunes.push(khz), () => {}, () => {});
   return Object.assign(out, { tunes });
@@ -214,7 +214,7 @@ function runVfStepTune(state) {
   const src = fnSource(remote, 'vfStepTune');
   const sent = [];
   const f = new Function('S', 'window', 'dpTune', 'renderAll', 'drawDial',
-    'let { currentFreqKhz, dpStepIdx, vfoLocked, dialRotation } = S; const STEP_SIZES = S.STEP_SIZES;\n' + src +
+    'let { currentFreqKhz, dpStepIdx, vfoLocked, dialRotation, tuneSnap } = S; const STEP_SIZES = S.STEP_SIZES;\n' + src +
     '\nreturn stepFn(S.dir);'.replace('stepFn', 'vfStepTune'));
   const r = f(state, { VfoStepKeys: K }, (khz) => sent.push(khz), () => {}, () => {});
   return { r, sent };
