@@ -558,7 +558,7 @@ and non-private respectively. The predicate is the thread store's own
 | `cw-config` | C→S | Set WPM, mode, key port. `mode`: `iambicA`, `iambicB`, `straight`, and `ultimatic` where the server advertises capability `cw-mode-ultimatic` (2026-12-14). A server without it answers `ultimatic` (or any unknown mode) with `iambicB`, so a client offers Ultimatic only with the capability. |
 | `cw-config-ack` | S→C | Config accepted. `{wpm, mode}`, the mode as the server applied it. The settings message's `cwKeyerMode` (the desktop's Keyer Mode) takes the same values. |
 | `cw-state` | S→C | Keying down/up live. |
-| `cw-text` | C→S | Send a CW string. | `live:true` = key-as-I-type append chunk (bypasses the duplicate-send guard).
+| `cw-text` | C→S | Send a CW string. | `live:true` = key-as-I-type append chunk (bypasses the duplicate-send guard). Text that cannot be filled in (the main window did not answer, or `{MYGRID}` with no grid set) is not keyed: the sender gets `tune-blocked` with the reason (#1483).
 | `cw-stop` | C→S | Cancel CW transmission. Halts the iambic paddle keyer and aborts any in-flight macro / freeform text on the rig (KY buffer flush, SmartSDR cwx clear, pyserial SIGTERM, DTR-timer clear, CAT 0x17 0xFF). |
 | `cw-enable` | C→S | Enable/disable the CW key port. |
 | `paddle` | C→S | Phone paddle event (dot/dash/space). |
