@@ -236,7 +236,49 @@ function interfaceGaps(mainSrc, file, modSrc) {
   return out;
 }
 
-module.exports = { parse, uses, undeclared, edges, staleHandovers, staleReturns, starts, unshared, interfaceGaps };
+/** What a main/ file's share() reads, against what main.js shares with it: a name
+ *  left out becomes undefined in the file, with no error. */
+function shareGaps(mainSrc, file, modSrc) {
+  const main = parse(mainSrc), call = starts(main).calls.find((c) => c.file === file), out = [];
+  const find = (root, hit) => { let r = null; (function each(n) {
+    if (r || !n || typeof n !== 'object') return;
+    if (Array.isArray(n)) { n.forEach(each); return; }
+    if (hit(n)) { r = n; return; }
+    for (const k of Object.keys(n)) if (k !== 'loc') each(n[k]);
+  })(root); return r; };
+  const names = (o) => new Set(o.properties.map((p) => p.key.name || p.key.value));
+  const share = find(parse(modSrc), (n) => n.type === 'FunctionDeclaration' && n.id.name === 'share');
+  if (!share || !call) return out;
+  const own = main.body.flatMap((s) => (s.type === 'VariableDeclaration' && s.declarations) || []).find((d) => d.init === call.call);
+  const sent = find(main, (n) => n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && n.callee.property.name === 'share' && n.callee.object.name === own.id.name);
+  if (!sent) return [`main.js never shares with ${file}`];
+  const reads = names(find(share.body, (n) => n.type === 'ObjectPattern')), gives = names(sent.arguments[0]);
+  for (const n of reads) if (!gives.has(n)) out.push(`${file} reads ${n} in share(), main.js does not share it`);
+  for (const n of gives) if (!reads.has(n)) out.push(`main.js shares ${n} with ${file}, which does not read it`);
+  return out;
+}
+
+/** Names used by value where main.js starts a main/ file, but declared (const, let,
+ *  class) further down: main.js stops there with an error at every start. */
+function earlyHandovers(src) {
+  const ast = parse(src), at = new Map(), out = [];
+  for (const s of ast.body) {
+    if (s.type === 'ClassDeclaration') at.set(s.id.name, s.end);
+    if (s.type === 'VariableDeclaration' && s.kind !== 'var') for (const d of s.declarations) for (const n of patternNames(d.id)) at.set(n, d.end);
+  }
+  for (const { file, call } of starts(ast).calls) (function each(n) {
+    if (!n || typeof n !== 'object') return;
+    if (Array.isArray(n)) { n.forEach(each); return; }
+    if (/Function/.test(n.type)) return; // read later, when it is called
+    if (n.type === 'Identifier' && at.get(n.name) > call.start) out.push(`${n.name} is handed to ${file} at line ${n.loc.start.line}, before it is declared`);
+    if (n.type === 'Property') { each(n.value); return; }
+    if (n.type === 'MemberExpression') { each(n.object); if (n.computed) each(n.property); return; }
+    for (const k of Object.keys(n)) if (k !== 'loc') each(n[k]);
+  })(call.arguments[0]);
+  return out;
+}
+
+module.exports = { parse, uses, undeclared, edges, staleHandovers, staleReturns, starts, unshared, interfaceGaps, shareGaps, earlyHandovers };
 
 if (require.main === module) {
   const [file, ...rest] = process.argv.slice(2);
