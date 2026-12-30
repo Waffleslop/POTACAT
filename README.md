@@ -10,14 +10,14 @@ Eight live spot sources on one screen, one-click CAT tuning — then hand the wh
 
 *Hunt POTA, SOTA and DX from the desk. Work SSB, CW, FT8 and SSTV from the car, the hotel, or the trailhead.*
 
-**Free and open source · Windows · macOS · Linux · 200+ radios · No subscription, ever**
+**Free and open source · Windows · macOS · Linux · 200+ radios · Optional Cloud services**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://potacat.com/images/main-table-dark.png">
   <img src="https://potacat.com/images/main-table-light.png" alt="The POTACAT spot table — POTA, SOTA, DX cluster and RBN spots merged into one sortable list, each row one click from a tuned radio" width="900">
 </picture>
 
-⚡ **No account, no API keys, no port forwarding.** Install it, pick your radio, click a spot. **[→ Install](#-install)**
+⚡ **Local hunting requires no account, API keys, or port forwarding.** **[→ Install](#-install)**
 
 <br>
 
@@ -92,124 +92,24 @@ and shipped most weeks.
 
 ## ⚡ Install
 
-Grab the current build from the **[Releases page](https://github.com/Waffleslop/POTACAT/releases/latest)**.
-Every release ships Windows, macOS and Linux binaries in both **Intel/AMD (x86-64)** and **ARM
-(arm64/aarch64)** flavours.
+Download the [latest release](https://github.com/Waffleslop/POTACAT/releases/latest) for your platform.
 
-| Platform | Architecture | Download |
-|---|---|---|
-| **Windows 10/11** | 64-bit Intel/AMD | `POTACAT-Setup-<ver>.exe` — installer *(recommended)* |
-| **Windows 10/11** | 64-bit Intel/AMD | `POTACAT-Portable-<ver>.exe` — no install, run from anywhere |
-| **macOS** — Apple Silicon (M1–M4) | arm64 | `POTACAT-<ver>-arm64.dmg` |
-| **macOS** — Intel | x86-64 | `POTACAT-<ver>.dmg` |
-| **Linux** — PC / server | x86-64 | `POTACAT-<ver>.AppImage` · `potacat_<ver>_amd64.deb` · `potacat-<ver>.x86_64.rpm` |
-| **Linux** — Raspberry Pi 4/5, ARM SBC | arm64 | `POTACAT-<ver>-arm64.AppImage` · `potacat_<ver>_arm64.deb` · `potacat-<ver>.aarch64.rpm` |
-
-<details>
-<summary><strong>Which architecture do I have?</strong></summary>
-
-<br>
-
-- **Windows** — 64-bit Intel/AMD. There is no ARM Windows build.
-- **macOS** —  → About This Mac. "Apple M1/M2/M3/M4" is arm64; "Intel" is x86-64.
-- **Linux** — run `uname -m`. `x86_64` takes the amd64 build, `aarch64` the arm64 one.
-
-The `*-mac.zip` and `latest*.yml` files on the Releases page are what the in-app auto-updater
-fetches. You don't need to download them.
-
-</details>
-
-The macOS builds are signed and notarized by Apple, so they open normally. The Windows and Linux
-builds are not code-signed yet, so on Windows the first launch takes one extra click. That's normal
-for an independent app and doesn't mean anything is wrong. Windows signing is planned (see
-**[CODE_SIGNING.md](CODE_SIGNING.md)**), and this step goes away with it.
-
-### 🪟 Windows
-
-1. Download `POTACAT-Setup-<ver>.exe` and run it.
-2. If you see **"Windows protected your PC"** — click **More info → Run anyway**.
-3. If the installer won't start at all — right-click the `.exe` → **Properties** → tick
-   **Unblock** → **OK**, then run it again.
-
-Prefer not to install? `POTACAT-Portable-<ver>.exe` runs straight from your downloads folder.
-Settings live in the same place either way. More Windows detail in **[INSTALL.md](INSTALL.md)**.
-
-### 🍎 macOS
-
-1. Download the `.dmg` for **your** chip — `-arm64.dmg` for Apple Silicon, plain `.dmg` for Intel.
-   Not sure which? Apple menu → **About This Mac** → **Chip** says "Apple M…" or "Intel".
-2. Open it and drag **POTACAT** into **Applications**.
-3. Open POTACAT normally. The Mac builds are signed and notarized by Apple, so no Terminal
-   command is needed.
-
-If macOS says POTACAT *"is damaged and can't be opened"*, you have an old download from before
-signing or the file for the other chip. Delete the app from **Applications**, download the current
-`.dmg` for your chip, and drag it in again.
-
-### 🐧 Linux
-
-Pick **one** format. AppImage is the most portable; `.deb` and `.rpm` integrate with your package
-manager and ship an AppArmor profile so the full Chromium sandbox stays on.
-
-```bash
-# AppImage — any distro
-chmod +x POTACAT-<ver>.AppImage && ./POTACAT-<ver>.AppImage
-
-# Debian / Ubuntu
-sudo apt install ./potacat_<ver>_amd64.deb        # or _arm64.deb on a Pi
-
-# Fedora / RHEL / openSUSE
-sudo dnf install ./potacat-<ver>.x86_64.rpm       # or .aarch64.rpm on a Pi
-```
-
-<details>
-<summary><strong>Serial ports and the sandbox — two things worth doing up front</strong></summary>
-
-<br>
-
-**Serial permissions.** If POTACAT can't see your radio's serial port, add yourself to the
-`dialout` group and log out and back in:
-
-```bash
-sudo usermod -aG dialout $USER
-```
-
-Type it exactly as shown: `$USER` is a shell variable the terminal fills in with your own
-login name (or type your login name in its place — `whoami` prints it).
-
-**Sandbox.** On hardened or very new distros, Chromium's sandbox needs unprivileged user
-namespaces. POTACAT detects that and falls back on its own. If an AppImage still refuses to
-start, run it with `--no-sandbox`.
-
-</details>
+| Platform | Installation guide |
+|---|---|
+| Windows 10/11 | [Installer or portable executable](INSTALL.md#windows) · x86-64 |
+| macOS | [Disk image](INSTALL.md#macos) · Apple silicon or Intel |
+| Linux | [AppImage, Debian or RPM package](INSTALL.md#linux) · x86-64 or ARM64 |
 
 ---
 
 ## 🕐 The First Five Minutes
 
-**1. Connect your rig.** Settings → **Radio** → **+ Add Rig** → pick a connection type:
+1. **Set up your station.** Enter your callsign and grid square on the [welcome screen](docs/user-guide.md#first-launch).
+2. **Connect a radio.** Choose **Here** for a local radio or **On another computer running POTACAT** for a remote shack. Select **No radio yet** to browse spots without rig control.
+3. **Choose spot sources** from the **Spots** menu. Use the band and mode filters to narrow the list.
+4. **Tune and log a contact.** With a radio connected, click a frequency in the spot table to tune. For a manual entry, select **Log**, check the reports, and press **Enter**. FT8, FT4, and FT2 spots can [start an automatic call](docs/jtcat-operator-guide.md#work-a-spotted-station).
 
-| Your radio | Connection type |
-|---|---|
-| FlexRadio 6000 / 8000 | **SmartSDR CAT** — auto-discovers on your LAN |
-| Icom IC-7300, Elecraft KX2/KX3, Yaesu FT-891, most others | **Hamlib** — 200+ models |
-| QRP Labs QMX / QDX, Win4Yaesu | **Serial CAT (Kenwood protocol)** — pick the port and baud |
-| IC-705, IC-9700, IC-7610, IC-7760, or wfview's `wfserver` | **Icom Network** — CI-V over IP |
-
-Per-radio walkthroughs with known-working settings are in the
-**[rig setup guides](https://potacat.com/radios.html)**.
-
-**2. Set your grid square.** Settings → your Maidenhead grid, e.g. `FN20jb`. Distances, the map,
-and the great-circle arc all key off it.
-
-**3. Pick your spot sources.** Start with POTA, SOTA and DX Cluster from the toolbar; add RBN,
-WSJT-X or SSTV as you need them.
-
-**4. Click a spot.** The rig moves — frequency, mode, CW offset — and the log dialog opens
-pre-filled with the callsign, park or summit reference, and operator name.
-
-**5. Take it with you.** On your home Wi-Fi, open ECHOCAT on your phone, tap your desktop, and
-click **Approve**. That's the entire pairing flow. Leave the house and the station comes along.
+[User guide](docs/user-guide.md) · [Radio setup](docs/radio-setup-guide.md) · [Quick reference](docs/quick-reference.md) · [Digital modes and messaging](docs/digital-modes.md) · [Troubleshooting](docs/user-guide.md#troubleshooting)
 
 <div align="center">
 <picture>
@@ -237,10 +137,10 @@ click **Approve**. That's the entire pairing flow. Leave the house and the stati
   colours, day/night terminator, and a pop-out window driven by the same filters.
 - **📻 Flex Direct.** POTACAT drives a FlexRadio all by itself — tune, listen and key CW with no
   SmartSDR running. An SWR guard aborts TX into a bad match before your finals notice.
-- **🔊 FT8 built in.** JTCAT runs FT8, FT4 and FT2 with auto-sequencing, a-priori decoding and
-  clock-sync checks. **Spot Target** is the fun part: click a callsign anywhere in the app and JTCAT
-  works them for you. **Hunt** answers several targets at once in the order you choose, a contact
-  is logged once a 73 is sent or received, and JTTY adds keyboard chats with a tab per station.
+- **🔊 FT8 built in.** [JTCAT](docs/jtcat-operator-guide.md) runs FT8, FT4 and FT2 with
+  auto-sequencing, a-priori decoding and clock-sync checks. **Spot Target** watches for a
+  specific station and can call it automatically. **Hunt** answers eligible CQs one contact
+  at a time. JTTY adds keyboard chats with a tab per station.
 - **Winlink email.** Over the internet, ARDOP, packet, or your own copy of VARA, through the
   bundled Pat. The Winlink Standard Forms (ICS-213, Winlink Check-in and the rest), templates, an
   address book, gateways ranked by propagation with your favourites starred, and a dropped link
@@ -320,21 +220,15 @@ and, newest, the Elecraft K4 and Kenwood TS-890S. It is on your phone too.
 
 </div>
 
-Not a rented station with a queue — *your* rig, *your* antenna, *your* logbook, in your pocket.
-Pair your phone to POTACAT once and the station follows you everywhere.
+The [ECHOCAT operator guide](docs/echocat-operator-guide.md) covers phone pairing, browser
+access, and remote operation from a second computer. The shack computer controls the radio.
 
-- **🎙️ SSB.** Real-time two-way audio over WebRTC with a hold-to-talk PTT, plus pre-recorded voice
-  macros for when you'd rather not narrate the parking lot.
-- **⌨️ CW.** Plug a paddle into your phone and call CQ through your home station — real-time keying
-  with local sidetone, so it feels like sitting at the desk. Works with **TinyMIDI**,
-  **HaliKey MIDI**, **Vail Adapter** and **VBand**. One-tap macros handle the exchange when one
-  hand needs to stay on the wheel.
-- **📶 FT8 / FT4.** Tap a spot, let auto-sequencing run the exchange, and log a new entity before
-  you turn out the lights. Your shack PC does the decoding; your thumb does the DXing.
-- **🖼️ SSTV.** Snap a photo, drop your callsign on it with a template, and send it out over HF from
-  wherever you are. Receive works too — watch images paint in line by line.
-- **📬 JS8 and WSPR.** Read the mailbox from the passenger seat; check overnight beacon spots with
-  your coffee.
+- **SSB** — Two-way audio, push-to-talk, and recorded voice macros.
+- **CW** — Paddle keying with local sidetone and one-tap macros. Supported adapters include
+  TinyMIDI, HaliKey MIDI, Vail Adapter, and VBand.
+- **FT8 / FT4** — The shack computer decodes signals and sequences the exchange.
+- **SSTV** — Send and receive images and apply callsign templates.
+- **JS8 and WSPR** — Read the JS8 mailbox and review beacon spots.
 
 > *"I'm sitting in my hotel in Boston, connected to my rig in Upstate NY, and just worked a station
 > in Hungary… **it's like magic.**"* — **KD2TJU**
@@ -368,24 +262,16 @@ Your shack computer is the station. Everything else is a remote.
                                                          via a Share My Rig guest pass
 ```
 
-Everything connects *back* to POTACAT — over your LAN, your Tailscale network, or the POTACAT Cloud
-Tunnel at `yourcall.potacat.com`, whichever reaches home first. No port forwarding, no static IP,
-no monthly fee.
+Choose a [connection to the shack](docs/echocat-operator-guide.md#choose-a-remote-connection) over
+the local network, Tailscale, or POTACAT Cloud Tunnel.
 
 ---
 
 ## 🤝 Share My Rig
 
-**Lend your station, not your keys.** A Guest Pass lets a friend — or a ham with no radio at all —
-operate your station for a window you control. Email them a link; that's the whole setup.
-
-- **✓ Privilege-aware.** Pick their license class and POTACAT enforces the band edges for them.
-- **✓ Power-capped and time-boxed.** Set a max TX power and an expiry from 1 hour to 30 days.
-  Revoke any pass instantly.
-- **✓ Legal by design.** Station, operator and control-op callsigns are recorded per **§97.119**,
-  and guest QSOs log to *their* logbook, with the lending station's location.
-- **✓ You stay in charge.** The Share Your Rig window shows who has the radio, with
-  **Take the radio** (now or in 5 minutes), **Give it back** and **Cancel pass**.
+[Issue a Guest Pass](docs/echocat-operator-guide.md#issue-a-guest-pass) to grant another operator
+temporary access. Set the operating window, license privileges, and maximum transmit power.
+You can take control of the radio or cancel the pass during a session.
 
 > *"My father-in-law in assisted living isn't doing his physical therapy like he's supposed to, so
 > I'm going over the next few weeks to work with him — and **his reward is getting on the air**."*
@@ -397,38 +283,12 @@ operate your station for a window you control. Email them a link; that's the who
 
 ## ☁️ POTACAT Cloud
 
-**Behind a CGNAT? We punch through.**
+[POTACAT Cloud](docs/cloud-guide.md) offers two services for operators working across locations.
 
-Plenty of hams set everything up correctly and still can't reach the shack from the road. Usually
-it isn't the router — it's Carrier-Grade NAT, what an ISP does when it runs out of IPv4 addresses.
-Outbound traffic works fine, which is why you never notice, but nothing on the internet can start a
-connection back to *you*. Port forwarding does nothing, because the block sits a layer above your
-router, on hardware you don't control. It's the default on most cellular home internet and
-Starlink, and increasingly common on fixed wireless and rural fibre.
+- [Cloud Tunnel](docs/cloud-guide.md#connect-the-shack) provides remote access even behind carrier-grade NAT, without port forwarding.
+- [Logbook Sync](docs/cloud-guide.md#upload-an-existing-log) keeps contacts synchronized across computers and provides a downloadable ADIF backup.
 
-<details>
-<summary><strong>How to tell in about thirty seconds</strong></summary>
-
-<br>
-
-- Open your router's status page and read its **WAN IP**. Then search "what is my IP" in a browser.
-  **If the two don't match, you're behind a CGNAT.**
-- If that WAN address starts with `100.64` through `100.127`, that's the range reserved for exactly
-  this — a dead giveaway.
-- You forwarded a port, double-checked it, and an outside port checker still reports it closed.
-- Your ISP offers a static or public IP as a paid add-on. That offer exists because the default
-  isn't one.
-
-</details>
-
-POTACAT Cloud gives both ends an outbound-only path to an encrypted relay and meets them in the
-middle — no ports opened at either end. POTACAT tries a direct connection first and only falls back
-to the relay when the network refuses. You don't choose, and you don't configure anything.
-
-**$5/month, entirely optional.** Memberships run through
-[Buy Me a Coffee](https://potacat.com/coffee), so that's where the link lands — cancel any time,
-from their side, without asking us. The desktop app stays free and unsubscribed; LAN and Tailscale
-remain free. Cloud is only for operators whose network won't let them home.
+Local network and Tailscale access work without a Cloud subscription. See **Settings → Cloud** for account and subscription options.
 
 ---
 
@@ -510,9 +370,7 @@ what's never been activated, and where the gaps in the map are.
 
 ## 💬 Community & Support
 
-Setup help, feature requests and bug reports all happen on Discord, where the developer answers in
-person. Release notes name the operators who reported each issue — read the changelog and judge the
-pace yourself.
+Use Discord for setup questions and GitHub Issues for reproducible bugs. Include your POTACAT version, operating system, and radio model when reporting a connection problem.
 
 | | |
 |---|---|

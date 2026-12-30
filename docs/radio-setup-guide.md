@@ -1,149 +1,207 @@
-# Radio Setup Guide
+# Radio setup and troubleshooting
 
-POTACAT supports four ways to connect to your radio. Choose the one that matches your setup.
+[Choose a connection](#choose-a-connection) · [Audio and PTT](#audio-and-ptt) · [Station checks](#verify-the-station) · [Troubleshooting](#radio-troubleshooting) · [Tested radios](#tested-radios) · [Model notes](#model-notes)
 
----
+## Choose a connection
+
+Open **Settings → Radio → + Add Rig**. Enter a **Rig Name** and select your **Radio Model**. Check the suggested connection type against your station wiring. Where available, **Setup instructions** lists the radio menu settings for that model.
+
+| Station setup | Connection |
+|---|---|
+| FlexRadio on the local network | [FlexRadio](#flexradio-smartsdr) |
+| Kenwood-style CAT server over TCP | [IP Radio (TCP CAT)](#ip-radio-tcp-cat) |
+| Kenwood or Yaesu CAT over a serial port | [Serial CAT](#serial-cat-kenwood--yaesu) |
+| Icom CI-V over a serial port | [Icom (CI-V)](#icom-ci-v) |
+| POTACAT starts Hamlib for your radio | [Other Rig (Hamlib)](#other-rig-hamlib) |
+| An existing server controls the radio | [FLRig or rigctld Network](#shared-radio-servers) |
+| Win4Yaesu or Win4Icom controls the physical port | [Virtual COM ports](#virtual-com-ports) |
+| Audio interface keys the radio without CAT | **No CAT control (VOX)** |
+
+For a network radio with a dedicated connection type, such as **K4 Remote (network)** or **Icom Network (UDP / RS-BA1)**, select the entry that matches the service enabled on the radio. If another computer runs POTACAT and controls the rig, use [remote shack setup](user-guide.md#first-launch).
 
 ## FlexRadio (SmartSDR)
 
-**Best for:** FlexRadio 6000/8000 series running SmartSDR
+1. Select **FlexRadio**. Choose **Discover radio** or enter the radio’s address in **Radio IP**.
+2. Select the **POTACAT slice** (A–D) for receive and transmit audio.
+3. To display spots in SmartSDR, enable **Show spots on the panadapter**.
+4. Select **Save Rig**.
 
-POTACAT connects directly to SmartSDR's built-in CAT server over TCP. No additional software or cables are needed — just a network connection to your Flex.
-
-### Setup
-
-1. Open Settings and add a new rig
-2. Select **FlexRadio (SmartSDR)**
-3. Choose your slice (A, B, C, or D)
-4. Save
-
-### How It Works
-
-SmartSDR exposes Kenwood-compatible CAT control on TCP ports 5002–5005, one per slice:
-
-| Slice | Port |
-|-------|------|
-| A     | 5002 |
-| B     | 5003 |
-| C     | 5004 |
-| D     | 5005 |
-
-POTACAT connects to `127.0.0.1` on the selected port. If SmartSDR is running on a different computer, use the **IP Radio (TCP CAT)** option instead and enter the Flex's IP address.
+POTACAT connects directly to the radio on port `4992`. SmartSDR can be open or closed. To use a separate CAT server, follow the [TCP CAT instructions](#ip-radio-tcp-cat).
 
 ### SmartSDR Panadapter Spots
 
-If you enable **Push spots to SmartSDR panadapter** in Settings, POTACAT will also connect to the FlexRadio API on port 4992 and display spot markers directly on your panadapter. You can choose which spot sources (POTA, SOTA, DX Cluster, RBN) appear on the panadapter.
-
----
+Choose the sources and filters for the [panadapter overlay](user-guide.md#smartsdr-panadapter-spots) independently of the radio connection.
 
 ## IP Radio (TCP CAT)
 
-**Best for:** FlexRadio on a remote computer, Elecraft K4, or any radio with a TCP-based Kenwood CAT interface
+Select **IP Radio (TCP CAT)** for a server that accepts Kenwood-style CAT commands over TCP. Enter the **Host** and **Port** configured on the server, then select **Save Rig**. Use `127.0.0.1` if the server runs on this computer.
 
-This is the same Kenwood CAT protocol as the FlexRadio option, but lets you specify a custom IP address and port.
+For a K4 or K4D using the radio’s built-in remote protocol, select **K4 Remote (network)**.
 
-### Setup
+## Serial CAT (Kenwood / Yaesu)
 
-1. Open Settings and add a new rig
-2. Select **IP Radio (TCP CAT)**
-3. Enter the host IP and port
-4. Save
-
-### Common Uses
-
-- **FlexRadio on another PC:** Enter the Flex's LAN IP address (e.g., `192.168.1.50`) and the slice port (5002–5005)
-- **Elecraft K4:** The K4 offers a TCP CAT server when connected via Ethernet
-- **Remote rigs:** Any radio accessible over the network via TCP CAT
-
----
-
-## Serial CAT (Kenwood)
-
-**Best for:** QRPLabs QMX, QRPLabs QDX, and other radios that speak Kenwood CAT protocol over a USB serial connection
-
-This option sends standard Kenwood CAT commands (`FA`, `MD`) directly over a serial port. It's simpler and more reliable than Hamlib for radios that support basic Kenwood commands but don't perfectly match a specific Hamlib rig model.
-
-### Setup
-
-1. Open Settings and add a new rig
-2. Select **Serial CAT (Kenwood)**
-3. Choose your COM port from the dropdown (or type it manually)
-4. Set the correct baud rate for your radio
-5. Check **Disable DTR/RTS on connect** if your radio uses DTR for PTT (see notes below)
-6. Click **Test Connection** to verify
-7. Save
-
-### Supported Commands
-
-POTACAT uses only two CAT commands:
-
-- `FA` — Get/set VFO A frequency (11-digit Hz value)
-- `MD` — Set mode (CW, USB, LSB, FM, DIGU, DIGL)
-
-Any radio that responds to `FA;` with a frequency like `FA00014060000;` will work.
+1. Select **Serial CAT (Kenwood / Yaesu)**.
+2. Choose the [serial port](#finding-your-com-port) and match the radio’s baud rate.
+3. Check the [DTR/RTS settings](#dtrrts) before opening the port.
+4. Select **Test Connection**, then **Save Rig**.
 
 ### DTR/RTS
 
-Many USB serial interfaces (including built-in USB on QRP radios) use the DTR and RTS control lines. Some radios interpret DTR as a PTT signal — when the serial port opens, the OS asserts DTR by default, which keys your transmitter.
+Some interfaces use DTR or RTS for push-to-talk (PTT). Opening the serial port can key the transmitter if the interface asserts that line. Check the radio and interface settings before testing. Select **Disable DTR/RTS on connect** if the lines must remain inactive.
 
-**Check "Disable DTR/RTS on connect" if:**
-- Your radio transmits unexpectedly when POTACAT connects
-- You use a QRPLabs QMX or QDX
-- You use a Digirig, SignaLink, or similar USB audio/serial interface
-- Your radio resets or behaves erratically when the serial port opens
+## Icom (CI-V)
 
-### Radio-Specific Notes
+For direct USB control, select **Icom (CI-V)**. Choose the exact model in the CI-V panel and match **Serial Port** and **Baud Rate** to the radio. Select **Test Connection**, then **Save Rig**. If the port opens but the radio does not respond, check that the radio’s CI-V address matches the selected model.
 
-#### QRPLabs QMX / QMX+
+## Other Rig (Hamlib)
 
-The QMX and QMX+ are QRP CW/digital transceivers from QRPLabs that support Kenwood-compatible CAT control over USB. POTACAT connects via Serial CAT for frequency/mode polling and click-to-tune, and ECHOCAT adds remote CW keying from your phone.
+Select **Other Rig (Hamlib)** to have POTACAT start a local `rigctld` process for your radio. Select the Hamlib model, choose the serial port, and match the radio’s baud rate. Check [DTR/RTS](#dtrrts), then select **Test Connection** and **Save Rig**.
 
-##### Firmware Requirements
+## Shared radio servers
 
-- **Minimum for CAT:** Any firmware with CAT support
+If another program controls the radio, first verify that it can tune the rig. In POTACAT, select the connection that matches the running server.
+
+| Connection in POTACAT | Protocol | Default port |
+|---|---|---|
+| **FLRig (a shared radio)** | flrig XML-RPC | `12345` |
+| **rigctld Network** | Hamlib rigctld | `4532` |
+
+1. Set **Host** to `127.0.0.1` for a local server or to the address of the computer running the server.
+2. Match **Port** to the server configuration. For flrig, check **Config → Setup → Xcvr**.
+3. Select the **Transmit (PTT)** method for your station. For flrig, use **Test Connection** to verify communication.
+4. Select **Save Rig**.
+
+## Virtual COM ports
+
+With Win4Yaesu Suite or Win4IcomSuites, Win4 controls the physical radio port. POTACAT connects through a virtual pair. Each additional CAT application needs its own pair.
+
+1. Verify that Win4 can tune the radio.
+2. Install the signed 64-bit COM0COM driver on Windows. In **COM0COM → Setup**, create a pair with unused names, such as `COM18` and `COM19`. A red name indicates a conflict.
+3. Assign one end to Win4 and the other to POTACAT. The example below uses `COM18` in Win4 and `COM19` in POTACAT.
+
+| Program | Win4 end (`COM18`) | POTACAT end (`COM19`) |
+|---|---|---|
+| Win4Yaesu Suite | Under **Tools → Settings → 3rd Party SW/HW**, assign a free AUX/CAT port. | Select **Serial CAT (Kenwood / Yaesu)** and check **Disable DTR/RTS on connect** for the virtual connection. |
+| Win4IcomSuites | Under **Setup → CI-V Interface → Virtual COM Ports**, enable a slot and check the radio’s CI-V address. | Select **Other Rig (Hamlib)** and the exact Icom model. |
+
+Save the Win4 settings and restart Win4 if prompted. In POTACAT, enter the virtual port manually if it is missing from the list. Match the configured baud rate, select **Save Rig**, and check that the dial follows in both applications.
+
+## Audio and PTT
+
+In **Settings → Radio**, edit the active rig. The CAT connection handles radio control. Receive audio, transmit audio, and push-to-talk (PTT) can use separate paths.
+
+| Setting | Selection |
+|---|---|
+| **Audio source for JTCAT / SSTV** | Choose **Local audio device** for a sound card or USB interface. For direct network audio, choose the source for your radio when available. |
+| **RX audio in (from radio)** | The local input carrying receiver audio. This is also the input used for ECHOCAT with local audio. |
+| **TX audio out (to radio)** | The local output feeding the radio’s transmit input. |
+| **Transmit (PTT)** | Match the keying method to the station. Use **Over CAT** if CAT keys the transmitter, or the VOX option if the audio interface or radio keys on audio. |
+
+The available fields depend on the connection type. Select **Save Rig** after changing the profile.
+
+## Verify the station
+
+Open **More → Station Setup** with the intended rig active. The checklist adapts to the radio and audio source.
+
+1. **Radio control.** For a CAT connection, turn the dial and check that POTACAT follows it. Then tune from POTACAT and verify the radio changes frequency. A [digital spot](jtcat-operator-guide.md#work-a-spotted-station) can arm an automatic call, so use the VFO for this check.
+2. **Hearing the radio.** With receiver audio present, select **Listen for 3 seconds**. Use **Listen again** after changing the input.
+3. **Sending audio to the radio.** Where available, select **Check** to verify the output device. This checks the audio device without keying the transmitter.
+4. **Transmitting.** This separate test keys the radio for three seconds. Before starting, check the frequency, power setting, and antenna or dummy load. Observe the radio’s power meter if POTACAT cannot read forward power.
+
+## Radio troubleshooting
+
+[Connection and tuning](#connection-and-tuning) · [Audio and keying](#audio-problems) · [CAT log](#inspect-cat-traffic)
+
+### Connection and tuning
+
+| Symptom | First check | Next step |
+|---|---|---|
+| **CAT: off** and an amber **WSJT-X Mode** indicator | WSJT-X has control of the radio. | [Return control to POTACAT](user-guide.md#wsjt-x-mode-not-working) if you plan to operate directly. |
+| CAT stays red after saving | Confirm the [active rig](user-guide.md#switching-rigs) and allow a few seconds for reconnection. | Run **Test Connection** if available and match the result below. |
+| Serial port missing | [Identify the port](#finding-your-com-port) in the operating system. | For a [virtual pair](#virtual-com-ports), check both names and type the POTACAT end manually. |
+| Access denied or port busy | Check [port ownership](#only-one-program-per-com-port). | On Linux, check [serial permissions](../INSTALL.md#serial-port-permissions). |
+| Serial connection times out | Check radio power, cable, port, and baud rate. | For Icom, verify the CI-V address. For Hamlib protocol errors, confirm the model. |
+| Port opens but tuning fails | Check the connection type and radio model. | Check the [RTS handshake](#dtrrts) and [model notes](#model-notes). With Win4, verify the two applications use opposite ends of the pair. |
+| Network connection refused | Confirm the host and port of the running service. | Check the [server protocol](#shared-radio-servers) and the host firewall. |
+| Radio keys when the port opens | Stop transmission and check which control line keys PTT. | Review [DTR/RTS](#dtrrts) before reconnecting. |
+
+### Finding your COM port
+
+In Windows, open **Device Manager → Ports (COM & LPT)**. Identify the USB adapter by the port that appears when you connect it. If the radio exposes multiple ports, use the CAT port identified in **Setup instructions** for the selected model.
+
+### Only one program per COM port
+
+If a logger, terminal, or digital mode application owns the physical port, close its connection before opening the port in POTACAT. To keep both applications connected, use a [shared radio server](#shared-radio-servers) or [virtual COM ports](#virtual-com-ports).
+
+### Audio problems
+
+| Symptom | What to check |
+|---|---|
+| Dial follows but receive audio is silent | Check the active rig’s [audio source and input](#audio-and-ptt). Run **Hearing the radio** in Station Setup. If that passes, check the receiving application’s gain and source. |
+| ECHOCAT receives DIGU or DIGL but loses USB or LSB | Keep the same input selected and switch between data and voice modes. If audio follows the mode, check which modes feed the USB codec or accessory jack. Select the main receive stream if the radio exposes separate main and data streams. |
+| Radio keys but shows no forward power | End the transmission. Verify the output device, the radio’s selected transmit audio input for this mode, and the application’s drive level. [Check the output device](#verify-the-station) before repeating the transmit test. |
+| Output device passes but the radio never keys | Check **Transmit (PTT)**. For CAT, verify radio control. For VOX, confirm audio reaches the interface or radio that detects it. |
+
+For an external interface connected to a data jack, check whether the radio feeds that jack in voice modes. On radios with separate AF and IF outputs, select AF for voice audio. For example, on the IC-7610, check **Menu → Set → Connectors → USB AF/IF Output → Output Select → AF**.
+
+For model-specific menu settings, open **Setup instructions** in the rig editor. For decoder or waterfall issues, see [JTCAT troubleshooting](jtcat-operator-guide.md#troubleshooting).
+
+### Inspect CAT traffic
+
+Enable **Settings → Display → About → Verbose CAT log**, then select **Verbose Log** in the status bar. Repeat the failed action and note the command, response, or timeout. Include the radio model, connection type, operating system, and POTACAT version when [reporting a problem](user-guide.md#community--support).
+
+## Tested radios
+
+These are examples from tested stations. Match the baud rate and control lines to your radio and interface.
+
+| Radio | Connection | Baud | DTR/RTS Off? | Notes |
+|-------|-----------|------|:------------:|-------|
+| FlexRadio 6000/8000 | FlexRadio | — | — | Direct LAN connection |
+| QRP Labs QMX | Serial CAT (Kenwood / Yaesu) | 38400 | Yes | [QMX setup](#potacat-settings) and [terminal mode](#qmx-troubleshooting) |
+| QRP Labs QDX | Serial CAT (Kenwood / Yaesu) | 38400 | Yes | DTR = PTT on QDX |
+| Yaesu FTX-1 | Serial CAT (Kenwood / Yaesu) | 38400 | No | Hamlib backend failed in testing |
+| Xiegu G90 | Other Rig (Hamlib) | 19200 | Only with Digirig | CI-V protocol; try X5105 or IC-718 backend as fallback |
+| Kenwood TS-480/590/2000 | Serial CAT (Kenwood / Yaesu) | 9600 | No | Also works with Hamlib |
+| Elecraft KX2/KX3/K3 | Serial CAT (Kenwood / Yaesu) | 38400 | No | |
+| Elecraft K4 | IP Radio (TCP CAT) | — | — | Ethernet TCP CAT |
+| Xiegu X6100 | FLRig (a shared radio) | — | — | CI-V via flrig |
+
+For other models, see the [rig setup guides](https://potacat.com/radios.html).
+
+## Model notes
+
+[QMX and QMX+](#qrp-labs-qmx--qmx) · [QDX](#qrp-labs-qdx) · [Kenwood](#kenwood-radios-ts-480-ts-590-ts-2000-etc) · [Elecraft](#elecraft-kx2-kx3-k3-k3s) · [FT-891](#yaesu-ft-891) · [FT-991A and FTDX101D](#yaesu-ft-991a--ftdx101d) · [FTDX1200, 3000 and 5000](#yaesu-ftdx1200--ftdx3000--ftdx5000)
+
+### QRP Labs QMX / QMX+
+
+The QMX and QMX+ are QRP CW/digital transceivers from QRP Labs that support Kenwood-compatible CAT control over USB. POTACAT connects via Serial CAT for frequency/mode polling and click-to-tune, and ECHOCAT adds remote CW keying from your phone.
+
+#### Firmware Requirements
+
 - **Minimum for CW text macros (KY command):** Firmware 1_00_021 or later
 - **Minimum for 3 USB serial ports:** Firmware 1_00_046 or later
 - **Recommended:** Latest firmware from [qrp-labs.com/qmx](https://qrp-labs.com/qmx)
 
-##### QMX Configuration
+#### QMX Configuration
 
-Before connecting to POTACAT, configure these settings on the QMX. You can change them either through the QMX's on-screen menu (using the front panel buttons) or via the serial terminal.
+For a three-port configuration, set **USB Serial Ports** to **3** from the QMX front panel or serial terminal. USB 1 carries CAT, USB 2 carries IQ audio, and USB 3 handles CI-V/keying.
 
-**Using the serial terminal:**
+1. For terminal access, release the port in POTACAT and connect at **38400 baud, 8N1**.
+2. Save the setting, close the terminal, and power cycle the QMX for the new USB configuration to take effect.
+3. Identify the three ports in [Device Manager](#finding-your-com-port) and select USB 1 for CAT.
 
-1. Close POTACAT (or any other software using the COM port)
-2. Open a terminal program (PuTTY, Tera Term, or the Arduino Serial Monitor)
-3. Connect to the QMX's COM port at **38400 baud, 8N1** (8 data bits, no parity, 1 stop bit)
-4. Press **Enter** or the appropriate key to bring up the configuration menu
-5. Navigate to the settings below
-
-**Settings to change:**
-
-| Setting | Value | Why |
-|---------|-------|-----|
-| USB Serial Ports | **3** | Creates 3 COM ports: USB 1 (CAT), USB 2 (IQ audio), USB 3 (CI-V/keying). Required for some CW keying configurations. |
-
-After changing USB Serial Ports from 1 to 3, the QMX will appear as **three separate COM ports** in Device Manager. Note which COM port numbers are assigned — USB 1 (the lowest number) is the one you'll use for CAT control in POTACAT.
-
-> **Tip:** If you're not sure which port is USB 1, unplug and replug the QMX. The three ports that appear in Device Manager are USB 1, 2, and 3 in ascending COM port number order.
-
-After changing settings, **power cycle the QMX** (unplug USB and replug) for the new USB configuration to take effect.
-
-##### POTACAT Settings
+#### POTACAT Settings
 
 | Setting | Value |
 |---------|-------|
-| Connection type | Serial CAT (Kenwood) |
-| COM port | USB 1 (the lowest of the 3 COM ports) |
+| Connection type | Serial CAT (Kenwood / Yaesu) |
+| COM port | USB 1 (CAT) |
 | Baud rate | 38400 |
 | Disable DTR/RTS | **Yes** (required) |
 
-**Important:**
-- Do **not** use "Other Rig (Hamlib)" — Hamlib's protocol validation is too strict for the QMX's Kenwood implementation and will fail with protocol errors.
-- **Disable DTR/RTS must be checked.** The QMX interprets DTR as a control signal. If DTR is asserted on connect, it can interfere with normal operation.
-- Only one program can use a COM port at a time. Close PuTTY, WSJT-X, or any other software using the port before connecting POTACAT.
+The QMX uses DTR as a control signal. Asserting DTR when opening the port can interrupt normal operation. If Hamlib reports a protocol error, use the Serial CAT settings above.
 
-##### ECHOCAT Remote CW
+#### ECHOCAT Remote CW
 
 ECHOCAT lets you send CW from your phone (via TinyMIDI paddle or on-screen) through the QMX. There are two methods, each with different trade-offs:
 
@@ -208,7 +266,7 @@ When DTR goes high, the transistor saturates and shorts Tip to Sleeve — same a
 
 This method works alongside TX;/RX; and KY macros — all three fire simultaneously when CW is keyed, so you can use the hardware adapter for keying while KY handles text macros.
 
-##### Combining Methods
+#### Combining Methods
 
 In practice, you'll likely use both:
 - **Paddle CW (TX;/RX;)** or **Hardware DTR** for real-time paddle sending during QSOs
@@ -216,13 +274,10 @@ In practice, you'll likely use both:
 
 Both are always available in ECHOCAT's CW panel — macro buttons send KY commands, paddle input drives TX;/RX; (and DTR if configured).
 
-##### Troubleshooting
+#### QMX troubleshooting
 
 **QMX stops responding to CAT / shows diagnostic text:**
 Power cycle the QMX. Terminal programs (PuTTY, etc.) can put it into a debug/terminal mode that persists until reboot. Always close terminal programs before connecting POTACAT.
-
-**"Access denied" when connecting:**
-Another program has the COM port open. Only one program can use a COM port at a time.
 
 **QMX transmits unexpectedly on connect:**
 Make sure **Disable DTR/RTS on connect** is checked in POTACAT's rig settings.
@@ -236,41 +291,40 @@ Make sure the WPM setting in ECHOCAT matches approximately what you're sending. 
 **Paddle gets "stuck" (continuous dit-dah-dit-dah):**
 This happens when a WebSocket keyup event is lost. ECHOCAT has a 2-second watchdog that automatically releases stuck paddles. If it persists, tap the **Stop** button in the CW panel or disconnect and reconnect.
 
-##### Known Limitations
+#### Known Limitations
 
 - **No QMX sidetone for TX;/RX; keying** — the QMX only generates sidetone for its own internal keyer (paddle/straight key jack, KY command). TX;/RX; keying toggles the transmitter directly. Use the phone's local sidetone instead (generated by ECHOCAT via Web Audio API with near-zero latency).
-- **QDX does not support CW** — the QDX is a digital-only transceiver. CW features (KY, TX;/RX; keying) are QMX/QMX+ only.
 - **DTR keying via QMX's own USB does not work on Windows** — see the Hardware DTR Keying section above for the workaround.
 
-#### QRPLabs QDX
+### QRP Labs QDX
 
-Same CAT settings as the QMX (Serial CAT Kenwood, 38400 baud, Disable DTR/RTS). The QDX supports Kenwood CAT protocol for frequency and mode control but does **not** support CW — it is a digital-mode-only transceiver. ECHOCAT CW features are not available with the QDX.
+Use [Serial CAT](#serial-cat-kenwood--yaesu) at 38400 baud with **Disable DTR/RTS on connect** checked. The QDX supports digital operation only. ECHOCAT CW keying is unavailable.
 
-#### Kenwood Radios (TS-480, TS-590, TS-2000, etc.)
+### Kenwood Radios (TS-480, TS-590, TS-2000, etc.)
 
 Most Kenwood radios work with either Serial CAT or Hamlib. Serial CAT is simpler if you only need frequency and mode control. Use Hamlib if you need advanced features.
 
 | Setting | Value |
 |---------|-------|
-| Connection type | Serial CAT (Kenwood) |
+| Connection type | Serial CAT (Kenwood / Yaesu) |
 | Baud rate | 9600 (check your radio's menu) |
 | Disable DTR/RTS | Usually not needed |
 
-#### Elecraft (KX2, KX3, K3, K3S)
+### Elecraft (KX2, KX3, K3, K3S)
 
 Elecraft radios support Kenwood CAT commands. Serial CAT works well for basic frequency/mode control.
 
 | Setting | Value |
 |---------|-------|
-| Connection type | Serial CAT (Kenwood) |
+| Connection type | Serial CAT (Kenwood / Yaesu) |
 | Baud rate | 38400 (default for most Elecraft radios) |
 | Disable DTR/RTS | Usually not needed |
 
-#### Yaesu FT-891
+### Yaesu FT-891
 
 | Setting | Value |
 |---------|-------|
-| Connection type | Serial CAT (Kenwood) |
+| Connection type | Serial CAT (Kenwood / Yaesu) |
 | Baud rate | 38400 |
 | Disable DTR/RTS | No |
 
@@ -280,21 +334,21 @@ The FT-891 uses 9-digit `FA` commands and `MD0` syntax (with VFO selector). POTA
 
 **Split mode:** The FT-891 does not support the `FT` (Function TX) command for setting split mode via CAT. POTACAT skips this command automatically on Yaesu radios.
 
-#### Yaesu FT-991A / FTDX101D
+### Yaesu FT-991A / FTDX101D
 
 | Setting | Value |
 |---------|-------|
-| Connection type | Serial CAT (Kenwood) |
+| Connection type | Serial CAT (Kenwood / Yaesu) |
 | Baud rate | 38400 |
 | Disable DTR/RTS | Usually not needed |
 
 These radios support the `AC` command for ATU control. POTACAT's auto-tune-on-band-change feature works with the built-in antenna tuner.
 
-#### Yaesu FTDX1200 / FTDX3000 / FTDX5000
+### Yaesu FTDX1200 / FTDX3000 / FTDX5000
 
 | Setting | Value |
 |---------|-------|
-| Connection type | Serial CAT (Kenwood) |
+| Connection type | Serial CAT (Kenwood / Yaesu) |
 | Baud rate | 38400 (match radio menu) |
 | Disable DTR/RTS | **No** — leave unchecked |
 
@@ -302,281 +356,10 @@ These older FTDX radios gate CAT communication on the **RTS** handshake line. Se
 
 - **Menu 037 "CAT SELECT"** → `USB` (if using the radio's built-in USB CAT port)
 - **Menu 038 "CAT RATE"** → match the baud rate you set in POTACAT (38400 recommended)
-- **Menu 040 "CAT RTS"** → **Enable** ← this is the one people miss
+- **Menu 040 "CAT RTS"** → **Enable**
 
-In POTACAT, **leave "Disable DTR/RTS on connect" unchecked.** POTACAT keeps RTS asserted on connect, which is exactly what the radio needs when CAT RTS is enabled. If you disable DTR/RTS while the radio expects RTS, the port still opens — but the radio silently ignores every frequency command.
+If the port opens but the dial stays fixed, check the RTS handshake. With **CAT RTS** enabled on the radio, leave **Disable DTR/RTS on connect** unchecked in POTACAT.
 
-> **Symptom of a CAT RTS mismatch:** POTACAT connects, QRZ links open, and your logging app works, **but the frequency never changes.** QRZ and logging don't use CAT at all, so they work regardless — only tuning exercises the CAT write path. POTACAT now pops a warning if it sends tune commands and the radio never reports the new frequency back. The fix is almost always menu 040 (CAT RTS = Enable) plus unchecking Disable DTR/RTS.
-
-#### Yaesu with Win4Yaesu Suite
-
-If you run Win4Yaesu Suite alongside POTACAT, see the [Win4Yaesu section](#using-potacat-with-win4yaesu-suite) below for virtual COM port setup.
-
----
-
-## Other Rig (Hamlib)
-
-**Best for:** Icom, Yaesu, and other radios that don't speak Kenwood CAT protocol
-
-This option uses [Hamlib](https://hamlib.github.io/) (rigctld) to translate between POTACAT and your radio's native protocol. Hamlib supports over 200 radio models from all major manufacturers.
-
-POTACAT bundles Hamlib 4.6.5 for Windows — no separate installation needed.
-
-### Setup
-
-1. Open Settings and add a new rig
-2. Select **Other Rig (Hamlib)**
-3. Search for your radio model in the dropdown
-4. Choose your COM port from the dropdown (or type it manually)
-5. Set the correct baud rate
-6. Check **Disable DTR/RTS on connect** if needed (see Serial CAT section above for guidance)
-7. Click **Test Connection** to verify
-8. Save
-
-### How It Works
-
-When you select a Hamlib rig, POTACAT:
-
-1. Spawns a `rigctld` process with your rig model, serial port, and baud rate
-2. Connects to rigctld over TCP (localhost port 4532)
-3. Polls frequency using rigctld's simple text protocol
-4. Sends tune commands through rigctld, which translates them to your radio's native protocol
-
-### Troubleshooting
-
-#### "Protocol error" on Test Connection
-
-Hamlib's rig backends send initialization commands (ID, power status, etc.) and validate the responses strictly. If your radio's responses don't exactly match what the backend expects, you'll see a protocol error.
-
-**Try these steps:**
-1. Make sure you selected the correct rig model (not a similar one)
-2. Verify the baud rate matches your radio's settings
-3. If your radio supports Kenwood CAT commands, try **Serial CAT (Kenwood)** instead — it's more forgiving
-4. Check if a firmware update is available for your radio
-
-#### "Access denied" on Test Connection
-
-Another program has your COM port open. Close any other software that might be using it (logging programs, digital mode software, terminal programs, other CAT controllers).
-
-#### "Timed out" on Test Connection
-
-Rigctld started but your radio didn't respond. Check:
-- Is the correct COM port selected?
-- Is the baud rate correct?
-- Is the cable connected and the radio powered on?
-- Is another program holding the COM port?
-
-#### Connection drops after a while
-
-Some radios need the DTR/RTS lines managed carefully. Try toggling the **Disable DTR/RTS on connect** checkbox.
-
----
-
-## rigctld Network (flrig, grig, etc.)
-
-**Best for:** Radios controlled by flrig, grig, or any software that exposes a rigctld-compatible TCP server — especially on Linux (Raspberry Pi, etc.)
-
-If you already use **flrig** to control your radio, you don't need POTACAT's bundled Hamlib at all. flrig includes a built-in rigctld emulation server that POTACAT can connect to directly over TCP.
-
-### Setup
-
-1. Open Settings and add a new rig
-2. Select **rigctld Network**
-3. Set the host:
-   - Same machine as flrig: `127.0.0.1`
-   - Different machine: enter the IP address of the computer running flrig (e.g., `192.168.1.50`)
-4. Set the port to `4532` (flrig's default rigctld port)
-5. Save
-
-### Enabling the rigctld Server in flrig
-
-1. In flrig, go to **Config → Setup → Server**
-2. Make sure the rigctld server is enabled
-3. Note the port number (default `4532`)
-
-> **Tip:** flrig also has an XML-RPC server (port 12345) — POTACAT does **not** use XML-RPC. Make sure you're connecting to the rigctld port, not the XML-RPC port.
-
-### Common Uses
-
-- **Raspberry Pi + flrig:** flrig handles the serial connection to your radio, POTACAT connects over TCP on the same Pi or over the LAN
-- **Xiegu X6100 / G90 via flrig:** flrig supports CI-V radios that don't work with Serial CAT (Kenwood)
-- **Remote operation:** flrig on the radio PC, POTACAT on your operating PC — connect over LAN
-- **Sharing the radio:** flrig owns the serial port and multiple programs (POTACAT, WSJT-X, fldigi) can connect via separate rigctld clients
-
-### Troubleshooting
-
-- **Connection refused:** Make sure flrig is running and the rigctld server is enabled. Check that the port matches.
-- **Wrong frequency / no response:** Verify flrig can control the radio directly (tune via flrig's UI). If flrig itself can't talk to the radio, POTACAT won't be able to either.
-- **Firewall:** If connecting across machines, make sure the firewall on the flrig machine allows inbound TCP on the rigctld port.
-
----
-
-## Using POTACAT with Win4Yaesu Suite
-
-**Best for:** Running POTACAT alongside Win4Yaesu Suite without CAT port conflicts
-
-If you use Win4Yaesu Suite to control your Yaesu radio, both programs will fight for the serial port if they try to connect directly. The solution is to let Win4Yaesu own the serial port and route POTACAT's CAT commands through one of Win4Yaesu's **AUX/CAT ports** using a virtual COM port pair.
-
-Win4Yaesu caches the radio's state in memory and exposes it through 4 AUX/CAT ports. External programs connected to these ports see what looks like a real Yaesu radio — but read commands are served from cache (so high polling rates don't slow down the radio), and write commands (frequency/mode changes) are forwarded to the radio immediately.
-
-### What You Need
-
-- **Win4Yaesu Suite** connected to your radio
-- **COM0COM** (free, open-source virtual COM port driver for Windows)
-
-### Setup
-
-#### 1. Install COM0COM
-
-Download the **signed 64-bit version** of COM0COM from SourceForge. Install it and let it run on startup (it must be running before Win4Yaesu starts).
-
-> **Important:** Only use the signed version. Unsigned versions can cause driver issues on 64-bit Windows.
-
-#### 2. Create a Virtual COM Port Pair
-
-Open the COM0COM Setup utility (from Start Menu → COM0COM → Setup). Create a new pair and rename them to regular COM port names that don't already exist on your system (e.g., `COM18` and `COM19`). Make sure neither port name shows in red — red means the name is already in use.
-
-#### 3. Configure Win4Yaesu
-
-1. In Win4Yaesu, go to **Tools → Settings → 3rd Party SW/HW**
-2. Set one of the 4 AUX/CAT ports to one end of your virtual pair (e.g., `COM18`)
-3. Save and restart Win4Yaesu if prompted
-
-#### 4. Configure POTACAT
-
-1. In POTACAT Settings, add a new rig (or edit your existing Yaesu rig)
-2. Select **Serial CAT (Kenwood)** as the connection type
-3. Set the COM port to the **other end** of the virtual pair (e.g., `COM19`)
-4. Set the baud rate to match your radio (typically 9600 or 38400)
-5. Check **Disable DTR/RTS on connect**
-6. Save
-
-> **Why "Kenwood"?** Yaesu and Kenwood radios use the same CAT command format (`FA` for frequency, `MD` for mode, semicolon-delimited). POTACAT's Serial CAT works with both protocols.
-
-### How It Works
-
-```
-POTACAT  ←→  COM19 ──(COM0COM)── COM18  ←→  Win4Yaesu  ←→  Radio
-```
-
-- POTACAT sends `FA;` to poll frequency and `FA00014060000;` to tune — Win4Yaesu handles these through its AUX/CAT port
-- Win4Yaesu serves frequency queries from its in-memory cache, so POTACAT's 1-second polling doesn't add extra load on the radio
-- Tune commands from POTACAT are forwarded to the radio immediately
-- Win4Yaesu, WSJT-X, N1MM+, and other programs can all run simultaneously — each on its own AUX/CAT port
-
-### Troubleshooting
-
-- **POTACAT can't open the port:** Make sure COM0COM is running and the port names match exactly. The COM0COM Setup utility must show the pair as active.
-- **No frequency updates:** Verify you're using the correct ends of the pair — one end goes to Win4Yaesu, the other to POTACAT. If they're swapped, neither will connect.
-- **Stale COM ports:** If a port name shows in red in COM0COM Setup, it's already claimed by another device. Open Device Manager → View → Show Hidden Devices → Ports (COM & LPT) to find and uninstall stale entries.
-
----
-
-## Using POTACAT with Win4IcomSuites
-
-**Best for:** Running POTACAT alongside Win4IcomSuites without CAT port conflicts (IC-7300, IC-7610, IC-9700, IC-705, and other Icom radios)
-
-If you use Win4IcomSuites to control your Icom radio, both programs will fight for the serial port if they try to connect directly. The solution is to let Win4Icom own the real serial port and route POTACAT's CAT commands through a **virtual COM port** using COM0COM.
-
-Win4Icom exposes CI-V CAT commands through virtual ports, so external programs like POTACAT can read frequency/mode and send tune commands without conflicting with Win4Icom's own connection to the radio.
-
-### What You Need
-
-- **Win4IcomSuites** connected to your radio
-- **COM0COM** (free, open-source virtual COM port driver for Windows)
-
-### Setup
-
-#### 1. Install COM0COM
-
-Download the **signed 64-bit version** of COM0COM from SourceForge. Install it and let it run on startup (it must be running before Win4Icom starts).
-
-> **Important:** Only use the signed version. Unsigned versions can cause driver issues on 64-bit Windows.
-
-#### 2. Create a Virtual COM Port Pair
-
-Open the COM0COM Setup utility (from Start Menu → COM0COM → Setup). Create a new pair and rename them to regular COM port names that don't already exist on your system (e.g., `COM18` and `COM19`). Make sure neither port name shows in red — red means the name is already in use.
-
-#### 3. Configure Win4IcomSuites
-
-1. In Win4Icom, go to **Setup → CI-V Interface**
-2. Under **Virtual COM Ports**, enable one of the virtual port slots and set it to one end of your COM0COM pair (e.g., `COM18`)
-3. Make sure the CI-V address matches your radio (default `94` for IC-7300, `98` for IC-7610, `A2` for IC-9700)
-4. Save and restart Win4Icom if prompted
-
-#### 4. Configure POTACAT
-
-1. In POTACAT Settings, add a new rig (or edit your existing Icom rig)
-2. Select **Hamlib** as the connection type
-3. Search for and select your radio model (e.g., `Icom IC-7300`)
-4. The COM port dropdown may not list virtual COM ports — **type the port name directly** in the text field next to the dropdown (e.g., `COM19`)
-5. Set the baud rate to match your radio (typically 19200 for IC-7300)
-6. Save
-
-> **Why Hamlib?** Icom radios use the CI-V protocol, which is different from the Kenwood/Yaesu FA/MD command set. Hamlib translates POTACAT's commands into CI-V format automatically.
-
-### How It Works
-
-```
-POTACAT  ←→  COM19 ──(COM0COM)── COM18  ←→  Win4Icom  ←→  Radio
-```
-
-- POTACAT talks to Hamlib, which sends CI-V commands to `COM19`
-- COM0COM bridges `COM19` to `COM18`, where Win4Icom is listening
-- Win4Icom forwards tune commands to the radio and returns frequency/mode data
-- Win4Icom, WSJT-X, and other programs can all run simultaneously — each on its own virtual port
-
-### Troubleshooting
-
-- **POTACAT can't open the port:** Make sure COM0COM is running and the port names match exactly. If the port doesn't appear in the dropdown, type it manually in the text field — virtual COM ports often don't show up in Windows' port enumeration.
-- **No frequency updates:** Verify you're using the correct ends of the pair — one end goes to Win4Icom, the other to POTACAT. If they're swapped, neither will connect.
-- **Wrong rig model in Hamlib:** The rig model must match your actual radio. Using a generic "Icom" model may work for basic frequency/mode but can cause issues with some commands.
-- **Stale COM ports:** If a port name shows in red in COM0COM Setup, it's already claimed by another device. Open Device Manager → View → Show Hidden Devices → Ports (COM & LPT) to find and uninstall stale entries.
-
----
-
-## General Tips
-
-### Only One Program Per COM Port
-
-Serial ports can only be used by one program at a time. If POTACAT can't connect, make sure you've closed any other software using the same port: WSJT-X, fldigi, N3FJP, HRD, PuTTY, etc.
-
-> **Exception:** If you use Win4Yaesu Suite or Win4IcomSuites, you don't need to close them — see the [Win4Yaesu](#using-potacat-with-win4yaesu-suite) or [Win4Icom](#using-potacat-with-win4icomsuites) sections above for how to run both programs at the same time.
-
-### Finding Your COM Port
-
-- **Windows:** Open Device Manager → Ports (COM & LPT). Your radio's USB serial adapter will be listed with its COM port number.
-- When you plug/unplug your radio's USB cable, the port that appears/disappears is the one you want.
-- If your COM port isn't in the dropdown, you can type it manually in the text field next to the dropdown.
-
-### CW XIT Offset
+## CW XIT offset
 
 When tuning to CW spots, you can set a transmit offset in Settings (CW XIT Offset, in Hz). This shifts your tune frequency so your transmit signal lands at the correct offset from the activator's frequency. Typical values are 0 to 700 Hz.
-
----
-
-## ECHOCAT audio: RX only in DIGU/DIGL (not USB/LSB)?
-
-If your phone hears radio audio only when the rig is in **USB-Data / LSB-Data (DIGU/DIGL)** and goes silent in voice USB/LSB, the problem is almost always the radio's per-mode USB audio routing, not POTACAT. POTACAT captures whatever Windows/macOS exposes as the selected Audio Input device — it never switches streams on a mode change.
-
-Modern rigs with a built-in USB codec often expose *two* audio streams and route differently per mode. You need to either (a) pick the main USB audio device in POTACAT's Settings → ECHOCAT Audio Input, or (b) set the rig's menu so the main USB audio carries RX audio in voice modes too.
-
-**Yaesu (FT-891 / FT-710 / FTDX10 / FTDX101D/MP)**
-- Menu → *RADIO SETTING → USB Audio Mode* (older models: *EXT MIC GAIN* group) — set to **AUTO** so the main USB audio carries voice-mode RX.
-- Some firmware revisions also expose *Audio REAR/USB* — set to **REAR/USB**.
-- In Windows Device Manager the rig normally exposes a single "USB Audio CODEC" — select that in POTACAT.
-
-**Icom (IC-705 / IC-7300 / IC-7610 / IC-9700)**
-- Menu → SET → Connectors → *USB AF/IF Output* → **AF** (not "IF"), and *AF Output Level* non-zero.
-- If you see two CODECs listed ("USB Audio CODEC" and "USB Audio CODEC 2"), pick the one whose name matches the rig in Windows' Sound panel while you're on voice USB — that's the main path.
-- *USB SEND* / *USB Keying* do not affect receive audio, so they are not part of this fix. For CW, *USB Keying (CW)* must match POTACAT's CW keying line (DTR by default); the rig editor's Setup instructions give the exact menu path.
-
-**Kenwood (TS-480 / TS-590 / TS-890 / TS-990)**
-- *Menu 75: USB Audio Input/Output Selection* → **USB** (not ACC2) so voice RX flows on the USB codec.
-- *Menu 76: USB audio level* — ensure non-zero.
-
-**Digirig / SignaLink / external USB interfaces**
-These only tap the rig's Data IN/OUT lines. They cannot carry voice-mode audio unless your rig's menu is set to route the main RX onto the same jack. Expect to either reconfigure the rig or use the rig's built-in USB codec for voice.
-
-### How to verify from POTACAT
-Open Settings → ECHOCAT Audio, pick a device, then switch the rig between USB and DIGU while watching ECHOCAT's speaker indicator on your phone. If audio drops on USB but returns on DIGU with the selected device, that device only carries the DATA path — pick a different one, or change the rig's menu.

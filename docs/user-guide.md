@@ -1,6 +1,6 @@
 # POTACAT User Guide
 
-**The desktop app for hunting Parks on the Air activators with your radio.**
+[Installation](../INSTALL.md) · [Radio setup](radio-setup-guide.md) · [Quick start](#quick-start) · [Quick reference](quick-reference.md) · [Troubleshooting](#troubleshooting)
 
 [Join the Discord](https://discord.gg/cuNQpES38C) · [Support POTACAT](https://buymeacoffee.com/potacat) · [Website](https://potacat.com)
 
@@ -17,6 +17,19 @@
   - [Map View](#map-view)
   - [Split View](#split-view)
   - [Pop-out Windows](#pop-out-windows)
+- [JTCAT — FT8, FT4, and FT2](jtcat-operator-guide.md)
+- [Digital modes and messaging](digital-modes.md)
+  - [WSPR](digital-modes.md#wspr), [PSK31](digital-modes.md#psk31), [JTTY](digital-modes.md#jtty), and [MSK144](digital-modes.md#msk144)
+  - [JS8](digital-modes.md#js8), [SSTV](digital-modes.md#sstv), and [FreeDV](digital-modes.md#freedv)
+  - [APRS](digital-modes.md#aprs), [Winlink Mail](digital-modes.md#winlink-mail), and [Mercury](digital-modes.md#mercury-hf-data)
+- [ECHOCAT remote operation](echocat-operator-guide.md)
+  - [Pair a phone or tablet](echocat-operator-guide.md#pair-a-phone-or-tablet)
+  - [Open ECHOCAT Web](echocat-operator-guide.md#open-echocat-web)
+  - [Connect a second desktop](echocat-operator-guide.md#connect-a-second-desktop)
+- [POTACAT Cloud](cloud-guide.md)
+  - [Cloud Tunnel](cloud-guide.md#connect-the-shack)
+  - [Logbook Sync](cloud-guide.md#upload-an-existing-log)
+  - [Backup and recovery](cloud-guide.md#backup-and-recovery)
 - [Activator Mode](#activator-mode)
   - [Starting an Activation](#starting-an-activation)
   - [Logging Contacts](#logging-contacts)
@@ -39,14 +52,9 @@
   - [Watchlist](#watchlist)
   - [Max Spot Age](#max-spot-age)
 - [Radio Setup](#radio-setup)
-  - [FlexRadio (SmartSDR)](#flexradio-smartsdr)
-  - [IP Radio (TCP CAT)](#ip-radio-tcp-cat)
-  - [Serial CAT (Kenwood)](#serial-cat-kenwood)
-  - [Other Rig (Hamlib)](#other-rig-hamlib)
-  - [rigctld Network](#rigctld-network)
-  - [My Rigs](#my-rigs)
-  - [Win4Yaesu Setup](#win4yaesu-setup)
-  - [Tested Radios](#tested-radios)
+  - [Connection types](radio-setup-guide.md)
+  - [Switching rigs](#switching-rigs)
+  - [Tested radios](radio-setup-guide.md#tested-radios)
   - [SmartSDR Panadapter Spots](#smartsdr-panadapter-spots)
   - [TCI Panadapter Spots](#tci-panadapter-spots)
 - [QSO Logging](#qso-logging)
@@ -65,6 +73,8 @@
 - [Keyboard Shortcuts](#keyboard-shortcuts)
 - [Settings Reference](#settings-reference)
 - [Troubleshooting](#troubleshooting)
+  - [Radio control and audio](radio-setup-guide.md#radio-troubleshooting)
+  - [JTCAT](jtcat-operator-guide.md#troubleshooting)
 - [Community & Support](#community--support)
 
 ---
@@ -73,46 +83,43 @@
 
 ### Installation
 
-1. Download the latest installer from the [GitHub Releases](https://github.com/Waffleslop/POTACAT/releases) page
-2. Run the installer (`.exe` for Windows, `.dmg` for macOS)
-3. **Windows SmartScreen:** The Windows builds are not code-signed yet, so Windows may show "Windows protected your PC". Click **"More info"** then **"Run anyway"** to proceed. The macOS builds are signed and notarized by Apple and open normally
-4. A portable version (no install) is also available on the Releases page — it uses the same settings location as the installer version
-
-> **Tip:** If "More info" doesn't appear, right-click the downloaded file → Properties → check "Unblock" → OK, then try again.
+The [installation guide](../INSTALL.md) lists downloads and installation steps for [Windows](../INSTALL.md#windows), [macOS](../INSTALL.md#macos), and [Linux](../INSTALL.md#linux).
 
 ### First Launch
 
-On first launch, POTACAT shows a **Welcome Screen** to get you up and running:
+Enter your callsign and Maidenhead grid square (for example, `FN20jb`). POTACAT uses the grid for distance, heading, and your position on the map. If you leave it blank, you can add it later in **Settings → Station**.
 
-1. **Callsign** — Enter your callsign (required for DX Cluster login and QSO logging)
-2. **QTH Grid Square** — Your Maidenhead grid locator (e.g. `FN20jb`). Used for distance and heading calculations
-3. **Distance Unit** — Miles or kilometers
-4. **License Class** — Your license privileges (used for the "hide out-of-privilege" filter)
-5. **Spot Sources** — Toggle which sources to show (POTA, SOTA, WWFF, LLOTA)
-6. **App Mode** — Hunter (spot chaser) or Activator (park activator)
-7. **Import Data** — Optionally import your QSO history (ADIF or Log4OM SQLite) and POTA Parks Worked CSV
-8. **Add Your Radio** — Configure your rig connection right from the welcome screen
-9. **Theme** — Dark or light mode
+Choose a theme, review **Usage Statistics**, and select **Next**.
 
-Click **Get Started** when you're done. You can return to this screen anytime with **F11**.
+Under **Where is your radio?**, choose the option that matches your station.
+
+| Option | When to use it |
+|--------|----------------|
+| **Here** | The radio connects directly to this computer or shares its local network. Select the model, configure the connection, and choose **Save and check it**. The check verifies radio control and receive audio without transmitting. |
+| **On another computer running POTACAT** | Another computer controls the radio. Select a shack on the local network, sign in to POTACAT Cloud, or paste a [desktop pairing link](echocat-operator-guide.md#connect-a-second-desktop). |
+| **No radio yet** | Browse live spots without rig control. Add a radio later in **Settings → Radio**. |
+
+Press **F11** to reopen the welcome screen.
 
 ---
 
 ## Quick Start
 
-1. Set your **grid square** in the welcome screen or Settings
-2. **Add your radio** — pick a connection type, configure it, and click Test Connection
-3. **Spots appear automatically** — POTA spots load every 60 seconds
-4. **Click any spot** in the table or on the map to tune your radio to that frequency
-5. Work the contact and click **Log** to save the QSO
+For FT8, FT4, or FT2, see the [JTCAT operator guide](jtcat-operator-guide.md). Selecting a digital spot in one of these modes can arm an automatic call.
 
-That's it — you're hunting parks.
+For a manually logged contact in **Hunter** mode, connect your radio and follow these steps.
+
+1. **Tune** from the table by clicking the spot’s frequency. On the map, select a marker and click the frequency in the popup.
+2. **Log** the contact from the spot row or map popup. POTACAT fills in the callsign, frequency, mode, and band.
+3. Check the signal reports and press **Enter** to save the QSO.
+
+For an unspotted contact, press **Ctrl+L** to open the [log dialog](#log-dialog).
 
 ---
 
 ## Hunter Mode
 
-Hunter mode is the default view. It shows live spots from all your enabled sources in a sortable table and/or interactive map.
+Hunter is the default view. It displays live spots from enabled sources in a table, on a map, or in both panes side by side.
 
 ### Spot Table
 
@@ -148,7 +155,7 @@ The main table shows one row per spot with these columns (right-click any column
 
 ### Map View
 
-Toggle between Table and Map using the view buttons in the toolbar (or press **S** for split view).
+Toggle between Table and Map using the view buttons in the toolbar.
 
 The map uses dark OpenStreetMap tiles and shows:
 
@@ -163,7 +170,7 @@ Click any marker to see spot details in a popup. Click the frequency in the popu
 
 ### Split View
 
-Press **S** or enable **Split view** in Settings → Display to show the table and map side-by-side (or stacked — configurable). A draggable splitter lets you resize the panes. The split height/width is saved.
+Turn on **Settings → Display → Enable split view** and choose a **Split Layout**. Select both **Table** and **Map** in the toolbar. Drag the divider to resize the panes. POTACAT saves the layout.
 
 ### Pop-out Windows
 
@@ -222,13 +229,13 @@ The activator toolbar also has buttons for:
 
 ## Spot Sources
 
-Toggle sources on and off from the **Spots dropdown** in the toolbar (the funnel icon) or in Settings → Spot Sources.
+Toggle sources on and off from the **Spots dropdown** in the toolbar (the funnel icon) or in Settings → Spots → Spot Sources.
 
 ### POTA
 
 Parks on the Air spots from the [POTA API](https://api.pota.app). Refreshed automatically (default every 60 seconds, configurable). Green markers on the map.
 
-**Parks Worked:** Import your parks worked CSV from pota.app (Settings → Spot Sources → POTA → Import CSV). Spots for parks you've already worked show no "NEW" badge, and you can filter them out with "Hide worked parks" in the Spots dropdown.
+[Import your Parks Worked CSV](#parks-worked) to identify new parks and filter out previous contacts.
 
 **Stats overlay:** When parks data is loaded, click the Stats button in the status bar to see your Parks Worked count, Total QSOs, unique locations, and how many new-to-you parks are on the air right now.
 
@@ -245,7 +252,7 @@ World Wide Flora & Fauna and Lighthouses on the Air spots. These are additional 
 Live DX spots streamed via telnet from DX cluster nodes. POTACAT supports up to **3 simultaneous cluster connections**.
 
 **Setup:**
-1. Enable DX Cluster in Settings → Spot Sources
+1. Enable DX Cluster in Settings → Spots → Spot Sources
 2. Enter your callsign (required for cluster login)
 3. Choose from 13 preset nodes (W3LPL, VE7CC, DXUSA, NC7J, K1TTT, and more) or add a custom node
 4. Optionally add a second and third node for broader coverage
@@ -261,28 +268,24 @@ DX Cluster spots appear with a purple left border in the table and purple marker
 The RBN shows where your CQ calls (and watchlist callsigns) are being heard by the worldwide skimmer network.
 
 **Setup:**
-1. Enable RBN in Settings → Spot Sources
+1. Enable RBN in Settings → Spots → Spot Sources
 2. Enter your callsign
 
 A dedicated **RBN view** appears in the view toolbar. It shows a map with band-colored circle markers (sized by SNR), a spot table, and a dynamic legend. Filters for band and max age are available at the top.
 
 ### FreeDV / PSKReporter
 
-FreeDV spots from PSKReporter. Polls every 5 minutes (with automatic backoff on server errors). Coral-colored spots in the table and map.
+See [FreeDV reception](digital-modes.md#freedv) to decode voice from a spot. POTACAT retrieves FreeDV spots from PSKReporter. Polls every 5 minutes (with automatic backoff on server errors). Coral-colored spots in the table and map.
 
 Hover over the FreeDV checkbox in the Spots dropdown to see a countdown to the next poll.
 
 ### WSJT-X
 
-POTACAT listens for WSJT-X UDP messages (default port 2237) and cross-references decoded callsigns against active POTA spots.
+For POTACAT’s built-in decoder, open [JTCAT](jtcat-operator-guide.md). The settings below apply to the separate WSJT-X application.
 
-**Features:**
-- POTA activators in the WSJT-X decode list are highlighted green
-- Decode indicators appear on matching rows in the POTACAT spot table
-- Click-to-tune sends the frequency to your FlexRadio via SmartSDR TCP (no CAT conflict with WSJT-X)
-- Auto-log: QSOs completed in WSJT-X can be automatically logged in POTACAT
+Enable **WSJT-X Mode** in **Settings → Spots → Spot Sources**. WSJT-X controls the radio. POTACAT receives decodes over UDP and marks matching spots in the table.
 
-Enable WSJT-X in Settings → Spot Sources. Set the UDP port to match your WSJT-X configuration.
+Match **UDP Port** to the server port in **WSJT-X → Settings → Reporting** (default `2237`). Enable **Accept UDP requests** in WSJT-X. In POTACAT, you can enable **Highlight POTA activators in WSJT-X** and **Auto-log WSJT-X QSOs to POTACAT** independently.
 
 ### DX Expeditions
 
@@ -315,140 +318,33 @@ Hides spots on frequencies outside your license privileges. Set your license cla
 
 ### Watchlist
 
-Enter comma-separated callsigns in Settings → Spot Filters → Watchlist. Spots matching these callsigns show a star icon in the table.
+Enter comma-separated callsigns in Settings → Spots → Spot Filters → Watchlist. Spots matching these callsigns show a star icon in the table.
 
-**Notifications:** Enable pop-up and/or sound notifications for watchlist matches in Settings → Spot Filters. Configure auto-dismiss duration.
+**Notifications:** Enable pop-up and/or sound notifications for watchlist matches in Settings → Spots → Spot Filters. Configure auto-dismiss duration.
 
 ### Max Spot Age
 
-Set in Settings → Spot Filters. Spots older than this value (in minutes) are hidden. Set to 0 for no limit.
+Set in Settings → Spots → Spot Filters. Spots older than this value (in minutes) are hidden. Set to 0 for no limit.
 
 ---
 
 ## Radio Setup
 
-POTACAT supports five connection methods. Open Settings and click **Add Rig** to configure your radio.
+Use the [radio setup guide](radio-setup-guide.md) to choose a connection, [configure audio and PTT](radio-setup-guide.md#audio-and-ptt), and [verify the station](radio-setup-guide.md#verify-the-station). For example settings, see [tested radios](radio-setup-guide.md#tested-radios).
 
-### FlexRadio (SmartSDR)
+### Switching rigs
 
-**Best for:** FlexRadio 6000/8000 series running SmartSDR.
-
-POTACAT connects to SmartSDR's built-in CAT server over TCP. No additional software or cables needed.
-
-1. Add a new rig → select **FlexRadio (SmartSDR)**
-2. Choose your slice (A, B, C, or D)
-3. Save
-
-SmartSDR exposes Kenwood-compatible CAT on TCP ports 5002–5005:
-
-| Slice | Port |
-|-------|------|
-| A     | 5002 |
-| B     | 5003 |
-| C     | 5004 |
-| D     | 5005 |
-
-If SmartSDR is on a different computer, use **IP Radio (TCP CAT)** instead with the Flex's IP address.
-
-### IP Radio (TCP CAT)
-
-**Best for:** FlexRadio on a remote PC, Elecraft K4, or any radio with a TCP-based Kenwood CAT interface.
-
-1. Add a new rig → select **IP Radio (TCP CAT)**
-2. Enter the host IP and port
-3. Save
-
-### Serial CAT (Kenwood)
-
-**Best for:** QRPLabs QMX/QDX, Kenwood, Elecraft, Yaesu (via FA/MD commands), and any radio that speaks Kenwood protocol over USB serial.
-
-1. Add a new rig → select **Serial CAT (Kenwood)**
-2. Choose your COM port
-3. Set the baud rate
-4. Check **Disable DTR/RTS** if your radio uses DTR for PTT
-5. Click **Test Connection** to verify
-6. Save
-
-POTACAT sends only `FA` (frequency) and `MD` (mode) commands. Any radio that responds to `FA;` with a frequency will work.
-
-**Yaesu radios** also support these commands — POTACAT auto-detects 9-digit (Yaesu) vs 11-digit (Kenwood) FA format from the radio's response.
-
-### Other Rig (Hamlib)
-
-**Best for:** Icom, Yaesu, and radios that don't speak Kenwood protocol.
-
-POTACAT bundles **Hamlib 4.6.5** (rigctld) — no separate installation needed. Supports 200+ radio models.
-
-1. Add a new rig → select **Other Rig (Hamlib)**
-2. Search for your radio model
-3. Choose your COM port and baud rate
-4. Click **Test Connection**
-5. Save
-
-POTACAT spawns a `rigctld` process, connects via TCP, and translates commands to your radio's native protocol.
-
-### rigctld Network (flrig, grig, etc.)
-
-**Best for:** Radios controlled by flrig, grig, or any software that exposes a rigctld-compatible TCP server — especially on Linux (Raspberry Pi, etc.).
-
-If you already use **flrig** to control your radio, you don't need POTACAT's bundled Hamlib at all. flrig includes a built-in rigctld emulation server that POTACAT can connect to directly.
-
-1. Add a new rig → select **rigctld Network**
-2. Set the host (`127.0.0.1` if on the same machine, or the remote IP)
-3. Set the port to `4532` (flrig's default rigctld port)
-4. Save
-
-In flrig, make sure the rigctld server is enabled: **Config → Setup → Server**.
-
-### My Rigs
-
-POTACAT supports multiple saved rig profiles. Each profile stores a name and connection settings. Switch between rigs by clicking the CAT status pill in the status bar and selecting from the rig list.
-
-### Win4Yaesu Setup
-
-If you use Win4Yaesu Suite, both programs need access to the radio's serial port. The solution is **COM0COM** (free virtual COM port driver):
-
-1. Install COM0COM (signed 64-bit version)
-2. Create a virtual port pair (e.g. COM18 ↔ COM19)
-3. In Win4Yaesu: assign COM18 to an AUX/CAT port
-4. In POTACAT: set up Serial CAT (Kenwood) on COM19
-
-```
-POTACAT ←→ COM19 ──(COM0COM)── COM18 ←→ Win4Yaesu ←→ Radio
-```
-
-Win4Yaesu caches radio state, so POTACAT's polling doesn't add load on the radio. Multiple programs can run simultaneously on separate AUX/CAT ports.
-
-### Tested Radios
-
-| Radio | Connection | Baud | DTR/RTS Off? | Notes |
-|-------|-----------|------|:------------:|-------|
-| FlexRadio 6000/8000 | FlexRadio (SmartSDR) | — | — | Works out of the box |
-| QRPLabs QMX | Serial CAT (Kenwood) | 38400 | No | Don't use Hamlib; power cycle if stuck in terminal mode |
-| QRPLabs QDX | Serial CAT (Kenwood) | 38400 | Yes | DTR = PTT on QDX |
-| Yaesu FTX-1 | Serial CAT (Kenwood) | 38400 | No | Hamlib backend failed in testing |
-| Xiegu G90 | Other Rig (Hamlib) | 19200 | Only with Digirig | CI-V protocol; try X5105 or IC-718 backend as fallback |
-| Kenwood TS-480/590/2000 | Serial CAT (Kenwood) | 9600 | No | Also works with Hamlib |
-| Elecraft KX2/KX3/K3 | Serial CAT (Kenwood) | 38400 | No | |
-| Elecraft K4 | IP Radio (TCP CAT) | — | — | Ethernet TCP CAT |
-| Xiegu X6100 | rigctld Network (flrig) | — | — | CI-V via flrig; tested on Raspberry Pi 5 |
-
-If your rig isn't listed, try **Serial CAT (Kenwood)** first — many radios support FA/MD commands — then fall back to **Hamlib** or **rigctld Network** (if you use flrig).
+Save a profile for each radio or connection. To switch profiles, select the CAT indicator in the status bar and choose a rig.
 
 ### SmartSDR Panadapter Spots
 
-For FlexRadio users: enable **Push spots to SmartSDR panadapter** in Settings → Display. POTACAT connects to the FlexRadio API on port 4992 and displays color-coded spot markers directly on your SmartSDR panadapter.
+Enable **Show spots on the panadapter** in the [FlexRadio profile](radio-setup-guide.md#flexradio-smartsdr).
 
-Configure which sources appear (POTA, SOTA, DX Cluster, RBN, etc.) and set a max spot age.
+Under **Settings → Spots → Panadapter & Bandscope**, keep **Sync with Spot Table View** enabled to follow the table’s sources. Clear it to choose separate sources for the panadapter, TCI, and bandscope.
 
 ### TCI Panadapter Spots
 
-For Thetis (ANAN/Hermes-Lite 2), ExpertSDR3 (SunSDR), and other TCI-compatible SDR software: enable **Push to Thetis/TCI panadapter** in Settings → Display.
-
-POTACAT connects via WebSocket and sends color-coded spot markers to your panadapter. Configure:
-- Host and port (default `127.0.0.1:50001`)
-- Per-source filters (POTA, SOTA, DX Cluster, RBN, WWFF, LLOTA, FreeDV)
-- Max spot age
+Under **Settings → Spots → Panadapter & Bandscope**, enable **Push spots to Thetis/TCI panadapter**. Match the host and port to the TCI server (default `127.0.0.1:50001`). Set **Max spot age** in minutes or use `0` for no limit.
 
 ---
 
@@ -456,24 +352,19 @@ POTACAT connects via WebSocket and sends color-coded spot markers to your panada
 
 ### Log Dialog
 
-Click the **Log** button on any spot row, map popup, or use **Ctrl+L** for an unspotted QSO. The dialog pre-fills:
+Select **Log** on a spot row or map popup. POTACAT fills in the callsign, frequency, mode, band, and any park or summit reference. QRZ lookup can supply the operator’s name.
 
-- Callsign, frequency, mode, band (from the spot)
-- Operator name (from QRZ lookup)
-- RST Sent and Received (split-digit boxes with auto-advance)
-- TX Power (from your default in Settings)
-- Park/summit reference
-- "Spot on DX Cluster" checkbox (for non-park contacts)
-
-Press **Enter** to save.
+Check the sent and received RST reports and TX power. The power field uses your default from Settings. For non-park contacts, **Spot on DX Cluster** is available in the dialog. Press **Enter** to save.
 
 ### Quick Log
 
-**Ctrl+L** opens a log dialog for contacts that aren't in the spot table — useful for logging a QSO you found by tuning around.
+Press **Ctrl+L** to log a contact without a spot.
 
 ### ADIF File
 
 QSOs are saved to a local ADIF file. Set the file path in Settings → Logging. Each QSO is appended as a standard ADIF record with fields including CALL, FREQ, MODE, BAND, RST_SENT, RST_RCVD, QSO_DATE, TIME_ON, OPERATOR, TX_PWR, SIG_INFO (park ref), and QRZ-derived fields (NAME, STATE, CNTY, GRIDSQUARE, COUNTRY).
+
+For multiple computers, see [Cloud logbook sync](cloud-guide.md#sync-a-second-computer). To save an ADIF copy from Cloud, see [Backup and recovery](cloud-guide.md#backup-and-recovery).
 
 ### Logbook Forwarding
 
@@ -508,9 +399,11 @@ Features:
 
 ### Parks Worked
 
-Import your POTA parks worked CSV (download from your pota.app profile) in Settings → Spot Sources → POTA.
+1. Open [POTA statistics](https://pota.app/#/user/stats) and select **Export CSV** under **Hunted Parks**.
+2. In **Settings → Spots → Spot Sources**, select **Browse** beside **POTA Parks Worked CSV** and choose the exported file.
 
-Once loaded:
+POTACAT uses the imported history in the spot table and statistics overlay.
+
 - New (unworked) parks show a **green border** and **"NEW" badge** on table rows
 - The **Hide worked parks** filter removes already-worked parks from the table
 - The **Stats overlay** (status bar button) shows your progress
@@ -565,43 +458,25 @@ POTACAT includes a built-in CW keyer for FlexRadio users with a MIDI paddle (e.g
 
 ## Scan Mode
 
-Click the **Scan** button in the toolbar or press **Space** to start scanning.
+Select **Scan** in the toolbar. **Space** also toggles scanning unless assigned to remote PTT.
 
 Scan automatically tunes through all visible (filtered) spots, dwelling on each for a configurable time (Settings → Tuning → Scan Dwell Time, default 7 seconds).
 
 - The current scan row is highlighted and auto-scrolled into view
 - **Skip** individual spots by checking the Skip column — scan will skip those frequencies
-- Press **Space** again to stop scanning
+- Select **Stop** to hold the current frequency
 
 ---
 
 ## Keyboard Shortcuts
 
-Press **F1** to see this list in the app.
-
-| Shortcut | Action |
-|----------|--------|
-| **F1** | Show keyboard shortcuts |
-| **F2** | Open/focus QSO logbook |
-| **F5** | Check for updates |
-| **F11** | Show welcome/setup screen |
-| **Space** | Start / stop scan |
-| **S** | Toggle split view (table + map) |
-| **Ctrl+L** | Quick log (unspotted QSO) |
-| **Ctrl+R** | Quick re-spot |
-| **Ctrl+M** | Multi-park dialog (activator mode) |
-| **Alt+R** | Reload last contact (activator mode) |
-| **Ctrl+=** | Zoom in |
-| **Ctrl+-** | Zoom out |
-| **Ctrl+0** | Reset zoom |
-| **Esc** | Close popover |
-| **Enter** | Save QSO (in log dialog) |
+Press **F1** in the main window for shortcut help. The [quick reference](quick-reference.md#keyboard-shortcuts) lists the keys for tuning, logging, scanning, and display size, including macOS alternatives.
 
 ---
 
 ## Settings Reference
 
-Open Settings from the toolbar dropdown → "Open Settings..." or from the welcome screen.
+Select **Settings** in the toolbar.
 
 ### Station
 
@@ -615,7 +490,7 @@ Open Settings from the toolbar dropdown → "Open Settings..." or from the welco
 
 ### Radio
 
-See [Radio Setup](#radio-setup). Multiple rig profiles with add/edit/delete. Active rig selected from the CAT status pill.
+Add, edit, or delete rig profiles in **Settings → Radio**. See [Switching rigs](#switching-rigs).
 
 ### Spot Sources
 
@@ -631,6 +506,7 @@ See [Radio Setup](#radio-setup). Multiple rig profiles with add/edit/delete. Act
 | RBN | Enable Reverse Beacon Network view |
 | WSJT-X | UDP port, highlight activators, auto-log |
 | FreeDV | PSKReporter FreeDV spots |
+| Panadapter & Bandscope | [Spot sources](#smartsdr-panadapter-spots) and [TCI server settings](#tci-panadapter-spots) |
 
 ### Spot Filters
 
@@ -688,8 +564,6 @@ See [Radio Setup](#radio-setup). Multiple rig profiles with add/edit/delete. Act
 | Band Activity Heatmap | Show band activity bar on the map |
 | Split View | Enable side-by-side table + map |
 | Split Layout | Side-by-side or stacked |
-| SmartSDR Panadapter | Push spots to FlexRadio panadapter (host, max age, per-source filters) |
-| TCI Panadapter | Push spots to Thetis/TCI (host, port, max age, per-source filters) |
 
 ### CW Keyer
 
@@ -707,7 +581,7 @@ See [Radio Setup](#radio-setup). Multiple rig profiles with add/edit/delete. Act
 
 | Setting | Description |
 |---------|-------------|
-| Auto-Update | Check for updates on launch |
+| Disable automatic updates | Skip the update check at startup |
 | Verbose CAT Log | Show raw CAT commands in a slide-out panel (for debugging) |
 
 ---
@@ -716,11 +590,15 @@ See [Radio Setup](#radio-setup). Multiple rig profiles with add/edit/delete. Act
 
 ### Radio won't connect
 
-- **Check Test Connection** — click it in Settings for immediate feedback
-- **One program per COM port** — close WSJT-X, fldigi, HRD, or any other CAT software first
-- **Verify baud rate** — must match your radio's settings
-- **Try DTR/RTS toggle** — some radios need it disabled, others don't
-- **Enable Verbose CAT Log** (Settings → About) — shows raw commands and rigctld errors
+Start with the [radio troubleshooting table](radio-setup-guide.md#radio-troubleshooting) for a red CAT indicator, a missing port, a dial that fails to follow, or a failed connection test.
+
+For audio problems, check [receive and transmit routing](radio-setup-guide.md#audio-problems). If the waterfall shows signals but no stations decode, see [JTCAT troubleshooting](jtcat-operator-guide.md#troubleshooting).
+
+### Remote access and Cloud
+
+- [Phone pairing, browser access, and remote audio](echocat-operator-guide.md#troubleshooting)
+- [Cloud Tunnel status and connection errors](cloud-guide.md#tunnel-troubleshooting)
+- [Missing contacts on another computer](cloud-guide.md#sync-a-second-computer)
 
 ### Spots not appearing
 
@@ -731,7 +609,7 @@ See [Radio Setup](#radio-setup). Multiple rig profiles with add/edit/delete. Act
 
 ### SmartScreen blocks the installer
 
-Right-click the `.exe` → Properties → check **Unblock** → OK. Then run the installer again. Or click "More info" → "Run anyway" on the SmartScreen dialog.
+See [Windows installer troubleshooting](../INSTALL.md#if-windows-blocks-the-installer).
 
 ### DX Cluster won't connect
 
@@ -742,25 +620,15 @@ Right-click the `.exe` → Properties → check **Unblock** → OK. Then run the
 
 ### WSJT-X Mode not working
 
-While WSJT-X Mode is on, POTACAT leaves the radio to WSJT-X: an amber **WSJT-X Mode** chip shows first in the status bar and the CAT pill reads **CAT: off**. Click either one to see whether WSJT-X is talking to POTACAT. If you are not using WSJT-X, click **Turn off WSJT-X Mode** there and POTACAT connects to your radio.
+**CAT: off** is expected while WSJT-X controls the radio. Select the amber **WSJT-X Mode** indicator to check communication. To return control to POTACAT, select **Turn off WSJT-X Mode**.
 
-- Make sure WSJT-X is configured to send UDP reports
-- The UDP port must match (default 2237 in both apps)
-- POTACAT must be started before WSJT-X (or restart WSJT-X after opening POTACAT)
+If decodes are missing, check the [UDP settings](#wsjt-x). Start WSJT-X first, then POTACAT, then any external logger.
 
 ### CW Keyer not producing audio
 
 - Click anywhere in the POTACAT window first — the browser audio policy requires a user gesture to start audio
 - Verify your MIDI device is detected (click Refresh in CW Keyer settings)
 - Check the sidetone volume is not at zero
-
-### CAT status pill stays red
-
-If the status pill shows disconnected after a settings save, this is usually a transient event caused by the old connection closing. Wait a few seconds — it should reconnect automatically.
-
-### Finding your COM port (Windows)
-
-Open **Device Manager** → expand **Ports (COM & LPT)**. Your radio's USB serial adapter will be listed with its COM number. Plug/unplug the USB cable to see which port appears and disappears.
 
 ---
 
@@ -776,4 +644,4 @@ Open **Device Manager** → expand **Ports (COM & LPT)**. Your radio's USB seria
 
 **Author:** Casey Stanton, K3SBP
 
-**License:** MIT. Bundles [Hamlib](https://hamlib.github.io/) (GPL v2).
+**License** — See the [project license](../LICENSE) and [third-party notices](../NOTICE).
