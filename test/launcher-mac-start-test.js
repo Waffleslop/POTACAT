@@ -7,7 +7,7 @@
 const assert = require('assert');
 const { readSrc } = require('./_src');
 const path = require('path');
-const { macBundleOf, macRunningCopy, macOpenArgs, openMacApp } = require('../scripts/launcher.js');
+const { macBundleOf, macRunningCopy, macOpenArgs, openMacApp, unixAppPidsFromPs } = require('../scripts/launcher.js');
 const src = readSrc(path.join(__dirname, '..', 'scripts', 'launcher.js')).replace(/\r\n/g, '\n');
 
 let passed = 0, failed = 0;
@@ -42,6 +42,11 @@ async function start(pidAt, o = {}) {
       { exePath: '/Users/op/Applications/POTACAT.app/Contents/MacOS/POTACAT', options: ['--headless', '--startup-debug'] });
     assert.strictEqual(macRunningCopy('/private/var/folders/a/AppTranslocation/B/d/POTACAT.app/Contents/MacOS/POTACAT'), null);
     assert.strictEqual(macRunningCopy('/usr/bin/vim ' + EXE), null);
+    const spaced = '/Volumes/My Disk/POTACAT.app/Contents/MacOS/POTACAT';
+    assert.strictEqual(macRunningCopy(spaced + ' --headless'), null);
+    assert.deepStrictEqual(macRunningCopy(spaced + ' --headless', spaced), { exePath: spaced, options: ['--headless'] });
+    assert.deepStrictEqual(macRunningCopy(EXE + ' --user-data-dir=/Users/op/My Radio --headless').options, ['--headless'], 'a value cut at a space is left out');
+    assert.deepStrictEqual(unixAppPidsFromPs(` 4000 300 ${spaced}\n 4001 300 /usr/bin/vim ${spaced}\n`, 999, true, spaced), [4000]);
   });
 
   await test('open gets the app by its path, and options only after --args', () => {
@@ -61,6 +66,9 @@ async function start(pidAt, o = {}) {
   await test('each way a start fails is said: open refuses, nothing appears, it exits at once', async () => {
     const refused = await start(() => null, { openError: 'The application cannot be opened.' });
     assert.ok(!refused.r.ok && /could not open .*cannot be opened/.test(refused.r.error));
+    assert.strictEqual(refused.r.openFailed, true, 'the launcher then runs the program itself');
+    const late = await start(() => 4000, { openError: 'timed out' });
+    assert.ok(late.r.ok && late.calls.length === 1, 'a slow open that worked is no failure');
     const nothing = await start(() => null);
     assert.ok(!nothing.r.ok && /did not start/.test(nothing.r.error) && nothing.took < 8000);
     const gone = await start((t) => (t >= 300 && t < 1500 ? 4000 : null));
@@ -71,11 +79,14 @@ async function start(pidAt, o = {}) {
     const s = src.slice(src.indexOf('async function startPotacat('), src.indexOf('async function stopPotacat('));
     const at = (t) => { const i = s.indexOf(t); assert.ok(i >= 0, t); return i; };
     assert.ok(at('if (isRunning()) return') < at('const bundle = IS_MAC ? macBundleOf(exePath) : null;'), 'already running: no second copy');
-    assert.ok(at('if (bundle) return startMacApp(exePath, bundle);') < at('child = spawn(exePath, [], {'));
-    assert.ok(s.startsWith('async function startPotacat() {\n  if (_macStarting) return _macStarting;'), 'two requests at once open one');
+    assert.ok(at('if (!openFailed) return result;') < at('child = spawn(exePath, args, {'), 'open refused: the program is run directly');
+    assert.ok(/if \(!IS_MAC\) return startOnce\(\);/.test(s) && /let args = \[\];\n  if \(bundle\) \{/.test(s), 'elsewhere: no options, as before');
+    assert.ok(/_macStarting = startOnce\(\)\.finally\(\(\) => \{ _macStarting = null; _macLastRun = null; \}\)/.test(s), 'one start at a time; what was remembered is used once');
     assert.ok(/env: appEnv\(process\.env\), run: runOpen/.test(src), 'never ELECTRON_RUN_AS_NODE');
     assert.ok(/noteMacRunning\(pids\[0\]\);/.test(src.slice(src.indexOf('async function stopPotacat('))));
-    assert.ok(/function noteMacRunning\(pid\) \{\n  if \(!IS_MAC/.test(src));
+    assert.ok(/function noteMacRunning\(pid\) \{\n  if \(!IS_MAC\) return;\n  _macLastRun = null;/.test(src));
+    const re = src.slice(src.indexOf('async function restartPotacat('));
+    assert.ok(/if \(!stopped\.ok && !IS_WIN\)[\s\S]{0,300}if \(isRunning\(\)\) return stopped;/.test(re), 'a slow close is waited for');
   });
 
   console.log(`\nMac launcher start: ${passed} passed, ${failed} failed`);
