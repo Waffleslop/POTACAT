@@ -10,9 +10,10 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const { readSrc } = require('./_src');
 
 const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const read = (rel) => readSrc(path.join(ROOT, rel));
 
 function sources() {
   const out = [];

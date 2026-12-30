@@ -13,9 +13,10 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const { readSrc } = require('./_src');
 const { FreedvEngine } = require('../lib/freedv-engine');
 
-const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n');
+const read = (f) => readSrc(path.join(__dirname, '..', f));
 
 let pass = 0, fail = 0;
 function test(name, fn) {

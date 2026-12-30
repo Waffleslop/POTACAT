@@ -40,7 +40,7 @@ t('ECHOCAT log form and remote JTCAT mark the source; the JTCAT window does not'
 t('rebuilt records and Cloud pull keep the source', () => {
   assert.ok(/logSource: raw\.APP_POTACAT_LOG_SOURCE \|\| ''/.test(main), 'rawQsoToQsoData');
   assert.ok(/logSource: q\.APP_POTACAT_LOG_SOURCE \|\| ''/.test(main), 'Cloud pull forward');
-  const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
+  const app = readSrc(path.join(__dirname, '..', 'renderer', 'app.js'));
   const fn = app.slice(app.indexOf('function buildActivationAdifQsos('), app.indexOf('function buildActivationAdifQsos(') + 1500);
   assert.ok(/logSource: c\.logSource \|\| ''/.test(fn), 'Past Activations export');
 });

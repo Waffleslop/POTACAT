@@ -24,6 +24,7 @@ const TESTS = [
   'test/cw-spots-qrz-grid-test.js', // #1061: CW Spots placed by refineClusterSpotWithQrz (cache, low-priority queue, enableQrz); cached calls add no flush
   'test/syntax-check-test.js', // every source file parses (a main.js syntax error passed every other test)
   'test/main-process-names-test.js', // main.js and main/*.js: every name used is declared, nothing goes stale when handed over, text tests see moved code
+  'test/renderer-app-files-test.js', // renderer/app.js and renderer/app/*.js: files only declare, no name twice, loaded before app.js, text tests see moved code
   'test/main-modules-test.js', // main process factories, IPC registration and live station changes
   'test/ipc-messages-test.js', // every message a window sends is handled in the main process, exactly once
   'test/file-size-limit-test.js', // main.js and the other big files may not grow past scripts/file-size-limits.json; a new file has 1,500 lines at most
@@ -803,7 +804,7 @@ const TESTS = [
   'test/qso-my-rig-test.js', // #633 (w5lee): the radio a contact was logged on is ADIF MY_RIG; Logbook Rig column
   'test/qso-log-source-test.js', // #634 (w5lee): ECHOCAT contacts carry APP_POTACAT_LOG_SOURCE; Logbook Source column
   'test/dxcc-codes-test.js', // #554: logged contacts carry the ADIF DXCC entity number
-  'test/sota-chase-test.js', // #191: a POTA-primary record carrying a sotaRef uploads its SOTA chase
+  'test/sota-chase-test.js', // #191: which summits a saved contact chases; #1388: nothing is sent to SOTA, the operator is told
   'test/spot-programs-test.js', // POTA + SOTA spot: both pills, summit in the Ref column
   'test/spot-park-state-test.js', // a multi-state park's state from the activator's spot locationCode (N0KAH)
   'test/log-dialog-qrz-test.js',
@@ -1163,7 +1164,7 @@ function finish(list, failed) {
 
 // One file, its own Node process. inherit = live output (a file running alone);
 // otherwise stdout and stderr are kept in one buffer, in arrival order.
-const MAIN_READ_GUARD = path.join(root, 'test', '_main-read-guard.js'); // a test reads main.js through test/_src.js only
+const MAIN_READ_GUARD = path.join(root, 'test', '_main-read-guard.js'); // a test reads main.js and renderer/app.js through test/_src.js only
 function runFile(f, inherit) {
   return new Promise((resolve) => {
     const t0 = Date.now();

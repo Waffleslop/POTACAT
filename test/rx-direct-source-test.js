@@ -5,9 +5,10 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const { readSrc } = require('./_src');
 
 const root = path.join(__dirname, '..');
-const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
+const read = (p) => readSrc(path.join(root, p));
 
 let passed = 0;
 function test(name, fn) {

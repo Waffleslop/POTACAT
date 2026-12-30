@@ -22,6 +22,17 @@
 3. Preserve the original registration order. For example, `main/logbook-uploads.js` creates its timer and installs its handlers when `app.whenReady()` calls `register()`. The Logbook and Settings use the same upload functions and lock.
 4. Run `node scripts/file-size.js --lower`, `node scripts/run-tests.js main-process-names main-modules` and the feature tests. Run `node scripts/check-packaged-start.js` against the checkout and pass the executable path to check a packaged build.
 
+## Main window
+
+`renderer/app.js` is being split into `renderer/app/*.js`: plain scripts that `renderer/index.html` loads before `app.js`. All of them share one set of top-level names, so a moved function finds what it uses without being handed it.
+
+| File in `renderer/app/` | Responsibility |
+| --- | --- |
+| `settings-open.js` | Fill every control in Settings from the saved settings and show the dialog |
+| `settings-save.js` | Read every control in Settings, save, and apply the result to the window |
+
+A file there only declares functions and starting values. Code that runs at load (adding a listener, finding an element) stays in `app.js`, which keeps the line `// moved: renderer/app/<name>.js` where the code was. `test/renderer-app-files-test.js` checks this.
+
 ## Historical file notes
 
 The per-file notes from the old CLAUDE.md "File Structure" block, moved here verbatim on 2026-11-09. It covers a fraction of lib/ (the files that needed explaining at the time) and the short entries at the top predate the rig-controller/codec split; the file headers in lib/ are the current truth. Keep this for the long entries, which are design notes, and trim the rest as you go.
