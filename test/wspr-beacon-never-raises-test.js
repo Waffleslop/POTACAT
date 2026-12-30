@@ -150,7 +150,7 @@ t('a phone that connects later is never told the wrong on or off', () => {
   assert.ok(!/hasClient\(\)\) remoteServer\.broadcastJtcatWsprBeaconState/.test(main), 'every state is kept, on, off and per slot');
 });
 t('another rig: the last one\'s power is not taken for its own', () => {
-  assert.match(main, /async function connectCat\(\) \{\s*if \(_powerRigId !== settings\.activeRigId\) \{ _powerRigId = settings\.activeRigId; _currentTxPower = 0; \}/);
+  assert.match(main, /async function connectCat\(\) \{[\s\S]{0,500}\n  if \(_powerRigId !== settings\.activeRigId\) \{ _powerRigId = settings\.activeRigId; _currentTxPower = 0; \}/);
 });
 t('a phone that connects later gets the state as it is now', () => {
   const s = shack({ radio: 20, saved: 5 });
