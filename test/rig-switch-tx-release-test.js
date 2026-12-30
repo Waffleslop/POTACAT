@@ -59,7 +59,7 @@ const main = readSrc(path.join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n
   assert.ok(rel > 0 && merge > rel, 'desktop save releases before the new settings are merged');
 }
 {
-  const at = main.indexOf('function releaseTxBeforeRigSwitch(why)');
+  const at = main.indexOf('function releaseTxBeforeRigSwitch(why, event)');
   const fn = main.slice(at, main.indexOf('\n}\n', at));
   for (const need of ['_isEffectivelyTransmitting()', 'cat._pttCommanded', 'jtcatAnyTxActive()', 'jtcatTuneState.active',
     'handleRemotePtt(false)', 'cat.setTransmit(false)', 'gatedSmartSdrTransmit(false)', "forceReleaseIcomNetworkTx('rig switch')", "releaseAllYaesuLanTx('rig switch')"]) {

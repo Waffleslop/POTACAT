@@ -33107,7 +33107,7 @@ function connectRemote() {
               .catch((err) => {
                 try { appendIcomNetworkDiagnostic(`[multi-op] auto-switch cleanup error: ${err.message || err}`); } catch {}
               })
-              .finally(() => { app.relaunch(); app.exit(0); });
+              .finally(() => txAtQuit.before(() => { app.relaunch(); app.exit(0); }));
           });
         }
       }
@@ -36318,7 +36318,7 @@ function txLimitTrip(t) {
     }
   } catch {}
   try { if (ct.type === 'none' && ct.ptt === 'serial') nocatSerialPtt(false, ct); } catch {}
-  try { if (ct.type === 'none' && ct.ptt === 'cm108' && win && !win.isDestroyed()) win.webContents.send('cm108-ptt', { state: false, gpio: Number.isInteger(ct.gpio) ? ct.gpio : 3 }); } catch {}
+  try { if (ct.type === 'none' && ct.ptt === 'cm108') cm108Ptt(false, ct); } catch {}
   try { if (smartSdr && smartSdr.connected) gatedSmartSdrTransmit(false); } catch {}
   try { if (settings.audioSource === 'icom-network') forceReleaseIcomNetworkTx('stuck-TX limit'); } catch {}
   try { if (settings.audioSource === 'yaesu-lan') releaseAllYaesuLanTx('stuck-TX limit'); } catch {}
@@ -36329,10 +36329,9 @@ function txLimitTrip(t) {
 }
 // A rig switch: release transmit on the OLD radio before it is dropped, when
 // POTACAT has something keyed on it (lib/rig-switch-tx-release.js). Runs while
-// settings and cat still describe the old radio. Same routes as the stuck-TX
-// limit above, without its notices.
+// settings and cat still describe the old radio. The stuck-TX limit's routes, without its notices.
 const RigSwitchTxRelease = require('./lib/rig-switch-tx-release');
-function releaseTxBeforeRigSwitch(why) {
+function releaseTxBeforeRigSwitch(why, event) {
   let signals = {};
   try {
     signals = {
@@ -36359,7 +36358,7 @@ function releaseTxBeforeRigSwitch(why) {
         cat._transport.setPin({ [ct.ptt]: false });
       }
       if (ct.type === 'none' && ct.ptt === 'serial') nocatSerialPtt(false, ct);
-      if (ct.type === 'none' && ct.ptt === 'cm108' && win && !win.isDestroyed()) win.webContents.send('cm108-ptt', { state: false, gpio: Number.isInteger(ct.gpio) ? ct.gpio : 3 });
+      if (ct.type === 'none' && ct.ptt === 'cm108') cm108Ptt(false, ct);
     },
     flex: () => { if (smartSdr && smartSdr.connected) gatedSmartSdrTransmit(false); },
     lan: () => {
@@ -36367,10 +36366,13 @@ function releaseTxBeforeRigSwitch(why) {
       if (settings.audioSource === 'yaesu-lan') releaseAllYaesuLanTx('rig switch');
     },
   });
-  const line = RigSwitchTxRelease.logLine(result, why);
+  const line = RigSwitchTxRelease.logLine(result, why, event);
   if (line) sendCatLog(line);
   return result;
 }
+// Closing while keyed: release, wait until the link says it is done, then close (lib/tx-at-quit.js, #1446).
+const closeRelease = require('./main/tx-at-quit')({ getWin: () => win, getCat: () => cat, isRemoteMode, sendCatLog, HEADLESS, release: () => releaseTxBeforeRigSwitch('', 'POTACAT closing').released });
+const { txAtQuit, cm108Ptt, cm108PttAnswered } = closeRelease;
 // The radio reports TX and POTACAT asserted no PTT: logged loudly with the
 // keying lines' state (the next jcoreyc case leaves evidence). Not unkeyed —
 // the operator may be on the hand mic.
@@ -36596,6 +36598,7 @@ function handleRemotePtt(state, opts = {}) {
   // opens this desktop's mic into the audio link. There is no local radio to
   // key, and the shack runs its own SWR guard and PTT watchdog.
   if (isRemoteMode()) { keyRemoteShack(state); return; }
+  if (state && txAtQuit.closing) return false; // #1446
   if (state) noteOwnerActivity('ptt'); // every key-down is owner use while the owner holds a lent radio (#200)
   // #1051: a key-down during idle is the operator: idle ends, and the radio is
   // never retuned under a transmission.
@@ -36689,12 +36692,9 @@ function handleRemotePtt(state, opts = {}) {
   const target = settings.catTarget;
   if (target && target.type === 'none') {
     // No CAT control, but the USB sound card keys the radio through its CM108
-    // GPIO pin (Digirig Lite + a Baofeng, 2026-10-23): the main window's
-    // renderer drives it over WebHID (lib/cm108-ptt.js) and reports back.
+    // GPIO pin (Digirig Lite + a Baofeng, 2026-10-23), driven by the main window (main/tx-at-quit.js).
     if (target.ptt === 'cm108') {
-      const gpio = Number.isInteger(target.gpio) ? target.gpio : 3;
-      if (win && !win.isDestroyed()) win.webContents.send('cm108-ptt', { state: !!state, gpio });
-      else sendCatLog('[PTT] FAILED: the sound-card PTT needs the POTACAT window, which is not open');
+      if (!cm108Ptt(!!state, target)) sendCatLog('[PTT] FAILED: the sound-card PTT needs the POTACAT window, which is not open');
     } else if (target.ptt === 'serial') {
       // A serial line on the interface's own port (Digirig Mobile: RTS to the
       // radio's PTT pin — the FTM-510D's DATA jack PKS, 2026-10-23).
@@ -43975,7 +43975,8 @@ function createWindow() {
   // updates until the process exited.
   win.on('closed', () => { win = null; shareWithMain(); });
 
-  win.on('close', () => {
+  win.on('close', (e) => {
+    if (txAtQuit.hold(() => { if (win && !win.isDestroyed()) win.close(); })) { e.preventDefault(); return; }
     // The place itself (getNormalBounds, so a window kept maximized still
     // remembers its monitor: KM4CFT 2026-07-21) is saved by rememberWindowPlace
     // above. windowMaximized stays written for an older version run later.
@@ -44353,7 +44354,7 @@ const {
 } = eventBoards;
 
 // --- Update check: main/updates.js ---
-const updates = require('./main/updates')({ app, fs, path, ipcMain, sendCatLog });
+const updates = require('./main/updates')({ app, fs, path, ipcMain, sendCatLog, txAtQuit });
 const { checkForUpdates } = updates;
 /** Tells the files in main/ the new value of a variable they read. Called right
  *  after each assignment (test/main-process-names-test.js checks that). */
@@ -46105,6 +46106,7 @@ function sstvHaltTxNow({ keepWait = false } = {}) {
 }
 
 function gatedSetTransmit(state, emission) {
+  if (state && txAtQuit.closing) return false; // #1446
   // SCU-LAN10 with the LAN as the audio source: no transmit audio exists, so
   // a CAT key-down from ANY path here would be a silent carrier. The
   // external-ATU tune carrier (an AM/CW carrier on purpose) stays allowed;
@@ -51200,6 +51202,7 @@ function cloudShackNotice(text, kind) {
   });
   // The renderer's answer to a sound-card PTT edge (cm108-ptt): one log line.
   ipcMain.on('cm108-ptt-result', (_e, r = {}) => {
+    cm108PttAnswered(r);
     if (r.ok) sendCatLog(`[PTT] ${r.state ? 'TX' : 'RX'} — sound-card PTT, GPIO${r.gpio} on ${r.device || 'the USB sound card'}`);
     else sendCatLog(`[PTT] FAILED: sound-card PTT — ${r.error || 'unknown error'}`);
   });
@@ -55307,7 +55310,7 @@ function cloudShackNotice(text, kind) {
 
   ipcMain.on('refresh', () => { markUserActive(); refreshSpots(); });
 
-  ipcMain.on('app-relaunch', () => { app.relaunch(); app.exit(0); });
+  ipcMain.on('app-relaunch', () => txAtQuit.before(() => { app.relaunch(); app.exit(0); }));
   // #1041: the transmit guard asks before every operator sound. Read only.
   ipcMain.handle('sound-tx-state', () => soundTxState());
   // themeNow: the theme in force (Appearance System decided here), for a
@@ -56590,10 +56593,7 @@ function cloudShackNotice(text, kind) {
           .catch((err) => {
             try { appendIcomNetworkDiagnostic(`[multi-op] profile switch cleanup error: ${err.message || err}`); } catch {}
           })
-          .finally(() => {
-            app.relaunch();
-            app.exit(0);
-          });
+          .finally(() => txAtQuit.before(() => { app.relaunch(); app.exit(0); }));
       });
     }
     return r;
@@ -61492,6 +61492,7 @@ let _sdrConnectQuitDone = false;
 let _quitWatchdog = null;
 let _serialQuitDone = false;
 app.on('before-quit', (e) => {
+  if (txAtQuit.hold(() => app.quit())) { e.preventDefault(); return; } // a keyed radio is let go first (#1446)
   if (jtcatLogReviews.size) {
     // Written while the log, QRZ and the rig are all still up.
     e.preventDefault();
@@ -61558,8 +61559,7 @@ app.on('before-quit', (e) => {
     }).finally(() => { _serialQuitDone = true; app.quit(); });
   }
 });
-process.on('SIGINT', () => { gracefulCleanup(); process.exit(0); });
-process.on('SIGTERM', () => { gracefulCleanup(); process.exit(0); });
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => txAtQuit.before(() => { gracefulCleanup(); process.exit(0); }));
 
 // Suppress known-benign shutdown errors. The Windows serialport binding
 // surfaces "WriteFileEx invalid handle" and similar when a write
