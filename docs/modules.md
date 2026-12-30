@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | Station | `rig-migration.js`, `setup-sharing.js`, `rotor.js` | Upgrade rig profiles, submit setup reports and manage rotor connections |
 | Spots | `spot-processing.js`, `watchlist.js` | Normalize incoming spots, match watch rules, fetch group lists and notify the operator |
-| Conditions and awards | `solar.js`, `dxcc.js` | Cache and broadcast propagation data, build the DXCC view |
+| Conditions and awards | `solar.js`, `dxcc.js`, `worked-roster.js` | Cache and broadcast propagation data, build the DXCC view, keep the worked states and countries for the maps |
 | Winlink | `winlink-folders.js`, `winlink-gateways.js`, `winlink-catalog.js` | Manage mail folders and attachments, serialize gateway lookups and track catalog requests |
 | Logbook | `log-import.js`, `logbook-forwarding.js`, `logbook-uploads.js`, `qrz.js`, `contact-details.js` | Import local logs, index earlier contacts and show the Contact details window, forward contacts and reconcile N3FJP edits, handle LoTW and Club Log transfers, look up calls and download QRZ records |
 | Listings | `directory.js`, `events.js`, `expeditions.js` | Maintain directory data, event boards, supporter lists and DXpedition activity |
