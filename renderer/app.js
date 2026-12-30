@@ -16912,9 +16912,9 @@ function freqKhzToBand(khz) {
 }
 
 let currentLogSpot = null;
-const logParkOwner = window.LogParkOwner.attach({ call: logCallsign, refs: Object.values(logRefInputs), ...parkNote('log-park-note'),
-  onCleared: () => { LOG_OTA_TYPES.forEach(t => { if (!logRefInputs[t].value) logRefNames[t].textContent = ''; }); updateLogRespot(); },
-  onKept: (inputs) => LOG_OTA_TYPES.forEach(t => { if (inputs.includes(logRefInputs[t])) { activateLogType(t); logRefInputs[t].dispatchEvent(new Event('input')); } }) });
+const logParkOwner = window.LogParkOwner.attachLogDialog({ call: logCallsign, inputs: logRefInputs, names: logRefNames, types: LOG_OTA_TYPES, activeTypes: logActiveTypes, ...parkNote('log-park-note'),
+  respot: { section: document.getElementById('log-respot-section'), box: document.getElementById('log-respot'), text: document.getElementById('log-respot-comment') },
+  leaveDx: () => { logDxActive = false; }, refresh: () => { refreshLogTypeChips(); updateLogRespot(); } });
 /** Parse comma-separated refs from a specific program's input.
  *  Auto-prepends POTA country prefix for bare numbers based on callsign.
  *  Returns { primary, additional } where additional is the 2nd+ refs.

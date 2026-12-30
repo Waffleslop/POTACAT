@@ -2,7 +2,8 @@
 'use strict';
 // #1431: the bottom bar keeps the park after a save, and a log form opened from
 // a spot carries the spot's park. A different call typed next was logged, and
-// spotted, at the old park. Runs the bar's own save code from renderer/app.js.
+// spotted, at the old park. Runs the bar's and the log form's own code from
+// renderer/app.js, and the whole Log pop-out script.
 // Run: node test/log-park-owner-test.js
 const assert = require('assert');
 const fs = require('fs');
@@ -25,7 +26,7 @@ function el(value) {
     dispatchEvent(e) { (on[e.type] || []).forEach((f) => f(e)); },
     fire(type, extra) { this.dispatchEvent({ type, ...extra }); },
     type(v) { this.value = v; this.fire('input'); },
-    focus() {}, select() {},
+    focus() {}, select() {}, appendChild() {}, querySelectorAll: () => [], closest: () => null, style: {}, dataset: {},
     querySelector(q) { return (this.kids[q] = this.kids[q] || el()); },
   };
 }
@@ -114,49 +115,222 @@ test('two portable W1AW stations are two stations', () => {
   assert.ok(!same('K1ABC', 'K1ABD'));
 });
 
-function form() {
-  const f = { call: el(), pota: el(), wwff: el(), note: el(), noteText: el(), keep: el(), kept: null };
-  f.o = LogParkOwner.attach({ call: f.call, refs: [f.pota, f.wwff], note: f.note, noteText: f.noteText, keep: f.keep, baseCall, onKept: (r) => { f.kept = r; } });
-  f.call.value = 'K1ABC'; f.pota.value = 'US-1234'; f.wwff.value = 'KFF-1234';
-  f.o.own('K1ABC');
-  return f;
+// ── The forms themselves: their own code, run on stand-in elements ──────────
+// Anything not named in `known` answers with a do-nothing stand-in.
+function runCode(code, out, known) {
+  const noop = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => '' : k === 'then' ? undefined : noop), apply: () => noop });
+  const scope = new Proxy(known, { has: (t, k) => typeof k === 'string' && (k in t || !(k in globalThis)), get: (t, k) => (k === Symbol.unscopables ? undefined : k in t ? t[k] : noop) });
+  // eslint-disable-next-line no-new-func
+  return new Function('scope', 'with (scope) { return (function () {\n' + code + '\nreturn ' + out + '; })(); }')(scope);
+}
+/** A key press the way a page does it: the element, its dialog, then the button's own click. */
+function enter(target, dialog) {
+  let stopped = false, prevented = false;
+  const e = { type: 'keydown', key: 'Enter', target, preventDefault() { prevented = true; }, stopPropagation() { stopped = true; } };
+  target.dispatchEvent(e);
+  if (!stopped && dialog) dialog.dispatchEvent(e);
+  if (!prevented && target.isButton) target.fire('click');
+}
+function page() {
+  const els = {}; const timers = [];
+  const get = (id) => {
+    if (!els[id]) { els[id] = el(); els[id].classList.remove('hidden'); els[id].click = function () { this.fire('click'); }; }
+    return els[id];
+  };
+  const known = {
+    window: { LogParkOwner, api: {} }, document: { getElementById: get, querySelector: () => el(), querySelectorAll: () => [], createTextNode: () => ({}), addEventListener() {} },
+    JtcatParser: { baseCall }, setTimeout: (f) => { timers.push(f); return timers.length; }, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {}, Event,
+    LogFreqField: { value: (x) => x.value, fill: (x, v) => { x.value = String(v); } }, GridMacros: { fillRespotQth: (t) => t }, console,
+  };
+  return { els, get, known, async settle() { while (timers.length) await timers.shift()(); } };
 }
 
-test('the log form: the first Save after a clear stops and says so, the second logs without the park', () => {
-  const f = form();
-  assert.strictEqual(f.o.stopSave(), false, 'the spot itself saves at once');
-  f.call.type('W9XYZ'); f.call.fire('blur');
-  assert.deepStrictEqual([f.pota.value, f.wwff.value], ['', '']);
-  assert.strictEqual(f.o.stopSave(), true);
-  assert.strictEqual(f.noteText.textContent, 'Cleared US-1234, KFF-1234, which came with K1ABC. Save again to log without it.');
-  assert.strictEqual(f.o.stopSave(), false);
+/** The main window's log form, opened from a K1ABC spot at US-1234. */
+function logForm(spot) {
+  const app = read('renderer/app.js');
+  const cut = (a, b) => { const i = app.indexOf(a); const j = app.indexOf(b, i + a.length); assert.ok(i >= 0 && j > i, 'renderer/app.js moved: ' + a); return app.slice(i, j); };
+  const p = page(); const logged = [];
+  for (const t of ['pota', 'sota', 'wwff', 'llota', 'wwbota']) p.get('log-ref-' + t);
+  p.get('log-respot-label').kids.input = p.get('log-respot');
+  const owner = app.includes('const parkNote = ') ? cut('const parkNote = ', '\n') : '';
+  p.known.window.api = { getPark: async () => ({ name: 'Test Park' }), saveSettings() {}, logContact: async (q) => { logged.push(q); return { success: false }; } };
+  Object.assign(p.known, {
+    logCallsign: p.get('log-callsign'), logDialog: p.get('log-dialog'), logSaveBtn: p.get('log-save'), logFrequency: p.get('log-frequency'), logMode: p.get('log-mode'),
+    logDate: p.get('log-date'), logTime: p.get('log-time'), logPower: p.get('log-power'), logOpName: p.get('log-op-name'), logComment: p.get('log-comment'),
+    myCallsign: 'N0CALL', clusterConnected: false, respotDefault: true, respotTemplateFor: (n) => 'template ' + n, SOURCE_COLORS_ACTIVE: {}, RESPOT_NAMES: {},
+    qrzData: new Map(), radioFreqKhz: 0, radioFreqKhzExact: 0, logFreqFollow: {}, CW_DIGI_MODES_SET: new Set(['CW']), getRstDigits: () => '59', logAsChosen: () => '',
+    autoPotaPrefix: (r) => r, parkStatesFromLocationLocal: () => [], freqKhzToBand: () => '20m', cleanQrzName: String, activationActive: false, n1mmRst: false,
+    showLogToast() {}, alert() {},
+  });
+  p.get('log-save').disabled = false;
+  p.get('log-save').textContent = 'Save QSO';
+  p.get('log-dialog').showModal = () => {};
+  const f = runCode([
+    cut('const logTypePicker = ', 'const logRefRows = {};'), 'const logRefRows = {}; LOG_OTA_TYPES.forEach((t) => { logRefRows[t] = { style: {} }; });',
+    'let logActiveTypes = new Set(); let logDxActive = false; let logSelectedType = "";',
+    cut('function getLogPrimaryType() {', '\n}\n') + '\n}',
+    cut('function activateLogType(type, opts = {}) {', '// Type chip click handlers'),
+    cut('const logRefLookupTimers = {};', '// --- Quick Log (Ctrl+L) ---'),
+    owner,
+    cut('let currentLogSpot = null;', '// Multi-op logging: open the log dialog'),
+    cut('function detectSpotPrograms(spot) {', '\n}\n') + '\n}',
+    cut('function openLogPopup(spot) {', '// --- Live UTC clock in log dialog ---'),
+    cut('// Enter key saves QSO from anywhere', '// Save QSO\n'),
+    cut("logSaveBtn.addEventListener('click', async () => {", '\n});\n') + '\n});',
+  ].join('\n'), '{ openLogPopup, activateLogType, deactivateLogType }', p.known);
+  f.openLogPopup({ callsign: 'K1ABC', frequency: '14250', mode: 'SSB', source: 'pota', reference: 'US-1234', parkName: 'First Park', ...spot });
+  const note = p.get('log-park-note');
+  return {
+    ...f, logged, note, call: p.get('log-callsign'), dialog: p.get('log-dialog'), pota: p.get('log-ref-pota'), wwff: p.get('log-ref-wwff'), name: p.get('log-ref-name-pota'),
+    tick: p.get('log-respot'), comment: p.get('log-respot-comment'), keep: note.querySelector('button'), text: note.querySelector('span'),
+    shown: () => !note.classList.contains('hidden'), settle: p.settle,
+    leave(c) { this.call.type(c); this.call.fire('blur'); },
+    async save() { p.get('log-save').fire('click'); for (let i = 0; i < 8; i++) await null; },
+  };
+}
+
+test('the log form: the spot itself saves with its park at once', async () => {
+  const f = logForm(); await f.save();
+  assert.deepStrictEqual(f.logged.map((q) => [q.callsign, q.potaRef, q.respot]), [['K1ABC', 'US-1234', true]]);
 });
 
-test('the log form: Enter in the call field stops too; Keep brings every reference back', () => {
-  const f = form();
-  f.call.type('W9XYZ'); f.call.fire('keydown', { key: 'Enter' });
-  assert.strictEqual(f.o.stopSave(), true);
-  f.keep.fire('click');
-  assert.deepStrictEqual([f.pota.value, f.wwff.value], ['US-1234', 'KFF-1234']);
-  assert.strictEqual(f.kept.length, 2);
-  assert.strictEqual(f.o.stopSave(), false);
+test('the log form: a different call is not logged at the spot\'s park; the first Save stops, the second logs', async () => {
+  const f = logForm(); f.leave('W9XYZ');
+  assert.strictEqual(f.pota.value, '');
+  await f.save();
+  assert.strictEqual(f.logged.length, 0);
+  assert.strictEqual(f.text.textContent, 'Cleared US-1234, which came with K1ABC. Save again to log without it.');
+  await f.save();
+  assert.deepStrictEqual(f.logged.map((q) => [q.callsign, q.potaRef, q.respot]), [['W9XYZ', '', false]]);
 });
 
-test('the log form: only the reference typed for this call stays', () => {
-  const f = form();
-  f.pota.type('US-5678'); f.call.type('W9XYZ');
-  f.o.check();
-  assert.deepStrictEqual([f.pota.value, f.wwff.value], ['US-5678', '']);
+test('the log form: Keep puts the re-spot tick and comment back exactly, and they stay', async () => {
+  const f = logForm();
+  f.tick.checked = false; f.comment.value = 'my own words';
+  f.leave('W9XYZ'); f.keep.fire('click');
+  await f.settle();
+  assert.deepStrictEqual([f.pota.value, f.name.textContent, f.tick.checked, f.comment.value], ['US-1234', 'First Park', false, 'my own words']);
+  await f.save();
+  assert.deepStrictEqual(f.logged.map((q) => [q.callsign, q.potaRef, q.respot]), [['W9XYZ', 'US-1234', false]]);
 });
 
-test('the log form is wired: the spot owns its parks, and the save asks first', () => {
-  const app = read('renderer/app.js'); const html = read('renderer/index.html');
-  const open = app.slice(app.indexOf('function openLogPopup(spot) {'), app.indexOf('// --- Live UTC clock in log dialog ---'));
-  assert.ok(open.includes('logParkOwner.own(spot.callsign);'));
-  const save = app.slice(app.indexOf("logSaveBtn.addEventListener('click', async () => {"));
-  assert.ok(save.indexOf('if (logParkOwner.stopSave()) return;') > 0 && save.indexOf('logParkOwner.stopSave()') < save.indexOf('parseRefParksFor(t, callsign)'));
-  assert.ok(html.indexOf('../lib/log-park-owner.js') > 0 && html.indexOf('../lib/log-park-owner.js') < html.indexOf('<script src="app.js">'));
-  for (const id of ['bl-park-note', 'log-park-note']) assert.ok(html.includes(`id="${id}"`), id);
+test('the log form: a clear leaves the tick and comment alone when another typed reference stays', () => {
+  const f = logForm({ wwffReference: 'KFF-0001' });
+  f.wwff.type('KFF-0002'); f.tick.checked = false; f.comment.value = 'my own words';
+  f.leave('W9XYZ');
+  assert.deepStrictEqual([f.pota.value, f.wwff.value, f.tick.checked, f.comment.value], ['', 'KFF-0002', false, 'my own words']);
+});
+
+test('the log form: Enter on Keep keeps the park and does not save', async () => {
+  const f = logForm(); f.leave('W9XYZ');
+  f.keep.isButton = true; enter(f.keep, f.dialog);
+  for (let i = 0; i < 8; i++) await null;
+  assert.strictEqual(f.pota.value, 'US-1234');
+  assert.strictEqual(f.logged.length, 0);
+  assert.ok(!f.shown());
+});
+
+test('the log form: Enter in the call field still saves, and stops once for a cleared park', async () => {
+  const f = logForm(); f.call.type('W9XYZ');
+  enter(f.call, f.dialog); for (let i = 0; i < 8; i++) await null;
+  assert.strictEqual(f.logged.length, 0);
+  assert.ok(f.shown());
+});
+
+test('the log form: the call corrected back to the spot\'s own gets the park back', async () => {
+  const f = logForm();
+  f.tick.checked = false; f.comment.value = 'my own words';
+  f.leave('K1ABCX');
+  assert.strictEqual(f.pota.value, '');
+  f.leave('K1ABC');
+  assert.ok(!f.shown());
+  assert.deepStrictEqual([f.pota.value, f.name.textContent, f.tick.checked, f.comment.value], ['US-1234', 'First Park', false, 'my own words']);
+  await f.save();
+  assert.deepStrictEqual(f.logged.map((q) => [q.callsign, q.potaRef]), [['K1ABC', 'US-1234']]);
+});
+
+test('the log form: corrected back after the POTA chip was turned off, the park stays off', () => {
+  const f = logForm(); f.leave('K1ABCX');
+  f.deactivateLogType('pota');
+  f.leave('K1ABC');
+  assert.strictEqual(f.pota.value, '');
+  assert.ok(!f.shown());
+});
+
+test('the log form: a kept park belongs to the call it was kept for, and the next call clears it', async () => {
+  const f = logForm(); f.leave('W9XYZ'); f.keep.fire('click'); await f.settle();
+  f.leave('N0ZZZ');
+  assert.strictEqual(f.pota.value, '');
+  assert.strictEqual(f.text.textContent, 'Cleared US-1234, which came with W9XYZ.');
+  assert.strictEqual(f.keep.textContent, 'Keep for N0ZZZ');
+});
+
+test('the log form: a park typed by hand stays', async () => {
+  const f = logForm(); f.pota.type('US-5678'); await f.settle();
+  f.leave('W9XYZ'); await f.save();
+  assert.deepStrictEqual(f.logged.map((q) => [q.callsign, q.potaRef]), [['W9XYZ', 'US-5678']]);
+});
+
+/** The Log pop-out: the whole of renderer/log-popout.js. */
+function popout(prefill) {
+  const p = page(); const logged = []; let onPrefill = null;
+  const chips = ['dx', 'pota', 'sota', 'wwff', 'llota'].map((t) => Object.assign(el(), { dataset: { type: t } }));
+  p.get('lp-log-as-wrap').classList.add('hidden'); // one operator on this machine
+  const modes = p.get('lp-mode'); modes.options = [{ value: 'SSB' }, { value: 'CW' }];
+  p.known.document.querySelectorAll = (q) => (/lp-chip/.test(q) ? chips : []);
+  const api = { onPrefill: (cb) => { onPrefill = cb; }, saveQso: async () => ({}), logContact: async (q) => { logged.push(q); return { success: false, error: 'test' }; }, callsignInfo: async () => ({}), reportCallsign() {} };
+  p.known.window = { LogParkOwner, api, addEventListener() {}, WorkedMatrix: null };
+  p.known.localStorage = { getItem: () => null, setItem() {} };
+  runCode(read('renderer/log-popout.js'), '0', p.known);
+  onPrefill({ callsign: 'K1ABC', freqKhz: 14250, mode: 'SSB', type: 'pota', reference: 'US-1234', parkName: 'First Park', force: true, ...prefill });
+  p.get('lp-frequency').value = '14250'; p.get('lp-date').value = '2026-12-30'; p.get('lp-time').value = '12:00';
+  const note = p.get('lp-park-note');
+  return {
+    logged, chips, call: p.get('lp-callsign'), ref: p.get('lp-ref'), name: p.get('lp-ref-name'), tick: p.get('lp-respot'), comment: p.get('lp-respot-comment'),
+    keep: note.querySelector('button'), text: note.querySelector('span'), shown: () => !note.classList.contains('hidden'),
+    leave(c) { this.call.type(c); this.call.fire('blur'); },
+    async save() { p.get('lp-save').fire('click'); for (let i = 0; i < 8; i++) await null; },
+  };
+}
+
+test('the Log pop-out: a different call is not logged at the spot\'s park; the first Save stops, the second logs', async () => {
+  for (const force of [true, false]) {
+    const f = popout({ force });
+    assert.strictEqual(f.ref.value, 'US-1234');
+    f.leave('W9XYZ'); await f.save();
+    assert.strictEqual(f.logged.length, 0);
+    assert.ok(f.shown());
+    await f.save();
+    assert.deepStrictEqual(f.logged.map((q) => [q.callsign, q.potaRef, !!q.respot]), [['W9XYZ', '', false]]);
+  }
+});
+
+test('the Log pop-out: Keep, corrected back, and the next call follow the same rule; tick and comment stay', async () => {
+  const f = popout(); f.tick.checked = false; f.comment.value = 'my own words';
+  f.leave('K1ABCX'); f.leave('K1ABC');
+  assert.deepStrictEqual([f.ref.value, f.name.textContent, f.shown()], ['US-1234', 'First Park', false]);
+  f.leave('W9XYZ'); f.keep.fire('click');
+  assert.deepStrictEqual([f.ref.value, f.tick.checked, f.comment.value], ['US-1234', false, 'my own words']);
+  f.leave('N0ZZZ');
+  assert.strictEqual(f.ref.value, '');
+  f.chips[0].fire('click'); f.keep.fire('click');
+  assert.deepStrictEqual([f.ref.value, f.tick.checked, f.comment.value], ['US-1234', false, 'my own words'], 'Keep brings the POTA chip back too');
+  await f.save();
+  assert.deepStrictEqual(f.logged.map((q) => [q.callsign, q.potaRef]), [['N0ZZZ', 'US-1234']]);
+});
+
+test('the Log pop-out: the spot itself, and a park typed by hand, save as they are', async () => {
+  const a = popout(); await a.save();
+  assert.strictEqual(a.logged[0].potaRef, 'US-1234');
+  const b = popout(); b.ref.type('US-5678'); b.leave('W9XYZ'); await b.save();
+  assert.strictEqual(b.logged[0].potaRef, 'US-5678');
+});
+
+test('both pages load the rule before their own script', () => {
+  for (const [page_, own] of [['renderer/index.html', '<script src="app.js">'], ['renderer/log-popout.html', '<script src="log-popout.js">']]) {
+    const html = read(page_); const at = html.indexOf('<script src="../lib/log-park-owner.js">');
+    assert.ok(at > 0 && at < html.indexOf(own), page_);
+  }
 });
 
 (async () => {
