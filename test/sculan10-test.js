@@ -101,6 +101,17 @@ test('setup steps: continuation on CTRL with channel CAT, then init/setup pairs,
   assert.strictEqual(st[1].body.toString('hex'), '22000000');
 });
 
+test('#1385: the setup packets name the ports of the base port in use (spec Phase 5: base+1, base+2, base+3)', () => {
+  const ports = (base) => P.setupSteps(0x22, base).filter((x) => x.msgType === P.MSG.SETUP).map((x) => x.body.readUInt16LE(4));
+  assert.deepStrictEqual(ports(50001), [50002, 50003, 50004]);
+  assert.deepStrictEqual(ports(49990), [49991, 49992, 49993]);
+  assert.deepStrictEqual(ports(65532), [65533, 65534, 65535]);
+  assert.strictEqual(P.setupSteps(0x22, 50001)[0].body.toString('hex'), '22000000' + '52c3' + '00960000', 'the CAT baud rate stays 38400');
+  // Nothing changes at the factory base port: the same bytes as before.
+  assert.deepStrictEqual(P.setupSteps(0x22, 50000).map((x) => x.body.toString('hex')),
+    ['2200000051c300960000', '22000000', '2200000052c3', '22000000', '2200000053c3', '22000000']);
+});
+
 test('CAT framing: sid + cmd_seq out, resp_seq + text back; a codec write splits into single commands', () => {
   assert.strictEqual(P.catCommandBody(0x24, 7, 'FA;').toString('hex'), '24000000' + '07000000' + Buffer.from('FA;').toString('hex'));
   const r = P.parseCatResponse(Buffer.concat([Buffer.from([9, 0, 0, 0]), Buffer.from('FA007007000;')]));
@@ -193,7 +204,7 @@ async function bindConsecutive() {
   throw new Error('no 4 consecutive free UDP ports');
 }
 
-async function fakeUnit({ user = 'defaultuser', pass = 'defaultuser', sid = 0x22, catDoubleReply = true, setupAcks = true, dropEachSession = false } = {}) {
+async function fakeUnit({ user = 'defaultuser', pass = 'defaultuser', sid = 0x22, catDoubleReply = true, setupAcks = true, setupResult = 0, dropEachSession = false } = {}) {
   const { base, socks } = await bindConsecutive();
   const [ctrl, cat, audio, scope] = socks;
   const u = { base, ctrl, cat, audio, scope, sid, silent: false, events: [], catSeen: [], keepalives: { ctrl: 0, cat: 0, audio: 0, scope: 0 }, logins: 0, audioPeer: null, respSeq: 0, lastCmdSeq: null, txAudio: [],
@@ -203,6 +214,11 @@ async function fakeUnit({ user = 'defaultuser', pass = 'defaultuser', sid = 0x22
     ignoreTx0: 0, answerTx: true, ignoreMl: [],
     radio: { tx: '0', mode: '2', fa: '014074000', ml: { 1: { on: '001', level: '005' }, 2: { on: '001', level: '002' }, 3: { on: '000', level: '010' } } } };
   const seq = { ctrl: 0, cat: 0, audio: 0, scope: 0 };
+  // A data channel answers only once a setup packet has named its real UDP
+  // port (#1385: an FTDX10 owner's unit on base port 50001 logged in and
+  // stayed silent on all three when POTACAT named 50001-50003).
+  const OFFSET = { cat: 1, audio: 2, scope: 3 };
+  const opened = {};
   const reply = (name, sock, rinfo, channel, msgType, body) => {
     seq[name] = (seq[name] + 1) & 0xFF;
     sock.send(specBuild(seq[name], channel, msgType, body), rinfo.port, rinfo.address);
@@ -219,6 +235,7 @@ async function fakeUnit({ user = 'defaultuser', pass = 'defaultuser', sid = 0x22
       return;
     }
     if (u.silent) return;
+    if (name !== 'ctrl' && !opened[name]) return; // that channel was never opened
     handler(p, rinfo);
   });
   on('ctrl', ctrl, (p, rinfo) => {
@@ -229,13 +246,17 @@ async function fakeUnit({ user = 'defaultuser', pass = 'defaultuser', sid = 0x22
       u.events.push('auth');
       if (p.key !== 0x3A || p.seq !== 6 || field(2) !== user || field(35) !== pass) return; // wrong login: silence
       u.sid = sid + u.logins - 1;
+      for (const k of Object.keys(OFFSET)) opened[k] = false;
       reply('ctrl', ctrl, rinfo, P.CHANNEL.CTRL, P.MSG.AUTH_RESP, Buffer.from([u.sid, 0, 0, 0, 0, 0, 0, 0, 0, 0x01, 0x25, 0x01, 0x3F, 0x51]));
       return;
     }
     if (p.msgType === P.MSG.SETUP) {
       assert.strictEqual(p.body[0], u.sid, 'setup echoes the session id');
-      u.events.push(`setup:${SPEC_NAME[p.channel]}:${p.body[4].toString(16)}`);
-      if (setupAcks) reply('ctrl', ctrl, rinfo, P.CHANNEL.CTRL, P.MSG.SETUP_ACK, Buffer.alloc(4));
+      const name = SPEC_NAME[p.channel];
+      const port = p.body.readUInt16LE(4);
+      u.events.push(`setup:${name}:base+${port - base}`);
+      opened[name] = port === base + OFFSET[name];
+      if (setupAcks) reply('ctrl', ctrl, rinfo, P.CHANNEL.CTRL, P.MSG.SETUP_ACK, Buffer.from([setupResult, 0, 0, 0]));
     }
   });
   const portInit = (name, sock, channel) => (p, rinfo) => {
@@ -326,7 +347,7 @@ test('handshake against a fake unit: login, every setup step in order with the s
     assert.deepStrictEqual(wire, [], 'the login is not in the verbose CAT log (#1352)');
     c.t.write('FA;');
     assert.deepStrictEqual(wire, ['CAT > FA;']);
-    assert.deepStrictEqual(u.events, ['auth', 'setup:cat:51', 'init:cat', 'setup:audio:52', 'init:audio', 'setup:scope:53', 'init:scope']);
+    assert.deepStrictEqual(u.events, ['auth', 'setup:cat:base+1', 'init:cat', 'setup:audio:base+2', 'init:audio', 'setup:scope:base+3', 'init:scope']);
     assert.strictEqual(c.t.sessionId, 0x22);
     assert.ok(await until(() => Object.values(u.keepalives).every((n) => n >= 8)), JSON.stringify(u.keepalives));
     assert.ok(u.keepalives.ctrl >= 5 + 3, 'the five init packets count as CTRL keepalives too');
@@ -334,6 +355,17 @@ test('handshake against a fake unit: login, every setup step in order with the s
     assert.ok(c.logs.some((l) => /phase 7: session 0x22 up in \d+ ms/.test(l)));
     assert.strictEqual(c.errors.length, 0, c.errors.map((e) => e.message).join());
     assert.ok(!c.logs.some((l) => /keepalive miss/.test(l)), 'every CTRL keepalive acked');
+  } finally { c.t.disconnect(); u.close(); }
+});
+
+test('#1385: a setup reply with a non-zero result is logged as refused, not as acked', async () => {
+  const u = await fakeUnit({ setupResult: 1 });
+  const c = client();
+  try {
+    c.t.connect({ host: '127.0.0.1', basePort: u.base, ...FAST });
+    assert.ok(await until(() => c.connects === 1), c.logs.join(' | '));
+    assert.ok(c.logs.some((l) => /cat-setup answered in \d+ ms with result 1 \(refused\)/.test(l)), c.logs.join('\n'));
+    assert.ok(!c.logs.some((l) => /(continuation|cat-setup|audio-setup) acked/.test(l)), c.logs.join('\n'));
   } finally { c.t.disconnect(); u.close(); }
 });
 
