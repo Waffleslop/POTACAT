@@ -138,6 +138,17 @@ t('TX Pwr moved to 0 W while armed: the saved level does not come back', () => {
   s.frame();
   assert.deepStrictEqual(s.wire, []);
 });
+t('0 W set during a frame: the radio stays down, now and at the next frame', () => {
+  const s = shack({ radio: 50, saved: 20 });
+  s.frame(() => s.operator(0));
+  const at = s.radio;
+  assert.ok(at <= 5, `the radio's own minimum, not ${at} W`);
+  assert.ok(s.frame() <= 5);
+  assert.strictEqual(s.radio, at);
+});
+t('a phone that connects later is never told the wrong on or off', () => {
+  assert.ok(!/hasClient\(\)\) remoteServer\.broadcastJtcatWsprBeaconState/.test(main), 'every state is kept, on, off and per slot');
+});
 t('another rig: the last one\'s power is not taken for its own', () => {
   assert.match(main, /async function connectCat\(\) \{\s*if \(_powerRigId !== settings\.activeRigId\) \{ _powerRigId = settings\.activeRigId; _currentTxPower = 0; \}/);
 });

@@ -60,8 +60,12 @@ t('Station Setup and a logger pushing its power field are not the operator', () 
   assert.strictEqual(M.operatorBeaconLevel({ armed: true, source: 'setup', watts: 5 }), null);
   assert.strictEqual(M.operatorBeaconLevel({ armed: true, source: 'logger-cat', watts: 5 }), null);
 });
-t('0 W or garbage is ignored', () => {
-  assert.strictEqual(M.operatorBeaconLevel({ armed: true, source: 'desktop', watts: 0 }), null);
+t('0 W clears the level (the radio is then left alone, #1448); garbage is ignored', () => {
+  const none = M.operatorBeaconLevel({ armed: true, source: 'desktop', watts: 0, rigId: 'a' });
+  assert.deepStrictEqual(none, { watts: 0, rigId: 'a' });
+  assert.strictEqual(M.beaconWatts(none, 'a'), 0);
+  assert.strictEqual(M.operatorBeaconLevel({ armed: true, source: 'desktop', watts: null }), null);
+  assert.strictEqual(M.operatorBeaconLevel({ armed: true, source: 'logger-cat', watts: 0 }), null);
   assert.strictEqual(M.operatorBeaconLevel({ armed: true, source: 'desktop', watts: NaN }), null);
 });
 

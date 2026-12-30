@@ -23754,11 +23754,10 @@ function wsprNoteOperatorPower(watts, source) {
   const lvl = WsprPowerMemory.operatorBeaconLevel({
     armed: wsprBeaconArmed(), source, watts, rigId: settings.activeRigId || null,
   });
-  if (!lvl && Number(watts) !== 0) return; // 0 W is a level of their own too, never the beacon's
+  if (!lvl) return;
   // Between frames the radio is at the operator's own level, and this set is
   // that level now: a remembered one would put the old level back over it.
   if (WsprPowerMemory.setBecomesOwn({ watts, marker: settings.wsprPreCapPower, frameActive: !!_wsprFrameRf })) wsprForgetPreCapPower();
-  if (!lvl) return;
   const prev = settings.wsprBeaconWatts;
   if (prev && prev.watts === lvl.watts && (prev.rigId || null) === lvl.rigId) return;
   settings.wsprBeaconWatts = lvl;
@@ -24026,7 +24025,7 @@ function wsprBeaconTick() {
     if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) {
       jtcatPopoutWin.webContents.send('jtcat-wspr-beacon-state', payload);
     }
-    if (remoteServer && remoteServer.hasClient()) remoteServer.broadcastJtcatWsprBeaconState(payload);
+    if (remoteServer) remoteServer.broadcastJtcatWsprBeaconState(payload);
   }
   const plan = jtcatWsprScheduler.tick(StationClock.now());
   if (!plan) return;
@@ -24053,7 +24052,7 @@ function setWsprBeacon(on, opts = {}) {
     if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) {
       jtcatPopoutWin.webContents.send('jtcat-wspr-beacon-state', { enabled, ...wsprBeaconStateExtra() });
     }
-    if (remoteServer && remoteServer.hasClient()) remoteServer.broadcastJtcatWsprBeaconState({ enabled, ...wsprBeaconStateExtra() });
+    if (remoteServer) remoteServer.broadcastJtcatWsprBeaconState({ enabled, ...wsprBeaconStateExtra() });
   };
   if (!on) {
     const wasArmed = wsprBeaconArmed() || !!jtcatWsprBeaconTimer;
