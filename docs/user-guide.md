@@ -148,7 +148,7 @@ The main table shows one row per spot with these columns (right-click any column
 
 ### Map View
 
-Toggle between Table and Map using the view buttons in the toolbar. To see both at once, turn on **Enable split view** in Settings → Display.
+Switch between Table and Map with the **Table** and **Map** buttons in the toolbar. To see both at once, turn both on (see Split View below).
 
 The map uses dark OpenStreetMap tiles and shows:
 
@@ -163,7 +163,7 @@ Click any marker to see spot details in a popup. Click the frequency in the popu
 
 ### Split View
 
-Turn on **Enable split view** in Settings → Display to show the table and map side-by-side (or stacked — configurable). A draggable splitter lets you resize the panes. The split height/width is saved.
+Click **Table** and **Map** in the toolbar so that both are on, to show the table and map side-by-side (or stacked — configurable). A draggable splitter lets you resize the panes. The split height/width is saved. This needs **Enable split view** in Settings → Display, which is on by default.
 
 ### Pop-out Windows
 
