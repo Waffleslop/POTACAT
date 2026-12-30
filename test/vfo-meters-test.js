@@ -88,7 +88,7 @@ test('main: real readings mark meters; synthetic values never do', () => {
 
 test('JTCAT hears of every radio change, a No CAT one included (#1453)', () => {
   const at = main.search(/(async )?function connectCat\(/);
-  assert.ok(/_metersSeenSession\.clear\(\); pushJtcatPopoutRigPower\(\);/.test(main.slice(at, at + 900)));
+  assert.ok(/_metersSeenSession\.clear\(\);\n[^\n]*_currentTxPower = 0;[^\n]*\n\s*pushJtcatPopoutRigPower\(\);/.test(main.slice(at, at + 900).replace(/\r\n/g, '\n')));
 });
 
 test('VFO window: rows follow the list; with none the meter block is gone', () => {
