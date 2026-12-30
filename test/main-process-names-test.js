@@ -11,7 +11,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const { readFileOnly, readMainProcess } = require('./_src');
-const { parse, undeclared, staleHandovers, staleReturns, starts, unshared, edges } = require('../scripts/js-names');
+const { parse, undeclared, staleHandovers, staleReturns, starts, unshared, edges, interfaceGaps } = require('../scripts/js-names');
 const ROOT = path.join(__dirname, '..');
 
 const GLOBALS = new Set([...Object.getOwnPropertyNames(globalThis).filter((n) => !require('module').builtinModules.includes(n) || n === 'console' || n === 'process'), 'require', 'module', 'exports', 'undefined']);
@@ -50,6 +50,16 @@ test('main.js tells the main/ files each new value of a variable they read', () 
   assert.deepStrictEqual(unshared(src('shareWithMain();')), []);
   assert.deepStrictEqual(unshared(src('w.x();')), ['w (line 2)']);
   assert.deepStrictEqual(unshared(src('w.x(); shareWithMain();')), ['w (line 2)']);
+});
+test('main.js hands over every name a main/ file asks for, and takes back only what it returns', () => {
+  const main = readFileOnly(path.join(ROOT, 'main.js'));
+  for (const f of files.slice(1)) assert.deepStrictEqual(interfaceGaps(main, './' + f.replace(/\.js$/, ''), readFileOnly(path.join(ROOT, f))), [], f);
+  const mod = 'module.exports = function startX({ a, b, c = 1 }) { return { go, share }; };';
+  const gaps = (m) => interfaceGaps(m, './main/x', mod).length;
+  assert.strictEqual(gaps("const x = require('./main/x')({ a, b: () => b }); const { go } = x;"), 0);
+  assert.strictEqual(gaps("const x = require('./main/x')({ a }); const { go } = x;"), 1);
+  assert.strictEqual(gaps("const x = require('./main/x')({ a, b }); const { go, stop } = x;"), 1);
+  assert.strictEqual(gaps("const { go, stop } = require('./main/x')({ a, b });"), 1);
 });
 test('every file the main process requires by path is there', () => {
   for (const f of files) {

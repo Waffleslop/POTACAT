@@ -217,7 +217,26 @@ function unshared(src) {
   return found.filter((u) => u.write && u.scope === top && shared.has(u.name) && !good.has(u.node)).map((u) => `${u.name} (line ${u.node.loc.start.line})`);
 }
 
-module.exports = { parse, uses, undeclared, edges, staleHandovers, staleReturns, starts, unshared };
+/** Where main.js and one main/ file disagree: a name the file asks for that main.js
+ *  does not hand over, or one main.js takes back that the file does not return.
+ *  Both are undefined at run time, with no error until an operator gets there. */
+function interfaceGaps(mainSrc, file, modSrc) {
+  const main = parse(mainSrc), call = starts(main).calls.find((c) => c.file === file);
+  const start = parse(modSrc).body.map((s) => s.type === 'ExpressionStatement' && s.expression.type === 'AssignmentExpression' && s.expression.right).find((f) => f && /Function/.test(f.type));
+  if (!call || !start) return [`${file}: not started, or no start function`];
+  const key = (p) => p.key && (p.key.name || p.key.value);
+  const given = new Set(call.call.arguments[0].properties.map(key)), out = [];
+  for (const p of start.params[0].properties) if (p.value && p.value.type !== 'AssignmentPattern' && !given.has(key(p))) out.push(`${file} asks for ${key(p)}, main.js does not hand it over`);
+  const ret = start.body.body.find((s) => s.type === 'ReturnStatement');
+  const back = new Set(ret ? ret.argument.properties.map(key) : []);
+  const decls = main.body.flatMap((s) => (s.type === 'VariableDeclaration' && s.declarations) || []);
+  const own = decls.find((d) => d.init === call.call);
+  const taken = own.id.type === 'ObjectPattern' ? [own] : decls.filter((d) => d.id.type === 'ObjectPattern' && d.init && d.init.type === 'Identifier' && d.init.name === own.id.name);
+  for (const d of taken) for (const p of d.id.properties) if (!back.has(key(p))) out.push(`main.js takes ${key(p)} from ${file}, which does not return it`);
+  return out;
+}
+
+module.exports = { parse, uses, undeclared, edges, staleHandovers, staleReturns, starts, unshared, interfaceGaps };
 
 if (require.main === module) {
   const [file, ...rest] = process.argv.slice(2);
