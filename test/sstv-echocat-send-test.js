@@ -84,7 +84,7 @@ test('ownCopy: its own buffer; an emptied picture is an error, not a silent blan
 });
 test('the engine copies every time (lib/sstv-engine.js)', () => {
   const src = R('lib/sstv-engine.js');
-  const enc = slice(src, '  encode(imageData, width, height, mode) {', '\n  }\n');
+  const enc = slice(src, '  encode(imageData, width, height, mode, askedAt = Date.now()) {', '\n  }\n');
   assert.ok(/const data = new Uint8ClampedArray\(imageData\);/.test(enc), 'always a copy');
   assert.ok(!/imageData instanceof Uint8ClampedArray \? imageData/.test(enc), 'the caller\'s array is never the one transferred');
 });

@@ -33285,7 +33285,7 @@ function connectRemote() {
   // Release PTT FIRST (FCC safety — don't leave the Flex keyed), then tell
   // the popout to stop audio playback, then notify all clients.
   remoteServer.on('sstv-send-now', ({ guest, refuse } = {}) => sstvQuietSendNow('ECHOCAT', guest, refuse)); // #326: the waiting picture goes now
-  remoteServer.on('estop', () => sstvQuietCancel('halt')); // a waiting picture must not key after an emergency stop
+  remoteServer.on('estop', ({ guest } = {}) => sstvQuietGateGet().stop(Date.now(), guest)); // a picture waiting or being encoded must not key after it; a guest's stop drops only their own (#974)
   remoteServer.on('sstv-halt-tx', ({ guest, refuse } = {}) => {
     // #974: a guest's HALT while someone else's picture waits does not cancel
     // that picture (refused, with the reason); a real transmission still stops.
@@ -40164,10 +40164,11 @@ function sstvQuietGateGet() {
     },
     onCancel: (p, reason) => {
       sstvQuietStopTimer();
-      sendCatLog(`[SSTV] picture not sent: the wait for a quiet frequency was ${reason === 'replaced' ? 'replaced by a newer picture' : 'cancelled (' + reason + ')'}`);
+      sendCatLog(`[SSTV] picture not sent: ${reason === 'emergency stop' ? 'an emergency stop was pressed' : 'the wait for a quiet frequency was ' + (reason === 'replaced' ? 'replaced by a newer picture' : 'cancelled (' + reason + ')')}`);
       if (reason === 'replaced') return;
-      sstvQuietShow({ state: 'rx', error: SstvQuietWait.CANCELLED_TEXT });
-      if (remoteServer) { try { remoteServer.broadcastSstvTxStatus(SstvSend.notSentStatus({ autoActive: autoSstvActive, error: SstvQuietWait.CANCELLED_TEXT })); } catch {} }
+      const error = reason === 'emergency stop' ? SstvQuietWait.STOPPED_TEXT : SstvQuietWait.CANCELLED_TEXT;
+      sstvQuietShow({ state: 'rx', error });
+      if (remoteServer) { try { remoteServer.broadcastSstvTxStatus(SstvSend.notSentStatus({ autoActive: autoSstvActive, error })); } catch {} }
     },
   });
   return _sstvQuietGate;
@@ -40179,7 +40180,7 @@ function sstvHoldPicture(data, send) {
   _sstvNextPicture = null;
   const gate = sstvQuietGateGet();
   const now = Date.now();
-  const opts = { enabled: settings.sstvWaitQuiet === true, requested: !!(want && want.requested), now, queuedBy: want && want.queuedBy ? want.queuedBy : null };
+  const opts = { enabled: settings.sstvWaitQuiet === true, requested: !!(want && want.requested), now, askedAt: data.askedAt, queuedBy: want && want.queuedBy ? want.queuedBy : null };
   if (SstvQuietWait.shouldWait(opts)) {
     // Listen from here if nothing was listening (or the dial moved: ECHOCAT tunes first).
     const hz = _currentFreqHz || 0;

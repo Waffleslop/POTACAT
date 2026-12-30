@@ -16,6 +16,7 @@ function test(name, fn) {
   try { fn(); passed++; console.log('  ok  ' + name); }
   catch (e) { failed++; console.log('  FAIL ' + name + '\n       ' + (e && e.stack)); }
 }
+const waits = [];
 const mode = (khz, c) => F.resolveSideband(khz, c).mode;
 
 test('no choice: the shared rule on every band', () => {
@@ -185,17 +186,53 @@ function withClock(fn) {
   try { fn(); } finally { mock.timers.reset(); }
 }
 
-test('an emergency stop drops a picture waiting for a quiet frequency', () => {
+// The phone's HALT as main.js and the server have it: { queued, by } are a pass code, or null for the owner.
+function stopped(queued, by, encoding) {
   const Q = require('../lib/sstv-quiet-wait');
   const sent = [], dropped = [];
   const gate = new Q.SendGate({ onSend: () => sent.push(1), onCancel: (_p, why) => dropped.push(why) });
-  assert.strictEqual(gate.hold({}, { enabled: true, now: 1000 }), 'waiting');
-  const main = R('main.js'), i = main.indexOf('function sstvQuietCancel(');
-  const line = main.match(/remoteServer\.on\('estop', \(\) => sstvQuietCancel\('halt'\)\);/);
+  const who = (code) => (code ? { code } : null);
+  const hold = (askedAt, enabled) => gate.hold({}, { enabled, now: 3000, askedAt, queuedBy: who(queued) });
+  const line = R('main.js').match(/remoteServer\.on\('estop', (\(\{ guest \} = \{\}\) => sstvQuietGateGet\(\)\.stop\(Date\.now\(\), guest\))\);/);
   assert.ok(line, 'wired');
-  new Function('_sstvQuietGate', 'remoteServer', main.slice(i, main.indexOf('\n}\n', i) + 3) + line[0])(gate, { on: (_ev, fn) => fn() });
-  assert.deepStrictEqual([gate.waiting(), dropped, sent], [false, ['halt'], []]);
+  const press = new Function('sstvQuietGateGet', 'Date', 'return ' + line[1])(() => gate, { now: () => 2000 });
+  if (!encoding) assert.strictEqual(hold(1000, true), 'waiting');
+  press({ guest: who(by) });
+  if (encoding) hold(1000, false);
+  return { gate, hold, sent: sent.length, dropped };
+}
+
+test('an emergency stop drops a waiting picture; a guest\'s only their own (#974)', () => {
+  assert.deepStrictEqual(stopped(null, null).dropped, ['emergency stop'], 'owner, own picture');
+  assert.deepStrictEqual(stopped('A', null).dropped, ['emergency stop'], 'owner, a guest\'s picture');
+  assert.deepStrictEqual(stopped('A', 'A').dropped, ['emergency stop'], 'guest, own picture');
+  for (const queued of [null, 'B']) {
+    const r = stopped(queued, 'A');
+    assert.deepStrictEqual([r.gate.waiting(), r.dropped], [true, []], 'guest, someone else\'s picture');
+  }
+  assert.ok(/this\.emit\('estop', \{ guest: this\._sstvGuestOf\(ws\) \}\);/.test(R('lib/remote-server.js')), 'the server says who');
 });
+
+test('an emergency stop while the picture is still being encoded: same rule, and the next picture goes', () => {
+  for (const [queued, by] of [[null, null], ['A', null], ['A', 'A']]) {
+    const r = stopped(queued, by, true);
+    assert.deepStrictEqual([r.sent, r.dropped], [0, ['emergency stop']], `${queued} ${by}`);
+    assert.strictEqual(r.hold(2500, false), 'sent', 'asked for after the stop');
+  }
+  assert.strictEqual(stopped(null, 'A', true).sent, 1, 'a guest does not stop the owner\'s');
+  assert.ok(/askedAt: data\.askedAt/.test(R('main.js')));
+});
+
+waits.push(['the engine says when the picture was asked for, also one that waited for the worker', async () => {
+  const { SstvEngine } = require('../lib/sstv-engine');
+  const e = new SstvEngine();
+  const done = new Promise((res, rej) => { e.on('encode-complete', res); e.on('error', (m) => rej(new Error(m.message))); });
+  const t0 = Date.now();
+  e.start();
+  e.encode(new Uint8ClampedArray(320 * 256 * 4), 320, 256, 'robot36'); // the worker is not ready yet
+  const t1 = Date.now();
+  try { const d = await done; assert.ok(d.askedAt >= t0 && d.askedAt <= t1, String(d.askedAt)); } finally { e.stop(); }
+}]);
 
 test('the choice waits for a picture that is about to go out, too', () => withClock(() => {
   const { st, set } = rig({ due: true });
@@ -220,7 +257,6 @@ async function windowOpens(target, busy) {
   await go(target);
   return { tuned, shown };
 }
-const waits = [];
 const later = (name, fn) => waits.push([name, fn]);
 later('the SSTV window opening never tunes while a picture is going out or about to', async () => {
   assert.deepStrictEqual(await windowOpens({ freqKhz: 7171, mode: '', noTune: true }, false), { tuned: [], shown: ['7171'] });
