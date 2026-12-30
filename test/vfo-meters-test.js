@@ -86,6 +86,11 @@ test('main: real readings mark meters; synthetic values never do', () => {
   assert.ok(/SETUP_KEYS = \[[^\]]*'metersSeen'/.test(main), 'a rig-list save from the renderer keeps metersSeen');
 });
 
+test('JTCAT hears of every radio change, a No CAT one included (#1453)', () => {
+  const at = main.search(/(async )?function connectCat\(/);
+  assert.ok(/_metersSeenSession\.clear\(\); pushJtcatPopoutRigPower\(\);/.test(main.slice(at, at + 900)));
+});
+
 test('VFO window: rows follow the list; with none the meter block is gone', () => {
   assert.ok(/if \(s && s\.meters\) \{ radioMeters = s\.meters; applyMeterRows\(\); \}/.test(vfo));
   assert.ok(/let radioMeters = null;/.test(vfo), 'nothing is drawn before main says what the radio reports');

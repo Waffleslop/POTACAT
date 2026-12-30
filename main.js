@@ -9919,7 +9919,7 @@ async function connectCat() {
   _radioTxWatch.cat(false); // a dropped radio's last TX status is not a transmission (#200)
   // A new connection (or another rig) starts with nothing seen this session;
   // what this rig reported before still comes from rig.metersSeen.
-  _metersSeenSession.clear();
+  _metersSeenSession.clear(); pushJtcatPopoutRigPower();
   if (_connectCatPending) {
     if (settings && settings.catTarget && settings.catTarget.type === 'icom-network') {
       appendIcomNetworkDiagnostic('[Icom Network] connectCat skipped because another connect is already pending');
