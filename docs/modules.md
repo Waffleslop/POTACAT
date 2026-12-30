@@ -7,10 +7,11 @@
 | Area | Files in `main/` | Responsibility |
 | --- | --- | --- |
 | Station | `rig-migration.js`, `setup-sharing.js`, `rotor.js` | Upgrade rig profiles, submit setup reports and manage rotor connections |
-| Spots | `spot-processing.js`, `watchlist.js` | Normalize incoming spots, match watch rules, fetch group lists and notify the operator |
-| Conditions and awards | `solar.js`, `dxcc.js` | Cache and broadcast propagation data, build the DXCC view |
-| Winlink | `winlink-folders.js`, `winlink-gateways.js`, `winlink-catalog.js` | Manage mail folders and attachments, serialize gateway lookups and track catalog requests |
-| Logbook | `log-import.js`, `logbook-forwarding.js`, `logbook-uploads.js`, `past-activations.js`, `qrz.js` | Import local logs, list past activations and activated parks, forward contacts and reconcile N3FJP edits, handle LoTW and Club Log transfers, look up calls and download QRZ records |
+| Spots | `reporter-feeds.js`, `spot-fetch.js`, `spot-processing.js`, `spot-merge.js`, `spot-hides.js`, `watchlist.js` | Connect the PSK Reporter and FreeDV Reporter feeds, fetch the program spots, normalize incoming spots, merge them into one list, keep the hidden spots, match watch rules, fetch group lists and notify the operator |
+| Conditions and awards | `solar.js`, `dxcc.js`, `worked-roster.js` | Cache and broadcast propagation data, build the DXCC view, keep the worked states and countries for the maps |
+| APRS | `aprs-internet.js` | Hold the one APRS-IS connection and report what the radio hears (iGate). Listening, messages and beacons stay in main.js |
+| Winlink | `winlink-files.js`, `winlink-vara.js`, `winlink-position.js`, `winlink-folders.js`, `winlink-gateways.js`, `winlink-catalog.js`, `winlink-diagnostics.js` | Find the helper programs and folders, set up VARA, give Pat its propagation source and position, manage mail folders and attachments, serialize gateway lookups, track catalog requests and keep the modem logs and recordings |
+| Logbook | `log-import.js`, `logbook-forwarding.js`, `logbook-uploads.js`, `past-activations.js`, `qrz.js`, `contact-details.js` | Import local logs, list past activations and activated parks, index earlier contacts and show the Contact details window, forward contacts and reconcile N3FJP edits, handle LoTW and Club Log transfers, look up calls and download QRZ records |
 | Listings | `directory.js`, `events.js`, `expeditions.js` | Maintain directory data, event boards, supporter lists and DXpedition activity |
 | Application | `launcher.js`, `updates.js`, `tx-at-quit.js` | Manage the remote launcher, check for updates and coordinate transmitter release at shutdown |
 
