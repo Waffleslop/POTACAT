@@ -10,6 +10,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const { readSrc } = require('./_src');
 const { getModelList, RIG_MODELS } = require('../lib/rig-models');
 const { connectionForModel } = require('../lib/rig-model-connection');
 const { resolveSetupNotes } = require('../lib/rig-setup-notes');
@@ -109,7 +110,7 @@ test('every preferredConnection names a rig-editor radio type', () => {
 
 // --- the rig editor uses it ---
 test('the rig editor asks lib/rig-model-connection.js, and the page loads it', () => {
-  const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
+  const app = readSrc(path.join(__dirname, '..', 'renderer', 'app.js'));
   const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
   assert.ok(/RigModelConnection\.connectionForModel\(/.test(app));
   assert.ok(!/else setRadioType\('serialcat'\);/.test(app), 'the old inline brand chain is gone');

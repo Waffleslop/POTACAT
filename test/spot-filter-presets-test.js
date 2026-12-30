@@ -125,7 +125,7 @@ check('describe: says what the preset sets', () => {
 });
 
 // Wiring: the window and main use the module, and a preset goes the way of a click.
-const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
+const app = readSrc(path.join(__dirname, '..', 'renderer', 'app.js'));
 const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
 const main = readSrc(path.join(__dirname, '..', 'main.js'));
 

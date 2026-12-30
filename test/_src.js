@@ -16,6 +16,9 @@
  * must not appear" test cannot pass because the code moved out of sight.
  * scripts/run-tests.js stops a test that reads main.js any other way.
  * The one file alone: readFileOnly.
+ *
+ * renderer/app.js is read the same way with renderer/app/*.js: app.js keeps the
+ * line `// moved: renderer/app/<name>.js` where each file's code used to be.
  */
 const fs = require('fs');
 const path = require('path');
@@ -60,10 +63,26 @@ function readMainProcess(root = ROOT) {
   return text;
 }
 
-let mainProcess = null; // read once in a test's process
-function readSrc(p) {
-  if (path.resolve(String(p)) !== path.join(ROOT, 'main.js')) return readFileOnly(p);
-  return mainProcess || (mainProcess = readMainProcess());
+/** renderer/app.js with renderer/app/*.js put in at their `// moved:` lines. */
+function readMainWindow(root = ROOT) {
+  let text = readFileOnly(path.join(root, 'renderer', 'app.js'));
+  const dir = path.join(root, 'renderer', 'app');
+  const files = fs.existsSync(dir) ? fs.readdirSync(dir).sort() : [];
+  for (const f of files) {
+    if (!f.endsWith('.js')) throw new Error('renderer/app/ holds only .js files, no folders: the tests would not see ' + f);
+    const line = `// moved: renderer/app/${f}\n`;
+    if (text.split(line).length !== 2) throw new Error(`renderer/app.js needs the line "${line.trim()}" once, where that code used to be`);
+    text = text.replace(line, () => line + readFileOnly(path.join(dir, f)));
+  }
+  return text;
 }
 
-module.exports = { readSrc, readFileOnly, readMainProcess };
+const whole = {}; // each read once in a test's process
+function readSrc(p) {
+  const full = path.resolve(String(p));
+  if (full === path.join(ROOT, 'main.js')) return whole.main || (whole.main = readMainProcess());
+  if (full === path.join(ROOT, 'renderer', 'app.js')) return whole.app || (whole.app = readMainWindow());
+  return readFileOnly(p);
+}
+
+module.exports = { readSrc, readFileOnly, readMainProcess, readMainWindow };
