@@ -3091,7 +3091,7 @@
           var rgVal = document.getElementById('ft8-rx-gain-val');
           if (rgEl) {
             rgEl.value = rgPct;
-            if (rgVal) rgVal.textContent = rgPct + '%';
+            if (rgVal) ft8LevelText(rgVal, rgPct + '%');
           }
           try { localStorage.setItem('echocat-ft8-rx-gain', rgPct); } catch (e) {}
         }
@@ -3107,7 +3107,7 @@
           var tgVal = document.getElementById('ft8-tx-gain-val');
           if (tgEl) {
             tgEl.value = tgPct;
-            if (tgVal) tgVal.textContent = tgPct + '%';
+            if (tgVal) ft8LevelText(tgVal, tgPct + '%');
           }
           try { localStorage.setItem('echocat-ft8-tx-gain', tgPct); } catch (e) {}
         }
@@ -10112,6 +10112,13 @@
   }
   // Tap the number to type an exact value, as in the JTCAT window (#1203).
   // It goes in through the slider, so the slider's own limits hold.
+  // A level set elsewhere drops an open box: taking it off the page fires its
+  // blur, which would send the old number back as the new level.
+  function ft8LevelText(valEl, text) {
+    var box = valEl.querySelector('input');
+    if (box) box.dropped = true;
+    valEl.textContent = text;
+  }
   function ft8TypeLevel(ctrl, valEl) {
     if (!ctrl || !valEl) return;
     valEl.style.cursor = 'text';
@@ -10129,7 +10136,7 @@
       box.focus(); box.select();
       var done = false;
       function finish(commit) {
-        if (done) return;
+        if (done || box.dropped) return;
         done = true;
         var v = Math.round(Number(box.value));
         if (commit && box.value.trim() !== '' && isFinite(v)) {

@@ -6150,7 +6150,7 @@ function _applyPopoutTheme(payload) {
     pct = Math.max(0, Math.min(100, pct));
     if (jpRxGain) {
       jpRxGain.value = pct;
-      jpRxGainVal.textContent = pct + '%';
+      jpLevelText(jpRxGainVal, pct + '%');
     }
     popoutRxGainLevel = pct / 100;
     if (popoutRxGainNode) popoutRxGainNode.gain.value = popoutRxGainLevel;
@@ -6292,8 +6292,19 @@ function _applyPopoutTheme(payload) {
     // A TCI rig's level is its drive in percent, not watts.
     return (d > 0 ? Number(w).toFixed(d) : String(Math.round(Number(w)))) + (jpRfCaps.powerUnit === '%' ? '%' : ' W');
   }
+  // A readout may hold an open typing box (jpWheelAndType). A level set
+  // elsewhere drops it: taking it off the page fires its blur, which would
+  // send the old or half-typed number as the new level (#1203).
+  function jpLevelText(valEl, text) {
+    var box = valEl.querySelector('input');
+    if (box) box.dropped = true;
+    valEl.textContent = text;
+  }
   function jpRfPaintValue(w, known) {
     if (!jpRfVal) return;
+    // The radio's power is read all the time: do not take the box away mid-type.
+    var openBox = jpRfVal.querySelector('input');
+    if (openBox && !openBox.finished) return;
     jpRfKnown = !!known;
     if (!known) { jpRfVal.textContent = '\u2014'; jpRfVal.style.color = ''; jpRfVal.title = 'RF power not reported by the radio yet'; return; }
     jpRfVal.textContent = jpRfFormat(w);
@@ -6421,7 +6432,7 @@ function _applyPopoutTheme(payload) {
     pct = Math.max(0, Math.min(100, pct));
     if (jpTxGain) {
       jpTxGain.value = pct;
-      jpTxGainVal.textContent = pct + '%';
+      jpLevelText(jpTxGainVal, pct + '%');
     }
     popoutTxGainLevel = txPwrToGain(pct);
     if (persistLocal) { try { localStorage.setItem('jtcat-tx-gain', pct); } catch (e) {} }
@@ -6511,7 +6522,8 @@ function _applyPopoutTheme(payload) {
       box.focus(); box.select();
       var done = false;
       function finish(commit) {
-        if (done) return; done = true;
+        if (done || box.dropped) return; done = true;
+        box.finished = true;
         var v = Number(box.value);
         if (commit && isFinite(v) && box.value.trim() !== '') {
           v = Math.max(Number(el.min) || 0, Math.min(Number(el.max) || 100, v));

@@ -1769,41 +1769,53 @@ function jtcatRxGainFollowBand(hz) {
 const JTCAT_TX_SILENT_PCT = 5;
 let _jtcatTxGainSaveTimer = null;
 function jtcatTxGainPct(gain) { return Math.round(Math.sqrt(Math.max(0, gain)) * 100); }
-// Kept per radio and band (#1203, lib/jtcat-drive-bands.js). A Guest Pass
-// guest's changes are not kept as the owner's.
+// Kept per radio and band (#1203, lib/jtcat-drive-bands.js): only what the
+// operator set there. A Guest Pass guest's changes are not kept, and the
+// owner's level comes back when the pass ends.
 const JtcatDriveBands = require('./lib/jtcat-drive-bands');
-let _jtcatDriveAt = null; // { rigId, band, guest } whose level is loaded; guest: the level in force may be a guest's
-function jtcatDrivePlace(hz) {
-  const band = hz > 0 ? (freqToBand(hz / 1e6) || '') : '';
-  return band ? { rigId: settings.activeRigId || '', band } : null;
-}
-function jtcatGuestActive() { return !!passEnforcement && passEnforcement.getState() !== 'idle'; }
-/** From sendCatFrequency, beside jtcatRxGainFollowBand. Never while JTCAT is
- *  transmitting (the next frequency report does it), and never for a remote
- *  shack's radio, whose own POTACAT keeps its levels. */
+let _jtcatDriveAt = null;      // { rigId, band } whose level is loaded
+let _jtcatDriveOwner = null;   // the level before a guest changed it
+let _jtcatDriveRetry = null;
+function jtcatGuestActive() { return !!passEnforcement && !['idle', 'ended'].includes(passEnforcement.getState()); }
+function jtcatDriveNow() { return typeof settings.jtcatTxGain === 'number' ? settings.jtcatTxGain : _jtcatDirectTxGainLevel; }
+/** From sendCatFrequency, beside jtcatRxGainFollowBand. Waits for a JTCAT over
+ *  to end (a Flex reports a new frequency only once). Not for a remote shack's
+ *  radio, whose own POTACAT keeps its levels. */
 function jtcatTxGainFollowBand(hz) {
+  clearTimeout(_jtcatDriveRetry);
   if (!settings || isRemoteMode()) return;
-  const to = jtcatDrivePlace(hz);
-  if (!to || (_jtcatDriveAt && _jtcatDriveAt.band === to.band && _jtcatDriveAt.rigId === to.rigId)) return;
-  if (jtcatAnyTxActive()) return;
-  const from = _jtcatDriveAt && !_jtcatDriveAt.guest && !jtcatGuestActive() ? _jtcatDriveAt : null;
-  const carriedGuest = !!(_jtcatDriveAt && _jtcatDriveAt.guest);
-  _jtcatDriveAt = to;
-  const r = JtcatDriveBands.move(settings.jtcatTxGainByBand, from, to,
-    typeof settings.jtcatTxGain === 'number' ? settings.jtcatTxGain : _jtcatDirectTxGainLevel);
-  settings.jtcatTxGainByBand = r.map;
-  if (JtcatDriveBands.stored(r.map, to.rigId, to.band) == null) to.guest = carriedGuest || jtcatGuestActive();
-  if (r.gain != null) applyJtcatTxGain(r.gain, 'band');
+  const band = hz > 0 ? (freqToBand(hz / 1e6) || '') : '';
+  const rigId = settings.activeRigId || '';
+  if (!band || (_jtcatDriveAt && _jtcatDriveAt.band === band && _jtcatDriveAt.rigId === rigId)) return;
+  if (jtcatAnyTxActive()) {
+    _jtcatDriveRetry = setTimeout(() => { if ((settings.activeRigId || '') === rigId) jtcatTxGainFollowBand(hz); }, 500);
+    return;
+  }
+  _jtcatDriveAt = { rigId, band };
+  const g = JtcatDriveBands.stored(settings.jtcatTxGainByBand, rigId, band);
+  if (g != null && Math.abs(g - jtcatDriveNow()) >= 0.0005) applyJtcatTxGain(g, 'band');
+}
+/** The pass is over: the owner's own level again, if the guest changed it. */
+function jtcatDriveAfterGuest() {
+  if (_jtcatDriveOwner == null) return;
+  const at = _jtcatDriveAt;
+  const kept = at ? JtcatDriveBands.stored(settings.jtcatTxGainByBand, at.rigId, at.band) : null;
+  const g = kept == null ? _jtcatDriveOwner : kept;
+  _jtcatDriveOwner = null;
+  applyJtcatTxGain(g, 'band');
 }
 function applyJtcatTxGain(value, origin) {
   let v = Number(value);
   if (!Number.isFinite(v)) return;
   v = Math.max(0, Math.min(1, v));
+  const guest = jtcatGuestActive();
+  if (guest && origin !== 'band' && _jtcatDriveOwner == null) _jtcatDriveOwner = jtcatDriveNow();
   settings.jtcatTxGain = v;
   _jtcatDirectTxGainLevel = v;
-  if (origin !== 'band' && _jtcatDriveAt && jtcatGuestActive()) _jtcatDriveAt.guest = true;
-  else if (origin !== 'band' && _jtcatDriveAt && !isRemoteMode()) {
-    _jtcatDriveAt.guest = false;
+  // Another radio is active but has not reported a frequency: its band is not
+  // known, and the level is not the last radio's.
+  if (_jtcatDriveAt && _jtcatDriveAt.rigId !== (settings.activeRigId || '')) _jtcatDriveAt = null;
+  if (origin !== 'band' && _jtcatDriveAt && !guest && !isRemoteMode()) {
     settings.jtcatTxGainByBand = JtcatDriveBands.keep(settings.jtcatTxGainByBand, _jtcatDriveAt.rigId, _jtcatDriveAt.band, v);
   }
   clearTimeout(_jtcatTxGainSaveTimer);
@@ -5254,7 +5266,8 @@ function sendCatFrequency(hz) {
   // Same reasoning, same sink: JTCAT's RX level is remembered per band, so a
   // band change restores the level that band was last run at.
   jtcatRxGainFollowBand(hz);
-  jtcatTxGainFollowBand(hz); // and its Drive, per radio and band (#1203)
+  // And its Drive, per radio and band (#1203); a listen SDR's dial is not the radio's.
+  if (!(sdrHoldsDial() && hz === listenSdr.hz)) jtcatTxGainFollowBand(hz);
   // JTCAT's band follows a dial turned onto another band's FT8/FT4/FT2
   // watering hole (#115); anything else stays refused by the TX guard.
   jtcatDialFollow(hz);
@@ -50250,6 +50263,7 @@ function cloudShackNotice(text, kind) {
       // owner's own transmitters alone.
       const stopped = info.wasPaused ? [] : passLeaseStopTransmitters(info.reason);
       scopeGuestRestoreOwner(info.reason || 'ended');
+      jtcatDriveAfterGuest();
       sendCatLog(`[pass] session ended: ${info.reason}${stopped.length ? ' — stopped ' + stopped.join(', ') : ''}; guest disconnected`);
       // #46a: also broadcast to pass-authed WS clients so mobile gets
       // real-time end (its client-side timer is UX-only).
