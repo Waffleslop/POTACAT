@@ -138,6 +138,127 @@ test('Flex: no limit sends what was asked', () => {
   assert.deepStrictEqual(sent, ['transmit set rfpower=100']);
 });
 
+// ── The limit is real watts, whatever Full power (W) says (#1433) ────────
+const { applyFullPower } = require('../lib/rig-full-power');
+const { RIG_MODELS } = require('../lib/rig-models');
+const { KenwoodCodec } = require('../lib/codecs/kenwood-codec');
+const { CivCodec } = require('../lib/codecs/civ-codec');
+const { RigctldCodec } = require('../lib/codecs/rigctld-codec');
+
+/** One rig, its model as main hands it out, a real codec, the real controller. */
+function bench(rig, base, Codec, opts) {
+  const model = applyFullPower(base, rig);
+  const writes = [];
+  const codec = new Codec({ ...model, tune: model.tune || {} }, (d) => writes.push(d), opts || {});
+  const inRealWatts = !!(codec.powerInRealWatts && codec.powerInRealWatts());
+  const lim = AmpDrive.forRig({ rig, model, inRealWatts });
+  AmpDrive.setLimitSource(() => lim);
+  const rc = controller(codec);
+  writes.length = 0;
+  const ask = (w) => { writes.length = 0; rc._lastPcTime = 0; rc.setTxPowerWatts(w); return writes.map(String).join(''); };
+  return { ask, rc, codec, writes, lim, model };
+}
+const pc = (s) => Number((/PC(\d+);/.exec(s) || [])[1]);
+const FT991A = RIG_MODELS['FT-991/991A'];
+
+test('#1433 FT-991A, Full power 12, limit 14: asking for 12 W sends 14 W, not 100', () => {
+  assert.strictEqual(pc(bench({ fullPowerW: 12 }, FT991A, KenwoodCodec).ask(12)), 100, 'the fault, with no limit: 12 "W" is full drive');
+  const b = bench({ fullPowerW: 12, ampDriveLimitW: 14 }, FT991A, KenwoodCodec);
+  assert.strictEqual(pc(b.ask(12)), 14);
+  assert.strictEqual(pc(b.ask(1.7)), 14);
+  assert.strictEqual(pc(b.ask(1)), 8, 'below the limit is untouched');
+  assert.strictEqual(pc(bench({ fullPowerW: 12, ampDriveLimitW: 12 }, FT991A, KenwoodCodec).ask(12)), 12);
+});
+
+test('#1433 every Full power from 1 to 100 W: the radio never gets more than the limit', () => {
+  for (const full of [1, 2, 3, 5, 7.5, 10, 12, 20, 50, 99, 100]) for (const limit of [5, 7, 10, 14, 30]) {
+    const rig = { fullPowerW: full, ampDriveLimitW: limit };
+    const b = bench(rig, FT991A, KenwoodCodec);
+    for (const w of [0.5, full / 2, full, 100]) assert.ok(pc(b.ask(w)) <= limit, `serial: full ${full}, limit ${limit}, asked ${w}: PC${pc(b.ask(w))}`);
+    const h = bench(rig, FT991A, RigctldCodec);
+    for (const w of [0.5, full / 2, full, 100]) assert.ok(pc(h.ask(w)) <= limit, `rigctld raw: full ${full}, limit ${limit}, asked ${w}: PC${pc(h.ask(w))}`);
+    h.writes.length = 0; h.rc._lastPcTime = 0; h.rc.setTxPower(1);
+    assert.ok(pc(h.writes.map(String).join('')) <= limit, 'rigctld raw, as a fraction');
+  }
+});
+
+test('#1433 no Full power entered: nothing changes', () => {
+  const b = bench({ ampDriveLimitW: 14 }, FT991A, KenwoodCodec);
+  assert.strictEqual(pc(b.ask(100)), 14);
+  assert.strictEqual(pc(b.ask(10)), 10);
+  assert.strictEqual(b.lim.ratio, 1);
+});
+
+test('#1433 a real 5 W radio, confirmed: its limit is on its own scale', () => {
+  const ts = RIG_MODELS['TS-2000'];
+  const sure = { fullPowerW: 5, fullPowerConfirmedW: 5, ampDriveLimitW: 2 };
+  assert.strictEqual(pc(bench(sure, ts, KenwoodCodec).ask(5)), 40, '2 W of 5 W');
+  assert.strictEqual(pc(bench({ ...sure, fullPowerConfirmedW: undefined }, ts, KenwoodCodec).ask(5)), 2, 'not confirmed: held low');
+  assert.strictEqual(pc(bench({ ...sure, fullPowerW: 4 }, ts, KenwoodCodec).ask(5)), 2, 'confirmed for another number: asked again');
+});
+
+test('#1433 Icom: the 0-255 level stops at the limit too', () => {
+  const b = bench({ fullPowerW: 12, ampDriveLimitW: 14 }, { ...RIG_MODELS['IC-7300'] }, CivCodec);
+  let level = null;
+  b.codec._encodeLevelBCD = (v) => { level = v; return [0, 0]; };
+  b.ask(12);
+  assert.strictEqual(level, Math.round(0.14 * 255));
+});
+
+test('#1433 Hamlib RFPOWER is on its own scale: the limit goes out as entered', () => {
+  const b = bench({ fullPowerW: 12, ampDriveLimitW: 14 }, { brand: 'Hamlib', protocol: 'rigctld', caps: {}, cw: {}, maxPower: 100 }, RigctldCodec);
+  assert.match(b.ask(100), /L RFPOWER 0\.140/);
+  const big = bench({ fullPowerW: 12, ampDriveLimitW: 14 }, { brand: 'Hamlib', protocol: 'rigctld', caps: {}, cw: {}, maxPower: 200 }, RigctldCodec);
+  assert.match(big.ask(100), /L RFPOWER 0\.070/, 'a 200 W model, before Hamlib has answered');
+});
+
+test('#1433 Flex and TCI: the percent is of the model\'s power until confirmed', () => {
+  const model = applyFullPower({ protocol: 'smartsdr', maxPower: 100 }, { fullPowerW: 12 });
+  const rig = { fullPowerW: 12, ampDriveLimitW: 7 };
+  AmpDrive.setLimitSource(() => AmpDrive.forRig({ rig, model, inRealWatts: true }));
+  assert.strictEqual(AmpDrive.currentFlexPctLimit(), 7, 'was 58 %');
+  AmpDrive.setLimitSource(() => AmpDrive.forRig({ rig: { ...rig, fullPowerConfirmedW: 12 }, model, inRealWatts: true }));
+  assert.strictEqual(AmpDrive.currentFlexPctLimit(), 58);
+  const aurora = applyFullPower({ protocol: 'smartsdr', maxPower: 100 }, { fullPowerW: 500 });
+  AmpDrive.setLimitSource(() => AmpDrive.forRig({ rig: { fullPowerW: 500, ampDriveLimitW: 50 }, model: aurora, inRealWatts: true }));
+  assert.strictEqual(AmpDrive.currentFlexPctLimit(), 10, 'more than the model: as before');
+});
+
+test('#1433 the readback guard: no loop at the limit, and it still acts above it', () => {
+  const { lim, ask, codec } = bench({ fullPowerW: 12, ampDriveLimitW: 14 }, FT991A, KenwoodCodec);
+  const read = [];
+  codec.on('power', (w) => read.push(w));
+  codec.onData(Buffer.from('PC014;PC025;'));
+  assert.strictEqual(AmpDrive.overLimit(read[0], lim.watts, lim.ratio), false, 'the radio at its limit: ' + read[0]);
+  assert.strictEqual(AmpDrive.overLimit(read[1], lim.watts, lim.ratio), true, 'the radio at 25 W: ' + read[1]);
+  assert.strictEqual(pc(ask(lim.watts)), 14);
+});
+
+// ── The question in the rig editor ──────────────────────────────────────
+const Check = require('../lib/rig-full-power-check');
+test('#1433 the editor asks only when Full power is below what the model makes', () => {
+  const groups = require('../lib/rig-models').getModelList();
+  const max = Check.modelMaxW(groups, 'FT-991/991A');
+  assert.strictEqual(max, 100);
+  assert.strictEqual(Check.question({ fullW: null, maxW: max }), null);
+  assert.strictEqual(Check.question({ fullW: 100, maxW: max }), null);
+  assert.strictEqual(Check.question({ fullW: 500, maxW: max }), null);
+  assert.strictEqual(Check.question({ fullW: 12, maxW: max, type: 'flrig' }), null, 'flrig never uses it');
+  const q = Check.question({ fullW: 12, maxW: max, model: 'FT-991/991A', type: 'serialcat' });
+  assert.match(q.text, /The FT-991\/991A makes up to 100 W\./);
+  assert.match(q.tick, /12 W at most/);
+  assert.strictEqual(Check.modelMaxW(groups, 'nothing'), 100);
+});
+test('#1433 a rig saved before this is told at start-up, until it is confirmed', () => {
+  const groups = require('../lib/rig-models').getModelList();
+  const s = (r) => ({ activeRigId: 'a', rigs: [{ id: 'a', name: 'Shack', model: 'FT-991/991A', catTarget: { type: 'serial' }, ...r }] });
+  assert.match(Check.heldNotice(s({ fullPowerW: 12, ampDriveLimitW: 14 }), groups), /^Shack: Full power is set to 12 W/);
+  assert.strictEqual(Check.heldNotice(s({ fullPowerW: 12, fullPowerConfirmedW: 12, ampDriveLimitW: 14 }), groups), '');
+  assert.strictEqual(Check.heldNotice(s({ fullPowerW: 12 }), groups), '', 'no amplifier limit');
+  assert.strictEqual(Check.heldNotice(s({ ampDriveLimitW: 14 }), groups), '');
+  assert.strictEqual(Check.heldNotice({}, groups), '');
+});
+
 // ── Wiring (source checks) ──────────────────────────────────────────────
 const root = path.join(__dirname, '..');
 const read = (f) => readSrc(path.join(root, f));
@@ -151,10 +272,12 @@ test('main: the source, the slider maximum, the raw setter and the readback guar
   const m = read('main.js');
   assert.ok(/AmpDrive\.setLimitSource\(/.test(m), 'main sets the source');
   assert.ok(/caps\.ampDriveLimitW = ampLimitW/.test(m), 'caps carry the limit');
+  assert.ok(/const ampLimitW = activeAmpDriveLimitW\(\);/.test(m), 'on the scale the slider uses (#1433)');
+  assert.ok(/AmpDrive\.forRig\(\{ rig, model, inRealWatts:/.test(m), 'one source for main and the radio clients');
   assert.ok(/caps\.maxPower = caps\.maxPower != null \? Math\.min\(/.test(m), 'slider max stops at the limit');
   assert.ok(/w = AmpDrive\.clampW\(w, activeAmpDriveLimitW\(\)\)/.test(m), 'setRadioTxPowerRaw clamps');
   assert.ok(/ampDriveReadbackGuard\(watts\);/.test(m), 'readback guard in sendCatPower');
-  assert.ok(/AmpDrive\.overLimit\(watts, lim\)/.test(m));
+  assert.ok(/AmpDrive\.overLimit\(watts, lim, activeAmpDrive\(\)\.ratio\)/.test(m));
 });
 
 test('rig editor: loads, resets and saves ampDriveLimitW', () => {
@@ -165,6 +288,7 @@ test('rig editor: loads, resets and saves ampDriveLimitW', () => {
   // A new rig: the record is built by lib/rig-record.js (shared with the first run).
   assert.ok(/ampDriveLimitW: rigAmpDriveW,/.test(app), 'add passes it on');
   assert.ok(/\.\.\.\(v\.ampDriveLimitW > 0 \? \{ ampDriveLimitW: v\.ampDriveLimitW \} : \{\}\)/.test(require('fs').readFileSync(require('path').join(__dirname, '..', 'lib', 'rig-record.js'), 'utf8')), 'add saves');
+  assert.ok(/rig\.fullPowerConfirmedW = RigFullPowerCheck\.read\(\);/.test(app) && /fullPowerConfirmedW: RigFullPowerCheck\.read\(\)/.test(app), 'the Full power answer is saved, edit and add (#1433)');
   assert.ok(/on\.checked = lim > 0;/.test(app), 'edit restores');
 });
 
