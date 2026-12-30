@@ -204,7 +204,7 @@ async function realPull(records, replies) {
   Object.assign(s.c, {
     N3fjpPull: { listCommand: (o) => o, requestList: async () => 'x', parseListReply: () => ({ records: replies.shift().map((r) => ({ ...r })), dropped: 0 }) },
     N3fjpDeleted: require('../lib/n3fjp-deleted'), n3fjpQueue: (f) => f(), n3fjpCip: { reachable() {} }, app: { isReady: () => true, getPath: s.c.app.getPath },
-    saveSettings() {}, loadWorkedQsos() {}, loadWorkedParks() {}, scanLogForEvents() {}, rebuildContestHistory() {}, qsoPopoutWin: null, n3fjpUpdateConfirmations: () => 0,
+    saveSettings() {}, loadWorkedQsos() {}, loadWorkedParks() {}, refreshAfterImport() {}, n3fjpUpdateConfirmations: () => 0,
     n3fjpPullWanted: () => true, _n3fjpPullRunning: false, _n3fjpPullUnreadable: false, _n3fjpPullSampleLogged: true, _n3fjpPullUnreachableLogged: false,
     N3FJP_PULL_RECENT: 200, N3FJP_PROOF_TRIES: 3, _n3fjpProofTries: 0,
   });

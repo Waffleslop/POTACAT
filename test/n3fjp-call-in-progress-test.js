@@ -220,7 +220,7 @@ test('a call logged before its debounced send went is not sent at all', async ()
 // --- Wiring ---
 
 test('main: one CallInProgress, enabled by wanted(settings), sent through the one N3FJP queue', () => {
-  assert.ok(/const N3fjpCip = require\('\.\/lib\/n3fjp-call-in-progress'\);/.test(main));
+  assert.ok(/const N3fjpCip = require\('\.\.\/lib\/n3fjp-call-in-progress'\);/.test(main));
   const block = main.slice(main.indexOf('const n3fjpCip = new N3fjpCip.CallInProgress('), main.indexOf('const n3fjpCip = new N3fjpCip.CallInProgress(') + 900);
   assert.ok(block.length > 100, 'instance exists');
   assert.ok(/isEnabled: \(\) => N3fjpCip\.wanted\(settings\)/.test(block));
