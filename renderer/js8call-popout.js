@@ -406,7 +406,8 @@
     try { r = await window.api.send(text, to); }
     catch (e) { note('Send failed: ' + esc(e && e.message), 'err'); return; }
     if (r && r.ok) {
-      note('On the air over the next ' + (r.frames > 1 ? r.frames + ' periods' : 'period') +
+      note((r.waiting ? 'Waiting. It goes out when the message being sent now is finished'
+        : 'On the air over the next ' + (r.frames > 1 ? r.frames + ' periods' : 'period')) +
         ': <code>' + esc(r.text) + '</code>', 'ok');
       textEl.value = '';
     } else {
@@ -922,6 +923,12 @@
     } else {
       txEl.textContent = 'RX';
       txEl.title = 'Receiving.';
+    }
+    // Messages sent meanwhile: each goes out after the one before it (#1429).
+    var waiting = (s && s.txWaiting) || 0;
+    if (waiting) {
+      txEl.textContent += ', ' + waiting + ' waiting';
+      txEl.title += ' ' + waiting + (waiting === 1 ? ' more message waits' : ' more messages wait') + ' for it to finish. Halt stops everything.';
     }
     // Halt is a reserved slot, disabled when there's nothing on air or queued —
     // never mounted conditionally (a control that appears as you reach for it

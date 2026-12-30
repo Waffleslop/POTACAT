@@ -17852,7 +17852,7 @@ function js8PushStatus() {
     running: !!eng,
     tx: !!(eng && eng._txActive),
     txQueue: eng ? eng.txQueueLength : 0,
-    txTotal: eng ? eng._txTotal : 0,   // frames in the current message, for "TX 1/3" progress
+    txTotal: eng ? eng._txTotal : 0, txWaiting: eng ? eng.txWaitingCount : 0,   // frames in the current message, for "TX 1/3" progress; messages waiting behind it (#1429)
     submode: eng ? eng._submodeName : (settings.js8Submode || 'NORMAL'),
     heartbeat: js8HbEnabled,
     heartbeatMin: js8HbIntervalMin(),
@@ -18248,18 +18248,18 @@ function js8Transmit(text, to) {
     return refuse(`the radio is busy (${radioOwner}).`);
   }
   eng.setStation({ call: onAirCall(), grid: settings.grid });
-  // A CQ is a broadcast (no addressee) — pick a clear offset like FT8 does.
-  // Directed messages stay on the current offset (a QSO shouldn't wander).
-  if (!to && /^\s*CQ\b/i.test(String(text || ''))) js8AutoPickQuietFreq(eng);
-  const frames = eng.setTxText(t);
+  const waiting = eng.txMidMessage; // a message going out is never cut short: this one follows it (#1429)
+  // A CQ (no addressee) picks a clear offset like FT8 does; a directed message, or a waiting one, stays put.
+  if (!waiting && !to && /^\s*CQ\b/i.test(String(text || ''))) js8AutoPickQuietFreq(eng);
+  const frames = waiting ? eng.holdTxText(t) : eng.setTxText(t);
   if (!frames) return refuse('nothing in that message can be encoded.');
-  eng._txEnabled = true;
+  if (!waiting) eng._txEnabled = true;
   const sub = eng.submode;
-  sendCatLog(`[JS8] queued ${frames} frame${frames > 1 ? 's' : ''} (~${frames * sub.period}s of air time): ${t}`);
+  sendCatLog(`[JS8] ${waiting ? 'waiting for the message going out, then' : 'queued'} ${frames} frame${frames > 1 ? 's' : ''} (~${frames * sub.period}s of air time): ${t}`);
   const rec = js8Threads.recordOutgoing(t);
   if (rec.threadId) js8PushThreads(rec.threadId);
   js8PushStatus();
-  return { ok: true, text: t, frames };
+  return { ok: true, text: t, frames, waiting };
 }
 
 /** Log prefill for a JS8 thread — shared by the desktop IPC and the phone.
@@ -24650,19 +24650,19 @@ function startJtcat(mode) {
       sendCatLog(`[JS8] decode window fired (k=${m.k}, ${m.decodes} decode${m.decodes === 1 ? '' : 's'})`);
     }
   });
-  ft8Engine.on('js8-tx-done', ({ message }) => {
-    sendCatLog(`[JS8] message fully transmitted: ${message}`);
+  ft8Engine.on('js8-tx-done', ({ message, next }) => {
+    sendCatLog(`[JS8] message fully transmitted: ${message}` + (next ? ` (next, the one that waited: ${next})` : ''));
     js8PushStatus();
   });
   // The dispatch refused the tx-start (its own "[JTCAT] TX blocked" line says
   // why at length): the message never went out and its queue is dropped, so
   // this cycle's heartbeat is gone too (#190 — this used to read "fully
   // transmitted").
-  ft8Engine.on('js8-tx-refused', ({ message, reason, framesDropped }) => {
+  ft8Engine.on('js8-tx-refused', ({ message, reason, framesDropped, waitingDropped }) => {
     const hb = /^HB\b/i.test(String(message || ''));
     sendCatLog(`[JS8] message NOT transmitted: ${message} (blocked: ${reason})` +
       (hb ? ` — this heartbeat is dropped${js8HbEnabled ? `; the next auto-heartbeat is due in ${Math.max(1, Math.round((_js8HbLastSent + js8HbIntervalMin() * 60000 - Date.now()) / 60000))} min` : ''}` :
-        (framesDropped ? ` — ${framesDropped} queued frame${framesDropped === 1 ? '' : 's'} dropped; send it again once the block is cleared` : '')));
+        (framesDropped ? ` — ${framesDropped} queued frame${framesDropped === 1 ? '' : 's'} dropped; send it again once the block is cleared` : '')) + (waitingDropped ? ` — messages waiting behind it also dropped: ${waitingDropped}` : ''));
     js8PushStatus();
   });
   if (ft8Engine._mode === 'JS8') {
@@ -33885,7 +33885,7 @@ function connectRemote() {
     markUserActive();
     js8HbLastActivity = Date.now();   // sending IS operator activity
     const r = js8Transmit(text, to);
-    remoteServer.sendJs8SendResult({ ok: !!r.ok, error: r.error, text: r.text, frames: r.frames, reqId });
+    remoteServer.sendJs8SendResult({ ok: !!r.ok, error: r.error, text: r.text, frames: r.frames, waiting: r.waiting, reqId });
   });
   remoteServer.on('js8-send-hb', ({ reqId } = {}) => {
     markUserActive();
@@ -33951,7 +33951,7 @@ function connectRemote() {
   remoteServer.on('js8-send-sms', ({ kind, to, text, reqId } = {}) => {
     markUserActive();
     const r = js8SendSmsEmail(kind, to, text);   // ONE packet builder + seq
-    remoteServer.sendJs8SendResult({ ok: !!r.ok, error: r.error, text: r.text, frames: r.frames, reqId });
+    remoteServer.sendJs8SendResult({ ok: !!r.ok, error: r.error, text: r.text, frames: r.frames, waiting: r.waiting, reqId });
   });
   remoteServer.on('js8-mail-read', ({ id } = {}) => {
     markUserActive();

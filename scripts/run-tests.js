@@ -609,6 +609,7 @@ const TESTS = [
   'test/js8-varicode-test.js',
   'test/js8-qso-test.js',
   'test/js8-rx-assembler-test.js',
+  'test/js8-send-waits-test.js', // #1429: Send during a transmission waits for the message going out; Halt drops both
   'test/js8-engine-test.js',
   'test/js8-remote-test.js',
   'test/js8-activity-entry-test.js',
