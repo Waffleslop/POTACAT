@@ -868,6 +868,7 @@
           <label class="bl-respot-label" id="bl-respot-label"><input type="checkbox" id="bl-respot" checked> Spot</label>
           <span id="bl-esm-badge" class="esm-badge hidden" aria-live="polite"></span>
           <button type="button" id="bl-log-btn" class="bl-log-btn">Log</button>
+          <div id="bl-park-note" class="log-park-note hidden" role="status"><span></span> <button type="button"></button></div><!-- lib/log-park-owner.js (#1431) -->
         </div>
       </div>
       <div id="split-splitter" class="hidden"></div>
@@ -5275,6 +5276,7 @@
         <div id="log-ref-name-wwbota" style="font-size:12px;color:var(--accent-green);margin-top:2px;min-height:16px;white-space:pre-line;"></div>
       </div>
     </div>
+    <div id="log-park-note" class="log-park-note hidden" role="status"><span></span> <button type="button"></button></div><!-- lib/log-park-owner.js (#1431) -->
     <div class="log-row">
       <label>Frequency (kHz):
         <input type="text" id="log-frequency">
@@ -5846,6 +5848,7 @@
   <script src="../lib/park-grid.js"></script>
   <script src="../lib/p2p-park-entry.js"></script>
   <script src="../lib/rst-advance.js"></script>
+  <script src="../lib/log-park-owner.js"></script>
   <script src="../lib/prop-empty-state.js"></script>
   <script src="../lib/dxpedition-contests.js"></script>
   <script src="../lib/worked-roster.js"></script>
