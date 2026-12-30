@@ -4043,21 +4043,18 @@ function noCatBandNote(mhz) {
 // (lib/rig-full-power.js, W5LEE's 5 W Hermes Lite behind deskHPSDR's 100 W
 // TS-2000 emulation). One wrapper, so every return path below gets it: the
 // codecs, the power sliders, the caps and the logged TX power agree.
-// The active rig's amplifier drive limit, read by the radio clients on every
-// power command (lib/amp-drive-limit.js). Read live, so a rig switch or a
-// rig-editor save applies to the next command.
-function activeAmpDriveLimitW() {
-  if (!settings) return 0;
-  const r = (settings.rigs || []).find(x => x && x.id === settings.activeRigId);
-  return AmpDrive.limitW(r);
+// The active rig's amplifier drive limit, read live by the radio clients on every power command
+// (lib/amp-drive-limit.js). On the scale the live client was built with, Full power (W) in doubt or not (#1433).
+function activeAmpDrive() {
+  const rig = settings && (settings.rigs || []).find(x => x && x.id === settings.activeRigId);
+  const codec = cat && cat._codec;
+  const model = (codec ? codec._model : (cat && cat._pcModel)) || getActiveRigModel();
+  return AmpDrive.forRig({ rig, model, catInRealWatts: !!(codec && codec.powerInRealWatts && codec.powerInRealWatts()) });
 }
-AmpDrive.setLimitSource(() => {
-  const watts = activeAmpDriveLimitW();
-  if (!watts) return { watts: 0, fullW: 0 };
-  let fullW = 0;
-  try { const m = getActiveRigModel(); fullW = m && Number(m.maxPower) > 0 ? Number(m.maxPower) : 0; } catch { fullW = 0; }
-  return { watts, fullW };
-});
+function activeAmpDriveLimitW() {
+  return settings ? activeAmpDrive()[tciRigTarget() || AmpDrive.flexApiSetsPower(smartSdr, detectRigType(), cat) ? 'realW' : 'watts'] : 0;
+}
+AmpDrive.setLimitSource(() => (settings ? activeAmpDrive() : null));
 
 /**
  * The active rig's sound card jack and voice tick box (lib/rig-audio-jack.js,
@@ -4268,7 +4265,7 @@ function getRigCapabilities(rigType) {
     });
   }
   // The rig's amplifier drive limit: every power slider stops there.
-  const ampLimitW = AmpDrive.limitW(activeRig);
+  const ampLimitW = activeAmpDriveLimitW();
   if (ampLimitW > 0 && caps.powerUnit === '%') {
     // TCI: the limit as a percent of full drive (lib/tci-tx.js enforces it).
     caps.ampDriveLimitW = ampLimitW;
@@ -5785,11 +5782,11 @@ let _ampDriveGuardAt = 0;
 function ampDriveReadbackGuard(watts) {
   if (isRemoteMode()) return;
   const lim = activeAmpDriveLimitW();
-  if (!AmpDrive.overLimit(watts, lim)) return;
+  if (!AmpDrive.overLimit(watts, lim, activeAmpDrive().ratio)) return;
   const now = Date.now();
   if (now - _ampDriveGuardAt < 3000) return;
   _ampDriveGuardAt = now;
-  sendCatLog(`[Amp] The radio reports ${watts} W, above this rig's amplifier drive limit of ${lim} W: setting ${lim} W`);
+  sendCatLog(`[Amp] The radio reports ${watts} W, above this rig's amplifier drive limit of ${AmpDrive.fmtW(lim)} W: setting ${AmpDrive.fmtW(lim)} W`);
   try { setRadioTxPowerRaw(lim); } catch (e) { sendCatLog(`[Amp] Could not set ${lim} W: ${e.message}`); }
 }
 
@@ -57749,6 +57746,7 @@ function cloudShackNotice(text, kind) {
     const rigsChanged = has('rigs') &&
       _rigsCatView(newSettings.rigs) !== _rigsCatView(settings.rigs);
     const wsjtxToggled = has('enableWsjtx') && newSettings.enableWsjtx !== settings.enableWsjtx;
+    const fullPowerChanged = has('rigs') && RigFullPower.activeChanged(settings.rigs, newSettings.rigs, settings.activeRigId); // #1433
     const catRelevantChanged = catTargetChanged || rigsChanged || activeRigChanged || wsjtxToggled;
 
     // Watchlist group URL changes — snapshot the OLD URL for each group
@@ -57904,6 +57902,7 @@ function cloudShackNotice(text, kind) {
     // catRelevantChanged) — a spot-source toggle must never respawn rigctld
     // (N4RDX crash). refreshSpots still runs on every full save so source
     // toggles take effect immediately.
+    if (isPartialSave && fullPowerChanged && !settings.enableWsjtx) { releaseTxBeforeRigSwitch('Full power changed'); connectCatSafe('Full power changed'); }
     if (!isPartialSave) {
       // connectCatSafe, not bare: this is the path a user exercises when they
       // SELECT a new transport in Settings (the K6RBJ RS-BA1 selection) —
