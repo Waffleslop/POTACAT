@@ -187,15 +187,18 @@ function withClock(fn) {
 }
 
 // The phone's HALT as main.js and the server have it: { queued, by } are a pass code, or null for the owner.
-function stopped(queued, by, encoding) {
+function stopped(queued, by, encoding, button = 'estop') {
   const Q = require('../lib/sstv-quiet-wait');
   const sent = [], dropped = [];
   const gate = new Q.SendGate({ onSend: () => sent.push(1), onCancel: (_p, why) => dropped.push(why) });
   const who = (code) => (code ? { code } : null);
   const hold = (askedAt, enabled) => gate.hold({}, { enabled, now: 3000, askedAt, queuedBy: who(queued) });
-  const line = R('main.js').match(/remoteServer\.on\('estop', (\(\{ guest \} = \{\}\) => sstvQuietGateGet\(\)\.stop\(Date\.now\(\), guest\))\);/);
-  assert.ok(line, 'wired');
-  const press = new Function('sstvQuietGateGet', 'Date', 'return ' + line[1])(() => gate, { now: () => 2000 });
+  const main = R('main.js'), at = main.indexOf(`  remoteServer.on('${button}', ({ guest`);
+  assert.ok(at > 0, button);
+  const code = main.slice(at, main.indexOf(button === 'estop' ? '\n' : '\n  });\n', at) + (button === 'estop' ? 0 : 6));
+  let press;
+  new Function('remoteServer', 'sstvQuietGateGet', '_sstvQuietGate', 'Date', 'sstvHaltTxNow', 'sendCatLog', '_remoteTxState', 'cat', 'console', code)(
+    { on: (_ev, fn) => { press = fn; } }, () => gate, gate, { now: () => 2000 }, () => {}, () => {}, false, null, { log() {} });
   if (!encoding) assert.strictEqual(hold(1000, true), 'waiting');
   press({ guest: who(by) });
   if (encoding) hold(1000, false);
@@ -203,9 +206,9 @@ function stopped(queued, by, encoding) {
 }
 
 test('an emergency stop drops a waiting picture; a guest\'s only their own (#974)', () => {
-  assert.deepStrictEqual(stopped(null, null).dropped, ['emergency stop'], 'owner, own picture');
-  assert.deepStrictEqual(stopped('A', null).dropped, ['emergency stop'], 'owner, a guest\'s picture');
-  assert.deepStrictEqual(stopped('A', 'A').dropped, ['emergency stop'], 'guest, own picture');
+  assert.deepStrictEqual(stopped(null, null).dropped, ['stopped'], 'owner, own picture');
+  assert.deepStrictEqual(stopped('A', null).dropped, ['stopped'], 'owner, a guest\'s picture');
+  assert.deepStrictEqual(stopped('A', 'A').dropped, ['stopped'], 'guest, own picture');
   for (const queued of [null, 'B']) {
     const r = stopped(queued, 'A');
     assert.deepStrictEqual([r.gate.waiting(), r.dropped], [true, []], 'guest, someone else\'s picture');
@@ -213,13 +216,14 @@ test('an emergency stop drops a waiting picture; a guest\'s only their own (#974
   assert.ok(/this\.emit\('estop', \{ guest: this\._sstvGuestOf\(ws\) \}\);/.test(R('lib/remote-server.js')), 'the server says who');
 });
 
-test('an emergency stop while the picture is still being encoded: same rule, and the next picture goes', () => {
-  for (const [queued, by] of [[null, null], ['A', null], ['A', 'A']]) {
-    const r = stopped(queued, by, true);
-    assert.deepStrictEqual([r.sent, r.dropped], [0, ['emergency stop']], `${queued} ${by}`);
+test('an emergency stop or HALT while the picture is still being encoded: same rule, and the next picture goes', () => {
+  for (const button of ['estop', 'sstv-halt-tx']) for (const [queued, by] of [[null, null], ['A', null], ['A', 'A']]) {
+    const r = stopped(queued, by, true, button);
+    assert.deepStrictEqual([r.sent, r.dropped], [0, ['stopped']], `${queued} ${by}`);
     assert.strictEqual(r.hold(2500, false), 'sent', 'asked for after the stop');
   }
   assert.strictEqual(stopped(null, 'A', true).sent, 1, 'a guest does not stop the owner\'s');
+  assert.strictEqual(stopped(null, 'A', true, 'sstv-halt-tx').sent, 1, 'nor with HALT');
   assert.ok(/askedAt: data\.askedAt/.test(R('main.js')));
 });
 

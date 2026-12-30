@@ -33299,6 +33299,7 @@ function connectRemote() {
       }
     }
     console.log('[SSTV] ECHOCAT requested TX halt');
+    sstvQuietGateGet().stop(Date.now(), guest); // also a picture still being encoded
     sstvHaltTxNow();
   });
 
@@ -40164,9 +40165,9 @@ function sstvQuietGateGet() {
     },
     onCancel: (p, reason) => {
       sstvQuietStopTimer();
-      sendCatLog(`[SSTV] picture not sent: ${reason === 'emergency stop' ? 'an emergency stop was pressed' : 'the wait for a quiet frequency was ' + (reason === 'replaced' ? 'replaced by a newer picture' : 'cancelled (' + reason + ')')}`);
+      sendCatLog(`[SSTV] picture not sent: ${reason === 'stopped' ? 'it was stopped before it went out' : 'the wait for a quiet frequency was ' + (reason === 'replaced' ? 'replaced by a newer picture' : 'cancelled (' + reason + ')')}`);
       if (reason === 'replaced') return;
-      const error = reason === 'emergency stop' ? SstvQuietWait.STOPPED_TEXT : SstvQuietWait.CANCELLED_TEXT;
+      const error = reason === 'stopped' ? SstvQuietWait.STOPPED_TEXT : SstvQuietWait.CANCELLED_TEXT;
       sstvQuietShow({ state: 'rx', error });
       if (remoteServer) { try { remoteServer.broadcastSstvTxStatus(SstvSend.notSentStatus({ autoActive: autoSstvActive, error })); } catch {} }
     },
