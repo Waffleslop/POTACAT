@@ -8473,7 +8473,7 @@
       }).join('');
       return '<div class="pa-card" data-idx="' + i + '">' +
         '<div class="pa-card-header" data-idx="' + i + '">' +
-          '<span class="pa-ref">' + esc(act.parkRef) + '</span>' +
+          '<span class="pa-ref">' + esc(PastActivationAdif.refText(act)) + '</span>' +
           '<span class="pa-date">' + dateStr + '</span>' +
           '<span class="pa-count' + badge + '">' + count + ' QSO' + (count !== 1 ? 's' : '') + '</span>' +
         '</div>' +
@@ -8525,33 +8525,12 @@
   });
 
   function exportPastActivationAdif(act) {
-    var lines = ['POTACAT ECHOCAT Export\n<ADIF_VER:5>3.1.4\n<PROGRAMID:7>POTACAT\n<EOH>\n'];
-    for (var i = 0; i < act.contacts.length; i++) {
-      var c = act.contacts[i];
-      var rec = '';
-      rec += af('CALL', c.callsign);
-      if (c.freq) rec += af('FREQ', c.freq);
-      // adifMode + submode: the record's own pair (main.js getPastActivations).
-      rec += afMode(c.adifMode || c.mode, c.adifMode ? c.submode : '');
-      rec += af('BAND', c.band);
-      rec += af('QSO_DATE', act.date);
-      rec += af('TIME_ON', c.timeOn);
-      if (c.rstSent) rec += af('RST_SENT', c.rstSent);
-      if (c.rstRcvd) rec += af('RST_RCVD', c.rstRcvd);
-      rec += af('MY_SIG', 'POTA');
-      rec += af('MY_SIG_INFO', act.parkRef);
-      if (c.sig) rec += af('SIG', c.sig);
-      if (c.sigInfo) rec += af('SIG_INFO', c.sigInfo);
-      if (c.myGridsquare) rec += af('MY_GRIDSQUARE', c.myGridsquare);
-      if (myCallsign) rec += af('STATION_CALLSIGN', myCallsign);
-      rec += '<EOR>\n';
-      lines.push(rec);
-    }
-    var blob = new Blob([lines.join('')], { type: 'text/plain' });
+    // lib/past-activation-adif.js: every park, each under its own program.
+    var blob = new Blob([PastActivationAdif.toAdif(act, myCallsign)], { type: 'text/plain' });
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
     a.href = url;
-    a.download = (myCallsign || 'POTACAT') + '@' + act.parkRef + '-' + formatPaDate(act.date) + '.adi';
+    a.download = (myCallsign || 'POTACAT') + '@' + act.parkRef.replace(/[^A-Za-z0-9_-]/g, '_') + '-' + formatPaDate(act.date) + '.adi';
     a.click();
     URL.revokeObjectURL(url);
     showLogToast('ADIF exported');

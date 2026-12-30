@@ -124,12 +124,14 @@ function loadActivatedParks() {
   }
   try {
     for (const a of getPastActivations()) {
-      const ref = ParksDb.currentParkRef(String(a.parkRef || '').toUpperCase(), a.date);
-      if (!ref) continue;
-      const prev = out.get(ref);
       const n = (a.contacts || []).length;
-      if (!prev) out.set(ref, { date: a.date || '', qsoCount: n, source: 'log' });
-      else { prev.source = 'both'; prev.qsoCount = Math.max(prev.qsoCount, n); }
+      for (const p of a.parkRefs) { // every park of a multi-park activation
+        const ref = ParksDb.currentParkRef(String(p.ref || '').toUpperCase(), a.date);
+        if (!ref) continue;
+        const prev = out.get(ref);
+        if (!prev) out.set(ref, { date: a.date || '', qsoCount: n, source: 'log' });
+        else { prev.source = 'both'; prev.qsoCount = Math.max(prev.qsoCount, n); }
+      }
     }
   } catch { /* no log yet */ }
   activatedParks = out;

@@ -12,6 +12,10 @@ const os = require('os');
 const path = require('path');
 const { RemoteServer } = require('../lib/remote-server');
 const start = require('../main/past-activations');
+const PastActivationAdif = require('../lib/past-activation-adif');
+const { buildAdifRecord } = require('../lib/adif-writer');
+const { parseAllRawQsos } = require('../lib/adif');
+const { readSrc } = require('./_src');
 
 let passed = 0, failed = 0;
 function test(name, fn) {
@@ -52,16 +56,45 @@ test('a reload sends the main window the parks activated since', () => {
   assert.strictEqual(channel, 'activated-parks');
   assert.ok(entries.some(([ref, p]) => ref === 'US-0003' && p.qsoCount === 1));
 });
-test('ECHOCAT: the list goes to the device that asked, not to a guest or another device', () => {
+test('every park of a multi-park activation counts as activated, not only the first', () => {
+  writeLog(rec('W1AAA', '120000', 'US-0001'), rec('W1AAA', '120000', 'US-0007'));
+  assert.strictEqual(past.getPastActivations().length, 1, 'one activation');
+  assert.deepStrictEqual([...past.loadActivatedParks().keys()].sort(), ['US-0001', 'US-0007']);
+});
+// What the desktop's own export writes for the entry (renderer/app.js), without
+// what its main process adds from the park list, and the random id.
+const appJs = readSrc(path.join(__dirname, '..', 'renderer', 'app.js')).replace(/\r\n/g, '\n');
+const desktopQsos = new Function('LogFreqField', 'myCallsign', appJs.slice(appJs.indexOf('function activationRefList(act)'), appJs.indexOf("/** Export a past activation's QSOs as ADIF */")) + 'return buildActivationAdifQsos;')(require('../lib/log-freq-field'), 'K1ABC');
+const parse = (adif) => { const f = path.join(tmp, 'x.adi'); fs.writeFileSync(f, adif); return parseAllRawQsos(f).map((q) => { const o = { ...q }; delete o.APP_POTACAT_UUID; return o; }); };
+test('the browser exports a past activation as the desktop does: each park, its own program', () => {
+  const contact = { callsign: 'W1AAA', timeOn: '1200', freq: '14.0745', mode: 'JS8', adifMode: 'MFSK', submode: 'JS8', band: '20m', rstSent: '-05', rstRcvd: '-10', name: 'Al', sig: 'POTA', sigInfo: 'US-0100', myRig: 'Rig', myAntenna: 'EFHW', myGridsquare: 'FN31' };
+  for (const parkRefs of [[{ ref: 'US-0001', sig: 'POTA' }, { ref: 'USFF-0001', sig: 'WWFF' }], [{ ref: 'W4C/CM-001', sig: 'SOTA' }], undefined]) {
+    const act = { parkRef: 'US-0001', sig: 'POTA', date: '20261201', parkRefs, contacts: [contact, { ...contact, callsign: 'W1BBB', timeOn: '120500', mode: 'CW', adifMode: 'CW', submode: '', sig: '', sigInfo: '' }] };
+    const web = parse(PastActivationAdif.toAdif(act, 'K1ABC'));
+    assert.deepStrictEqual(web, parse('x\n<EOH>\n' + desktopQsos(act).map(buildAdifRecord).join('\n')));
+    assert.deepStrictEqual(web.map((q) => [q.CALL, q.MY_SIG, q.MY_SIG_INFO]), ['W1AAA', 'W1BBB'].flatMap((c) => (parkRefs || [{ ref: 'US-0001', sig: 'POTA' }]).map((r) => [c, r.sig, r.ref])));
+  }
+});
+test('the browser card names every park, and the page gets the shared rule', () => {
+  assert.strictEqual(PastActivationAdif.refText({ parkRefs: [{ ref: 'US-0001' }, { ref: 'US-0007' }] }), 'US-0001 + US-0007');
+  const R = (f) => readSrc(path.join(__dirname, '..', f));
+  const web = R('renderer/remote.js'), html = R('renderer/remote.html');
+  assert.ok(web.includes('esc(PastActivationAdif.refText(act))') && web.includes('PastActivationAdif.toAdif(act, myCallsign)'));
+  assert.ok(R('lib/remote-server.js').includes("['past-activation-adif-js', 'past-activation-adif.js']"));
+  assert.ok(html.indexOf('<!-- adif-mode-js -->') < html.indexOf('<!-- past-activation-adif-js -->') && html.includes('<!-- adif-mode-js -->'));
+});
+test('ECHOCAT: the list and the map go to the device that asked, not to a guest or another device', () => {
   const got = [];
   const asker = { readyState: 1, _authenticated: true }, guest = { readyState: 1, _authenticated: true, _passSession: {} };
   const P = RemoteServer.prototype;
   const self = { _client: guest, _clients: new Set([asker, guest]), _requestWs: asker, _replyWs: P._replyWs, _openClients: P._openClients, _sendToAll: P._sendToAll, _sendTo: (ws, msg) => got.push([ws, msg]) };
+  const map = { parkRef: 'US-0001', park: null, resolvedContacts: [] };
   P.sendPastActivations.call(self, past.getPastActivations());
-  assert.strictEqual(got.length, 1);
-  assert.strictEqual(got[0][0], asker);
+  P.sendActivationMapData.call(self, map);
+  assert.ok(got.length === 2 && got.every(([ws]) => ws === asker), 'the asker, once each');
   assert.strictEqual(got[0][1].type, 'past-activations');
-  assert.strictEqual(got[0][1].data.length, 3);
+  assert.strictEqual(got[0][1].data.length, 1);
+  assert.deepStrictEqual(got[1][1], { type: 'activation-map-data', data: map }, "the shape the phone app's recap reads");
 });
 
 fs.rmSync(tmp, { recursive: true, force: true });

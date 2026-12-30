@@ -209,7 +209,8 @@ test('ECHOCAT Web inlines lib/adif-mode.js and writes its exports through it', (
   assert.ok(R('lib/remote-server.js').includes("['adif-mode-js', 'adif-mode.js']"));
   const web = R('renderer/remote.js');
   assert.ok(!/af\('MODE', c\.mode\)/.test(web), 'an export still writes a raw MODE');
-  assert.strictEqual((web.match(/afMode\(/g) || []).length, 4, 'afMode defined once, used by the three exports');
+  assert.strictEqual((web.match(/afMode\(/g) || []).length, 3, 'afMode defined once, used by two exports');
+  assert.ok(/AdifMode\.adifModeSubmode\(/.test(R('lib/past-activation-adif.js')), 'and a past activation goes through it in lib/past-activation-adif.js');
   assert.ok(/const mode = esc\(AdifMode\.recordMode\(q\)\);/.test(web), 'Logbook row shows the mode by name');
 });
 
