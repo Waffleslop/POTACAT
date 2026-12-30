@@ -102,7 +102,7 @@ t('the beacon commands the planned level (lib/wspr-beacon-power.js), not a fixed
   assert.ok(body.includes("if (plan.action !== 'set') return { ...plan, commanded: false };"), 'no level entered = no command');
   assert.ok(body.includes('wsprCommandTxPower(plan.watts)'));
   assert.ok(body.includes('_currentTxPower = plan.watts;'), 'TX Pwr and the TX start line must show the level set');
-  assert.ok(fnBody('function wsprFramePlan()').includes('enteredW: wsprEnteredBeaconWatts(), radioW: _currentTxPower, range: wsprPowerRange(),'));
+  assert.ok(fnBody('function wsprFramePlan()').includes('enteredW: wsprHasPowerControl() ? wsprEnteredBeaconWatts() : 0, radioW: _currentTxPower, range: wsprPowerRange(),'));
 });
 t('a power set while armed, from rig-control and from ECHOCAT, becomes the beacon level', () => {
   assert.ok(main.includes('else wsprNoteOperatorPower(value, source);'));

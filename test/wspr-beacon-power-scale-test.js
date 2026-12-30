@@ -81,12 +81,17 @@ t('no level entered = leave the radio alone, at any radio level', () => {
     assert.strictEqual(p.reason, 'none-entered');
   }
 });
-t('a level entered below the radio\'s, or with the radio\'s unknown = that level', () => {
+t('a level entered below the radio\'s = that level', () => {
   assert.deepStrictEqual(plan(5, 100, GENERIC), { action: 'set', watts: 5, belowMin: false, clamped: false });
-  assert.deepStrictEqual(plan(20, 0, GENERIC), { action: 'set', watts: 20, belowMin: false, clamped: false });
 });
 t('#1448 a level entered above the radio\'s own setting: the radio is left alone, and the plan says so', () => {
   assert.deepStrictEqual(plan(20, 5, GENERIC), { action: 'leave', watts: 5, reason: 'at-level', heldW: 20 });
+});
+t('#1448 the radio\'s power not known, or 0 W: any level could raise it, so none is sent', () => {
+  assert.deepStrictEqual(plan(20, 0, GENERIC), { action: 'leave', watts: 0, reason: 'own-unknown', unusedW: 20 });
+  assert.match(B.describe(plan(20, 0, GENERIC)).powerNote, /The 20 W you set for the beacon earlier is not used: POTACAT has not read this radio's power/);
+  assert.match(B.armLine(plan(20, 0, GENERIC), { entered: 20, canSet: true }), /at the radio's own power setting\. The 20 W/);
+  assert.match(B.armLine(plan(0, 50, GENERIC), { entered: 20, canSet: false }), /set it to 20 W BY HAND/);
 });
 t('#1448 every link, entry and setting: a frame never goes above the operator\'s own setting', () => {
   const ranges = ['kenwood', 'civ', 'flex', 'flrig', 'rigctld-raw'].map((link) => B.powerRange({ link, maxW: 100, minW: link === 'kenwood' ? 5 : 0 }))
@@ -120,7 +125,7 @@ t('never above the entry: every case, every link, rounds down', () => {
   }
 });
 t('above what the rig can be set to: clamped to its maximum, and says so', () => {
-  const p = plan(50, 0, B.powerRange({ link: 'kenwood', maxW: 15 }));
+  const p = plan(50, 60, B.powerRange({ link: 'kenwood', maxW: 15 }));
   assert.deepStrictEqual(p, { action: 'set', watts: 15, belowMin: false, clamped: true });
 });
 t('below what the rig can be set to: its minimum, and says so (the closest it can do)', () => {
@@ -186,7 +191,7 @@ t('a G90 set to 5 W with nothing entered keeps 5 W (the report: it went to 20 W)
   assert.strictEqual(plan(0, 5, rangeFor('rigctld', G90, { fullScaleW: 20 })).action, 'leave');
 });
 t('more than 20 W entered: 20 W, RFPOWER 1.000 and no more', () => {
-  const p = plan(50, 0, rangeFor('rigctld', G90, { fullScaleW: 20 }));
+  const p = plan(50, 60, rangeFor('rigctld', G90, { fullScaleW: 20 }));
   assert.strictEqual(p.watts, 20);
   assert.strictEqual(p.clamped, true);
   assert.strictEqual(rigctldWire(G90, p.watts, 100000).wire, 'L RFPOWER 1.000\n');

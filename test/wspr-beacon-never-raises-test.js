@@ -120,11 +120,40 @@ t('a restore that never reached the radio: the next frame does not run above the
   assert.strictEqual(s.frame(), 5);
   assert.strictEqual(s.radio, 5);
 });
+t('the radio\'s power not known: left alone, and said', () => {
+  const s = shack({ radio: 5, saved: 20 });
+  s.run('_currentTxPower = 0');
+  assert.strictEqual(s.frame(), 5);
+  assert.deepStrictEqual(s.wire, []);
+  assert.match(s.shown().powerNote, /has not read this radio's power/);
+  assert.strictEqual(s.shown().beaconWatts, 0);
+  s.operator(10);
+  assert.strictEqual(s.frame(), 10, 'chosen now, with the beacon on');
+});
+t('TX Pwr moved to 0 W while armed: the saved level does not come back', () => {
+  const s = shack({ radio: 20, saved: 20 });
+  s.run("settings.wsprPreCapPower = { watts: 50, beaconW: 20, rigId: 'r1', at: 0 }");
+  s.run("_currentTxPower = 0; wsprNoteOperatorPower(0, 'desktop'); broadcastRigState();");
+  s.wire.length = 0;
+  s.frame();
+  assert.deepStrictEqual(s.wire, []);
+});
+t('another rig: the last one\'s power is not taken for its own', () => {
+  assert.match(main, /async function connectCat\(\) \{\s*if \(_powerRigId !== settings\.activeRigId\) \{ _powerRigId = settings\.activeRigId; _currentTxPower = 0; \}/);
+});
+t('a phone that connects later gets the state as it is now', () => {
+  const s = shack({ radio: 20, saved: 5 });
+  const kept = [];
+  s.ctx.remoteServer = { hasClient: () => false, broadcastJtcatWsprBeaconState: (p) => kept.push(p) };
+  s.radio = 4; s.readback();
+  assert.strictEqual(kept[kept.length - 1].powerText, 'at 4 W');
+});
 t('nothing saved, and no power control: the radio is left alone', () => {
   assert.deepStrictEqual(shack({ radio: 20 }).frame(), 20);
   const s = shack({ radio: 20, saved: 5, canSet: false });
   assert.strictEqual(s.frame(), 20);
   assert.strictEqual(s.shown().powerText, "at the radio's own power");
+  assert.strictEqual(s.shown().dBm, 43, 'Auto reports the 20 W it runs at, not the 5 W POTACAT cannot set');
 });
 t('the state goes out only when something in it changed', () => {
   const s = shack({ radio: 5 });
