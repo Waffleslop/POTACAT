@@ -1,5 +1,5 @@
 'use strict';
-const { readSrc } = require('./_src');
+const { readSrc, readFileOnly } = require('./_src');
 /**
  * Every classic <script> on a page shares ONE top-level scope. A name declared
  * with const/let/class in two of them is a SyntaxError that stops the second
@@ -74,7 +74,7 @@ for (const page of pages) {
     for (const file of scripts) {
       const rel = path.relative(ROOT, file).replace(/\\/g, '/');
       const mine = new Set();
-      for (const d of topLevelNames(readSrc(file))) {
+      for (const d of topLevelNames(readFileOnly(file))) {
         if (mine.has(d.name)) continue; // a file's own duplicates are its own parse error
         mine.add(d.name);
         const prev = seen.get(d.name);

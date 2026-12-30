@@ -4,6 +4,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const { readSrc } = require('./_src');
 const Nav = require('../lib/directory-key-nav');
 
 let passed = 0;
@@ -65,7 +66,7 @@ test('switching tabs resets the position', () => {
 test('wiring: the renderer loads the module, steps through it and records clicks', () => {
   const root = path.join(__dirname, '..');
   const html = fs.readFileSync(path.join(root, 'renderer', 'index.html'), 'utf8');
-  const app = fs.readFileSync(path.join(root, 'renderer', 'app.js'), 'utf8');
+  const app = readSrc(path.join(root, 'renderer', 'app.js'));
   assert.ok(html.indexOf('../lib/directory-key-nav.js') > 0 && html.indexOf('../lib/directory-key-nav.js') < html.indexOf('src="app.js"'));
   assert.ok(/DirKeyNav\.step\(_dirKeyNav, dirvActiveTab, rows\.length/.test(app));
   assert.ok(/getElementById\('directory-view'\)[\s\S]{0,200}addEventListener\('click'[\s\S]{0,300}DirKeyNav\.clickAt\(_dirKeyNav, dirvActiveTab, directoryRows\(\)\.indexOf\(tr\)\)[\s\S]{0,20}\}, true\);/.test(app));

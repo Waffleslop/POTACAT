@@ -27,6 +27,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const { readSrc } = require('./_src');
 const Y = require('../lib/yaesu-tx-audio-input');
 const F = Y.forModel('FT-991/991A');
 
@@ -349,7 +350,7 @@ test('never a menu outside the eight, never EX040 / EX0401 (standing Yaesu rule)
 
 test('the rig editor offers Rear USB jack for the FT-991A, and the choice is saved and loaded', () => {
   const ROOT = path.join(__dirname, '..');
-  const APP = fs.readFileSync(path.join(ROOT, 'renderer', 'app.js'), 'utf8');
+  const APP = readSrc(path.join(ROOT, 'renderer', 'app.js'));
   const HTML = fs.readFileSync(path.join(ROOT, 'renderer', 'index.html'), 'utf8');
   const row = HTML.slice(HTML.indexOf('<select id="set-tx-audio-input"'), HTML.indexOf('</select>', HTML.indexOf('<select id="set-tx-audio-input"')));
   assert.ok(/<option value="usb" hidden disabled>/.test(row), 'the USB option is there, hidden until a model offers it');

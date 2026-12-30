@@ -75,7 +75,7 @@ check('the API key never appears in any [QRZ] line', () => {
 });
 
 const ROOT = path.join(__dirname, '..');
-const app = fs.readFileSync(path.join(ROOT, 'renderer', 'app.js'), 'utf8');
+const app = readSrc(path.join(ROOT, 'renderer', 'app.js'));
 const main = readSrc(path.join(ROOT, 'main.js'));
 
 check('the log toast names a QRZ refusal', () => {
