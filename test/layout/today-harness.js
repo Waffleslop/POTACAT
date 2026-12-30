@@ -110,6 +110,30 @@ app.whenReady().then(async () => {
     out.afterLink = await js(w, "document.getElementById('jp-today-panel').classList.contains('hidden')");
     send(0, false); await sleep(100);
     out.off = await js(w, MEASURE);
+    // The sliders and meters (#1453): the row with everything on it, and ALC
+    // only for a radio that reports it.
+    const rig = (alc) => w.webContents.send('jtcat-rig-power', { watts: 50, known: true, settable: true, minPower: 5, maxPower: 100, alc });
+    const ROW = `(() => {
+      const wide = (id) => Math.round(document.getElementById(id).getBoundingClientRect().width);
+      const row = document.querySelector('.jp-audio-row').getBoundingClientRect();
+      return { h: Math.round(row.height), over: Math.round(Math.max(...[...document.querySelectorAll('.jp-audio-row *')].map((e) => e.getBoundingClientRect().right)) - innerWidth),
+        sliders: ['jp-rx-gain', 'jp-rf-power', 'jp-tx-gain'].map(wide), alc: wide('jp-alc-group'), alcText: document.getElementById('jp-alc-val').textContent };
+    })()`;
+    out.audioRow = {};
+    rig(false); await sleep(100);
+    out.alcBefore = await js(w, ROW);
+    rig(true); w.webContents.send('cat-fwd-power', 50); await sleep(100);
+    out.alcDash = await js(w, ROW);
+    w.webContents.send('cat-alc', 51); await sleep(100);
+    for (const width of [1920, 1440, 1280, 1100, 1000, 900, 760]) {
+      w.setContentSize(width, 800);
+      for (let i = 0; i < 100 && await js(w, 'innerWidth') !== width; i++) await sleep(20);
+      await sleep(80);
+      out.audioRow[width] = await js(w, ROW);
+      await shot(w, 'meters-' + width);
+    }
+    rig(false); await sleep(50); rig(true); await sleep(100);
+    out.alcOtherRadio = await js(w, ROW);
     w.destroy();
 
     const m = await open('index.html', 'preload.js', {}, 1400, 800);

@@ -5717,7 +5717,7 @@ function noteMeterSeen(key) {
       _metersSaveTimer = setTimeout(() => { _metersSaveTimer = null; saveSettings(settings); }, 2000);
     }
   }
-  sendVfoState();
+  sendVfoState(); pushJtcatPopoutRigPower();
 }
 function vfoMetersAvailable() {
   const out = {};
@@ -6300,7 +6300,7 @@ function jtcatPopoutRigPowerPayload() {
   const linkUp = rigType === 'tci' ? tciRigLinked()
     : rigType === 'flex' ? flexApi : (flexApi || !!(cat && cat.connected));
   return {
-    watts: _currentTxPower,
+    watts: _currentTxPower, alc: vfoMetersAvailable().alc, // JTCAT draws ALC only for a radio that reports it (#1453)
     // A TCI rig's level is its drive in percent (lib/tci-rig.js), not watts.
     powerUnit: caps.powerUnit === '%' ? '%' : 'W',
     // Roaming (host-while-roaming) forwards rig-control to the remote shack,
@@ -9138,7 +9138,7 @@ function ensureRemoteClient() {
     // popout attached to THIS laptop mirrors the remote rig too.
     if (typeof snap.smeter === 'number') sendCatSmeter(snap.smeter);
     if (typeof snap.swr === 'number') sendCatSwr(snap.swr);
-    if (typeof snap.alc === 'number') sendCatAlc(snap.alc);
+    if (typeof snap.alc === 'number' && !(snap.meters && snap.meters.alc === false)) sendCatAlc(snap.alc); // 0 from a shack whose radio has no ALC is no reading
     // RF power SETTING (txpower) — the wattmeter rides fwd-power frames.
     if (typeof snap.txpower === 'number' && changed.includes('txpower')) sendCatPower(snap.txpower);
     // Rig panel / VFO window state and caps: re-broadcast only when something

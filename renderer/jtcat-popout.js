@@ -6180,8 +6180,7 @@ function _applyPopoutTheme(payload) {
   }
 
   // --- Radio meters (CAT scales match the VFO pop-out) ----------------------
-  var jpAlcBar = document.getElementById('jp-alc-bar');
-  var jpAlcVal = document.getElementById('jp-alc-val');
+  var jpAlcBar = document.getElementById('jp-alc-bar'), jpAlcVal = document.getElementById('jp-alc-val');
   window.api.onCatAlc(function(val) { AlcMeter.draw(jpAlcBar, jpAlcVal, val); });
 
   var jpSmeterBar = document.getElementById('jp-smeter-bar');
@@ -6319,6 +6318,7 @@ function _applyPopoutTheme(payload) {
   }
   function jpRfApply(p) {
     if (!p || !jpRfGroup) return;
+    AlcMeter.show(document.getElementById('jp-alc-group'), jpAlcBar, jpAlcVal, !!p.alc); // only for a radio that reports ALC
     jpRfCaps = {
       powerUnit: p.powerUnit === '%' ? '%' : 'W',
       minPower: p.minPower != null ? p.minPower : 0,
