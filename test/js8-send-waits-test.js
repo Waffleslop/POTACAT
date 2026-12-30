@@ -24,20 +24,25 @@ function station() {
   const eng = new Js8Engine();
   eng.setStation({ call: 'KI7LIK', grid: 'EM00' });
   const events = []; const quiet = []; const log = [];
-  eng.emit = (name, data) => { events.push([name, data]); return true; };
-  const at = MAIN.indexOf('function js8Transmit(text, to) {');
+  const heard = {};
+  eng.emit = (name, data) => { events.push([name, data]); if (heard[name]) heard[name](data); return true; };
+  const recorded = []; const told = []; const phone = [];
+  const fnOf = (head) => { const at = MAIN.indexOf(head); assert.ok(at > 0, head); return MAIN.slice(at, MAIN.indexOf('\n}\n', at) + 2); };
   const ctx = {
     js8Addr, js8Engine: () => eng, onAirCall: () => 'KI7LIK', passLease: null, radioOwner: 'none', settings: { grid: 'EM00' },
-    sendCatLog: (m) => log.push(m), js8AutoPickQuietFreq: () => quiet.push(1), js8Threads: { recordOutgoing: () => ({}) }, js8PushThreads() {}, js8PushStatus() {},
+    sendCatLog: (m) => log.push(m), js8AutoPickQuietFreq: () => quiet.push(1), js8Threads: { recordOutgoing: (t) => { recorded.push(t); return {}; } }, js8PushThreads() {}, js8PushStatus() {},
+    ft8Engine: { on: (name, fn) => { heard[name] = fn; } }, _currentFreqHz: 14078000, tuneRadio() {}, _jtcatExpectedDialHz: 0, Js8RxAssembler: class {}, js8RxAssembler: null, pushActivityState() {}, JS8_DIAL_KHZ: { '20m': 14078, '40m': 7078 },
+    js8PopoutWin: { isDestroyed: () => false, webContents: { send: (ch, r) => told.push([ch, r.error]) } }, remoteServer: { sendJs8SendResult: (r) => phone.push(r.error) },
   };
   vm.createContext(ctx);
-  const send = vm.runInContext('(' + MAIN.slice(at, MAIN.indexOf('\n}\n', at) + 2) + ')', ctx);
+  const on = MAIN.slice(MAIN.indexOf("  ft8Engine.on('js8-tx-waited-start'"), MAIN.indexOf("  if (ft8Engine._mode === 'JS8') {", MAIN.indexOf("  ft8Engine.on('js8-tx-waited-start'")));
+  const send = vm.runInContext(fnOf('function js8Transmit(text, to) {') + fnOf('function js8RecordSent(text) {') + fnOf('function js8TuneBand(band) {') + on + '\njs8Transmit', ctx);
   const s = {
-    eng, events, quiet, log, send, air: [],
+    eng, ctx, events, quiet, log, send, recorded, told, phone, band: (b) => ctx.js8TuneBand(b), air: [],
     // What _slotTick does before it emits tx-start, and the frame's end.
     slot() {
       if (!eng._txEnabled || eng._txActive || !eng._txQueue.length) return false;
-      eng._txQueue.shift(); eng._txActive = true; s.air.push(eng._txMessage); return true;
+      eng._beginFrame(); s.air.push(eng._txMessage); return true;
     },
     end() { eng.txComplete(); },
     run() { let n = 0; while (s.slot()) { s.end(); n++; } return n; },
@@ -118,12 +123,13 @@ test('the SWR guard cuts a message partway (disarms, ends the part): nothing wai
   assert.strictEqual(s.run(), 0);
 });
 
-test('a refused transmission drops the waiting messages too, and says how many', () => {
+test('a refused transmission drops the waiting messages too, and says so', () => {
   const s = station();
   s.send(LONG, ''); s.slot();
   s.send('SNR?', 'KN4CRD');
   s.eng.txRefused('SWR guard tripped');
-  assert.strictEqual(s.events.find((e) => e[0] === 'js8-tx-refused')[1].waitingDropped, 1);
+  assert.ok(s.events.some((e) => e[0] === 'js8-tx-refused'));
+  assert.deepStrictEqual(s.told, [['js8call-send-result', '1 waiting message was not sent: SWR guard tripped.']]);
   assert.strictEqual(s.run(), 0);
 });
 
@@ -146,6 +152,126 @@ test('a message that cannot be sent is refused, not kept waiting', () => {
   s.send(LONG, ''); s.slot();
   assert.strictEqual(s.send('   ', '').ok, false);
   assert.strictEqual(s.eng.txWaitingCount, 0);
+});
+
+/** A long message on the air (its first part), with these waiting behind it. */
+function busy(...texts) {
+  const s = station();
+  s.send(LONG, ''); s.slot();
+  for (const t of texts) assert.ok(s.send(t, 'KN4CRD').waiting);
+  return s;
+}
+
+test('a band change in POTACAT drops what waits and the parts not sent yet, and says so', () => {
+  const s = busy('SNR?', 'GRID?');
+  s.band('40m');
+  assert.deepStrictEqual(s.told, [['js8call-send-result', 'The rest of the message and 2 waiting messages were not sent: the band changed.']]);
+  assert.deepStrictEqual(s.phone, [s.told[0][1]]);
+  s.end();
+  assert.deepStrictEqual([s.eng._txEnabled, s.run(), s.done()], [false, 0, []], 'and it is not called fully transmitted');
+  const between = station();
+  between.send(LONG, ''); between.slot(); between.end(); between.band('40m');
+  assert.deepStrictEqual(between.told.map((t) => t[1]), ['The rest of the message was not sent: the band changed.']);
+  assert.strictEqual(between.run(), 0);
+  assert.ok(between.send('SNR?', 'KN4CRD').ok);
+  assert.strictEqual(between.run(), 1, 'the next Send works');
+});
+
+test('the same band picked again drops nothing; a message not started yet stays, as before', () => {
+  const s = busy('SNR?');
+  s.band('20m');
+  assert.deepStrictEqual([s.told.length, s.eng.txWaitingCount], [0, 1]);
+  const q = station(); q.send('SNR?', 'KN4CRD'); q.band('40m');
+  assert.deepStrictEqual([q.told.length, q.run()], [0, 1]);
+});
+
+test('the same text pressed again while it waits goes out once', () => {
+  const s = busy('SNR?');
+  for (let i = 0; i < 3; i++) assert.ok(s.send('SNR?', 'KN4CRD').ok);
+  assert.strictEqual(s.eng.txWaitingCount, 1);
+  while (s.eng._txQueueMessage === LONG) { if (s.eng._txActive) s.end(); else s.slot(); }
+  assert.ok(s.send('SNR?', 'KN4CRD').ok, 'packed as the next one, not started: still the same message');
+  s.run();
+  assert.deepStrictEqual(s.done(), [LONG, 'KN4CRD SNR?']);
+});
+
+test('three wait at most; a fourth is refused with a line, and the typed text stays', () => {
+  const s = busy('ONE', 'TWO', 'THREE');
+  const r = s.send('FOUR', 'KN4CRD');
+  assert.strictEqual(r.ok, false);
+  assert.ok(/^Three messages are already waiting\./.test(r.error));
+  assert.ok(s.send('TWO', 'KN4CRD').ok, 'one that already waits is not a fourth');
+  assert.strictEqual(s.eng.txWaitingCount, 3);
+  const ui = readSrc(path.join(__dirname, '..', 'renderer', 'js8call-popout.js'));
+  const fn = ui.slice(ui.indexOf('async function transmit(text, to) {'), ui.indexOf("sendBtn.addEventListener('click'"));
+  assert.ok(fn.indexOf("textEl.value = ''") < fn.indexOf('} else {'), 'only a send that was taken empties the box');
+});
+
+test('another callsign, or a Guest Pass starting or ending, drops them', () => {
+  const s = busy('SNR?');
+  s.eng.setStation({ call: 'KI7LIK', grid: 'EM01' });
+  assert.strictEqual(s.eng.txWaitingCount, 1, 'the same call: nothing changes');
+  s.eng.setStation({ call: 'N0CALL' });
+  assert.deepStrictEqual(s.told.map((t) => t[1]), ['1 waiting message was not sent: the callsign changed.']);
+  s.end(); while (s.slot()) s.end();
+  assert.deepStrictEqual(s.done(), [LONG]);
+  // One already packed under the old call, not started yet.
+  const p = station(); p.send('GRID?', 'KN4CRD'); p.slot(); p.send('SNR?', 'KN4CRD'); p.end();
+  p.eng.setStation({ call: 'N0CALL' });
+  assert.strictEqual(p.run(), 0);
+  // The pass drops them before the conversations and the callsign change hands.
+  for (const [head, swap, why] of [['function passLeaseBegin() {', 'js8Threads = new Js8Threads({});', 'a Guest Pass started'], ['function passLeaseEnd() {', 'js8Threads = was.js8Threads;', 'the Guest Pass ended']]) {
+    const fn = MAIN.slice(MAIN.indexOf(head), MAIN.indexOf('\n}\n', MAIN.indexOf(head)));
+    const at = fn.indexOf(`eng.dropTx('${why}', { phone: false })`);
+    assert.ok(at > 0 && at < fn.indexOf(swap), head);
+  }
+  const g = busy('SNR?'); g.eng.dropTx('a Guest Pass started', { phone: false });
+  assert.deepStrictEqual([g.told.length, g.phone.length, g.eng.txWaitingCount], [1, 0, 0], "the guest's phone is not told of the owner's message");
+});
+
+test('transmit switched off drops what waits; switched on again, nothing old goes out', () => {
+  for (const between of [false, true]) {
+    const s = busy('SNR?');
+    if (between) s.end();
+    s.eng._txEnabled = false;
+    assert.deepStrictEqual(s.told.map((t) => t[1]), ['1 waiting message was not sent: transmit was stopped.']);
+    if (!between) s.end();
+    s.eng._txEnabled = true;
+    assert.strictEqual(s.run(), 0);
+    assert.deepStrictEqual(s.done(), []);
+  }
+});
+
+test('the conversation shows a waiting message when it starts, never one that was dropped', () => {
+  const s = busy('SNR?', 'GRID?');
+  assert.deepStrictEqual(s.recorded, [LONG]);
+  s.end(); s.slot();
+  while (s.eng._txMessage === LONG) { s.end(); s.slot(); }
+  assert.deepStrictEqual(s.recorded, [LONG, 'KN4CRD SNR?']);
+  s.halt();
+  assert.deepStrictEqual(s.recorded, [LONG, 'KN4CRD SNR?']);
+  assert.strictEqual(s.told.length, 1);
+});
+
+test('another JS8 speed: a waiting message is packed and encoded for the new one', () => {
+  const V = require('../lib/js8-varicode');
+  const frames = (submode) => V.buildMessageFrames({ mycall: 'KI7LIK', mygrid: 'EM00', selectedCall: '', text: 'KN4CRD HOW COPY IN THE WIND TODAY', forceIdentify: true, submode }).frames.map((f) => f.frame);
+  const text = 'HOW COPY IN THE WIND TODAY';
+  for (const packed of [false, true]) { // still waiting, or packed as the next one
+    const s = station(); const asked = [];
+    s.eng._worker = { postMessage: (m) => { if (m.type === 'encode') asked.push(m); } }; s.eng._workerReady = true;
+    s.send('SNR?', 'KN4CRD'); s.slot(); s.send(text, 'KN4CRD');
+    if (packed) s.end();
+    assert.ok(s.eng.setSubmode('FAST'));
+    if (!packed) s.end();
+    const id = s.eng.submode.id;
+    assert.notDeepStrictEqual(frames(id), frames(0), 'the two speeds pack this text differently');
+    assert.deepStrictEqual(s.eng._txQueue.map((q) => q.frame), frames(id));
+    assert.deepStrictEqual([asked[asked.length - 1].submode, asked[asked.length - 1].frame], [id, frames(id)[0]]);
+    assert.ok(s.send('GRID?', 'KN4CRD').waiting, 'it still counts as one that waited');
+    s.run();
+    assert.deepStrictEqual(s.done(), ['KN4CRD SNR?', 'KN4CRD ' + text, 'KN4CRD GRID?']);
+  }
 });
 
 test('the window and the phone are told', () => {
