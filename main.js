@@ -29880,10 +29880,10 @@ function cancelAllCwSends() {
   // The TX banner runs on this estimate, so Stop has to end it too.
   if (_cwTxLockoutTimer) { clearTimeout(_cwTxLockoutTimer); _cwTxLockoutTimer = null; }
   if (_cwTxLockoutUntilMs) { _cwTxLockoutUntilMs = 0; _broadcastEffectiveTxState(); }
-  // 6. Serial CAT — CatClient (CI-V) has stopCwText (0x17 0xFF); the
-  //    newer RigController has a unified stopCwText (clears its KY drop
-  //    timer + drops PTT, which aborts Kenwood KY buffer and Yaesu auto-
-  //    keying). Both paths feature-detect so an older `cat` object that
+  // 6. CAT — RigController.stopCwText clears its KY drop timer, ends the
+  //    message where the radio has a command for it (Icom 17 FF, some
+  //    Yaesus KY00;), then drops PTT, which aborts the Kenwood KY buffer.
+  //    CatClient (CI-V) has its own. Both paths feature-detect so an older `cat` object that
   //    doesn't have the method is just skipped.
   if (cat && typeof cat.stopCwText === 'function') {
     try { cat.stopCwText(); } catch {}
