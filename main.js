@@ -432,6 +432,7 @@ const WsprPowerMemory = require('./lib/wspr-power-memory'); // pre-beacon RF pow
 const WsprBeaconPower = require('./lib/wspr-beacon-power'); // the beacon's per-frame RF power, on this rig's scale (#521)
 const WsprDbm = require('./lib/wspr/dbm'); // the dBm the beacon reports: follows its RF power, or the operator's fixed pick (#268)
 const Privileges = require('./lib/privileges');
+const CatSwrGuard = require('./lib/cat-swr-guard');
 const SwrGuard = require('./lib/swr-guard'); // SWR-guard auto-tune + ATU result policy (pure)
 const { encodeWspr } = require('./lib/wspr/encode');
 const { loadCtyDat, resolveCallsign: resolveCallsignByPrefix, resolveOperatingCall, resolveZones, getAllEntities } = require('./lib/cty');
@@ -2992,13 +2993,9 @@ function voiceTxCheckEnd() {
   if (remoteServer && remoteServer.running) remoteServer.sendToClient({ type: 'voice-tx-hint', key: d.key, text: d.hint });
 }
 // ─── SWR guard (K3SBP 2026-07-17) ───────────────────────────────────────────
-// The Flex protects ITSELF from a bad match by folding back power — it never
-// refuses to key (K3SBP measured a real 46:1 pre-ATU while the 8600 happily
-// transmitted). This guard is the operator-side complement: abort a
-// transmission whose live SWR sustains above the limit, then LATCH — refuse
-// new TX until something plausibly changed the match (ATU run, band change,
-// or explicit override). SWR is only measurable DURING TX, so there is
-// deliberately no pre-TX prediction from stale readings.
+// Flex/TCI require sustained high SWR. CAT trips on one live reading
+// during an application transmission. All three share the TX latch.
+let _catTripLimit = null; // captured at trip time, independent of the Flex/TCI setting
 let _swrTripped = false;
 let _swrTripMessage = '';       // the operator-readable trip reason, for the JS8 banner
 let _swrTripSwr = 0;            // the SWR that tripped it, for the VFO window's card
@@ -3287,14 +3284,10 @@ function swrGuardAnnounce(msg) {
   if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) {
     jtcatPopoutWin.webContents.send('jtcat-qso-state', { phase: 'error', error: msg });
   }
-  // VFO window: its PTT button is a TX source too, and a trip there showed
-  // only in the CAT log (K3SBP 2026-10-17).
   if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) {
     vfoPopoutWin.webContents.send('tune-blocked', msg);
   }
-  // JS8 window: the persistent SWR banner + ATU affordance. The window
-  // shows no CAT log, so before this a JS8 transmission just died at ~0.5s
-  // with nothing on screen (Casey 2026-08-09).
+  // Refresh the persistent JS8 banner.
   try { js8PushStatus(); } catch { /* pre-init */ }
   // Mobile devices render tune-blocked as a visible error — reuse it.
   if (remoteServer && remoteServer.running) {
@@ -3310,6 +3303,7 @@ function swrGuardMax() {
 function clearSwrTrip(reason) {
   if (!_swrTripped) return;
   _swrTripped = false;
+  _catTripLimit = null;
   _swrTripMessage = '';
   _swrAtuFailed = false;
   _swrTrippedBand = '';
@@ -3352,7 +3346,7 @@ function saveTxEqRigDefault(eqConfig) {
 function swrGuardStatePayload() {
   return {
     tripped: !!_swrTripped, message: _swrTripMessage || '',
-    swr: _swrTripped ? _swrTripSwr : null, limit: swrGuardMax(), band: _swrTrippedBand || '',
+    swr: _swrTripped ? _swrTripSwr : null, limit: _catTripLimit ?? swrGuardMax(), band: _swrTrippedBand || '',
     atuFailed: !!(_swrTripped && _swrAtuFailed),
   };
 }
@@ -3486,22 +3480,9 @@ function sstvTxPowerReconcile(watts) {
   try { sstvTxPower.onReadback(watts, { rigId: settings.activeRigId || null }); } catch {}
 }
 
-// An ATU tune transmits its own carrier through the WORST of the match while
-// fixing it — never trip on those frames. Whether the tune CLEARS an existing
-// latch depends on who can answer "did it match?":
-//   - A Flex tune reports `atu status=` (lib/smartsdr.js _parseAtuStatus), so
-//     the latch WAITS for that answer in onAtuStatus(): TUNE_OK/TUNE_SUCCESSFUL
-//     re-enables TX, a failure or bypass keeps it off, and so does silence
-//     (ATU_RESULT_TIMEOUT_MS). Until 2026-09-13 the latch cleared on the
-//     START of the tune — before the radio had tried anything — so the
-//     auto-tune turned K3SBP's 19:1 fault on 20 m into tune -> re-key -> trip
-//     with the guard blind for 30 s in between, and the log never said the
-//     tune had failed.
-//   - A CAT rig's tune or an external RF-sense tuner reports nothing back,
-//     so the tune itself stays the "match plausibly changed" event and clears
-//     the latch as before (the guard can only trip on a Flex anyway).
-// Called by the smartSdr.setAtu wrapper in connectSmartSdr() for every Flex
-// tune start (opts.awaitResult) and directly by the non-Flex tune paths.
+// Flex stays latched until a reported match. A CAT or external tuner
+// offers no result, so starting the tune clears the latch. Only Flex/TCI
+// need the timed suppression window. CAT checks the next application PTT.
 function noteAtuTuneStarted(opts) {
   const now = Date.now();
   _swrGuardSuppressUntil = now + 30000;
@@ -3572,48 +3553,41 @@ function onAtuStatus(kv) {
   pushVfoSwrState();
 }
 
-function tripSwrGuard(swr) {
+function tripSwrGuard(swr, catLimit = null) {
   if (_swrTripped) return;
   _swrTripped = true;
   _swrGuardHits = 0;
   _swrTrippedBand = _currentFreqHz ? (freqToBand(_currentFreqHz / 1e6) || '') : '';
-  const msg = `TX aborted — SWR ${swr.toFixed(1)}:1 exceeded the ${swrGuardMax().toFixed(1)}:1 limit. Run the ATU or change bands to re-enable TX (or untick SWR guard in Settings > Radio, Edit the rig).`;
+  _catTripLimit = catLimit;
+  const msg = catLimit ? CatSwrGuard.message(swr, catLimit) : `TX aborted — SWR ${swr.toFixed(1)}:1 exceeded the ${swrGuardMax().toFixed(1)}:1 limit. Run the ATU or change bands to re-enable TX (or untick SWR guard in Settings > Radio, Edit the rig).`;
   _swrTripMessage = msg;
   _swrTripSwr = swr;
   _swrAtuFailed = false;
   _swrClearOkRun = 0;
   _atuSweepSinceTrip = false;
-  // Kill whatever is transmitting, through the normal teardown paths.
-  try { winlinkListenTxFault('the SWR guard tripped'); } catch {}
-  if (jtcatTuneState.active) stopJtcatTune();
-  if (jtcatFullAutoCq) stopFullAutoCq('SWR guard tripped');
-  if (ft8Engine) {
-    ft8Engine._txEnabled = false;
-    try { if (ft8Engine._txActive) ft8Engine.txComplete(); } catch {}
+  if (catLimit) {
+    stopStationTx('SWR guard', msg, true);
+  } else {
+    try { winlinkListenTxFault('the SWR guard tripped'); } catch {}
+    if (jtcatTuneState.active) stopJtcatTune();
+    if (jtcatFullAutoCq) stopFullAutoCq('SWR guard tripped');
+    if (ft8Engine) {
+      ft8Engine._txEnabled = false;
+      try { if (ft8Engine._txActive) ft8Engine.txComplete(); } catch {}
+    }
+    handleRemotePtt(false);
+    if (smartSdr && smartSdr.connected) gatedSmartSdrTransmit(false);
   }
-  handleRemotePtt(false);
-  if (smartSdr && smartSdr.connected) gatedSmartSdrTransmit(false);
-  // A Winlink session keys through the shim and would re-key on Pat's next
-  // frame: stop it, with the reason every surface shows ("Stopped: SWR 3.4:1 …").
+  // Stop Pat before its next frame can re-key.
   if (winlinkSessionActive()) winlinkAbortSession(`SWR ${swr.toFixed(1)}:1 — the SWR guard stopped the transmission`, { kind: 'swr', detail: `SWR ${swr.toFixed(1)}:1` });
-  // The SSTV window plays the picture itself and was never told: the audio
-  // kept playing into an unkeyed radio and TRANSMIT stayed on HALT until
-  // pressed (Casey 2026-09-29). Stop it and show the trip there.
-  if (sstvPopoutWin && !sstvPopoutWin.isDestroyed()) {
+  if (!catLimit && sstvPopoutWin && !sstvPopoutWin.isDestroyed()) {
     try { sstvPopoutWin.webContents.send('sstv-abort-tx'); } catch {}
   }
   swrGuardAnnounce(msg);
   pushSstvRigState();
   pushVfoSwrState();
-  // ⚙ Optional self-heal (settings.swrAutoTune): run the Flex ATU to re-match
-  // instead of making the operator do it. The tune does NOT clear the latch —
-  // only the radio's TUNE_OK does (see noteAtuTuneStarted/onAtuStatus) — and
-  // lib/swr-guard.js refuses it above 10:1 (no ATU matches that; the tune
-  // would be 10 W into the fault), on a band where the ATU already gave up
-  // this session, and more than once a minute. Flex-only (the guard is).
-  // (smartSdr && connected inline — flexSdr() is closure-local to the remote
-  // setup and NOT in scope here; calling it crashed the app the first time
-  // the guard tripped with auto-tune on. K3SBP 2026-08-13.)
+  if (catLimit) return;
+  // Flex auto-tune keeps TX latched until the radio reports a match.
   const auto = SwrGuard.decideSwrAutoTune({
     enabled: !!settings.swrAutoTune,
     flexConnected: !!(smartSdr && smartSdr.connected),
@@ -6162,7 +6136,17 @@ function sendCatSmeter(val, dbm) {
   if (remoteServer && remoteServer.running) remoteServer.sendToClient(typeof dbm === 'number' && Number.isFinite(dbm) ? { type: 'smeter', value: val, dbm } : { type: 'smeter', value: val });
 }
 
+function checkCatSwr(source, val) {
+  // EventEmitter binds this to the radio. Snapshots, remote mirrors and
+  // synthetic meter resets must never operate the local transmitter.
+  if (cat && source === cat && cat.connected && !_swrTripped && !isRemoteMode()) {
+    const trip = CatSwrGuard.tripReading(_activeRigForMeters(), val,
+      _remoteTxState || cat._pttCommanded, _externalAtuActive);
+    if (trip) tripSwrGuard(trip.swr, trip.limit);
+  }
+}
 function sendCatSwr(val) {
+  checkCatSwr(this, val);
   if (typeof val === 'number' && Number.isFinite(val)) noteMeterSeen('swr');
   if (win && !win.isDestroyed()) win.webContents.send('cat-swr', val);
   if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) vfoPopoutWin.webContents.send('cat-swr', val);
@@ -28669,7 +28653,7 @@ function icomNetworkVoiceRoute() {
 // Starts or stops the RS-BA1 voice stream for a PTT edge. Returns true when
 // this PTT's audio goes over the LAN (the caller then keys in DATA mode).
 function icomNetworkVoiceTx(state, who) {
-  if (!icomNetworkVoiceRoute()) return false;
+  if (!icomNetworkVoiceRoute() || (state && _swrTripped)) return false;
   const t = _icomNetworkTransport;
   if (state) {
     if (!t || !t.txReady) {
@@ -32821,10 +32805,13 @@ function connectRemote() {
       try { remoteServer.sendToClient({ type: 'ptt-applied', state: false, ms: Date.now() - _pttT0 }); } catch { /* ignore */ }
       return;
     }
-    // One line per press saying whether any microphone audio arrived from the
-    // device while the radio was keyed (the bridge's TX peak meter fed the VFO
-    // window and the phone, never the log). "PTT works but no modulation" is
-    // either this line saying SILENT, or the output device named above it.
+    // One line per press in the log. Refuse a latched press before opening LAN audio.
+    if (state && _swrTripped && !isRemoteMode()) {
+      remoteServer.forcePttRelease(_swrTripMessage);
+      remoteServer.sendToClient({ type: 'tune-blocked', reason: _swrTripMessage });
+      remoteServer.sendToClient({ type: 'ptt-applied', state: false, ms: Date.now() - _pttT0 });
+      return;
+    }
     noteRemoteTxPress(!!state);
     // A TCI rig: the phone's voice goes over the TCI link (lib/tci-tx.js).
     // A release ends only the voice over, never a JTCAT one.
@@ -33643,6 +33630,7 @@ function connectRemote() {
     const rig = (settings.rigs || []).find(r => r.id === rigId);
     if (!rig) return;
     if (rig.id !== settings.activeRigId) releaseTxBeforeRigSwitch('from a remote device');
+    if (_catTripLimit && rig.id !== settings.activeRigId) clearSwrTrip('radio changed');
     settings.activeRigId = rig.id;
     settings.catTarget = rig.catTarget;
     settings.remoteAudioInput = rig.remoteAudioInput || '';
@@ -36297,18 +36285,27 @@ function pttRouteLabel() {
 // whatever its own state says is keyed, and say so where the operator looks.
 function txLimitTrip(t) {
   sendCatLog(`[TX LIMIT] ${t.message} Held ${Math.round(t.heldMs / 1000)} s; PTT route: ${pttRouteLabel()}.`);
-  // The audio first, so nothing re-keys a VOX radio or an interface that keys on audio.
-  try { if (jtcatAnyTxActive() || jtcatTuneState.active) jtcatHaltTxNow('stuck-TX limit'); } catch (e) { console.error('[TX LIMIT] JTCAT:', e); }
+  stopStationTx('stuck-TX limit', t.message);
+  const msg = t.message;
+  if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message: msg, warn: true, duration: 20000 });
+  if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) vfoPopoutWin.webContents.send('tune-blocked', msg);
+  try { if (remoteServer && remoteServer.running) remoteServer.sendToClient({ type: 'tune-blocked', reason: msg }); } catch {}
+}
+// Stop audio (including VOX), then release each PTT route even if another fails.
+function stopStationTx(reason, message, cancelAuto = false) {
+  // Stop the VFO microphone before the RX broadcast clears its held PTT flag.
+  try { if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) vfoPopoutWin.webContents.send('remote-client-ptt-released', { reason, message }); } catch {}
+  try { if (cancelAuto || jtcatAnyTxActive() || jtcatTuneState.active) jtcatHaltTxNow(reason); } catch (e) { console.error('[TX stop] JTCAT:', e); }
   try { if (jtcatTuneState.active) stopJtcatTune(); } catch {}
   try { sstvHaltTxNow(); } catch {}
   try { if (win && !win.isDestroyed()) win.webContents.send('stop-voice-macro'); } catch {}
   try { if (mercuryClient) mercuryClient.abort(); } catch {}
-  try { aprsRfAbort('the stuck-TX limit tripped'); } catch {}
-  try { winlinkListenTxFault('the stuck-TX limit tripped'); } catch {}
+  try { aprsRfAbort(message); } catch {}
+  try { winlinkListenTxFault(message); } catch {}
   try { if (typeof freedvEngine !== 'undefined' && freedvEngine) freedvEngine.setTxEnabled(false); } catch {}
-  try { if (remoteServer && remoteServer._pttActive) remoteServer.forcePttRelease(); } catch {}
+  try { if (remoteServer && remoteServer._pttActive) remoteServer.forcePttRelease(message); } catch {}
   // PTT: the dispatcher's release, then each route directly.
-  try { handleRemotePtt(false); } catch (e) { console.error('[TX LIMIT] release:', e); }
+  try { handleRemotePtt(false); } catch (e) { console.error('[TX stop] release:', e); }
   try { if (cat && cat.connected) cat.setTransmit(false); } catch {}              // CAT TX0 / T 0 / 1C 00 00
   const ct = settings.catTarget || {};
   try {
@@ -36321,12 +36318,8 @@ function txLimitTrip(t) {
   try { if (ct.type === 'none' && ct.ptt === 'serial') nocatSerialPtt(false, ct); } catch {}
   try { if (ct.type === 'none' && ct.ptt === 'cm108') cm108Ptt(false, ct); } catch {}
   try { if (smartSdr && smartSdr.connected) gatedSmartSdrTransmit(false); } catch {}
-  try { if (settings.audioSource === 'icom-network') forceReleaseIcomNetworkTx('stuck-TX limit'); } catch {}
-  try { if (settings.audioSource === 'yaesu-lan') releaseAllYaesuLanTx('stuck-TX limit'); } catch {}
-  const msg = t.message;
-  if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message: msg, warn: true, duration: 20000 });
-  if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) vfoPopoutWin.webContents.send('tune-blocked', msg);
-  try { if (remoteServer && remoteServer.running) remoteServer.sendToClient({ type: 'tune-blocked', reason: msg }); } catch {}
+  try { if (settings.audioSource === 'icom-network') forceReleaseIcomNetworkTx(reason); } catch {}
+  try { if (settings.audioSource === 'yaesu-lan') releaseAllYaesuLanTx(reason); } catch {}
 }
 // A rig switch: release transmit on the OLD radio before it is dropped, when
 // POTACAT has something keyed on it (lib/rig-switch-tx-release.js). Runs while
@@ -46108,6 +46101,7 @@ function sstvHaltTxNow({ keepWait = false } = {}) {
 
 function gatedSetTransmit(state, emission) {
   if (state && txAtQuit.closing) return false; // #1446
+  if (state && _swrTripped && !_externalAtuActive) return false;
   // SCU-LAN10 with the LAN as the audio source: no transmit audio exists, so
   // a CAT key-down from ANY path here would be a silent carrier. The
   // external-ATU tune carrier (an AM/CW carrier on purpose) stays allowed;
@@ -57717,6 +57711,7 @@ function cloudShackNotice(text, kind) {
     // where the user picks a different rig from the desktop rig list.
     const activeRigChanged = has('activeRigId') && newSettings.activeRigId !== settings.activeRigId;
     if (activeRigChanged) releaseTxBeforeRigSwitch('Settings > Radio'); // the old radio, before settings change
+    if (activeRigChanged && _catTripLimit) clearSwrTrip('radio changed');
     // Turning on the N3FJP pull reads the N3FJP log now, not in 5 minutes.
     if (has('n3fjpPull') && newSettings.n3fjpPull && !settings.n3fjpPull) {
       setTimeout(() => { n3fjpPull('turned on').catch(() => {}); }, 3000);
@@ -57797,6 +57792,7 @@ function cloudShackNotice(text, kind) {
     // mode — this PC's rigs are not the radio then).
     if (has('rigs') && !isRemoteMode()) {
       const rigNow = (settings.rigs || []).find(r => r && r.id === settings.activeRigId);
+      if (_catTripLimit && !CatSwrGuard.config(rigNow).enabled) clearSwrTrip('CAT SWR guard disabled');
       const lvl = rigNow && rigNow.rxLevelDb != null ? Math.round(Number(rigNow.rxLevelDb)) : 0;
       if (Number.isFinite(lvl) && lvl !== currentRxLevel()) ipcMain.emit('rx-level-set', null, lvl);
       applyRigModeOptions(cat, { onSave: true }); // Voice in DATA mode, CW sideband: now, not at the next restart
@@ -60245,7 +60241,7 @@ function cloudShackNotice(text, kind) {
           return;
         }
         // The operator's licence class, on this slice's own dial.
-        if (ownTxPrivilegeRefused('DATA', s.freqKhz ? s.freqKhz * 1000 : undefined)) {
+        if (_swrTripped || ownTxPrivilegeRefused('DATA', s.freqKhz ? s.freqKhz * 1000 : undefined)) {
           engine._txEnabled = false;
           if (engine._txActive) engine.txComplete();
           return;

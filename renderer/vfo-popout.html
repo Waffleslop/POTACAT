@@ -4209,7 +4209,8 @@ function applySwrGuardState(st) {
     if (st.atuFailed) {
       t.textContent = 'The ATU could not match. A tuner cannot fix this: check the antenna, feedline and antenna switch, then tune again, change band, or override.';
     } else if (Number.isFinite(st.swr) && Number.isFinite(st.limit)) {
-      t.innerHTML = 'SWR reached <b class="mono">' + st.swr.toFixed(1) + ':1</b>' + (st.band ? ' on ' + esc(st.band) : '')
+      const digits = st.swr.toFixed(1) === st.limit.toFixed(1) ? 2 : 1;
+      t.innerHTML = 'SWR reached <b class="mono">' + st.swr.toFixed(digits) + ':1</b>' + (st.band ? ' on ' + esc(st.band) : '')
         + ', over your ' + st.limit.toFixed(1) + ':1 limit. Tune the antenna or change band to transmit again.';
     } else {
       t.textContent = st.message || 'The SWR guard stopped the last transmission. Tune the antenna or change band to transmit again.';

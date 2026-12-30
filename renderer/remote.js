@@ -2266,9 +2266,9 @@
         showToast(msg.reason || 'Tune blocked by license restrictions', 4000);
         break;
 
-      // The shack will not act on that message for this client — on a Guest
-      // Pass, anything outside the pass (lib/guest-pass-authority.js). Said
-      // out loud, never a silent dead control.
+      case 'swr-guard-state':
+        if (msg.tripped && msg.message) showToast(msg.message, 12000, true);
+        break;
       case 'refused':
         showToast(msg.text || 'That is not available on a Guest Pass.', 4000, true);   // never msg.of: an internal name
         break;

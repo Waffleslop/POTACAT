@@ -135,7 +135,8 @@ test('the listener\'s own key-down is not the operator coming back; every other 
 
 test('the transmit guards reach the listener', () => {
   const c = code(main);
-  assert.ok(/winlinkListenTxFault\('the stuck-TX limit tripped'\)/.test(fnBody(c, 'txLimitTrip')));
+  assert.ok(fnBody(c, 'txLimitTrip').includes("stopStationTx('stuck-TX limit', t.message)"));
+  assert.ok(fnBody(c, 'stopStationTx').includes('winlinkListenTxFault(message)'));
   assert.ok(/winlinkListenTxFault\('the SWR guard tripped'\)/.test(fnBody(c, 'tripSwrGuard')));
   assert.ok(/winlinkListenTxFault\('the transmitter stayed keyed for 30 s'\)/.test(fnBody(c, 'armWinlinkTxFailsafe')));
   assert.ok(/winlinkListenOverPower\(\)/.test(c), 'the power limit is checked at key-down');
