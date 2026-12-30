@@ -14196,65 +14196,18 @@ function aprsListenSet(on, opts = {}) {
   }
 }
 
-// ── APRS phase 4: the receive-only iGate ──────────────────────────────────────
-// "Report what I hear to APRS-IS (iGate)" (settings.aprsIgate, off by default):
-// while the radio listens to APRS (the window's switch or the APRS idle mode),
-// each packet Dire Wolf hears goes to APRS-IS through the one uplink under a
-// verified login. Every rule is lib/aprs-igate.js (receive only, never
-// internet to radio; no TCPIP/TCPXX/NOGATE/RFONLY; no generic queries; third
-// party unwrapped; ,qAO,<call> added and nothing else; no duplicate in 30 s).
-// Everything gated is in the log, the audit trail of what went out under the
-// operator's callsign. Small marks in the APRS window and Settings; no pop-ups.
-let aprsIgate = null;      // lib/aprs-igate.js createIgate, for this run (counts survive a stop)
-let _aprsIgateCall = '';
-/** A Guest Pass session is on this station: active, ending soon, or the owner holding the radio back. */
-function aprsGuestPassOn() {
-  const st = passEnforcement && passEnforcement.getState ? passEnforcement.getState() : 'idle';
-  return st !== 'idle' && st !== 'ended';
-}
-/** Why the iGate gates nothing now (a Guest Pass, Casey 2026-11-19), or null (lib/aprs-igate.js igatePause). */
-function aprsIgatePause() { return AprsIgate.igatePause({ guestPass: aprsGuestPassOn() }); }
-function aprsIgateWanted() {
-  return settings.aprsIgate === true && aprsListen.on &&
-    (aprsListen.state === 'starting' || aprsListen.state === 'listening' || aprsListen.state === 'paused') &&
-    !aprsIgatePause() && // a Guest Pass: nothing is gated, whoever started listening, and the uplink is let go
-    !aprsEcho.guestListening(); // phase 6: listening a Guest Pass started never gates under the owner's callsign
-}
-function aprsIgateSync() {
-  const want = aprsIgateWanted();
-  if (want !== _aprsUplinkUsers.has('igate')) aprsUplinkWant('igate', want);
-}
-/** One line Dire Wolf heard on the radio (TNC2). Gated only with the setting on and a verified login. */
-function aprsIgateOfferRf(line) {
-  if (!aprsIgateWanted() || !aprsUplink) return;
-  if (!aprsIgate || _aprsIgateCall !== aprsUplink.call) {
-    _aprsIgateCall = aprsUplink.call;
-    aprsIgate = AprsIgate.createIgate({ call: _aprsIgateCall, send: (l) => !!(aprsUplink && aprsUplink.send(l)), paused: () => aprsIgatePause() });
-  }
-  const r = aprsIgate.offer(line);
-  if (r.ok) sendCatLog('[APRS iGate] gated: ' + r.out);
-  aprsIgatePush();
-}
-function aprsIgateStatus() {
-  const login = AprsIgate.uplinkLogin(settings.myCallsign);
-  const st = aprsIgate ? aprsIgate.stats() : { gated: 0, lastAt: 0, lastFrom: '' };
-  const link = aprsUplink && _aprsUplinkUsers.has('igate') ? aprsUplink.status().state : 'stopped';
-  const pause = settings.aprsIgate === true ? aprsIgatePause() : null;
-  return {
-    on: settings.aprsIgate === true,
-    active: aprsIgateWanted(),
-    call: login.ok ? login.call : '',
-    sentence: settings.aprsIgate === true && !login.ok ? login.sentence : '',
-    link,               // 'stopped'|'connecting'|'connected'|'verified'|'unverified'|'waiting'
-    paused: pause ? pause.sentence : '', // "iGate paused: a guest has the radio" while a Guest Pass runs
-    gated: st.gated, lastAt: st.lastAt, lastFrom: st.lastFrom,
-  };
-}
-function aprsIgatePush() {
-  const s = aprsIgateStatus();
-  aprsWinSend('aprs-igate', s);
-  if (win && !win.isDestroyed()) { try { win.webContents.send('aprs-igate-status', s); } catch {} }
-}
+// --- APRS over the internet: main/aprs-internet.js ---
+const aprsInternet = require('./main/aprs-internet')({
+  app, AprsIgate, aprsListen, sendCatLog, aprsWinSend, js8PushStatus, aprsMessagesRun, aprsMessagesPush,
+  aprsGuestListening: () => aprsEcho.guestListening(),
+  currentPassEnforcement: () => passEnforcement,
+  currentAprsMessenger: () => aprsMsgr,
+  currentAprsWindow: () => aprsWin,
+});
+const {
+  _aprsUplinkUsers, currentAprsUplink, APRS_IS_DEV_SERVER, aprsIsServer, aprsUplinkWant, aprsGuestPassOn, aprsIgateSync,
+  aprsIgateOfferRf, aprsIgateStatus, aprsIgatePush,
+} = aprsInternet;
 
 // ── APRS phase 5: the beacon over APRS-IS (never on the air) ──────────────────
 // The APRS window's Beacon section: "Beacon now" and a timer (Off, 10, 20 or
@@ -14394,9 +14347,9 @@ async function aprsBeaconSend(why) {
   aprsBeaconPush();
   aprsUplinkWant('beacon', true);
   const end = Date.now() + 10000;
-  while (Date.now() < end && !(aprsUplink && (aprsUplink.verified || aprsUplink.state === 'unverified'))) await new Promise((r) => setTimeout(r, 200));
+  while (Date.now() < end && !(currentAprsUplink() && (currentAprsUplink().verified || currentAprsUplink().state === 'unverified'))) await new Promise((r) => setTimeout(r, 200));
   aprsBeacon.sending = false;
-  const u = aprsUplink;
+  const u = currentAprsUplink();
   if (!u || !u.verified) {
     // Unverified: APRS-IS takes nothing from this login, and nothing is sent.
     aprsBeaconRefuse(u && u.state === 'unverified'
@@ -14496,10 +14449,10 @@ function aprsMessenger() {
   try { saved = JSON.parse(fs.readFileSync(aprsMessagesPath(), 'utf8')); } catch { /* none yet */ }
   aprsMsgr = AprsMessenger.createMessenger({
     myCall: call, myBase: login.ok ? login.base : '', state: saved,
-    canSend: () => !!(aprsUplink && aprsUplink.verified && aprsIsServer()),
+    canSend: () => !!(currentAprsUplink() && currentAprsUplink().verified && aprsIsServer()),
     send: (line) => {
-      if (!aprsUplink || !aprsUplink.verified || !aprsIsServer()) return false;
-      const ok = aprsUplink.send(line);
+      if (!currentAprsUplink() || !currentAprsUplink().verified || !aprsIsServer()) return false;
+      const ok = currentAprsUplink().send(line);
       if (ok) sendCatLog('[APRS message] sent: ' + line);
       return ok;
     },
@@ -14528,7 +14481,7 @@ function aprsMessagesState() {
   const m = aprsMessenger();
   const login = AprsIgate.uplinkLogin(settings.myCallsign);
   const link = !aprsIsServer() ? 'test-build' : !login.ok ? 'no-call'
-    : aprsUplink ? aprsUplink.state : 'stopped';
+    : currentAprsUplink() ? currentAprsUplink().state : 'stopped';
   if (_aprsMsgViewing) m.markRead(_aprsMsgViewing);
   return {
     call: login.ok ? login.call : '', sentence: login.ok ? '' : login.sentence, link,
@@ -17420,7 +17373,7 @@ function js8PushStatus() {
     hbAck: js8HbAck,                       // ⚙ auto-reply to heartbeats (session-only)
     swrAutoTune: !!settings.swrAutoTune,   // ⚙ run the ATU once on an SWR-guard trip
     aprsGate: !!settings.js8AprsGate,      // ⚙ RF→APRS-IS gateway opt-in
-    aprsGateUp: !!(settings.js8AprsGate && _aprsUplinkUsers.has('js8') && aprsUplink && aprsUplink.verified),
+    aprsGateUp: !!(settings.js8AprsGate && _aprsUplinkUsers.has('js8') && currentAprsUplink() && currentAprsUplink().verified),
     groups: js8CustomGroups(),             // joined @NETS (⚙ gear)
     mailUnread: _js8Mailbox ? _js8Mailbox.unread : 0,   // count only — content stays owner-side
     mailHold: settings.js8MailHold !== false,        // ⚙ hold mail for other stations
@@ -17542,63 +17495,6 @@ function js8HandleRx(d) {
   if (msg.to === '@APRSIS') js8GateAprs(msg);
 }
 
-// ── The one APRS-IS uplink: JS8 gateway, APRS iGate (phase 4), APRS beacon (phase 5) ──
-// One verified connection (lib/aprs-is.js AprsIsClient), logged in as the
-// Settings callsign with SSID -10 (lib/aprs-igate.js uplinkLogin: the APRS SSID
-// recommendation for internet stations and iGates). Each user asks for it with
-// aprsUplinkWant(user, on); it closes when no user is left. Lines it receives
-// are never read: nothing from APRS-IS reaches the radio. The passcode is
-// computed for the Settings callsign inside the login line and nowhere else.
-let aprsUplink = null;               // AprsIsClient while any user wants it
-const _aprsUplinkUsers = new Set();  // 'js8' | 'igate' | 'beacon' | 'messages' (A1)
-// Dev only (never in a packaged build): POTACAT_APRS_IS_SERVER=127.0.0.1:14580
-// points the feed and the uplink at a local fake server
-// (test/fixtures/fake-aprs-is-server.js). With recorded RF frames playing
-// (POTACAT_APRS_DEV_FRAMES) and no fake server, the uplink never connects, so
-// recorded packets can never reach the real APRS-IS.
-const APRS_IS_DEV_SERVER = (() => {
-  if (app.isPackaged || !process.env.POTACAT_APRS_IS_SERVER) return null;
-  const m = /^([^:\s]+):(\d{1,5})$/.exec(String(process.env.POTACAT_APRS_IS_SERVER).trim());
-  return m ? { host: m[1], port: Number(m[2]) } : null;
-})();
-function aprsIsServer() {
-  if (APRS_IS_DEV_SERVER) return APRS_IS_DEV_SERVER;
-  if (!app.isPackaged && process.env.POTACAT_APRS_DEV_FRAMES) return null;
-  return { host: null, port: null }; // the client's own default (rotate.aprs2.net:14580)
-}
-function aprsUplinkWant(user, on) {
-  if (user) { if (on) _aprsUplinkUsers.add(user); else _aprsUplinkUsers.delete(user); }
-  const login = AprsIgate.uplinkLogin(settings.myCallsign);
-  const server = aprsIsServer();
-  const want = _aprsUplinkUsers.size > 0 && login.ok && !!server;
-  if (aprsUplink && (!want || aprsUplink.call !== login.call)) {
-    const u = aprsUplink;
-    aprsUplink = null;
-    try { u.removeAllListeners(); u.disconnect(); } catch { /* gone */ }
-    sendCatLog('[APRS-IS] uplink closed');
-    aprsUplinkChanged();
-  }
-  if (!want || aprsUplink) return;
-  const { AprsIsClient } = require('./lib/aprs-is');
-  const u = new AprsIsClient({ call: login.call, version: app.getVersion(), host: server.host, port: server.port });
-  aprsUplink = u;
-  u.on('connected', () => sendCatLog(`[APRS-IS] connected — logging in as ${u.call}`));
-  u.on('logresp', (line) => sendCatLog('[APRS-IS] server answered: ' + AprsIgate.logrespForLog(line)));
-  u.on('verified', () => { sendCatLog(`[APRS-IS] login verified (${u.call})`); aprsUplinkChanged(); });
-  u.on('status', (st) => { if (st.state === 'unverified') sendCatLog(`[APRS-IS] login NOT verified (${u.call}) — nothing will be sent`); aprsUplinkChanged(); });
-  u.on('disconnected', () => { sendCatLog('[APRS-IS] disconnected'); aprsUplinkChanged(); });
-  u.on('error', (err) => sendCatLog('[APRS-IS] ' + (err.message || err)));
-  u.connect();
-  aprsUplinkChanged();
-}
-function aprsUplinkChanged() {
-  try { js8PushStatus(); } catch { /* JS8 not up */ }
-  try { aprsIgatePush(); } catch { /* not yet */ }
-  // A1: a message waiting for the link goes as soon as the login is verified.
-  if (aprsMsgr && aprsMsgr.needsLink()) setImmediate(() => { try { aprsMessagesRun(); } catch { /* not yet */ } });
-  if (aprsWin && !aprsWin.isDestroyed()) setImmediate(() => { try { aprsMessagesPush(); } catch { /* not yet */ } });
-}
-
 // ── JS8 → APRS-IS gateway ────────────────────────────────────────────────────
 let _aprsGateStamps = [];            // global rate window
 const _aprsGatePerCall = new Map();  // per-source last-gated ms
@@ -17616,7 +17512,7 @@ function disconnectAprsGate() {
  *  source 1/min, global 10/min) and fully logged — everything forwarded under
  *  the operator's callsign must be visible to them. */
 function js8GateAprs(msg) {
-  if (!settings.js8AprsGate || !_aprsUplinkUsers.has('js8') || !aprsUplink || !aprsUplink.verified) return; // the uplink is shared: only JS8's own use gates (a Guest Pass drops it)
+  if (!settings.js8AprsGate || !_aprsUplinkUsers.has('js8') || !currentAprsUplink() || !currentAprsUplink().verified) return; // the uplink is shared: only JS8's own use gates (a Guest Pass drops it)
   const src = String(msg.from || '').toUpperCase();
   if (!src || src.startsWith('<') || src.startsWith('@')) return;
   const now = Date.now();
@@ -17628,7 +17524,7 @@ function js8GateAprs(msg) {
   }
   const { buildGatePacket, buildPositionPacket } = require('./lib/aprs-is');
   const text = String(msg.text || '').replace(/^@APRSIS\s*/i, '').trim();
-  const gate = aprsUplink.call; // the uplink's login (the Settings callsign with -10)
+  const gate = currentAprsUplink().call; // the uplink's login (the Settings callsign with -10)
   let packet = null;
   let what = '';
   const cmd = /^CMD\s+(.+)$/is.exec(text);
@@ -17636,7 +17532,7 @@ function js8GateAprs(msg) {
   if (cmd) { packet = buildGatePacket(src, gate, cmd[1]); what = 'CMD'; }
   else if (grid) { packet = buildPositionPacket(src, gate, grid[1], 'JS8'); what = 'GRID ' + grid[1].toUpperCase(); }
   if (!packet) return;   // not a gateable form — never guess at raw payloads
-  if (aprsUplink.send(packet)) {
+  if (currentAprsUplink().send(packet)) {
     _aprsGatePerCall.set(src, now);
     _aprsGateStamps.push(now);
     // The full packet in the log IS the audit trail: everything gated under
@@ -40120,6 +40016,7 @@ const { checkForUpdates } = updates;
 /** Tells the files in main/ the new value of a variable they read. Called right
  *  after each assignment (test/main-process-names-test.js checks that). */
 function shareWithMain() {
+  aprsInternet.share({ win, settings });
   winlinkPosition.share({ settings });
   winlinkVara.share({ settings });
   spotMerge.share({ settings, ctyDb });

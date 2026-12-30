@@ -85,7 +85,7 @@ const fnBody = (src, name) => {
     const block = main.slice(main.indexOf('// ── APRS A1: messages over the internet'), main.indexOf('// ── APRS phase 7'));
     assert.ok(block.length > 500);
     assert.ok(/AprsIgate\.uplinkLogin\(settings\.myCallsign\)/.test(block));
-    assert.ok(/aprsUplink\.verified/.test(block) && /aprsUplink\.send\(line\)/.test(block));
+    assert.ok(/currentAprsUplink\(\)\.verified/.test(block) && /currentAprsUplink\(\)\.send\(line\)/.test(block));
     assert.ok(!/aprsRf|direwolf|Direwolf|ptt|PTT|setTransmit|keyRadio/.test(block), 'no radio code in A1');
     // A3 (Casey 2026-11-21): a radio message or radio ack leaves A1 only through the messenger's sendRadio hook.
     assert.strictEqual((block.match(/aprsMsgRadioStart\(/g) || []).length, 1, 'one door to the radio');
