@@ -95,6 +95,7 @@ const TESTS = [
   'test/vfo-log-spot-test.js',
   'test/vfo-wheel-direction-test.js', // #192 w0tlp: wheel up = frequency up in the VFO window
   'test/vfo-step-keys-test.js', // #256 LZ3AW / K4DZC: Step down / Step up buttons and arrow keys tune by the step (hold repeats), never while typing, lock kept; main-window arrows stay on spots
+  'test/tune-snap-test.js', // #1290: Snap VFO tuning to selected step size: next step-grid multiple each way, off = as before, typed and spot tunes never rounded
   'test/vfo-tx-power-test.js', // #199 w0tlp: TX power slider in the VFO window, the Rig panel's caps and dispatcher
   'test/smartsdr-self-slice-test.js',
   'test/bundle-mac-deps-test.js',

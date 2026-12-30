@@ -9,6 +9,10 @@ contextBridge.exposeInMainWorld('api', {
   tuneStepGet: () => ipcRenderer.invoke('tune-step-get'),
   setTuneStep: (hz) => ipcRenderer.send('tune-step-set', Number(hz)),
   onTuneStep: (cb) => ipcRenderer.on('tune-step', (_e, hz) => cb(hz)),
+  // Step tuning lands on multiples of the step (#1290).
+  tuneSnapGet: () => ipcRenderer.invoke('tune-snap-get'),
+  setTuneSnap: (on) => ipcRenderer.send('tune-snap-set', on === true),
+  onTuneSnap: (cb) => ipcRenderer.on('tune-snap', (_e, on) => cb(on)),
   tune: (frequency, mode, bearing) => ipcRenderer.send('tune', { frequency, mode, bearing }),
   // A band button or typed frequency: in voice SSB main picks the band's sideband (#445).
   tuneByBand: (frequency) => ipcRenderer.send('tune', { frequency, pickSideband: true }),
