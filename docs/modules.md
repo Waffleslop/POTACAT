@@ -10,7 +10,7 @@
 | Spots | `spot-processing.js`, `watchlist.js` | Normalize incoming spots, match watch rules, fetch group lists and notify the operator |
 | Conditions and awards | `solar.js`, `dxcc.js` | Cache and broadcast propagation data, build the DXCC view |
 | Winlink | `winlink-folders.js`, `winlink-gateways.js`, `winlink-catalog.js` | Manage mail folders and attachments, serialize gateway lookups and track catalog requests |
-| Logbook | `log-import.js`, `logbook-forwarding.js`, `logbook-uploads.js`, `qrz.js` | Import local logs, forward contacts and reconcile N3FJP edits, handle LoTW and Club Log transfers, look up calls and download QRZ records |
+| Logbook | `log-import.js`, `logbook-forwarding.js`, `logbook-uploads.js`, `qrz.js`, `contact-details.js` | Import local logs, index earlier contacts and show the Contact details window, forward contacts and reconcile N3FJP edits, handle LoTW and Club Log transfers, look up calls and download QRZ records |
 | Listings | `directory.js`, `events.js`, `expeditions.js` | Maintain directory data, event boards, supporter lists and DXpedition activity |
 | Application | `launcher.js`, `updates.js`, `tx-at-quit.js` | Manage the remote launcher, check for updates and coordinate transmitter release at shutdown |
 
