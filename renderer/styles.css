@@ -1502,6 +1502,16 @@ button.event-badge-inline:focus-visible { outline: 2px solid var(--accent-blue);
 }
 
 /* Rules / certificate / stations links under the board tabs. */
+.event-unplaced-note {
+  margin: 4px 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--warn);
+  background: var(--warn-subtle);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .event-links-row {
   display: flex;
   flex-wrap: wrap;

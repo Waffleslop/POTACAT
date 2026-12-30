@@ -106,7 +106,7 @@ test('main answers prior-contacts from the log index and the worked grid, never 
 test('the card shows the active operator\'s contacts: the index is built from their own logbook, and a contact logged for another operator stays out of it', () => {
   const b = main.indexOf('function buildQsoDetailsIndex() {');
   const body = main.slice(b, main.indexOf('\n}\n', b));
-  assert.ok(/parseAllRawQsos\(settings\.adifLogPath\)/.test(body), 'reads the active operator\'s file');
+  assert.ok(/const logPath = qsoLogPath\(\);/.test(body) && /parseAllRawQsos\(logPath\)/.test(body), 'reads the active operator\'s file, the default one too');
   const guard = main.indexOf('if (!logAs && qsoData.callsign) {');
   const append = main.indexOf('appendToQsoDetailsIndex(qsoData);');
   assert.ok(guard > 0 && append > guard && append - guard < 1500, 'only the active operator\'s own contacts are added live');
