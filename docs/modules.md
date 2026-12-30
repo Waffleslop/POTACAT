@@ -1,5 +1,28 @@
 # Module notes
 
+## Electron main process
+
+`main.js` owns application startup and shutdown. It starts each module in `main/` once and passes in the dependencies that module needs. Keep reusable rules and protocol code in `lib/`.
+
+| Area | Files in `main/` | Responsibility |
+| --- | --- | --- |
+| Station | `rig-migration.js`, `setup-sharing.js`, `rotor.js` | Upgrade rig profiles, submit setup reports and manage rotor connections |
+| Spots | `spot-processing.js`, `watchlist.js` | Normalize incoming spots, match watch rules, fetch group lists and notify the operator |
+| Conditions and awards | `solar.js`, `dxcc.js` | Cache and broadcast propagation data, build the DXCC view |
+| Winlink | `winlink-folders.js`, `winlink-gateways.js`, `winlink-catalog.js` | Manage mail folders and attachments, serialize gateway lookups and track catalog requests |
+| Logbook | `log-import.js`, `logbook-forwarding.js`, `logbook-uploads.js`, `qrz.js` | Import local logs, forward contacts and reconcile N3FJP edits, handle LoTW and Club Log transfers, look up calls and download QRZ records |
+| Listings | `directory.js`, `events.js`, `expeditions.js` | Maintain directory data, event boards, supporter lists and DXpedition activity |
+| Application | `launcher.js`, `updates.js`, `tx-at-quit.js` | Manage the remote launcher, check for updates and coordinate transmitter release at shutdown |
+
+### Moving another feature
+
+1. Check the names crossing the proposed boundary with `node --expose-internals scripts/js-names.js main.js START-END`. Replace `START-END` with the line range. A nonempty `cut` means the range splits a top-level statement.
+2. Pass stable dependencies into a top-level factory. For replaceable objects such as settings or windows, use a getter or update the module through `shareWithMain()` after each assignment. Paths to bundled assets use the application root supplied by `main.js`.
+3. Preserve the original registration order. For example, `main/logbook-uploads.js` creates its timer and installs its handlers when `app.whenReady()` calls `register()`. The Logbook and Settings use the same upload functions and lock.
+4. Run `node scripts/file-size.js --lower`, `node scripts/run-tests.js main-process-names main-modules` and the feature tests. Run `node scripts/check-packaged-start.js` against the checkout and pass the executable path to check a packaged build.
+
+## Historical file notes
+
 The per-file notes from the old CLAUDE.md "File Structure" block, moved here verbatim on 2026-11-09. It covers a fraction of lib/ (the files that needed explaining at the time) and the short entries at the top predate the rig-controller/codec split; the file headers in lib/ are the current truth. Keep this for the long entries, which are design notes, and trim the rest as you go.
 
 ```

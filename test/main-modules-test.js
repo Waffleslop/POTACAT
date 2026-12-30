@@ -1,0 +1,106 @@
+'use strict';
+// Run the actual factories without Electron, a radio, or external accounts.
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const startRotor = require('../main/rotor');
+const startQrz = require('../main/qrz');
+const startUploads = require('../main/logbook-uploads');
+const startImport = require('../main/log-import');
+
+function handlers() {
+  const routes = new Map();
+  return {
+    routes,
+    ipcMain: {
+      handle(name, fn) {
+        assert.ok(!routes.has(name), 'duplicate IPC handler ' + name);
+        routes.set(name, fn);
+      },
+    },
+  };
+}
+
+test('logbook handlers and automatic uploads wait for Electron readiness', async () => {
+  const { routes, ipcMain } = handlers();
+  const timers = [];
+  const uploads = startUploads({
+    ipcMain,
+    LotwAuto: {
+      createQuietTimer(options) { timers.push(options); return options; },
+      autoUploadOn: (s) => s.enabled,
+    },
+  });
+  const imports = startImport({
+    ipcMain,
+    BrowserWindow: { fromWebContents: () => null },
+    dialog: { showOpenDialog: async (parent) => {
+      assert.equal(parent, currentWindow);
+      return { canceled: true };
+    } },
+  });
+  const currentWindow = {};
+  assert.equal(routes.size, 0);
+  assert.equal(timers.length, 0);
+  uploads.share({ settings: { enabled: true } });
+  imports.share({ win: null });
+  const api = uploads.register();
+  imports.register();
+  assert.deepEqual([...routes.keys()].sort(), [
+    'clublog-upload', 'import-adif', 'lotw-download-confirmations', 'lotw-locations', 'lotw-upload',
+  ]);
+  assert.equal(timers.length, 1);
+  assert.equal(api.lotwAutoTimer, timers[0]);
+  uploads.share({ settings: { enabled: false } });
+  imports.share({ win: currentWindow });
+  assert.equal(await timers[0].run(), null);
+  assert.equal(await routes.get('import-adif')({ sender: {} }), null);
+  assert.equal((await routes.get('clublog-upload')({}, {})).ok, false);
+});
+
+test('QRZ and the map use the current operator and callsign database', async () => {
+  const { routes, ipcMain } = handlers();
+  const qrz = startQrz({
+    ipcMain,
+    QrzClient: { checkApiKey: async (_, call) => call },
+    resolveCallsign: (call, database) => database[call],
+    getCallAreaCoords: () => null,
+  });
+  qrz.share({ settings: { myCallsign: 'W1AW' }, ctyDb: null });
+  assert.equal(routes.size, 0);
+  const { qrzDownloadLogbook } = qrz.register();
+  assert.deepEqual([...routes.keys()].sort(), [
+    'qrz-check-sub', 'qrz-debug-dump', 'qrz-download-logbook', 'qrz-lookup', 'qrz-verify-api-key', 'resolve-callsign-geo',
+  ]);
+  const verify = routes.get('qrz-verify-api-key');
+  const locate = routes.get('resolve-callsign-geo');
+  assert.equal(await verify({}, 'test'), 'W1AW');
+  assert.equal(locate({}, 'W1AW'), null);
+  const entity = { lat: 40, lon: -100, name: 'United States' };
+  qrz.share({ settings: { myCallsign: 'N0CALL' }, ctyDb: { W1AW: entity } });
+  assert.equal(await verify({}, 'test'), 'N0CALL');
+  assert.deepEqual(locate({}, 'W1AW'), { ...entity, source: 'cty' });
+  const download = await qrzDownloadLogbook();
+  assert.equal(download.ok, false);
+  assert.deepEqual(await routes.get('qrz-download-logbook')(), download);
+});
+
+test('changing the rotor destination reuses the socket and sends to the new station', () => {
+  const sent = [];
+  let sockets = 0;
+  const rotor = startRotor({
+    sendCatLog() {},
+    dgram: { createSocket() {
+      sockets++;
+      return { send(bytes, port, host) { sent.push([String(bytes), port, host]); } };
+    } },
+  });
+  rotor.share({ settings: {} });
+  rotor.sendRotorBearing(90);
+  rotor.share({ settings: { rotorHost: 'localhost', rotorPort: 12345 } });
+  rotor.sendRotorBearing(180);
+  assert.equal(sockets, 1);
+  assert.deepEqual(sent, [
+    ['<PST><AZIMUTH>90</AZIMUTH></PST>', 12040, '127.0.0.1'],
+    ['<PST><AZIMUTH>180</AZIMUTH></PST>', 12345, 'localhost'],
+  ]);
+});
