@@ -20,20 +20,25 @@ const str = (n) => (n && n.type === 'Literal' && typeof n.value === 'string' ? n
 /** Handlers in one main-process file: [{ kind: 'handle'|'on', name, line }], and
  *  the lines where the name is not a plain string. */
 function handlers(src) {
-  const out = [], unread = [];
+  const out = [], unread = [], emitted = [];
   each(parse(src), (n) => {
+    // const { handle } = ipcMain would hide every handler registered with it
+    if (n.type === 'VariableDeclarator' && n.id.type === 'ObjectPattern' && n.init && /^ipcMain$/i.test(n.init.name || (n.init.property || {}).name || '')) unread.push(n.loc.start.line);
     if (n.type !== 'CallExpression') return;
     const c = n.callee, line = n.loc.start.line;
     // The radio tests register through one wrapper (main.js handleCatTest).
     if (c.type === 'Identifier' && c.name === 'handleCatTest' && str(n.arguments[0])) { out.push({ kind: 'handle', name: str(n.arguments[0]), line }); return; }
-    if (c.type !== 'MemberExpression' || c.object.type !== 'Identifier' || !/^ipcMain$/i.test(c.object.name)) return;
-    const m = c.property.name;
+    if (c.type !== 'MemberExpression') return;
+    const holder = c.object.type === 'MemberExpression' ? c.object.property : c.object; // ipcMain.on, deps.ipcMain.on
+    if (!/^ipcMain$/i.test(holder.name || holder.value || '')) return;
+    const m = c.computed ? str(c.property) : c.property.name;
+    if (m === 'emit') { if (str(n.arguments[0])) emitted.push({ name: str(n.arguments[0]), line }); else unread.push(line); return; }
     if (!/^(handle|handleOnce|on|once|addListener)$/.test(m)) return;
     const name = str(n.arguments[0]);
     if (name == null) unread.push(line);
     else out.push({ kind: /^handle/.test(m) ? 'handle' : 'on', name, line, noop: !n.arguments[1] || n.arguments[1].value === null });
   });
-  return { out, unread };
+  return { out, unread, emitted };
 }
 
 /** What a preload script sends and listens for. */
@@ -54,13 +59,14 @@ function strings(src) { const s = new Set(); each(parse(src), (n) => { const v =
 function survey(root) {
   const js = (d) => (fs.existsSync(path.join(root, d)) ? fs.readdirSync(path.join(root, d)).filter((f) => f.endsWith('.js')).map((f) => path.posix.join(d, f)) : []);
   const read = (f) => fs.readFileSync(path.join(root, f), 'utf8').replace(/\r\n/g, '\n');
-  const handled = new Map(), unread = [], said = new Set();
+  const handled = new Map(), unread = [], said = new Set(), emitted = new Map();
   for (const f of ['main.js', ...js('main'), ...js('lib')]) {
     const src = read(f);
     if (/^\s*export\s/m.test(src)) continue; // an ES module: page code
     if (/ipcmain/i.test(src)) {
       const h = handlers(src);
       for (const x of h.out) { if (x.noop) continue; (handled.get(x.name) || handled.set(x.name, []).get(x.name)).push({ kind: x.kind, at: `${f}:${x.line}` }); }
+      for (const x of h.emitted) (emitted.get(x.name) || emitted.set(x.name, []).get(x.name)).push(`${f}:${x.line}`);
       for (const l of h.unread) unread.push(`${f}:${l}`);
     }
     strings(src).forEach((x) => said.add(x));
@@ -70,7 +76,7 @@ function survey(root) {
     const p = preload(read(f));
     for (const k of Object.keys(maps)) for (const n of p[k]) (maps[k].get(n) || maps[k].set(n, []).get(n)).push(f);
   }
-  return { handled, unread, ...maps, said };
+  return { handled, unread, emitted, ...maps, said };
 }
 
 /** @returns {string[]} what is wrong with the messages; empty when all is well */
@@ -78,8 +84,9 @@ function problems(s, known = {}) {
   const bad = [];
   const skip = (list, n) => (known[list] || []).includes(n);
   for (const [n, h] of s.handled) if (h.length > 1) bad.push(`'${n}' is handled ${h.length} times: ${h.map((x) => x.at).join(', ')}`);
-  for (const [k, want] of [['invoke', 'handle'], ['send', 'on']]) {
-    for (const [n, from] of s[k]) {
+  // emitted: main.js calling its own handler (ipcMain.emit), which fails without a word when it is gone
+  for (const [k, want] of [['invoke', 'handle'], ['send', 'on'], ['emitted', 'on']]) {
+    for (const [n, from] of s[k] || []) {
       const h = s.handled.get(n);
       if (!h) { if (!skip('unhandled', n)) bad.push(`'${n}' (${from.join(', ')}) has no handler in the main process`); }
       else if (!h.some((x) => x.kind === want)) bad.push(`'${n}' is sent with ${k} (${from.join(', ')}) but handled with ipcMain.${h[0].kind} at ${h[0].at}`);

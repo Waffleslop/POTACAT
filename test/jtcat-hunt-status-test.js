@@ -67,7 +67,7 @@ test('the Filters button sits in the Hunt box, with the dot for a non-default fi
   const box = html.slice(html.indexOf('<div class="jp-hunt-box">'), html.indexOf('</div>', html.indexOf('<div class="jp-hunt-box">')));
   assert.ok(/id="jp-hunt-filters-btn"/.test(box) && /id="jp-hunt-filters-dot" class="jp-dot" hidden/.test(box));
   assert.ok(/window\.api\.saveSettings\(\{ jtcatHideBelowDb: hideBelowDb == null \? '' : String\(hideBelowDb\) \}\);/.test(pop));
-  assert.ok(!/jtcatHideBelowDb: [^,}]*-?\d/.test(main.slice(main.indexOf('const DEFAULT_SETTINGS'), main.indexOf('const DEFAULT_SETTINGS') + 20000)), 'off by default');
+  assert.ok(!/jtcatHideBelowDb: [^,}]*-?\d/.test(main), 'off by default');
 });
 
 console.log(`\nHunt status and hide-below: ${pass} passed, ${fail} failed`);

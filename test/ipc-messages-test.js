@@ -26,7 +26,10 @@ test('every message between the windows and the main process is handled exactly 
   const s = survey(path.join(__dirname, '..'));
   assert.ok(s.handled.size > 600 && s.invoke.size > 300 && s.listen.size > 300, 'the messages were read');
   assert.deepStrictEqual(problems(s, KNOWN), []);
-  assert.strictEqual(s.unread.length, 1, 'only the handleCatTest wrapper registers a name that is not a plain string: ' + s.unread.join(', '));
+  // The handleCatTest wrapper, and the two places that emit a name from a list
+  // (a window's call relayed from the other PC; the windows open at last quit).
+  assert.strictEqual(s.unread.length, 3, 'a name that is not a plain string: ' + s.unread.join(', '));
+  assert.ok(s.emitted.has('tx-drive-set') && s.emitted.has('rx-level-set'), 'what main.js sends itself is checked too');
 });
 
 test('it notices a handler that is lost, doubled, or of the wrong kind', () => {
@@ -40,6 +43,9 @@ test('it notices a handler that is lost, doubled, or of the wrong kind', () => {
   assert.deepStrictEqual(s("ipcMain.handle('a', f); ipcMain.on('b', f); // ipcMain.handle('a', f)"), []);
   assert.ok(/'a' is handled 2 times/.test(s("ipcMain.handle('a', f); ipcMain.handle('a', f); ipcMain.on('b', f)")[0]));
   assert.ok(/'b' .*no handler/.test(s("ipcMain.handle('a', f)")[0]));
+  const h = handlers("deps.ipcMain.handle('a', f); electron.ipcMain['on']('b', f); ipcMain.emit('c'); const { handle } = ipcMain; ipcMain.on(x, f)");
+  assert.deepStrictEqual([h.out.map((x) => x.kind + ' ' + x.name), h.emitted.length, h.unread.length], [['handle a', 'on b'], 1, 2]);
+  assert.ok(/'c' .*no handler/.test(problems({ handled: new Map(), emitted: new Map([['c', ['main.js:1']]]), invoke: new Map(), send: new Map(), listen: new Map() })[0]));
   assert.ok(/'a' is sent with invoke/.test(s("ipcMain.on('a', f); ipcMain.on('b', f)")[0]));
 });
 

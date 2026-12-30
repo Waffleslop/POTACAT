@@ -14,6 +14,16 @@ function check(p) {
   if (caller && ALLOWED.test(caller)) return;
   throw new Error("read main.js with readSrc from test/_src.js, not fs: it adds the code that moved to main/*.js");
 }
+// `main.slice(main.indexOf(A), main.indexOf(B))` is '' when a move puts B before
+// A, and "this must not appear" in '' always passes. On a text as long as main.js
+// a slice that starts at a marker that is not there, or runs backwards, throws.
+const slice = String.prototype.slice;
+String.prototype.slice = function (a, b) {
+  if (this.length > 1e6 && b !== undefined && (a === -1 || (a >= 0 && b >= 0 && b < a))) {
+    throw new Error(`a slice of a long source text from ${a} to ${b} is empty: a marker is missing, or the two are out of order (did code move to main/?)`);
+  }
+  return slice.call(this, a, b);
+};
 for (const [obj, names] of [[fs, ['readFileSync', 'readFile', 'createReadStream', 'openSync']], [fs.promises, ['readFile', 'open']]]) {
   for (const n of names) {
     const real = obj[n];

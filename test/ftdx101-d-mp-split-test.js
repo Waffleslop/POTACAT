@@ -170,7 +170,7 @@ test('the SCU-LAN10 test names the radio from that table and says when Radio Mod
 
 test('no code outside the rename table still names the shared row', () => {
   for (const f of ['main.js', 'renderer/app.js', 'renderer/index.html', 'lib/rig-bands.js', 'lib/sculan10-protocol.js']) {
-    const src = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+    const src = require('./_src').readSrc(path.join(__dirname, '..', f));
     const live = src.split(/\r?\n/).filter((l) => l.includes('FTDX101D/MP') && !/^\s*(\/\/|\*)/.test(l) && !l.includes('#744'));
     assert.deepStrictEqual(live, [], f);
   }

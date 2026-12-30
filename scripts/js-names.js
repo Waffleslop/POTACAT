@@ -143,19 +143,36 @@ function edges(src, from, to) {
   return { cut: cut.map((s) => s.loc.start.line), own: [...own], needs, gives };
 }
 
-/** Names handed by value to a main/ file's start function, require('./main/x')({ a, b }),
- *  that main.js assigns again somewhere: the moved code would keep the old value. */
-function staleHandovers(src) {
-  const ast = parse(src), { found } = uses(ast), out = [];
-  const calls = [];
+const mainRequire = (n) => n && n.type === 'CallExpression' && n.callee.name === 'require' && /^\.\/main\//.test((n.arguments[0] || {}).value || '');
+
+/** The main/ files main.js starts: { file, call }. There is one accepted shape, a
+ *  top-level `const x = require('./main/x')({ a, b });`, so that nothing below can
+ *  be missed for being written another way; any other require of main/ is `odd`. */
+function starts(ast) {
+  const calls = [], odd = [], good = new Set();
+  for (const s of ast.body) for (const d of (s.type === 'VariableDeclaration' && s.declarations) || []) {
+    const c = d.init;
+    if (!c || c.type !== 'CallExpression' || !mainRequire(c.callee)) continue;
+    const o = c.arguments[0];
+    if (c.arguments.length !== 1 || o.type !== 'ObjectExpression' || !o.properties.every((p) => p.type === 'Property' && !p.computed && !(p.value.type === 'ObjectExpression' && p.value.properties.length))) continue;
+    good.add(c.callee); calls.push({ file: c.callee.arguments[0].value, call: c });
+  }
   (function each(n) {
     if (!n || typeof n !== 'object') return;
     if (Array.isArray(n)) { n.forEach(each); return; }
-    if (n.type === 'CallExpression' && n.callee.type === 'CallExpression' && n.callee.callee.name === 'require' && /^\.\/main\//.test((n.callee.arguments[0] || {}).value || '')) calls.push(n);
+    if (mainRequire(n) && !good.has(n)) odd.push(n.loc.start.line);
     for (const k of Object.keys(n)) if (k !== 'loc') each(n[k]);
   })(ast);
-  for (const c of calls) for (const p of (c.arguments[0] && c.arguments[0].properties) || []) {
-    if (!p.value || p.value.type !== 'Identifier') continue;
+  return { calls, odd };
+}
+
+/** Names handed by value to a main/ file's start function that main.js assigns
+ *  again somewhere: the moved code would keep the old value. */
+function staleHandovers(src) {
+  const ast = parse(src), { found } = uses(ast), { calls, odd } = starts(ast);
+  const out = odd.map((l) => `line ${l}: start a main/ file with const x = require('./main/x')({ a, b });`);
+  for (const { call } of calls) for (const p of call.arguments[0].properties) {
+    if (p.value.type !== 'Identifier') continue;
     const u = found.find((x) => x.node === p.value);
     const w = u && u.scope && found.find((x) => x.write && x.name === u.name && x.scope === u.scope);
     if (w) out.push(`${u.name} (assigned at line ${w.node.loc.start.line})`);
@@ -163,7 +180,26 @@ function staleHandovers(src) {
   return out;
 }
 
-module.exports = { parse, uses, undeclared, edges, staleHandovers };
+/** The same faults seen from a main/ file: it assigns a name it was handed (main.js
+ *  keeps the old value), or returns by value a variable that it assigns later. */
+function staleReturns(src) {
+  const ast = parse(src), { found } = uses(ast), out = [];
+  const start = ast.body.map((s) => s.type === 'ExpressionStatement' && s.expression.type === 'AssignmentExpression' && s.expression.right).find((f) => f && /Function/.test(f.type));
+  if (!start) return ['module.exports = function startX({ ... }) { ... } is missing'];
+  const params = new Set(start.params.flatMap((p) => patternNames(p)));
+  const inner = (u) => u.scope && u.scope.names.has(u.name) && params.has(u.name);
+  for (const u of found) if (u.write && inner(u)) out.push(`${u.name} was handed in and is assigned (line ${u.node.loc.start.line})`);
+  const ret = (start.body.body || []).filter((s) => s.type === 'ReturnStatement' && s.argument && s.argument.type === 'ObjectExpression').flatMap((s) => s.argument.properties);
+  for (const p of ret) {
+    if (!p.value || p.value.type !== 'Identifier') continue;
+    const u = found.find((x) => x.node === p.value);
+    const w = u && u.scope && found.find((x) => x.write && x.name === u.name && x.scope === u.scope);
+    if (w) out.push(`${u.name} is returned by value and assigned later (line ${w.node.loc.start.line}): return a function that reads it`);
+  }
+  return out;
+}
+
+module.exports = { parse, uses, undeclared, edges, staleHandovers, staleReturns, starts };
 
 if (require.main === module) {
   const [file, ...rest] = process.argv.slice(2);

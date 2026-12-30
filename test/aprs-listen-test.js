@@ -50,7 +50,7 @@ test('a rig with neither 2 m nor 30 m: "Your radio has neither 2 m nor 30 m."', 
 
 test('the old "APRS on 30 m is coming" sentence is gone from the code and the window', () => {
   for (const f of ['lib/aprs-listen.js', 'main.js', 'renderer/aprs-window.js', 'lib/aprs-window-state.js', 'renderer/aprs-popout.html']) {
-    assert.ok(!/30 m is coming/.test(fs.readFileSync(path.join(__dirname, '..', f), 'utf8')), f);
+    assert.ok(!/30 m is coming/.test(require('./_src').readSrc(path.join(__dirname, '..', f))), f);
   }
 });
 

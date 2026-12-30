@@ -11,7 +11,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+const read = (f) => require('./_src').readSrc(path.join(__dirname, '..', f));
 
 let pass = 0, fail = 0;
 function test(name, fn) {

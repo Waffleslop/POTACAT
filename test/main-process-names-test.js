@@ -11,10 +11,13 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const { readFileOnly, readMainProcess } = require('./_src');
-const { undeclared, staleHandovers, edges } = require('../scripts/js-names');
+const { parse, undeclared, staleHandovers, staleReturns, starts, edges } = require('../scripts/js-names');
 const ROOT = path.join(__dirname, '..');
 
-const GLOBALS = new Set([...Object.getOwnPropertyNames(globalThis), 'require', 'module', 'exports', '__dirname', '__filename', 'undefined']);
+const GLOBALS = new Set([...Object.getOwnPropertyNames(globalThis), 'require', 'module', 'exports', 'undefined'].filter((n) => !require('module').builtinModules.includes(n) || n === 'console' || n === 'process'));
+// In main/ these two mean main/, not the app's folder: a preload path built from
+// them opens a dead window. main.js hands over the path instead.
+const MAIN_ONLY = new Set([...GLOBALS, '__dirname', '__filename']);
 // Used in main.js outside the block that declares them, inside a try or a catch
 // that hides the error. Found by this test on 2026-12-30; each is a fault to fix
 // on its own, not in a move. Take a name out when it is fixed.
@@ -31,16 +34,26 @@ const dir = path.join(ROOT, 'main');
 const files = ['main.js', ...(fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.js')).map((f) => 'main/' + f) : [])];
 for (const f of files) {
   test(`${f}: every name it uses is declared`, () => {
-    const u = undeclared(readFileOnly(path.join(ROOT, f)), GLOBALS);
+    const u = undeclared(readFileOnly(path.join(ROOT, f)), f === 'main.js' ? MAIN_ONLY : GLOBALS);
     assert.deepStrictEqual([...u.keys()].sort(), KNOWN[f] || [], [...u].map(([n, l]) => `${n} (${f}:${l})`).join(', '));
   });
 }
 test('nothing main.js assigns again is handed to a main/ file by value', () => {
   assert.deepStrictEqual(staleHandovers(readFileOnly(path.join(ROOT, 'main.js'))), []);
 });
+test('no main/ file assigns what it was handed, or returns a changing value', () => {
+  for (const f of files.slice(1)) assert.deepStrictEqual(staleReturns(readFileOnly(path.join(ROOT, f))), [], f);
+});
+test('every file the main process requires by path is there', () => {
+  for (const f of files) {
+    const from = path.dirname(path.join(ROOT, f));
+    const text = readFileOnly(path.join(ROOT, f)).split('\n').filter((l) => !/^\s*(\/\/|\*)/.test(l)).join('\n');
+    for (const [, p] of text.matchAll(/\brequire\(['"](\.[^'"]*)['"]\)/g)) if (p !== './local-build.json') /* a local build's own, optional */ assert.doesNotThrow(() => require.resolve(path.join(from, p)), `${f}: ${p}`);
+  }
+});
 test('every main/ file is started once by main.js, and ships in the package', () => {
   const main = readFileOnly(path.join(ROOT, 'main.js'));
-  for (const f of files.slice(1)) assert.strictEqual(main.split(`require('./${f.slice(0, -3)}')`).length, 2, f);
+  assert.deepStrictEqual(starts(parse(main)).calls.map((c) => c.file.slice(2) + '.js').sort(), files.slice(1).sort());
   assert.ok(JSON.parse(readFileOnly(path.join(ROOT, 'package.json'))).build.files.includes('main/**/*'));
 });
 
@@ -52,6 +65,14 @@ test('the check itself: scopes, hoisting, patterns, writes', () => {
     ['switch(1){case 1:let m;m}m', 'm'], ['function o(){function i(){}} i()', 'i'],
   ]) assert.strictEqual(names(src), want, src);
   assert.deepStrictEqual(staleHandovers("let w=null,k=1;const s={};const {f}=require('./main/x')({w,k,s,g:()=>w});function o(){w=1}"), ['w (assigned at line 1)']);
+  for (const odd of ["require('./main/x').start({w})", "const x=require('./main/x'); x({w})", "const d={w}; const y=require('./main/x')(d)", "const y=require('./main/x')({n:{w}})", "const y=require('./main/x')(w)", "function f(){ const y=require('./main/x')({w}) }"]) {
+    assert.strictEqual(staleHandovers('let w=null;' + odd).length, 1, odd);
+  }
+  const m = (body, args = '{ w }') => staleReturns(`module.exports = function startX(${args}) {\n${body}\n};`);
+  assert.deepStrictEqual(m('function go() { w = 1; } return { go };'), ['w was handed in and is assigned (line 2)']);
+  assert.deepStrictEqual(m('let n = 0; function go() { n++; } return { go, n };').length, 1);
+  assert.deepStrictEqual(m('let n = 0; function go(w) { w = 1; n++; } return { go, now: () => n };', '{ q }'), []);
+  assert.strictEqual([...undeclared('path;fs;__dirname', GLOBALS).keys()].join(), 'path,fs,__dirname');
   const e = edges('let a,b;\nfunction m(){a=b;h()}\nfunction h(){m()}', 2, 2);
   assert.deepStrictEqual([e.own, Object.keys(e.needs).sort(), Object.keys(e.gives), e.needs.a.writes], [['m'], ['a', 'b', 'h'], ['m'], 1]);
 });
@@ -64,11 +85,16 @@ test('a "this must not appear" test still fails when the text is in a moved file
     fs.writeFileSync(path.join(tmp, 'main.js'), "// require('./main/a') is below\r\nconst before = 1;\r\nconst { bad } = require('./main/a')({ before });\r\nconst after = 2;\r\n");
     fs.writeFileSync(path.join(tmp, 'main', 'a.js'), 'function bad() { transmitNow(); }\r\n');
     fs.writeFileSync(path.join(tmp, 'main', 'forgotten.js'), 'forgottenCode();');
+    fs.appendFileSync(path.join(tmp, 'main.js'), "const b = require('./main/b')({\n  after,\n});\nconst last = 3;\n");
+    fs.writeFileSync(path.join(tmp, 'main', 'b.js'), 'inB();');
     const seen = readMainProcess(tmp);
     assert.ok(!/transmitNow/.test(fs.readFileSync(path.join(tmp, 'main.js'), 'utf8')), 'main.js alone does not have it');
     assert.throws(() => assert.ok(!/transmitNow/.test(seen)));
     assert.ok(seen.indexOf('before = 1') < seen.indexOf('transmitNow') && seen.indexOf('transmitNow') < seen.indexOf('after = 2'), 'and it is where the code was');
+    assert.ok(seen.includes('  after,\n});\ninB();\nconst last'), 'after the whole call, when that takes several lines');
     assert.ok(seen.includes('forgottenCode') && !seen.includes('\r'));
+    fs.mkdirSync(path.join(tmp, 'main', 'sub'));
+    assert.throws(() => readMainProcess(tmp), /no folders/);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 test('a test cannot read main.js past readSrc', () => {
@@ -77,6 +103,9 @@ test('a test cannot read main.js past readSrc', () => {
     const r = run(code);
     assert.ok(r.status !== 0 && /readSrc from test\/_src\.js/.test(r.stderr), code + '\n' + r.stderr);
   }
+  const cut = "const t=require('./test/_src').readSrc('main.js');";
+  for (const c of ["t.slice(500, 100)", "t.slice(t.indexOf('no such text here'), 100)"]) assert.ok(/a marker is missing/.test(run(cut + c).stderr), c);
+  assert.strictEqual(run(cut + "if(t.slice(100, 500).length!==400||t.slice(-5).length!==5||'ab'.slice(1,0)!=='')throw 1").status, 0);
   const ok = run("const t=require('./test/_src').readSrc('main.js');if(t.length<1e6)throw 1;require('fs').readFileSync('preload.js');");
   assert.strictEqual(ok.status, 0, ok.stderr);
   assert.ok(/spawn\(process\.execPath, \['-r', MAIN_READ_GUARD, f\]/.test(readFileOnly(path.join(ROOT, 'scripts', 'run-tests.js'))), 'the runner loads the guard');

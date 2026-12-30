@@ -31,10 +31,14 @@ function readMainProcess(root = ROOT) {
   let text = readFileOnly(path.join(root, 'main.js'));
   const dir = path.join(root, 'main');
   const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.js')).sort() : [];
+  const sub = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => !f.endsWith('.js')) : [];
+  if (sub.length) throw new Error('main/ holds only .js files, no folders: the tests would not see ' + sub.join(', '));
   for (const f of files) {
     const body = readFileOnly(path.join(dir, f));
     const at = text.search(new RegExp(`^(?![ \\t]*//).*require\\('\\./main/${f.slice(0, -3).replace(/[^\w-]/g, '\\$&')}(\\.js)?'\\)`, 'm'));
-    const eol = at < 0 ? -1 : text.indexOf('\n', at);
+    let eol = at < 0 ? -1 : text.indexOf('\n', at);
+    // `require('./main/x')({` over several lines: after the line that closes it.
+    if (eol > 0 && /\(\{\s*$/.test(text.slice(at, eol))) { const end = text.indexOf('\n})', eol); if (end > 0) eol = text.indexOf('\n', end + 1); }
     if (eol < 0) text += (text.endsWith('\n') ? '' : '\n') + body;
     else text = text.slice(0, eol + 1) + body + (body.endsWith('\n') ? '' : '\n') + text.slice(eol + 1);
   }
