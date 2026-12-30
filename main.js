@@ -23215,6 +23215,7 @@ function setJtcatHuntMode(mode, owner) {
   // The session limit starts when Hunt goes on; another target while on is the same session.
   if (m === 'off') { if (!runOn) JtcatSessionLimit.noteStop(_jtcatSessionLimit, 'hunt'); }
   else if (!wasHunting && !runOn) jtcatSessionLimitStart('hunt', owner);
+  if (m !== 'off' && !wasHunting) jtcatHuntCallers.clear();
   broadcastAutoCqState();
 }
 
@@ -24818,6 +24819,7 @@ async function jtcatSupersedeQsos(newCall, own) {
   jtcatRr73WatchClear(newCall ? `answering ${newCall}` : '');
   // The new station's QSO starts with this click (TIME_ON, lib/jtcat-qso-clock.js).
   if (newCall) _jtcatQsoClock.note(newCall, Date.now());
+  jtcatHuntCallers.undrop(newCall);
 }
 function remoteJtcatOnDone(qso) {
   return async () => {
@@ -35789,6 +35791,9 @@ function connectRemote() {
       clearSpotTarget('user');
     }
     if (remoteJtcatQso) jtcatHuntCallers.drop(remoteJtcatQso.call);
+    // The phone's TX button sends this for "TX off", so it counts as that.
+    _jtcatHuntTxOff = true;
+    jtcatHuntCallers.clear({ keepDropped: true });
     if (ft8Engine) {
       ft8Engine._txEnabled = false;
       ft8Engine.setTxMessage('');

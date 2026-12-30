@@ -171,6 +171,25 @@ const inQso = (call) => ({ mode: 'reply', phase: 'r+report', call, _hunt: true }
     assert.strictEqual(c.popoutJtcatQso, null);
   });
 
+  await test('a cancelled station the operator calls by hand, or a new Hunt, is remembered again', () => {
+    const q = new R.RunCallerQueue();
+    const heard = () => { q.note([dec('W1ME K9XYZ -07', -9)], ME, 1000, ''); return !!q.pick({ nowMs: 1000 }).best; };
+    q.drop('K9XYZ');
+    assert.strictEqual(heard(), false);
+    q.clear({ keepDropped: true });
+    assert.strictEqual(heard(), false);
+    q.undrop('K9XYZ');
+    assert.strictEqual(heard(), true);
+    q.drop('K9XYZ'); q.clear();
+    assert.strictEqual(heard(), true);
+    assert.ok(/jtcatHuntCallers\.undrop\(newCall\);/.test(slice('async function jtcatSupersedeQsos(', '\n}\n')));
+    assert.ok(/if \(m !== 'off' && !wasHunting\) jtcatHuntCallers\.clear\(\);/.test(main));
+  });
+
+  await test('wiring: the phone\'s TX off arrives as a cancel, and counts as TX off', () => {
+    assert.ok(/_jtcatHuntTxOff = true;\s*jtcatHuntCallers\.clear\(\{ keepDropped: true \}\);/.test(slice("remoteServer.on('jtcat-cancel-qso'", '\n  });')));
+  });
+
   await test('wiring: Cancel and Skip, in the window and on the phone, drop the station', () => {
     assert.ok(main.includes('if (remoteJtcatQso) jtcatHuntCallers.drop(remoteJtcatQso.call);'));
     assert.strictEqual(main.split('jtcatHuntCallers.drop(q.call);').length, 4);
