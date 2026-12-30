@@ -145,7 +145,7 @@ function harness(settings, opts) {
     // the Hunt-to-Run fallback start and the real setJtcatHuntMode's neighbours
     jtcatHuntQuietPeriods: 0, JTCAT_HUNT_FALLBACK_PERIODS: 4,
     startFullAutoCq: async (owner, mod, so) => { calls.push(['startRun', owner, !!(so && so.auto)]); ctx.jtcatFullAutoCq = true; return true; },
-    broadcastAutoCqState: () => {}, _jtcatSpottedHuntLogged: new Set(), jtcatAutoCqWorkedSession: new Set(),
+    broadcastAutoCqState: () => {}, _jtcatSpottedHuntLogged: new Set(), jtcatHuntCallers: { clear() {} }, jtcatAutoCqWorkedSession: new Set(),
     jtcatModeHopEnabled: () => false,
     jtcatRunAnswerWaiting: () => false, // #1067: no caller waiting in these tests
   };

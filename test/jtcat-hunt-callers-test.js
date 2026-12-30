@@ -1,0 +1,154 @@
+#!/usr/bin/env node
+'use strict';
+// Hunt remembers who called (#323) and goes back to a station that answers
+// late (#1320). Runs main.js's own functions with the engine stubbed.
+const assert = require('assert');
+const path = require('path');
+const vm = require('vm');
+const { readSrc } = require('./_src');
+const main = readSrc(path.join(__dirname, '..', 'main.js'));
+const R = require('../lib/jtcat-run-callers');
+const SM = require('../lib/jtcat-state-machine');
+
+let pass = 0, fail = 0;
+async function test(name, fn) {
+  try { await fn(); pass++; console.log('  ok  ' + name); }
+  catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + (e.stack || e.message)); }
+}
+function slice(from, to) {
+  const a = main.indexOf(from), b = main.indexOf(to, a + 1);
+  assert.ok(a >= 0 && b > a, 'slice ' + from);
+  return main.slice(a, b);
+}
+const ME = 'W1ME';
+const dec = (text, db, o) => ({ text, db, df: 1200, slot: 'odd', ...o });
+
+function shack(o) {
+  const log = [], sent = [];
+  const eng = { _txEnabled: true, _txActive: false, setRxFreq() {}, setTxFreq() {}, setTxMessage: async (m) => { sent.push(m); }, setTxSlot() {}, tryImmediateTx() {} };
+  const c = {
+    settings: { jtcatAnswerCallers: true }, ft8Engine: eng, jtcatAutoCqMode: 'all', jtcatAutoCqOwner: 'popout',
+    popoutJtcatQso: null, remoteJtcatQso: null, _jtcatSessionLimit: {}, now: 1e6, worked: [], held: [], ignored: [], band: '20M', swr: false, mayStart: true,
+    JtcatRunCallers: R, JtcatParser: require('../renderer/jtcat-parser'), HuntFilters: require('../lib/jtcat-hunt-filters'),
+    _autoSeqEnabled: () => true, jtcatFdContext: () => null, onAirCall: () => ME, jtcatIgnoreList: () => c.ignored,
+    jtcatCurrentBandMode: () => ({ band: c.band, mode: 'FT8' }), jtcatSessionKey: (a, b, m) => `${a}|${b}|${m}`, jtcatSessionMark() {},
+    jtcatLogReviews: { holds: (x) => c.held.includes(x) }, jtcatWorkedInfo: (x) => ({ blocking: c.worked.includes(x) }),
+    JtcatTxSlot: require('../lib/jtcat-tx-slot'), jtcatTxSlotLock: () => c.lock || null, JtcatSessionLimit: { mayStartNew: () => c.mayStart },
+    jtcatSwrLatchBlocksHunt: () => c.swr, sendCatLog: (m) => log.push(m), jtcatReplySlot: (_e, call, slot) => { c.slot = slot; return true; },
+    popoutBroadcastQso() {}, remoteJtcatBroadcastQso() {}, broadcastAutoCqState() {}, jtcatHuntStatusWorking() {},
+    jtcatRunCallersWindowMs: () => 60000,
+    processPopoutJtcatQso: (r) => SM.advanceJtcatQso(c.popoutJtcatQso, r, (m) => { c.popoutJtcatQso.txMsg = m; }, () => {}, {}),
+    processRemoteJtcatQso: (r) => SM.advanceJtcatQso(c.remoteJtcatQso, r, (m) => { c.remoteJtcatQso.txMsg = m; }, () => {}, {}),
+    log, sent,
+  };
+  Object.assign(c, o);
+  c.Date = { now: () => c.now };
+  vm.createContext(c);
+  vm.runInContext(slice('const jtcatHuntCallers = new', 'function jtcatRunCallersWindowMs()')
+    + slice('async function jtcatTryAnswerDirectCaller(', '// One give-up executor')
+    + '\nthis.tick = jtcatHuntCallersTick; this.late = jtcatHuntLateAnswerTick; this.answer = jtcatTryAnswerDirectCaller; this.q = jtcatHuntCallers;', c);
+  // One decode cycle in the order the decode handler runs it.
+  c.cycle = async (results) => {
+    c.now += 15000;
+    c.tick(results);
+    c.late();
+    if (c.jtcatAutoCqMode !== 'off' && !c.popoutJtcatQso && !c.remoteJtcatQso && !c.swr) return c.answer(results, ME, 'FN42');
+    return false;
+  };
+  return c;
+}
+const hunting = (call, o) => ({ mode: 'reply', phase: 'reply', call, _hunt: true, ...o });
+const inQso = (call) => ({ mode: 'reply', phase: 'r+report', call, _hunt: true });
+
+(async () => {
+  await test('callers during a QSO are answered when it ends, first caller first, not strongest first', async () => {
+    const c = shack({ popoutJtcatQso: inQso('K9XYZ') });
+    await c.cycle([dec('W1ME N8PFK EM79', -18)]);
+    await c.cycle([]);
+    await c.cycle([dec('W1ME N8PFK EM79', -18), dec('W1ME K1ABC FN42', 5)]);
+    assert.strictEqual(c.popoutJtcatQso.call, 'K9XYZ', 'the QSO is not disturbed');
+    c.popoutJtcatQso = null;
+    assert.strictEqual(await c.cycle([]), true);
+    assert.strictEqual(c.popoutJtcatQso.call, 'N8PFK');
+    assert.strictEqual(c.sent.pop(), 'N8PFK W1ME -18');
+    c.popoutJtcatQso = null;
+    await c.cycle([dec('W1ME K1ABC FN42', 5)]);
+    assert.strictEqual(c.popoutJtcatQso.call, 'K1ABC', 'then the next in line');
+  });
+
+  await test('#1320: a station given up on answers while Hunt calls another: Hunt goes back, with an R+report', async () => {
+    const c = shack({ popoutJtcatQso: hunting('K2BBB') });
+    c.q.noteAbandoned('K1AAA|20M|FT8');
+    assert.strictEqual(await c.cycle([dec('W1ME K1AAA -07', -11)]), true);
+    assert.strictEqual(c.popoutJtcatQso.call, 'K1AAA');
+    assert.strictEqual(c.sent.pop(), 'K1AAA W1ME R-11');
+    assert.strictEqual(c.slot, 'odd');
+    assert.ok(c.log.some((l) => /K1AAA is answering late: leaving K2BBB/.test(l)));
+  });
+
+  await test('only once per station given up on', async () => {
+    const c = shack({ popoutJtcatQso: hunting('K2BBB') });
+    c.q.noteAbandoned('K1AAA|20M|FT8');
+    await c.cycle([dec('W1ME K1AAA -07', -11)]);
+    c.popoutJtcatQso = hunting('K2BBB');
+    await c.cycle([dec('W1ME K1AAA -07', -11)]);
+    assert.strictEqual(c.popoutJtcatQso.call, 'K2BBB');
+  });
+
+  const stays = (name, set, results) => test('Hunt does not leave its call: ' + name, async () => {
+    const c = shack({ popoutJtcatQso: hunting('K2BBB') });
+    c.q.noteAbandoned('K1AAA|20M|FT8');
+    set(c);
+    await c.cycle(results || [dec('W1ME K1AAA -07', -11)]);
+    assert.strictEqual(c.popoutJtcatQso.call, 'K2BBB');
+    assert.deepStrictEqual(c.sent, []);
+  });
+  await stays('the operator picked the station', (c) => { delete c.popoutJtcatQso._hunt; });
+  await stays('the station has answered', (c) => { c.popoutJtcatQso.phase = 'r+report'; });
+  await stays('the caller is one Hunt never called', () => {}, [dec('W1ME N8PFK EM79', -3)]);
+  await stays('TX is off', (c) => { c.ft8Engine._txEnabled = false; });
+  await stays('the radio is transmitting', (c) => { c.ft8Engine._txActive = true; });
+  await stays('the setting is off', (c) => { c.settings.jtcatAnswerCallers = false; });
+  await stays('Hunt is off', (c) => { c.jtcatAutoCqMode = 'off'; });
+  await stays('the SWR guard holds TX', (c) => { c.swr = true; });
+  await stays('the session limit has run out', (c) => { c.mayStart = false; });
+  await stays('already worked', (c) => { c.worked = ['K1AAA']; });
+  await stays('waiting in the Log QSO window', (c) => { c.held = ['K1AAA']; });
+  await stays('on the Never answer list', (c) => { c.ignored = ['K1AAA']; });
+
+  const nobody = (name, change) => test('a remembered caller is not answered: ' + name, async () => {
+    const c = shack({ popoutJtcatQso: inQso('K9XYZ') });
+    await c.cycle([dec('W1ME N8PFK EM79', -10)]);
+    await c.cycle([dec('W1ME N8PFK EM79', -10)]);
+    c.popoutJtcatQso = null;
+    const results = change(c) || [];
+    assert.strictEqual(await c.cycle(results), false);
+    assert.strictEqual(c.popoutJtcatQso, null);
+  });
+  await nobody('they went on to someone else', () => [dec('K5ZZZ N8PFK -10', -10)]);
+  await nobody('too long ago', (c) => { c.now += 60000; });
+  await nobody('the band changed', (c) => { c.band = '40M'; });
+  await nobody('worked meanwhile', (c) => { c.worked = ['N8PFK']; });
+  await nobody('the setting was turned off', (c) => { c.settings.jtcatAnswerCallers = false; });
+
+  await test('the station just worked is not a waiting caller', async () => {
+    const c = shack({ popoutJtcatQso: inQso('K9XYZ') });
+    await c.cycle([dec('W1ME K9XYZ R-07', -5)]);
+    c.popoutJtcatQso = null;
+    assert.strictEqual(await c.cycle([]), false);
+  });
+
+  await test('wiring: fed before the QSO is cleared, checked before the Hunt block, emptied by Hunt off and TX off', () => {
+    const feed = main.indexOf("jtcatHuntCallersTick(data.results || []);");
+    const done = main.indexOf("if (remoteJtcatQso && remoteJtcatQso.phase === 'done') {", feed);
+    const late = main.indexOf("jtcatHuntLateAnswerTick();", done);
+    const guard = main.indexOf("if (jtcatAutoCqMode !== 'off' && !popoutJtcatQso && !remoteJtcatQso) {", late);
+    assert.ok(feed > 0 && done > feed && late > done && guard > late);
+    assert.ok(/if \(m === 'off'\) jtcatHuntCallers\.clear\(\);/.test(slice('function setJtcatHuntMode(', '\n}\n')));
+    assert.strictEqual(main.split('if (!enabled) jtcatHuntCallers.clear();').length, 3);
+    assert.ok(/if \(qso\._hunt && qso\.call\) \{[\s\S]{0,200}jtcatHuntCallers\.noteAbandoned/.test(slice('function jtcatHandleRetryStall(', '\n}\n')));
+  });
+
+  console.log(`\nHunt callers: ${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+})();

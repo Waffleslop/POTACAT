@@ -35,7 +35,7 @@ test('6: Hunt engaging a station says "working" on every surface; a direct calle
   ctx.w('K4POT');
   assert.deepStrictEqual(sent.map((s) => [s[0], s[1], s[2].text]), [['win', 'jtcat-hunt-status', 'Hunt: working K4POT'], ['ws', 'jtcat-hunt-status', 'Hunt: working K4POT']]);
   assert.ok(/if \(best\) \{[\s\S]{0,600}?jtcatHuntStatusWorking\(best\.call\);/.test(main), 'the Hunt pick');
-  const direct = main.slice(main.indexOf('async function jtcatTryAnswerDirectCaller('), main.indexOf('async function jtcatTryAnswerDirectCaller(') + 4000);
+  const direct = main.slice(main.indexOf('async function jtcatTryAnswerDirectCaller('), main.indexOf('// One give-up executor'));
   assert.ok(/jtcatHuntStatusWorking\(senderCall\);/.test(direct), 'a station calling us');
 });
 

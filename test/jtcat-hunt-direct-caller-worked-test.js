@@ -59,6 +59,9 @@ async function huntAnswers({ reworkDays, entries, spottedRefs }) {
     processPopoutJtcatQso() { ctx.popoutJtcatQso.phase = 'report'; ctx.popoutJtcatQso.call = THEM; ctx.popoutJtcatQso.txMsg = THEM + ' ' + MY + ' -10'; },
     processRemoteJtcatQso() {},
     jtcatHuntStatusWorking() {},
+    jtcatHuntCallerPick: () => null, // nobody waiting: test/jtcat-hunt-callers-test.js has the queue
+    jtcatHuntCallers: { mayRetry: () => false },
+    jtcatSessionKey: (c, b, m) => [c, b, m].join('|'),
     jtcatSessionMark: (c) => marks.push(c),
     sendCatLog() {},
     broadcastAutoCqState() {},
