@@ -2,8 +2,8 @@
 'use strict';
 // The big source files may not grow past the numbers in
 // scripts/file-size-limits.json, and a new file may not be over 1,500 lines.
-// This failing on your change: put the new code in lib/ (rules) or main/
-// (main-process glue) instead of the big file. See scripts/file-size.js.
+// This failing on your change: put the new code in lib/ instead of the big
+// file. See scripts/file-size.js.
 const assert = require('assert');
 const S = require('../scripts/file-size');
 const limits = require('../scripts/file-size-limits.json');
@@ -18,7 +18,7 @@ const size = (o) => ({ 'main.js': 1000, 'lib/a.js': 1900, ...o });
 
 test('the repo is inside its limits', () => {
   const real = S.sizes();
-  assert.ok(real['main.js'] > 1000 && real['lib/smartsdr.js'] > 0, 'the files are counted');
+  assert.ok(real['main.js'] > 1000 && real['lib/smartsdr.js'] > 0 && real['renderer/vfo-popout.html'] > 0, 'the files are counted');
   assert.deepStrictEqual(S.check(limits, real), []);
 });
 test('one line over the number fails, in either list', () => {
@@ -45,6 +45,10 @@ test('after a move the number must come down, and --lower only ever lowers', () 
   assert.deepStrictEqual(low.raised.map((r) => r.file), ['lib/a.js']);
   assert.deepStrictEqual(S.check(low, size({ 'main.js': 700 })), []);
   assert.strictEqual(S.lower(L, size({ 'main.js': 1200 })).strict['main.js'], 1000);
+  // Part of a raise still in use: the number stays, and so does the reason.
+  const part = S.lower(R, size({ 'main.js': 1030 }));
+  assert.strictEqual(part.strict['main.js'], 1000);
+  assert.deepStrictEqual(part.raised[0], { file: 'main.js', lines: 30, why: 'x' });
 });
 
 console.log(`\nFile size limits: ${pass} passed, ${fail} failed`);
