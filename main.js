@@ -43556,7 +43556,7 @@ async function n3fjpPull(reason) {
         for (const e of likely) records.splice(records.indexOf(e.to), 1); // not imported until proven
         seenNext = seen; // the next pull finds the edit again
         sendCatLog(`[N3FJP] ${likely.length} contact(s) look edited in N3FJP, but its whole log did not arrive. POTACAT tries again at the next read.`);
-      } // after that many tries they come in as contacts of their own, as before
+      } else _n3fjpProofTries = 0; // after that many tries they come in as contacts of their own, as before
     }
     const edited = n3fjpApplyEdits(edits);
     // Contacts deleted here after an earlier pull are not brought back.
