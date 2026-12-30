@@ -4046,15 +4046,15 @@ function noCatBandNote(mhz) {
 // The active rig's amplifier drive limit, read by the radio clients on every
 // power command (lib/amp-drive-limit.js). Read live, so a rig switch or a
 // rig-editor save applies to the next command.
-// In the watts this link is given: lower than entered while Full power (W) is in doubt (#1433).
+// Lower than entered while Full power (W) is in doubt, on the scale the live client was built with (#1433).
 function activeAmpDrive() {
   const rig = settings && (settings.rigs || []).find(x => x && x.id === settings.activeRigId);
-  let model = null;
-  try { model = getActiveRigModel(); } catch { model = null; }
   const codec = cat && cat._codec;
-  return AmpDrive.forRig({ rig, model, inRealWatts: /^(flex|tci)$/.test(detectRigType()) || !!(codec && codec.powerInRealWatts && codec.powerInRealWatts()) });
+  let model = codec ? codec._model : (cat && cat._pcModel);
+  try { model = model || getActiveRigModel(); } catch { model = null; }
+  return AmpDrive.forRig({ rig, model, catInRealWatts: !!(codec && codec.powerInRealWatts && codec.powerInRealWatts()) });
 }
-function activeAmpDriveLimitW() { return settings ? activeAmpDrive().watts : 0; }
+function activeAmpDriveLimitW() { return settings ? activeAmpDrive()[(smartSdr && smartSdr.connected) || tciRigTarget() ? 'realW' : 'watts'] : 0; }
 AmpDrive.setLimitSource(() => (settings ? activeAmpDrive() : null));
 
 /**
@@ -57747,6 +57747,7 @@ function cloudShackNotice(text, kind) {
     const rigsChanged = has('rigs') &&
       _rigsCatView(newSettings.rigs) !== _rigsCatView(settings.rigs);
     const wsjtxToggled = has('enableWsjtx') && newSettings.enableWsjtx !== settings.enableWsjtx;
+    const fullPowerChanged = has('rigs') && RigFullPower.activeChanged(settings.rigs, newSettings.rigs, settings.activeRigId); // #1433
     const catRelevantChanged = catTargetChanged || rigsChanged || activeRigChanged || wsjtxToggled;
 
     // Watchlist group URL changes — snapshot the OLD URL for each group
@@ -57902,6 +57903,7 @@ function cloudShackNotice(text, kind) {
     // catRelevantChanged) — a spot-source toggle must never respawn rigctld
     // (N4RDX crash). refreshSpots still runs on every full save so source
     // toggles take effect immediately.
+    if (isPartialSave && fullPowerChanged && !settings.enableWsjtx) connectCatSafe('Full power changed');
     if (!isPartialSave) {
       // connectCatSafe, not bare: this is the path a user exercises when they
       // SELECT a new transport in Settings (the K6RBJ RS-BA1 selection) —
