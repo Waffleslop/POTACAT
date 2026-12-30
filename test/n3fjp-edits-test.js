@@ -47,7 +47,7 @@ function shack(records) {
       const all = n3fjpSeenAll(), seen = all.K3SBP;
       const { edits, next } = N3fjpEdits.compare(seen, records, whole);
       const edited = n3fjpApplyEdits(edits);
-      const r = importQsoRecords(records, { mergeConfirmations: false, keep: (fresh, existing) => N3fjpEdits.withoutCorrectedHere(fresh, existing, seen) });
+      const r = importQsoRecords(records, { mergeConfirmations: false, keep: (fresh, existing) => N3fjpEdits.withoutCorrectedHere(fresh, existing, seen, records) });
       n3fjpSaveSeen(all, 'K3SBP', next);
       return { edited, imported: r.imported };
     }`, c);
@@ -84,8 +84,8 @@ test('band and mode edits update; two changes at once, or a doubtful pair, are i
   assert.deepStrictEqual({ ...s.pull([q('K1XYZ')]) }, { edited: 0, imported: 1 });
   // Two contacts in the same second (several FT8 streams): never guessed at.
   const old = [q('K1AAA'), q('K1BBB')];
-  assert.strictEqual(E.compare(old, [q('K1CCC'), q('K1BBB')], true).edits.length, 1);
-  assert.strictEqual(E.compare(old, [q('K1CCC'), q('K1DDD')], true).edits.length, 0);
+  assert.strictEqual(E.compare(old, [q('K1AAC'), q('K1BBB')], true).edits.length, 1);
+  assert.strictEqual(E.compare(old, [q('K1AAC'), q('K1BBD')], true).edits.length, 0);
 });
 
 test('another station does not keep the first one\'s name, grid and state', () => {
@@ -105,6 +105,45 @@ test('the first pull changes nothing; a short read keeps older contacts in mind;
   assert.strictEqual(s.pull([q('W1AW/7')]).edited, 0);
   const many = Array.from({ length: E.MAX_SEEN + 9 }, (_, i) => q('K' + i));
   assert.strictEqual(E.compare(null, many, true).next.length, E.MAX_SEEN);
+});
+
+test('a contact with two parks is two records here: both follow the edit', () => {
+  const s = shack([q('K1ABC', { SIG: 'POTA', SIG_INFO: 'US-1111' }), q('K1ABC', { SIG: 'POTA', SIG_INFO: 'US-2222' }), q('K1ABC', { TIME_ON: '143000', COMMENT: 'other' })]);
+  s.pull([q('K1ABC'), q('K1ABC', { TIME_ON: '143000' })]);
+  assert.strictEqual(s.pull([q('K1ABD'), q('K1ABC', { TIME_ON: '143000' })], true).edited, 1);
+  assert.deepStrictEqual(s.calls(), ['K1ABC', 'K1ABD', 'K1ABD']);
+});
+
+test('a deleted contact and a new one in the same minute are not an edit', () => {
+  const n = (from, to) => E.compare([from], [to], true).edits.length;
+  assert.strictEqual(n(q('K1AAA'), q('W5BBB')), 0, 'another call altogether');
+  assert.strictEqual(n(q('K1AAA', { COMMENT: '1A CT' }), q('K1AAB', { COMMENT: '3A ME' })), 0, 'another exchange');
+  assert.strictEqual(n(q('K1AAA', { RST_SENT: '-10' }), q('K1AAB', { RST_SENT: '-02' })), 0);
+  assert.strictEqual(n(q('KH6/K1ABC'), q('K1ABC')), 1);
+});
+
+test('a reply cut short changes nothing and is not remembered as the log', () => {
+  const cutRec = q('K1ABC'); delete cutRec.MODE;
+  assert.strictEqual(E.compare([q('K1ABC')], [cutRec], true).edits.length, 0, 'no mode is not a mode edit');
+  const old = Array.from({ length: 30 }, (_, i) => q('K1AAA', { TIME_ON: '1200' + String(i).padStart(2, '0') }));
+  const c = E.compare(old, old.slice(0, 5), true);
+  assert.ok(c.cut && c.next.length === 30 && !c.edits.length);
+  const d = E.compare(old, old.slice(0, 5), true, true);
+  assert.ok(!d.cut && d.next.length === 5, 'the same list twice is the log');
+});
+
+test('another station drops the first one\'s confirmations; the same station with a new ending keeps its own', () => {
+  const own = { LOTW_QSL_RCVD: 'Y', QRZCOM_QSO_UPLOAD_STATUS: 'Y', APP_POTACAT_EVENT_ITEM: 'OR', NAME: 'Ann', APP_POTACAT_UUID: 'u' };
+  const log = [q('K1AB', own), q('W1AW/7OR', own)];
+  E.applyEdits(log, [{ from: q('K1AB'), to: q('K1ABC', { NAME: 'Bob' }) }, { from: q('W1AW/7OR'), to: q('W1AW/7') }]);
+  assert.deepStrictEqual([log[0].CALL, log[0].NAME, log[0].LOTW_QSL_RCVD, log[0].QRZCOM_QSO_UPLOAD_STATUS, log[0].APP_POTACAT_EVENT_ITEM, log[0].APP_POTACAT_UUID], ['K1ABC', 'Bob', undefined, undefined, undefined, 'u']);
+  assert.deepStrictEqual([log[1].CALL, log[1].LOTW_QSL_RCVD, log[1].NAME], ['W1AW/7', 'Y', 'Ann']);
+});
+
+test('a real contact is not held out by a neighbour in the same minute that N3FJP also has', () => {
+  const seen = [q('K1AAA'), q('K1AAB')];
+  assert.strictEqual(E.withoutCorrectedHere([q('K1AAB')], [q('K1AAA')], seen, seen).length, 1);
+  assert.strictEqual(E.withoutCorrectedHere([q('K1AAB', { TIME_ON: '143200' })], [q('K1AAC')], [q('K1AAB', { TIME_ON: '143200' })], [q('K1AAB', { TIME_ON: '143200' })]).length, 0, 'seconds only here');
 });
 
 const week = { start: '2026-12-23T00:00:00Z', end: '2026-12-31T23:59:59Z' };
@@ -152,7 +191,7 @@ test('the board recounts after an edit or delete that can change it, and only th
 
 test('main: the pull applies edits before it imports, and remembers the list only after', () => {
   const p = main.slice(main.indexOf('async function n3fjpPull('), main.indexOf("setTimeout(() => { n3fjpPull('launch')"));
-  const at = ['N3fjpEdits.compare(seen, records, full || daily)', 'n3fjpApplyEdits(edits)', 'importQsoRecords(wanted', 'n3fjpSaveSeen('].map((x) => p.indexOf(x));
+  const at = ['N3fjpEdits.compare(seen, records, full || daily)', 'listCommand({ recent: 0 })', 'N3fjpEdits.compare(seen, again, true', 'n3fjpApplyEdits(edits)', 'importQsoRecords(wanted', 'n3fjpSaveSeen('].map((x) => p.indexOf(x));
   assert.ok(at.every((x, i) => x > 0 && (!i || x > at[i - 1])), at.join());
   assert.ok(/confirmed > 0 \|\| edited > 0/.test(p));
   const css = readSrc(path.join(__dirname, '..', 'renderer', 'styles.css'));

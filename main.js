@@ -43536,13 +43536,26 @@ async function n3fjpPull(reason) {
     const seenAll = n3fjpSeenAll();
     const seenProfile = String(settings.activeProfile || 'default');
     const seen = seenAll[seenProfile];
-    const { edits, next: seenNext } = N3fjpEdits.compare(seen, records, full || daily);
+    let all = records;
+    let { edits, next: seenNext, cut } = N3fjpEdits.compare(seen, records, full || daily);
+    if (cut || (edits.length && !(full || daily))) {
+      // Missing from the latest 200, or from a reply cut short, is not proof of
+      // an edit: the whole log is read (again) before a contact is changed.
+      const again = N3fjpPull.parseListReply(await n3fjpQueue(() => N3fjpPull.requestList(host, port, N3fjpPull.listCommand({ recent: 0 })))).records;
+      edits = [];
+      if (again.length >= records.length) {
+        all = again;
+        const c = N3fjpEdits.compare(seen, again, true, cut && again.length === records.length);
+        edits = c.edits;
+        if (!c.cut) seenNext = c.next;
+      }
+    }
     const edited = n3fjpApplyEdits(edits);
     // Contacts deleted here after an earlier pull are not brought back.
     const { records: wanted, left: keptDeleted } = N3fjpDeleted.withoutDeleted(records, settings.n3fjpDeletedKeys);
     // N3FJP's confirmations are merged by n3fjpUpdateConfirmations (its own rules).
-    const { imported, skipped } = importQsoRecords(wanted, { mergeConfirmations: false, keep: (fresh, existing) => N3fjpEdits.withoutCorrectedHere(fresh, existing, seen) });
-    if (records.length) n3fjpSaveSeen(seenAll, seenProfile, seenNext);
+    const { imported, skipped } = importQsoRecords(wanted, { mergeConfirmations: false, keep: (fresh, existing) => N3fjpEdits.withoutCorrectedHere(fresh, existing, seen, all) });
+    if (records.length && seenNext) n3fjpSaveSeen(seenAll, seenProfile, seenNext);
     const confirmed = skipped ? n3fjpUpdateConfirmations(wanted) : 0;
     if (keptDeleted && (full || daily)) sendCatLog(`[N3FJP] ${keptDeleted} contact(s) you deleted here were not brought back`);
     // An empty reply is not a re-read: the next pull tries again.
@@ -45084,7 +45097,7 @@ function pushEventsToRenderer() {
     snoozeUntil: (eventStates[ev.id] && eventStates[ev.id].snoozeUntil) || 0,
     bannerHidden: !!(eventStates[ev.id] && eventStates[ev.id].bannerHidden),
     progress: eventProgressFor(ev, eventStates[ev.id]),
-    unplaced: _eventUnplaced.get(ev.id) || [],
+    unplaced: (eventStates[ev.id] && eventStates[ev.id].optedIn && _eventUnplaced.get(ev.id)) || [],
   }));
   win.webContents.send('active-events', payload);
   pushEventAnnouncement();
@@ -45661,7 +45674,7 @@ function scheduleContestHistoryRebuild() {
 // that the change list does not name.
 let _eventBoardTimer = null;
 function scheduleEventBoardRescan(changes) {
-  if (changes && !boardTouched(activeEvents, settings.events, changes)) return;
+  if (changes ? !boardTouched(activeEvents, settings.events, changes) : !Object.values(settings.events || {}).some((e) => e && e.optedIn)) return;
   if (_eventBoardTimer) clearTimeout(_eventBoardTimer);
   _eventBoardTimer = setTimeout(() => { _eventBoardTimer = null; scanLogForEvents(); updateRemoteSettings(); }, 1500);
 }
@@ -49735,6 +49748,7 @@ app.whenReady().then(() => {
       // the worked-park marks as the N3FJP pull's do, not only after a restart.
       onLogMerged: () => {
         loadWorkedParks();
+        scheduleEventBoardRescan(null); // an edit or delete made on another device (#1370)
         if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) qsoPopoutWin.webContents.send('qso-popout-refresh');
       },
       log: (msg) => sendCatLog(msg),
