@@ -6,10 +6,10 @@
 // renderer/app.js, and the whole Log pop-out script.
 // Run: node test/log-park-owner-test.js
 const assert = require('assert');
-const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n');
+const { readSrc } = require('./_src');
+const read = (f) => readSrc(path.join(__dirname, '..', f));
 let LogParkOwner = null;
 try { LogParkOwner = require('../lib/log-park-owner'); } catch { /* the code before the fix */ }
 const { baseCall } = require('../renderer/jtcat-parser');
