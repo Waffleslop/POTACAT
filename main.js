@@ -3794,6 +3794,7 @@ function setTypedCall(source, call) {
 let _currentRfGain = 0;
 let _currentAfGain = null; // 0–100: the radio's readback where the codec has one (Yaesu AG0;), else the last level POTACAT SENT
 let _currentSquelch = 0; // FM squelch threshold 0-100 (see applyRigControl 'set-squelch')
+let _powerRigId; // the rig _currentTxPower is about
 let _currentTxPower = 0; // 0 = unknown until radio reports actual power
 let _vfoLocked = false;  // VFO lock — blocks tune requests from spots/table/map
 let _rfGainSuppressBroadcast = 0;  // timestamp: suppress ECHOCAT echo-back until this time
@@ -6205,6 +6206,7 @@ function broadcastRigState() {
   const caps = getRigCapabilities(rigType);
   rigBandsBroadcast(); // deduped: only a change in the active rig's bands goes out
   scopeOverlaySync();   // deduped: the scope's passband / split / band plan
+  if (ft8Engine && ft8Engine._mode === 'WSPR') wsprBeaconPowerSync(); // deduped: the beacon's own power (#1448)
   const state = {
     nb: _currentNbState,
     rfGain: _currentRfGain,
@@ -9917,6 +9919,7 @@ async function connectCat() {
   // A new connection (or another rig) starts with nothing seen this session;
   // what this rig reported before still comes from rig.metersSeen.
   _metersSeenSession.clear();
+  if (_powerRigId !== settings.activeRigId) { _powerRigId = settings.activeRigId; _currentTxPower = 0; } // another radio: its power is not known yet (#1448)
   if (_connectCatPending) {
     if (settings && settings.catTarget && settings.catTarget.type === 'icom-network') {
       appendIcomNetworkDiagnostic('[Icom Network] connectCat skipped because another connect is already pending');
@@ -23701,7 +23704,7 @@ function wsprEnteredBeaconWatts() {
 }
 function wsprFramePlan() {
   return WsprBeaconPower.planFrame({
-    enteredW: wsprEnteredBeaconWatts(), radioW: _currentTxPower, range: wsprPowerRange(),
+    enteredW: wsprHasPowerControl() ? wsprEnteredBeaconWatts() : 0, radioW: _currentTxPower, range: wsprPowerRange(), ownW: WsprPowerMemory.ownLevel({ current: _currentTxPower, marker: settings.wsprPreCapPower, rigId: settings.activeRigId || null }), // never above it (#1448)
   });
 }
 function wsprHasPowerControl() {
@@ -23734,8 +23737,8 @@ function wsprSetFramePower() {
   return { ...plan, commanded: true };
 }
 
-// The RF power the beacon runs at: the level entered (as this rig can be set
-// to it), or the radio's own setting when none is entered; 0 = unknown.
+// The RF power the beacon runs at: the level entered (as this rig can be set to it, never above the
+// radio's own setting, #1448), or the radio's own setting when none is entered; 0 = unknown.
 function wsprBeaconWatts() {
   return wsprFramePlan().watts || 0;
 }
@@ -23751,7 +23754,7 @@ function wsprNoteOperatorPower(watts, source) {
   if (!lvl) return;
   // Between frames the radio is at the operator's own level, and this set is
   // that level now: a remembered one would put the old level back over it.
-  if (!_wsprFrameRf) wsprForgetPreCapPower();
+  if (WsprPowerMemory.setBecomesOwn({ watts, marker: settings.wsprPreCapPower, frameActive: !!_wsprFrameRf })) wsprForgetPreCapPower();
   const prev = settings.wsprBeaconWatts;
   if (prev && prev.watts === lvl.watts && (prev.rigId || null) === lvl.rigId) return;
   settings.wsprBeaconWatts = lvl;
@@ -23771,12 +23774,9 @@ function wsprNoteOperatorPower(watts, source) {
 let _wsprBeaconLevelLogTimer = null;
 
 // ---- WSPR pre-beacon power memory ------------------------------------------
-// The cap above used to be one-way: the beacon set 1 W and the disarm path
-// deliberately left it there ("raise it in your radio for other modes"). On a
-// Flex that setting PERSISTS IN THE RADIO across POTACAT restarts, Flex Direct
-// shows no SmartSDR slider, and until d07752f the wattmeter read the 30 dBm
-// meter as "30 W" — so an 8600M sat at rfpower=1% for weeks of unanswered FT8
-// CQs with nothing on screen saying so (K3SBP 2026-09-10). The level the beacon
+// The cap above used to be one-way: the beacon left its 1 W in the radio, and an
+// 8600M sat at rfpower=1% for weeks of unanswered FT8 CQs (K3SBP 2026-09-10;
+// the whole story is in lib/wspr-power-memory.js). The level the beacon
 // found is now remembered in settings (GLOBAL_KEY: it describes this machine's
 // radio) and put back when the beacon stands down: disarm, mode switch, engine
 // stop, app quit — and, because a crash or a write that never reached the radio
@@ -23963,13 +23963,13 @@ function wsprRunLabel(min) {
   if (!(min > 0)) return 'as long as you leave it on';
   return min % 60 === 0 ? `${min / 60} h` : `${min} min`;
 }
-/** The beacon state every surface shows; runMin rides along (additive). */
-// dBm/dBmAuto/beaconWatts: what the beacon reports and runs at, so the JTCAT
-// window and ECHOCAT show the same value (#268).
+/** The beacon state every surface shows; runMin rides along (additive). dBm/dBmAuto/beaconWatts/powerText:
+ *  what the beacon reports and runs at, so the JTCAT window and ECHOCAT show the same value (#268, #1448). */
 function wsprBeaconStateExtra() {
   return {
     runMin: wsprBeaconRunMin(), runAsked: !!settings.wsprBeaconRunAsked,
     dBm: wsprReportedDbm(), dBmAuto: wsprDbmAuto(), beaconWatts: wsprBeaconWatts(),
+    ...WsprBeaconPower.describe(wsprFramePlan(), { canSet: wsprHasPowerControl(), stepW: wsprPowerRange().stepW }),
   };
 }
 // Push the beacon state to the pop-out and ECHOCAT after something it shows
@@ -23978,7 +23978,16 @@ function wsprBroadcastBeaconState() {
   if (isRemoteMode()) return;
   const payload = { enabled: wsprBeaconArmed(), ...wsprBeaconStateExtra() };
   if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-wspr-beacon-state', payload);
-  if (remoteServer && remoteServer.hasClient()) remoteServer.broadcastJtcatWsprBeaconState(payload);
+  if (remoteServer) remoteServer.broadcastJtcatWsprBeaconState(payload); // kept for a phone that connects later
+}
+
+let _wsprPowerShown = ''; // the radio's power moved: show what the beacon runs at and reports, armed or not (#1448)
+function wsprBeaconPowerSync() {
+  const now = JSON.stringify(wsprBeaconStateExtra()), same = now === _wsprPowerShown;
+  _wsprPowerShown = now;
+  if (same) return;
+  if (jtcatWsprScheduler) jtcatWsprScheduler.setDbm(wsprReportedDbm());
+  wsprBroadcastBeaconState();
 }
 
 function wsprBeaconTick() {
@@ -24013,7 +24022,7 @@ function wsprBeaconTick() {
     if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) {
       jtcatPopoutWin.webContents.send('jtcat-wspr-beacon-state', payload);
     }
-    if (remoteServer && remoteServer.hasClient()) remoteServer.broadcastJtcatWsprBeaconState(payload);
+    if (remoteServer) remoteServer.broadcastJtcatWsprBeaconState(payload);
   }
   const plan = jtcatWsprScheduler.tick(StationClock.now());
   if (!plan) return;
@@ -24040,7 +24049,7 @@ function setWsprBeacon(on, opts = {}) {
     if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) {
       jtcatPopoutWin.webContents.send('jtcat-wspr-beacon-state', { enabled, ...wsprBeaconStateExtra() });
     }
-    if (remoteServer && remoteServer.hasClient()) remoteServer.broadcastJtcatWsprBeaconState({ enabled, ...wsprBeaconStateExtra() });
+    if (remoteServer) remoteServer.broadcastJtcatWsprBeaconState({ enabled, ...wsprBeaconStateExtra() });
   };
   if (!on) {
     const wasArmed = wsprBeaconArmed() || !!jtcatWsprBeaconTimer;
@@ -24106,17 +24115,7 @@ function setWsprBeacon(on, opts = {}) {
         (avgMin > 2 ? `; after that slots are drawn at random — roughly one TX every ${avgMin} minutes, listening slots in between are normal` : '')
       : ' TX 0% = listen only.') +
     (wsprBeaconRunMin() > 0 ? ` It runs for ${wsprRunLabel(wsprBeaconRunMin())}, then stands down.` : ' It runs until you stop it.'));
-  const plan = wsprFramePlan();
-  const W = WsprBeaconPower.fmtW;
-  if (wsprEnteredBeaconWatts() > 0) {
-    sendCatLog(wsprHasPowerControl()
-      ? `[JTCAT] WSPR: each frame sets the radio to ${W(plan.watts)} W (the level you set for the beacon) and puts its own level back when the frame ends.` +
-        ' Verify actual output on a meter; some radios make almost nothing at their lowest settings, more so on VHF/UHF.'
-      : `[JTCAT] WSPR: could NOT set radio power automatically (no live CAT/SmartSDR power control) — the beacon transmits at the radio's own setting; set it to ${W(plan.watts)} W BY HAND if that is what you want.`);
-  } else {
-    sendCatLog(`[JTCAT] WSPR: the beacon transmits at the radio's own power setting${plan.watts > 0 ? ` (${W(plan.watts)} W now)` : ''} and does not change it.` +
-      ' To beacon at another level, change TX Pwr in the JTCAT window while the beacon is armed; it is used for the frames only and your level comes back after each one.');
-  }
+  sendCatLog(WsprBeaconPower.armLine(wsprFramePlan(), { entered: wsprEnteredBeaconWatts(), canSet: wsprHasPowerControl() }));
   wsprRunOwedAtuTune();
   tellPopout(true);
 }
