@@ -112,7 +112,7 @@ app.whenReady().then(async () => {
     out.off = await js(w, MEASURE);
     // The sliders and meters (#1453): the row with everything on it, and ALC
     // only for a radio that reports it.
-    const rig = (alc) => w.webContents.send('jtcat-rig-power', { watts: 50, known: true, settable: true, minPower: 5, maxPower: 100, alc });
+    const rig = (alc, rigId = 'r1') => w.webContents.send('jtcat-rig-power', { watts: 50, known: true, settable: true, minPower: 5, maxPower: 100, alc, rigId });
     const ROW = `(() => {
       const wide = (id) => Math.round(document.getElementById(id).getBoundingClientRect().width);
       const row = document.querySelector('.jp-audio-row').getBoundingClientRect();
@@ -132,7 +132,9 @@ app.whenReady().then(async () => {
       out.audioRow[width] = await js(w, ROW);
       await shot(w, 'meters-' + width);
     }
-    rig(false); await sleep(50); rig(true); await sleep(100);
+    rig(true); await sleep(100);
+    out.alcSameRadio = await js(w, ROW);
+    rig(true, 'r2'); await sleep(100);
     out.alcOtherRadio = await js(w, ROW);
     w.destroy();
 

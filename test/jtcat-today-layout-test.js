@@ -118,6 +118,7 @@ test('#1453: ALC shows only for a radio that reports it; another radio starts fr
   assert.strictEqual(d.alcBefore.alc, 0);
   assert.ok(d.alcDash.alc > 0 && d.alcDash.alcText === '\u2014', JSON.stringify(d.alcDash));
   assert.strictEqual(d.audioRow[1440].alcText, '20%');
+  assert.strictEqual(d.alcSameRadio.alcText, '20%', 'a power change is not another radio');
   assert.ok(d.alcOtherRadio.alc > 0 && d.alcOtherRadio.alcText === '\u2014', JSON.stringify(d.alcOtherRadio));
 });
 

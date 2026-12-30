@@ -6300,7 +6300,7 @@ function jtcatPopoutRigPowerPayload() {
   const linkUp = rigType === 'tci' ? tciRigLinked()
     : rigType === 'flex' ? flexApi : (flexApi || !!(cat && cat.connected));
   return {
-    watts: _currentTxPower, alc: vfoMetersAvailable().alc, // JTCAT draws ALC only for a radio that reports it (#1453)
+    watts: _currentTxPower, alc: vfoMetersAvailable().alc, rigId: settings.activeRigId || '', // JTCAT draws ALC only for a radio that reports it (#1453)
     // A TCI rig's level is its drive in percent (lib/tci-rig.js), not watts.
     powerUnit: caps.powerUnit === '%' ? '%' : 'W',
     // Roaming (host-while-roaming) forwards rig-control to the remote shack,

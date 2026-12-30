@@ -6318,7 +6318,7 @@ function _applyPopoutTheme(payload) {
   }
   function jpRfApply(p) {
     if (!p || !jpRfGroup) return;
-    AlcMeter.show(document.getElementById('jp-alc-group'), jpAlcBar, jpAlcVal, !!p.alc); // only for a radio that reports ALC
+    AlcMeter.show(document.getElementById('jp-alc-group'), jpAlcBar, jpAlcVal, !!p.alc, p.rigId); // only for a radio that reports ALC
     jpRfCaps = {
       powerUnit: p.powerUnit === '%' ? '%' : 'W',
       minPower: p.minPower != null ? p.minPower : 0,
