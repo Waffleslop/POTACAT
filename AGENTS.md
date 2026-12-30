@@ -6,6 +6,8 @@ specific to this repo. This repo is public; nothing private goes in here.
 
 ## Layout
 - main.js: the Electron main process, one large file (about 2.5 MB). Glue only; every rule lives in lib/.
+  It may not grow: scripts/file-size-limits.json holds a line count for each big code file (.js, .html) and test/file-size-limit-test.js
+  fails over it. New code goes in lib/. A raise is one line there, with its reason; `node scripts/file-size.js` shows all.
 - preload*.js: one contextBridge per window (main window, pop-outs, remote audio).
 - renderer/: the windows. app.js is the main window; each pop-out has its own js/css/html.
   remote.js + remote.css are ECHOCAT Web (served by lib/remote-server.js to phones and browsers).
