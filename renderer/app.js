@@ -5734,7 +5734,7 @@ qrzRecheckBtn.addEventListener('click', async () => {
   qrzSubStatus.style.color = '';
   qrzRecheckBtn.disabled = true;
   try {
-    showQrzLoginStatus(await window.api.qrzCheckSub(true));
+    showQrzLoginStatus(await window.api.qrzCheckSub(true, { username: setQrzUsername.value, password: setQrzPassword.value }));
   } catch {
     qrzSubStatus.textContent = 'Check failed';
     qrzSubStatus.style.color = '#e94560';
