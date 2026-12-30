@@ -34089,9 +34089,9 @@ if (window.api.onTxAudioInputAsk) {
 // Generic main-process notices (radio link lost/restored, etc.) — same
 // toast used for logging feedback.
 if (window.api.onAppNotice) {
-  window.api.onAppNotice(function(data) {
-    if (!data || !data.message) return;
-    showLogToast(data.message, { warn: !!data.warn, duration: data.duration || 5000 });
+  window.api.onAppNotice(function show(data) {
+    if (!data || !data.message) return; // wait: after the "Logged" message, not over it (#1388)
+    if (data.wait) setTimeout(() => show({ ...data, wait: !!document.querySelector('.log-toast:not(.sticky)') }), 1000); else showLogToast(data.message, { warn: !!data.warn, duration: data.duration || 5000 });
   });
 }
 
