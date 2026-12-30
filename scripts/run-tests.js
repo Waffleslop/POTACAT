@@ -872,6 +872,7 @@ const TESTS = [
   'test/cloud-api-keys-test.js',
   'test/adif-clean-test.js',
   'test/cloud-tab-ui-test.js',
+  'test/jtcat-drive-bands-test.js', // JTCAT Drive kept per radio and band, typed on the web page too (#1203)
   'test/jtcat-slider-wheel-test.js',
   'test/jtcat-rx-slider-range-test.js',
   'test/cloud-phase2-ui-test.js',

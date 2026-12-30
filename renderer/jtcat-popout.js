@@ -6408,7 +6408,7 @@ function _applyPopoutTheme(payload) {
     jpTxDriveGroup.style.opacity = inert ? '0.45' : '';
     jpTxDriveGroup.title = inert
       ? 'Audio drive has no effect on the SmartSDR Direct route (the DAX TX feed is sent at full scale). Use TX Pwr \u2014 the radio\u2019s RF power \u2014 instead.'
-      : 'Audio drive % into the radio (logarithmic \u2014 fine control at the low end). Sets modulation level, not RF power; TX Pwr is the radio\u2019s power.';
+      : 'Audio drive % into the radio (logarithmic \u2014 fine control at the low end). Sets modulation level, not RF power; TX Pwr is the radio\u2019s power. Remembered for each radio and band. Click the number to type a value.';
   }
   var jpTxGain = document.getElementById('jp-tx-gain');
   var jpTxGainVal = document.getElementById('jp-tx-gain-val');

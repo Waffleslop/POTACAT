@@ -10110,6 +10110,43 @@
       }
     });
   }
+  // Tap the number to type an exact value, as in the JTCAT window (#1203).
+  // It goes in through the slider, so the slider's own limits hold.
+  function ft8TypeLevel(ctrl, valEl) {
+    if (!ctrl || !valEl) return;
+    valEl.style.cursor = 'text';
+    valEl.title = 'Tap to type a value';
+    valEl.addEventListener('click', function() {
+      if (valEl.querySelector('input')) return;
+      var old = valEl.textContent;
+      var box = document.createElement('input');
+      box.type = 'number';
+      box.min = ctrl.min; box.max = ctrl.max; box.step = 1;
+      box.value = ctrl.value;
+      box.style.cssText = 'width:48px;font-size:16px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:3px;';
+      valEl.textContent = '';
+      valEl.appendChild(box);
+      box.focus(); box.select();
+      var done = false;
+      function finish(commit) {
+        if (done) return;
+        done = true;
+        var v = Math.round(Number(box.value));
+        if (commit && box.value.trim() !== '' && isFinite(v)) {
+          ctrl.value = Math.max(Number(ctrl.min), Math.min(Number(ctrl.max), v));
+          ctrl.dispatchEvent(new Event('input', { bubbles: true }));
+        } else valEl.textContent = old;
+      }
+      box.addEventListener('keydown', function(k) {
+        k.stopPropagation(); // the page's own shortcuts
+        if (k.key === 'Enter') { k.preventDefault(); finish(true); }
+        else if (k.key === 'Escape') { k.preventDefault(); finish(false); }
+      });
+      box.addEventListener('blur', function() { finish(true); });
+    });
+  }
+  ft8TypeLevel(ft8RxGain, ft8RxGainVal);
+  ft8TypeLevel(ft8TxGain, ft8TxGainVal);
 
   // Waterfall toggle
   const ft8WfToggle = document.getElementById('ft8-wf-toggle');

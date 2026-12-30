@@ -1025,6 +1025,7 @@ const GLOBAL_KEYS = new Set([
   'audioInputDeviceId', 'audioOutputDeviceId',  // OS audio device picks
   'jtcatRxGain',       // JTCAT RX gain 0–1 — synced slider, machine audio property
   'jtcatRxGainByBand', // per-band memory for the above (same machine property)
+  'jtcatTxGainByBand', // the level below, kept per radio and band (lib/jtcat-drive-bands.js, #1203)
   'jtcatTxGain',       // JTCAT TX drive 0–1 (gain, square-curve domain) — synced
                        // slider, machine audio property like jtcatRxGain
   'jtcatWaterfallSpeed', // waterfall lines/sec — display property of this screen
@@ -1768,17 +1769,48 @@ function jtcatRxGainFollowBand(hz) {
 const JTCAT_TX_SILENT_PCT = 5;
 let _jtcatTxGainSaveTimer = null;
 function jtcatTxGainPct(gain) { return Math.round(Math.sqrt(Math.max(0, gain)) * 100); }
+// Kept per radio and band (#1203, lib/jtcat-drive-bands.js). A Guest Pass
+// guest's changes are not kept as the owner's.
+const JtcatDriveBands = require('./lib/jtcat-drive-bands');
+let _jtcatDriveAt = null; // { rigId, band, guest } whose level is loaded; guest: the level in force may be a guest's
+function jtcatDrivePlace(hz) {
+  const band = hz > 0 ? (freqToBand(hz / 1e6) || '') : '';
+  return band ? { rigId: settings.activeRigId || '', band } : null;
+}
+function jtcatGuestActive() { return !!passEnforcement && passEnforcement.getState() !== 'idle'; }
+/** From sendCatFrequency, beside jtcatRxGainFollowBand. Never while JTCAT is
+ *  transmitting (the next frequency report does it), and never for a remote
+ *  shack's radio, whose own POTACAT keeps its levels. */
+function jtcatTxGainFollowBand(hz) {
+  if (!settings || isRemoteMode()) return;
+  const to = jtcatDrivePlace(hz);
+  if (!to || (_jtcatDriveAt && _jtcatDriveAt.band === to.band && _jtcatDriveAt.rigId === to.rigId)) return;
+  if (jtcatAnyTxActive()) return;
+  const from = _jtcatDriveAt && !_jtcatDriveAt.guest && !jtcatGuestActive() ? _jtcatDriveAt : null;
+  const carriedGuest = !!(_jtcatDriveAt && _jtcatDriveAt.guest);
+  _jtcatDriveAt = to;
+  const r = JtcatDriveBands.move(settings.jtcatTxGainByBand, from, to,
+    typeof settings.jtcatTxGain === 'number' ? settings.jtcatTxGain : _jtcatDirectTxGainLevel);
+  settings.jtcatTxGainByBand = r.map;
+  if (JtcatDriveBands.stored(r.map, to.rigId, to.band) == null) to.guest = carriedGuest || jtcatGuestActive();
+  if (r.gain != null) applyJtcatTxGain(r.gain, 'band');
+}
 function applyJtcatTxGain(value, origin) {
   let v = Number(value);
   if (!Number.isFinite(v)) return;
   v = Math.max(0, Math.min(1, v));
   settings.jtcatTxGain = v;
   _jtcatDirectTxGainLevel = v;
+  if (origin !== 'band' && _jtcatDriveAt && jtcatGuestActive()) _jtcatDriveAt.guest = true;
+  else if (origin !== 'band' && _jtcatDriveAt && !isRemoteMode()) {
+    _jtcatDriveAt.guest = false;
+    settings.jtcatTxGainByBand = JtcatDriveBands.keep(settings.jtcatTxGainByBand, _jtcatDriveAt.rigId, _jtcatDriveAt.band, v);
+  }
   clearTimeout(_jtcatTxGainSaveTimer);
   _jtcatTxGainSaveTimer = setTimeout(() => {
     try { saveSettings(settings); } catch {}
     // Sliders stream input events; log the settled value once.
-    const who = origin === 'remote' ? 'ECHOCAT client' : origin === 'popout' ? 'JTCAT window' : origin === 'main' ? 'main window' : String(origin || 'unknown');
+    const who = origin === 'remote' ? 'ECHOCAT client' : origin === 'popout' ? 'JTCAT window' : origin === 'main' ? 'main window' : origin === 'band' ? `level kept for ${_jtcatDriveAt ? _jtcatDriveAt.band : 'this band'}` : String(origin || 'unknown');
     const pct = jtcatTxGainPct(v);
     // This is the FT8 AUDIO level, not RF watts. During a Guest Pass the RF
     // power stays at the pass's cap, set at the radio; say so, because the
@@ -5222,6 +5254,7 @@ function sendCatFrequency(hz) {
   // Same reasoning, same sink: JTCAT's RX level is remembered per band, so a
   // band change restores the level that band was last run at.
   jtcatRxGainFollowBand(hz);
+  jtcatTxGainFollowBand(hz); // and its Drive, per radio and band (#1203)
   // JTCAT's band follows a dial turned onto another band's FT8/FT4/FT2
   // watering hole (#115); anything else stays refused by the TX guard.
   jtcatDialFollow(hz);
