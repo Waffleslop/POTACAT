@@ -43450,6 +43450,8 @@ let _n3fjpPullRunning = false;
 let _n3fjpPullUnreachableLogged = false;
 let _n3fjpPullSampleLogged = false;
 let _n3fjpPullUnreadable = false; // a reply with nothing readable: stop for this session
+const N3FJP_PROOF_TRIES = 3;
+let _n3fjpProofTries = 0; // whole reads in a row that could not prove an edit
 function n3fjpPullWanted() {
   return !!(settings && settings.n3fjpPull && settings.sendToLogbook && settings.logbookType === 'n3fjp');
 }
@@ -43537,18 +43539,24 @@ async function n3fjpPull(reason) {
     const seenProfile = String(settings.activeProfile || 'default');
     const seen = seenAll[seenProfile];
     let all = records;
-    let { edits, next: seenNext, cut } = N3fjpEdits.compare(seen, records, full || daily);
-    if (cut || (edits.length && !(full || daily))) {
+    const first = N3fjpEdits.compare(seen, records, full || daily);
+    let { edits, next: seenNext } = first;
+    if (first.cut || (edits.length && !(full || daily))) {
       // Missing from the latest 200, or from a reply cut short, is not proof of
       // an edit: the whole log is read (again) before a contact is changed.
       const again = N3fjpPull.parseListReply(await n3fjpQueue(() => N3fjpPull.requestList(host, port, N3fjpPull.listCommand({ recent: 0 })))).records;
+      const c = again.length >= records.length ? N3fjpEdits.compare(seen, again, true, first.cut && again.length === records.length) : { cut: true };
+      const likely = first.held || first.edits;
       edits = [];
-      if (again.length >= records.length) {
+      if (!c.cut) {
         all = again;
-        const c = N3fjpEdits.compare(seen, again, true, cut && again.length === records.length);
-        edits = c.edits;
-        if (!c.cut) seenNext = c.next;
-      }
+        ({ edits, next: seenNext } = c);
+        _n3fjpProofTries = 0;
+      } else if (likely.length && ++_n3fjpProofTries <= N3FJP_PROOF_TRIES) {
+        for (const e of likely) records.splice(records.indexOf(e.to), 1); // not imported until proven
+        seenNext = seen; // the next pull finds the edit again
+        sendCatLog(`[N3FJP] ${likely.length} contact(s) look edited in N3FJP, but its whole log did not arrive. POTACAT tries again at the next read.`);
+      } // after that many tries they come in as contacts of their own, as before
     }
     const edited = n3fjpApplyEdits(edits);
     // Contacts deleted here after an earlier pull are not brought back.

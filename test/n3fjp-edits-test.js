@@ -198,5 +198,59 @@ test('main: the pull applies edits before it imports, and remembers the list onl
   assert.ok(/\.event-unplaced-note \{[^}]*var\(--warn-subtle\)[^}]*var\(--text-primary\)/.test(css));
 });
 
+// The real n3fjpPull, with N3FJP's replies handed to it in turn.
+async function realPull(records, replies) {
+  const s = shack(records);
+  Object.assign(s.c, {
+    N3fjpPull: { listCommand: (o) => o, requestList: async () => 'x', parseListReply: () => ({ records: replies.shift().map((r) => ({ ...r })), dropped: 0 }) },
+    N3fjpDeleted: require('../lib/n3fjp-deleted'), n3fjpQueue: (f) => f(), n3fjpCip: { reachable() {} }, app: { isReady: () => true, getPath: s.c.app.getPath },
+    saveSettings() {}, loadWorkedQsos() {}, loadWorkedParks() {}, scanLogForEvents() {}, rebuildContestHistory() {}, qsoPopoutWin: null, n3fjpUpdateConfirmations: () => 0,
+    n3fjpPullWanted: () => true, _n3fjpPullRunning: false, _n3fjpPullUnreadable: false, _n3fjpPullSampleLogged: true, _n3fjpPullUnreachableLogged: false,
+    N3FJP_PULL_RECENT: 200, N3FJP_PROOF_TRIES: 3, _n3fjpProofTries: 0,
+  });
+  Object.assign(s.c.settings, { n3fjpPullFullDone: true, n3fjpPullConfirmAt: Date.now() });
+  vm.runInContext(fnSrc('async function n3fjpPull('), s.c);
+  while (replies.length) assert.ok(await s.c.n3fjpPull('test'), s.c.said.join('\n'));
+  return s;
+}
+async function atest(name, fn) {
+  try { await fn(); pass++; console.log('  ok  ' + name); }
+  catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + (e.stack || e.message)); }
+}
+
+test('a contact split into parks in the Logbook follows the edit; a finer frequency here is the same place', () => {
+  const log = [q('K1ABC', { SIG_INFO: 'US-1111' }), q('K1ABC', { SIG_INFO: 'US-2222', TIME_ON: '143216' }), q('K1ABC', { SIG_INFO: 'US-1111', TIME_ON: '143245' })];
+  E.applyEdits(log, [{ from: q('K1ABC'), to: q('K1ABD') }]);
+  assert.deepStrictEqual(log.map((r) => r.CALL), ['K1ABD', 'K1ABD', 'K1ABC']);
+  const theirs = [q('W1AW/7')];
+  assert.strictEqual(E.withoutCorrectedHere(theirs, [q('W1AW/7OR', { FREQ: '14.07412' })], theirs, theirs).length, 0);
+  const noFreq = [q('W1AW/7')]; delete noFreq[0].FREQ;
+  assert.strictEqual(E.withoutCorrectedHere(noFreq, [q('W1AW/7OR')], noFreq, noFreq).length, 0);
+  const newestFirst = Array.from({ length: E.MAX_SEEN + 5 }, (_, i) => q('K1AAA', { QSO_DATE: String(20260000 - i) }));
+  const old = Array.from({ length: 20 }, (_, i) => q('K9' + i, { QSO_DATE: '20270101' }));
+  assert.ok(E.compare(old, newestFirst, true, true).next.some((r) => r.QSO_DATE === '20260000'), 'the newest are kept');
+});
+
+(async () => {
+  const others = Array.from({ length: 40 }, (_, i) => q('K2AA', { TIME_ON: '10' + String(i).padStart(2, '0') + '00' }));
+  const before = [...others, q('W1AW/7OR')], after = [...others, q('W1AW/7')];
+  const only = (s) => s.calls().filter((x) => x.startsWith('W1AW'));
+  await atest('the real pull: a short read finds the edit, the whole log proves it', async () => {
+    assert.deepStrictEqual(only(await realPull(before, [before, after, after])), ['W1AW/7']);
+  });
+  await atest('a stalled proof holds the edit for the next pull instead of adding a second contact', async () => {
+    const s = await realPull(before, [before, after, others.slice(0, 5), after, after]);
+    assert.deepStrictEqual(only(s), ['W1AW/7']);
+    assert.ok(s.c.said.some((t) => /tries again at the next read/.test(t)));
+    const held = await realPull(before, [before, after, others.slice(0, 5)]);
+    assert.deepStrictEqual(only(held), ['W1AW/7OR'], 'nothing added meanwhile');
+  });
+  await atest('an N3FJP log that always stalls is not read whole for ever: the contact comes in, as before', async () => {
+    const stall = [after, others.slice(0, 5)];
+    const s = await realPull(before, [before, ...stall, ...stall, ...stall, ...stall, after]);
+    assert.deepStrictEqual(only(s), ['W1AW/7', 'W1AW/7OR']);
+  });
+
 console.log(`\nN3FJP edits and the event board: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
+})();
