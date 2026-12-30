@@ -804,7 +804,7 @@ const TESTS = [
   'test/qso-my-rig-test.js', // #633 (w5lee): the radio a contact was logged on is ADIF MY_RIG; Logbook Rig column
   'test/qso-log-source-test.js', // #634 (w5lee): ECHOCAT contacts carry APP_POTACAT_LOG_SOURCE; Logbook Source column
   'test/dxcc-codes-test.js', // #554: logged contacts carry the ADIF DXCC entity number
-  'test/sota-chase-test.js', // #191: a POTA-primary record carrying a sotaRef uploads its SOTA chase
+  'test/sota-chase-test.js', // #191: which summits a saved contact chases; #1388: nothing is sent to SOTA, the operator is told
   'test/spot-programs-test.js', // POTA + SOTA spot: both pills, summit in the Ref column
   'test/spot-park-state-test.js', // a multi-state park's state from the activator's spot locationCode (N0KAH)
   'test/log-dialog-qrz-test.js',
