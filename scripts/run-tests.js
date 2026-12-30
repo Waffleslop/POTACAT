@@ -181,6 +181,7 @@ const TESTS = [
   'test/wwbota-test.js',
   'test/gma-test.js',
   'test/parc-test.js',
+  'test/remote-worked-test.js', // a contact made from the operator's other POTACAT is worked at the shack (#1364)
   'test/worked-before-test.js',
   'test/worked-roster-test.js',
   'test/grid-state-test.js',

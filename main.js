@@ -2392,6 +2392,26 @@ let rosterWorkedDxcc = new Set();  // "EntityName|20m" — DXCC entities worked 
 let workedRoster = WorkedRoster.empty(); // lib/worked-roster.js: states/entities × band × mode, worked + confirmed (pushed as 'worked-roster')
 let rosterWorkedCalls = new Set(); // "K1ABC" — all callsigns ever worked
 let rosterWorkedGrids = new Set(); // "FN42" — all grids ever worked
+// Stations the operator worked here from their other POTACAT, whose log holds
+// the contact (lib/remote-worked.js, #1364). Read beside the log by the D/G/C
+// tags, Hunt, Run and the worked-before warning; never part of the log.
+const { RemoteWorked } = require('./lib/remote-worked');
+const remoteWorked = new RemoteWorked(path.join(app.getPath('userData'), 'remote-worked.jsonl'),
+  { log: (m) => sendCatLog('[remote worked] ' + m) });
+function rosterAddWorked(call, gridIn, bandIn) {
+  rosterWorkedCalls.add(call);
+  const grid = String(gridIn || '').toUpperCase().substring(0, 4);
+  if (/^[A-R]{2}\d{2}$/.test(grid)) rosterWorkedGrids.add(grid);
+  const band = String(bandIn || '').toLowerCase();
+  const entity = band && ctyDb ? resolveCallsign(call, ctyDb) : null;
+  if (entity) rosterWorkedDxcc.add(entity.name + '|' + band);
+  return { call, grid, entity: entity ? entity.name : '', band };
+}
+/** A contact just handed to the operator's own remote POTACAT. */
+function remoteWorkedAdd(qsoData) {
+  const e = remoteWorked.add(qsoData, settings.myCallsign, normalizeLogMode(qsoData.mode, qsoData.submode));
+  if (e) jtcatWorkedUpdate(rosterAddWorked(e.call, e.grid, e.band));
+}
 let workedParks = new Map(); // reference -> park data from POTA parks CSV
 let wsjtx = null;
 let wsjtxStatus = null; // last Status message from WSJT-X
@@ -20756,6 +20776,10 @@ async function saveQsoRecord(qsoData, opts) {
       // sending it to all of them logged the contact once per device.
       remoteServer.sendToActor({ type: 'qso-attributed', qso: qsoData });
       sendCatLog(`[architecture-b] forwarded ${origin} QSO to client (${qsoData.callsign || '?'})`);
+      // The operator's own second POTACAT, never a Guest Pass guest (#1364).
+      if (!ctx.passSession) {
+        try { remoteWorkedAdd(qsoData); } catch (err) { sendCatLog(`[remote worked] ${qsoData.callsign || '?'} not kept: ${err.message}`); }
+      }
       return { success: true, forwarded: true };
     } catch (err) {
       // Best-effort surface the loss; never fall back to local logging.
@@ -21583,7 +21607,9 @@ function jtcatReworkDaysSetting() {
  */
 function jtcatWorkedInfo(call, band, mode) {
   const c = (call || '').toUpperCase();
-  const entries = (workedQsos && workedQsos.get(c)) || [];
+  const logged = (workedQsos && workedQsos.get(c)) || [];
+  const remote = remoteWorked.entriesFor(c, settings.myCallsign); // #1364
+  const entries = remote.length ? logged.concat(remote) : logged;
   const hunted = jtcatSpottedActivator(c);
   return WorkedBefore.decideWorkedBefore(entries, {
     band, mode,
@@ -39923,9 +39949,12 @@ function loadWorkedQsos() {
   // The log's uuid index (#733): built once here, off the startup path, then
   // kept in step by every write. Free when it is already current.
   setTimeout(() => { try { QsoLog.uuidIndex(qsoLogPath()); } catch (err) { console.error('[QSO] uuid index:', err.message); } }, 3000);
-  if (!settings.adifLogPath) return;
+  // The default log counts too: it was skipped until a log path was saved, so
+  // every station was new again after a restart (#1364).
+  const logPath = qsoLogPath();
+  if (!settings.adifLogPath && !fs.existsSync(logPath)) { buildRosterSets(); return; }
   try {
-    workedQsos = parseWorkedQsos(settings.adifLogPath);
+    workedQsos = parseWorkedQsos(logPath);
     publishWorkedQsos();
     // A full-log change (#731): only a 'worked-incremental' client is sent the list again.
     if (remoteServer && remoteServer.running) remoteServer.sendWorkedQsos([...workedQsos.entries()], { fullLogChange: true });
@@ -40379,6 +40408,7 @@ function buildRosterSets() {
   rosterWorkedDxcc.clear();
   rosterWorkedCalls.clear();
   rosterWorkedGrids.clear();
+  for (const e of remoteWorked.all(settings.myCallsign)) rosterAddWorked(e.call, e.grid, e.band); // #1364
   const logPath = settings.adifLogPath || path.join(app.getPath('userData'), 'potacat_qso_log.adi');
   if (!fs.existsSync(logPath)) return;
   try {
