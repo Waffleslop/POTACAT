@@ -164,6 +164,7 @@ const MODE_RES = {
     console.error('[SSTV] Failed to load settings:', e);
     settings = {};
   }
+  try { sstvSidebands = await window.api.sstvSidebandGet(); showFreq(freqSelect.value); } catch (e) { console.error('[SSTV] Sideband choices error:', e); }
   callsign = settings.myCallsign || '';
   grid = settings.grid || '';
   try { if (settings.sstvMode) modeSelect.value = settings.sstvMode; } catch {}
@@ -343,13 +344,12 @@ const freqSelect = document.getElementById('freq-select');
 const freqInput = document.getElementById('freq-input');
 const tuneBtn = document.getElementById('tune-btn');
 
-// The mode SSTV uses on a frequency: FM from 2 m up (#359), else the voice
-// sideband, LSB below 10 MHz except 60 m, which is USB by regulation. One
-// rule for every tune (lib/sstv-freq.js over lib/ssb-sideband.js); the
-// ECHOCAT app uses the same sideband rule.
+// The mode SSTV uses on a frequency: FM from 2 m up (#359), else the operator's
+// choice for the band, else the voice sideband (lib/sstv-freq.js). Every tune
+// here asks it; only a reply uses the sideband its picture was heard on.
+let sstvSidebands = { forNow: {}, saved: {} }; // from main (sstv-sideband.js)
 function getFreqMode(freqKhz) {
-  if (window.SstvFreq) return window.SstvFreq.modeForKhz(freqKhz);
-  return window.SsbSideband.ssbSideband(parseInt(freqKhz) * 1000);
+  return window.SstvFreq.resolveSideband(freqKhz, sstvSidebands).mode;
 }
 
 // Show a frequency main chose in the dropdown (or the custom box) and tune it.
@@ -361,11 +361,11 @@ function sstvAutoQsy(target) {
   if (target && target.freqKhz) { selectAndTune(target.freqKhz, target.mode); return; }
   const choices = [];
   freqSelect.querySelectorAll('optgroup').forEach((g) => {
-    g.querySelectorAll('option').forEach((o) => choices.push({ value: o.value, mode: o.dataset.mode, band: g.label }));
+    g.querySelectorAll('option').forEach((o) => choices.push({ value: o.value, mode: getFreqMode(o.value), band: g.label }));
   });
   const pick = window.SstvStartBand
     ? window.SstvStartBand.windowChannel(sstvRigBands, choices, freqSelect.value)
-    : { value: freqSelect.value, mode: freqSelect.options[freqSelect.selectedIndex] && freqSelect.options[freqSelect.selectedIndex].dataset.mode };
+    : { value: freqSelect.value, mode: getFreqMode(freqSelect.value) };
   if (!pick) {
     statusBar.textContent = window.SstvStartBand.NO_BAND_NOTE;
     return;
@@ -379,7 +379,7 @@ function selectAndTune(freqKhz, mode) {
   const opt = Array.from(freqSelect.options).find(o => o.value === v);
   if (opt) { freqSelect.value = v; freqInput.value = ''; }
   else freqInput.value = v;
-  tuneToFreq(v, mode || (opt && opt.dataset.mode));
+  tuneToFreq(v, mode);
 }
 
 function tuneToFreq(freq, mode) {
@@ -392,8 +392,7 @@ function tuneToFreq(freq, mode) {
 freqSelect.addEventListener('change', () => {
   freqInput.value = '';
   _freqEditedAt = 0;
-  const opt = freqSelect.options[freqSelect.selectedIndex];
-  tuneToFreq(freqSelect.value, opt && opt.dataset.mode);
+  tuneToFreq(freqSelect.value);
 });
 
 // The custom box, in kHz or MHz: 14230 and 14.230 are the same, so are
@@ -2127,14 +2126,14 @@ let multiAudioDeviceList = [];
 const SLICE_NAMES = { 5002: 'A', 5003: 'B', 5004: 'C', 5005: 'D' };
 
 const SSTV_FREQS_OPTIONS = `
-  <optgroup label="80m"><option value="3730" data-mode="LSB">3.730 (EU)</option><option value="3845" data-mode="LSB">3.845 (NA)</option></optgroup>
-  <optgroup label="40m"><option value="7165" data-mode="USB">7.165</option><option value="7171" data-mode="USB">7.171</option></optgroup>
-  <optgroup label="20m"><option value="14227" data-mode="USB">14.227</option><option value="14230" data-mode="USB">14.230</option><option value="14233" data-mode="USB">14.233</option></optgroup>
-  <optgroup label="17m"><option value="18161" data-mode="USB">18.161</option></optgroup>
-  <optgroup label="15m"><option value="21340" data-mode="USB">21.340</option></optgroup>
-  <optgroup label="12m"><option value="24975" data-mode="USB">24.975</option></optgroup>
-  <optgroup label="10m"><option value="28680" data-mode="USB">28.680</option></optgroup>
-  <optgroup label="6m"><option value="50680" data-mode="USB">50.680</option></optgroup>`;
+  <optgroup label="80m"><option value="3730">3.730 (EU)</option><option value="3845">3.845 (NA)</option></optgroup>
+  <optgroup label="40m"><option value="7165">7.165</option><option value="7171">7.171</option></optgroup>
+  <optgroup label="20m"><option value="14227">14.227</option><option value="14230">14.230</option><option value="14233">14.233</option></optgroup>
+  <optgroup label="17m"><option value="18161">18.161</option></optgroup>
+  <optgroup label="15m"><option value="21340">21.340</option></optgroup>
+  <optgroup label="12m"><option value="24975">24.975</option></optgroup>
+  <optgroup label="10m"><option value="28680">28.680</option></optgroup>
+  <optgroup label="6m"><option value="50680">50.680</option></optgroup>`;
 
 function saveMultiSliceConfigs() {
   localStorage.setItem('sstv-multi-slices', JSON.stringify(multiSliceConfigs));
@@ -3297,8 +3296,8 @@ const bandsEl = document.getElementById('bands');
       const opt = opts.find(o => /calling/i.test(o.textContent)) || opts[0];
       freqSelect.value = opt.value;
       freqInput.value = '';
-      tuneToFreq(opt.value, opt.dataset.mode);
-      showFreq(opt.value, opt.dataset.mode);
+      tuneToFreq(opt.value);
+      showFreq(opt.value);
     });
     bandsEl.appendChild(b);
   }
@@ -3330,6 +3329,7 @@ function showFreq(khz, mode) {
   document.getElementById('freq-mode').textContent = (mode || getFreqMode(k)) + ' \u25BE';
   const band = BAND_OF(k);
   bandsEl.querySelectorAll('.band').forEach(b => b.classList.toggle('active', b.dataset.band === band));
+  if (typeof showSideband === 'function') showSideband(k); // sstv-sideband.js, loaded after this file
 }
 const freqPop = document.getElementById('freq-pop');
 function closeFreqPop() { freqPop.hidden = true; }
@@ -3340,8 +3340,7 @@ document.getElementById('freq-btn').addEventListener('click', (e) => {
 });
 document.addEventListener('mousedown', (e) => { if (!freqPop.hidden && !freqPop.contains(e.target) && !e.target.closest('#freq-btn')) closeFreqPop(); });
 freqSelect.addEventListener('change', () => {
-  const opt = freqSelect.options[freqSelect.selectedIndex];
-  showFreq(freqSelect.value, opt && opt.dataset.mode);
+  showFreq(freqSelect.value);
   closeFreqPop();
 });
 // The typed box in kHz or MHz (lib/sstv-freq.js); the line under it already says when it is not a frequency.
@@ -3353,7 +3352,7 @@ function showTypedFreq() {
 freqInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') showTypedFreq(); });
 tuneBtn.addEventListener('click', showTypedFreq);
 window.api.onCatFrequency((hz) => { if (hz > 0) showFreq(Math.round(hz / 1000)); });
-{ const o = freqSelect.options[freqSelect.selectedIndex]; showFreq(freqSelect.value, o && o.dataset.mode); }
+showFreq(freqSelect.value);
 
 // ---- Settings popover --------------------------------------------------------------
 const gearPop = document.getElementById('gear-pop');

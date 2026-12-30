@@ -7989,9 +7989,7 @@
         try {
           var freqEl = document.getElementById('sstv-freq-phone');
           if (freqEl && freqEl.value) {
-            var fOpt = freqEl.options[freqEl.selectedIndex];
-            var fMode = (fOpt && fOpt.dataset.mode) || 'SSB'; // the shack picks the band's sideband
-            ws.send(JSON.stringify({ type: 'tune', freqKhz: freqEl.value, mode: fMode }));
+            ws.send(JSON.stringify({ type: 'tune', freqKhz: freqEl.value, mode: 'SSB' })); // the shack picks the sideband
           }
         } catch (e) {}
       }
@@ -14904,11 +14902,8 @@ var _paddleHoldTimer = { dit: null, dah: null };
   // Frequency dropdown — QSY on change + save
   if (sstvFreqPhone) {
     sstvFreqPhone.addEventListener('change', function() {
-      var opt = sstvFreqPhone.options[sstvFreqPhone.selectedIndex];
-      // SSTV is USB on all HF bands by convention — never default to LSB here
-      // even if the option somehow lacks an explicit data-mode attribute.
-      var mode = (opt && opt.dataset.mode) || 'USB';
-      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'tune', freqKhz: sstvFreqPhone.value, mode: mode }));
+      // 'SSB': the shack picks the sideband, the band's own or the one chosen in its SSTV window.
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'tune', freqKhz: sstvFreqPhone.value, mode: 'SSB' }));
       try { localStorage.setItem('sstv-phone-freq', sstvFreqPhone.value); } catch (e) {}
     });
   }
