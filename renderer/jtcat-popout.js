@@ -6179,11 +6179,10 @@ function _applyPopoutTheme(payload) {
     });
   }
 
-  // --- S / SWR meters -------------------------------------------------------
-  // Scale math and colour thresholds are copied from the VFO pop-out
-  // deliberately: the wire values are the Flex-style 0-255 scale every backend
-  // rescales to (lib/codecs), so a second interpretation here would show a
-  // different S-reading than the VFO window for the same radio.
+  // --- Radio meters (CAT scales match the VFO pop-out) ----------------------
+  var jpAlcBar = document.getElementById('jp-alc-bar'), jpAlcVal = document.getElementById('jp-alc-val');
+  window.api.onCatAlc(function(val) { AlcMeter.draw(jpAlcBar, jpAlcVal, val); });
+
   var jpSmeterBar = document.getElementById('jp-smeter-bar');
   var jpSmeterVal = document.getElementById('jp-smeter-val');
   var jpSwrBar = document.getElementById('jp-swr-bar');
@@ -6319,6 +6318,7 @@ function _applyPopoutTheme(payload) {
   }
   function jpRfApply(p) {
     if (!p || !jpRfGroup) return;
+    AlcMeter.show(document.getElementById('jp-alc-group'), jpAlcBar, jpAlcVal, !!p.alc, p.rigId); // only for a radio that reports ALC
     jpRfCaps = {
       powerUnit: p.powerUnit === '%' ? '%' : 'W',
       minPower: p.minPower != null ? p.minPower : 0,

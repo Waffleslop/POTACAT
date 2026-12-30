@@ -32,7 +32,7 @@ function load(settings) {
   assert.ok(a > 0 && b > a, 'meter block found');
   const saves = []; const pushes = [];
   const factory = new Function('settings', 'saveSettings', 'sendVfoState', 'setTimeout', 'clearTimeout',
-    main.slice(a, b) + '\nreturn { noteMeterSeen, vfoMetersAvailable, _metersSeenSession };');
+    'const pushJtcatPopoutRigPower = () => {};\n' + main.slice(a, b) + '\nreturn { noteMeterSeen, vfoMetersAvailable, _metersSeenSession };');
   const api = factory(settings, () => saves.push(1), () => pushes.push(1), (fn) => { fn(); return 1; }, () => {});
   return { ...api, saves, pushes };
 }
@@ -84,6 +84,11 @@ test('main: real readings mark meters; synthetic values never do', () => {
   assert.ok(/meters: vfoMetersAvailable\(\)/.test(main), 'the list rides vfo-radio-state');
   assert.ok(/async function connectCat\(\) \{[\s\S]{0,300}_metersSeenSession\.clear\(\)/.test(main), 'a new connection starts with nothing seen');
   assert.ok(/SETUP_KEYS = \[[^\]]*'metersSeen'/.test(main), 'a rig-list save from the renderer keeps metersSeen');
+});
+
+test('JTCAT hears of every radio change, a No CAT one included (#1453)', () => {
+  const at = main.search(/(async )?function connectCat\(/);
+  assert.ok(/_metersSeenSession\.clear\(\);\n[^\n]*_currentTxPower = 0;[^\n]*\n\s*pushJtcatPopoutRigPower\(\);/.test(main.slice(at, at + 900).replace(/\r\n/g, '\n')));
 });
 
 test('VFO window: rows follow the list; with none the meter block is gone', () => {

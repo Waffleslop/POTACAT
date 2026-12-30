@@ -5715,7 +5715,7 @@ function noteMeterSeen(key) {
       _metersSaveTimer = setTimeout(() => { _metersSaveTimer = null; saveSettings(settings); }, 2000);
     }
   }
-  sendVfoState();
+  sendVfoState(); pushJtcatPopoutRigPower();
 }
 function vfoMetersAvailable() {
   const out = {};
@@ -6176,9 +6176,8 @@ function sendCatSwr(val) {
 }
 
 // The SWR and ALC meters read only while transmitting, so on receive their
-// last TX value used to stay on every display (davidcappello IC-9700: "SWR
-// stays at the last TX value"). Back on receive they read rest: SWR 1.0
-// (wire 0), ALC 0.
+// last TX value used to stay on every display (davidcappello IC-9700).
+// Back on receive they read rest: SWR 1.0 (wire 0), ALC 0.
 function txMetersRestOnRx() {
   if (_currentSwr) sendCatSwr(0);
   if (_currentAlc) sendCatAlc(0);
@@ -6196,6 +6195,7 @@ function sendCatAlc(val) {
   }
   if (win && !win.isDestroyed()) win.webContents.send('cat-alc', val);
   if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) vfoPopoutWin.webContents.send('cat-alc', val);
+  if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('cat-alc', val);
   _currentAlc = val;
   if (remoteServer && remoteServer.running) remoteServer.sendToClient({ type: 'alc', value: val });
 }
@@ -6299,7 +6299,7 @@ function jtcatPopoutRigPowerPayload() {
   const linkUp = rigType === 'tci' ? tciRigLinked()
     : rigType === 'flex' ? flexApi : (flexApi || !!(cat && cat.connected));
   return {
-    watts: _currentTxPower,
+    watts: _currentTxPower, alc: vfoMetersAvailable().alc, rigId: settings.activeRigId || '', // JTCAT draws ALC only for a radio that reports it (#1453)
     // A TCI rig's level is its drive in percent (lib/tci-rig.js), not watts.
     powerUnit: caps.powerUnit === '%' ? '%' : 'W',
     // Roaming (host-while-roaming) forwards rig-control to the remote shack,
@@ -9137,7 +9137,7 @@ function ensureRemoteClient() {
     // popout attached to THIS laptop mirrors the remote rig too.
     if (typeof snap.smeter === 'number') sendCatSmeter(snap.smeter);
     if (typeof snap.swr === 'number') sendCatSwr(snap.swr);
-    if (typeof snap.alc === 'number') sendCatAlc(snap.alc);
+    if (typeof snap.alc === 'number' && !(snap.meters && snap.meters.alc === false)) sendCatAlc(snap.alc); // 0 from a shack whose radio has no ALC is no reading
     // RF power SETTING (txpower) — the wattmeter rides fwd-power frames.
     if (typeof snap.txpower === 'number' && changed.includes('txpower')) sendCatPower(snap.txpower);
     // Rig panel / VFO window state and caps: re-broadcast only when something
@@ -9920,6 +9920,7 @@ async function connectCat() {
   // what this rig reported before still comes from rig.metersSeen.
   _metersSeenSession.clear();
   if (_powerRigId !== settings.activeRigId) { _powerRigId = settings.activeRigId; _currentTxPower = 0; } // another radio: its power is not known yet (#1448)
+  pushJtcatPopoutRigPower();
   if (_connectCatPending) {
     if (settings && settings.catTarget && settings.catTarget.type === 'icom-network') {
       appendIcomNetworkDiagnostic('[Icom Network] connectCat skipped because another connect is already pending');

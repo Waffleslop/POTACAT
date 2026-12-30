@@ -383,12 +383,31 @@
        filled/pulsing treatment that means "transmitting". */
     .jp-btn.jp-ultracat.active.paused { background: #0b1a0f; color: #00ff41; border-style: dashed; box-shadow: none; animation: none; }
     @keyframes jp-tune-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.7; } }
-    /* S / SWR meters in the audio bar. Narrow on purpose — the bar already
-       carries two sliders and has to survive a 600 px window. */
-    .jp-meter-group { display: flex; align-items: center; gap: 8px; flex-shrink: 0; margin-left: 12px; border-left: 1px solid var(--border-primary); padding-left: 12px; }
-    .jp-meter { width: 120px; height: 12px; background: var(--bg-tertiary, #0f1419); border: 1px solid var(--border-primary); border-radius: 3px; overflow: hidden; flex-shrink: 0; }
-    .jp-meter-bar { display: block; height: 100%; width: 0; background: #4ecca3; transition: width 0.1s linear; }
-    .jp-meter-val { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-dim, #888); }
+    /* Shrink tracks together. Wrap the two groups as units so the TX meters
+       stay beside each other. Reserve for all tracks when choosing where to
+       wrap so a rig’s first PWR reading cannot move the waterfall. */
+    .jp-audio-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 6px 12px; font-size: 14px; color: var(--text-secondary); background: var(--bg-secondary); border-top: 1px solid var(--border-primary); flex-shrink: 0; }
+    .jp-audio-controls, .jp-radio-meters { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .jp-audio-controls { flex: 3 1 590px; }
+    .jp-audio-controls:has(#jp-rf-power-group.hidden) { flex: 2 1 370px; }
+    .jp-radio-meters { flex: 4 1 488px; }
+    .jp-radio-meters:has(#jp-pwr-group.hidden) { flex-grow: 3; }
+    .jp-meter-group { display: flex; flex: 1 1 auto; align-items: center; gap: 5px; white-space: nowrap; min-width: 0; }
+    .jp-meter-group > label, .jp-meter-label, .jp-meter-val { flex-shrink: 0; }
+    .jp-meter-group > input[type="range"], .jp-meter-group > select, .jp-meter { flex: 1; width: 0; min-width: 0; margin: 0; }
+    /* A slider is dragged: never under 100 px. The row takes a second line instead. */
+    .jp-meter-group > input[type="range"] { min-width: 100px; }
+    .jp-meter { height: 12px; background: var(--bg-tertiary, #0f1419); border: 1px solid var(--border-primary); border-radius: 3px; overflow: hidden; }
+    .jp-meter-bar { display: block; height: 100%; width: 0; background: var(--accent-green, #4ecca3); transition: width 0.1s linear; }
+    .jp-meter-val { min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+    #jp-rf-power-val, #jp-pwr-val { min-width: 6ch; }
+    @media (max-width: 520px) {
+      .jp-audio-controls, .jp-radio-meters { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+      .jp-meter-group { display: grid; grid-template-columns: auto 1fr; gap: 2px 4px; }
+      .jp-meter-val { grid-column: 2; grid-row: 1; min-width: 0; }
+      #jp-rf-power-val, #jp-pwr-val { min-width: 0; }
+      .jp-meter-group > input[type="range"], .jp-meter-group > select, .jp-meter { grid-column: 1 / -1; grid-row: 2; width: 100%; min-width: 0; box-sizing: border-box; }
+    }
     /* Now lives in the QSO tracker header. flex 0 1 auto (not 1) so it
        shrinks to an ellipsis on a narrow window without eating the free
        space that pushes the × button to the far right. */
@@ -1173,51 +1192,49 @@
     </div>
   </div>
 
-  <!-- Audio controls -->
-  <div class="jp-audio-row" style="display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;padding:6px 12px;font-size:14px;color:var(--text-secondary);background:var(--bg-secondary);border-top:1px solid var(--border-primary);flex-shrink:0;">
-    <span style="flex-shrink:0;">RX</span>
-    <input type="range" id="jp-rx-gain" min="0" max="100" value="100" style="width:110px;" title="RX Gain % — remembered per band, so changing band restores the level you last used there">
-    <span id="jp-rx-gain-val" style="min-width:32px;text-align:right;">100%</span>
-    <!-- TX Pwr is the RADIO's RF power setting, in watts — the same control as
-         the Rig panel's TX Power slider, through the same set-tx-power path.
-         Hydrated from main (jtcat-rig-power); disabled when the rig can only be
-         read; hidden only while nothing is known. Red when it sits at the WSPR
-         beacon's 1 W cap in a non-WSPR mode (the level a beacon session used
-         to leave behind, invisible on Flex Direct). -->
-    <span id="jp-rf-power-group" class="jp-meter-group hidden" title="Radio RF power (watts) — the radio's own TX power setting">
-      <span style="flex-shrink:0;">TX Pwr</span>
-      <input type="range" id="jp-rf-power" min="0" max="100" step="1" value="0" style="width:110px;accent-color:#e94560;">
-      <select id="jp-rf-power-select" class="hidden" style="font-size:11px;background:var(--bg-tertiary,#0f1419);color:var(--text-primary);border:1px solid var(--border-primary);border-radius:3px;padding:0 2px;"></select>
-      <span id="jp-rf-power-val" style="min-width:36px;text-align:right;font-variant-numeric:tabular-nums;">&mdash;</span>
-    </span>
-    <!-- Drive is the AUDIO level POTACAT feeds the radio (the old "TX Pwr"
-         slider, jtcatTxGain). It sets modulation, not RF power, and on the
-         SmartSDR Direct route it does nothing at all — the dax_tx feed is
-         sent at full scale — so it is dimmed there. -->
-    <span id="jp-tx-drive-group" class="jp-meter-group" title="Audio drive % into the radio (logarithmic — fine control at the low end). Sets modulation level, not RF power; TX Pwr is the radio's power.">
-      <span style="flex-shrink:0;">Drive</span>
-      <input type="range" id="jp-tx-gain" min="0" max="100" value="100" style="width:100px;">
-      <span id="jp-tx-gain-val" style="min-width:32px;text-align:right;">100%</span>
-    </span>
-    <!-- Radio meters. S is live on RX; PWR and SWR are only measurable DURING
-         TX, so they read em-dash until the radio reports and blank again a few
-         seconds after the frames stop rather than freezing on a stale value.
-         Same wire scale and same colour thresholds as the VFO pop-out. -->
-    <span class="jp-meter-group" title="Signal strength from the radio">
-      <span style="flex-shrink:0;">S</span>
-      <span class="jp-meter"><span id="jp-smeter-bar" class="jp-meter-bar"></span></span>
-      <span id="jp-smeter-val" class="jp-meter-val">&mdash;</span>
-    </span>
-    <span id="jp-pwr-group" class="jp-meter-group hidden" title="Measured forward power (watts) — only while transmitting">
-      <span style="flex-shrink:0;">PWR</span>
-      <span class="jp-meter"><span id="jp-pwr-bar" class="jp-meter-bar"></span></span>
-      <span id="jp-pwr-val" class="jp-meter-val">&mdash;</span>
-    </span>
-    <span class="jp-meter-group" title="SWR — only measurable while transmitting">
-      <span style="flex-shrink:0;">SWR</span>
-      <span class="jp-meter"><span id="jp-swr-bar" class="jp-meter-bar"></span></span>
-      <span id="jp-swr-val" class="jp-meter-val">&mdash;</span>
-    </span>
+  <div class="jp-audio-row">
+    <div class="jp-audio-controls" role="group" aria-label="Audio and RF controls">
+      <span class="jp-meter-group">
+        <label for="jp-rx-gain">RX</label>
+        <input type="range" id="jp-rx-gain" min="0" max="100" value="100" title="RX Gain % — remembered per band, so changing band restores the level you last used there">
+        <span id="jp-rx-gain-val" class="jp-meter-val">100%</span>
+      </span>
+      <!-- The radio’s RF power setting, shared with the Rig panel. A rig may
+           expose a continuous range or a list of discrete power levels. -->
+      <span id="jp-rf-power-group" class="jp-meter-group hidden" title="Radio RF power (watts) — the radio's own TX power setting">
+        <span id="jp-rf-power-label" class="jp-meter-label">TX Pwr</span>
+        <input type="range" id="jp-rf-power" min="0" max="100" step="1" value="0" aria-labelledby="jp-rf-power-label" style="accent-color:var(--accent-red, #e94560);">
+        <select id="jp-rf-power-select" class="hidden" aria-labelledby="jp-rf-power-label" style="font-size:11px;background:var(--bg-tertiary,#0f1419);color:var(--text-primary);border:1px solid var(--border-primary);border-radius:3px;padding:0 2px;"></select>
+        <span id="jp-rf-power-val" class="jp-meter-val">&mdash;</span>
+      </span>
+      <span id="jp-tx-drive-group" class="jp-meter-group" title="Audio drive % into the radio (logarithmic — fine control at the low end). Sets modulation level, not RF power; TX Pwr is the radio's power.">
+        <label for="jp-tx-gain">Drive</label>
+        <input type="range" id="jp-tx-gain" min="0" max="100" value="100">
+        <span id="jp-tx-gain-val" class="jp-meter-val">100%</span>
+      </span>
+    </div>
+    <div class="jp-radio-meters" role="group" aria-label="Radio meters">
+      <span class="jp-meter-group" title="Signal strength from the radio">
+        <span class="jp-meter-label">S</span>
+        <span class="jp-meter"><span id="jp-smeter-bar" class="jp-meter-bar"></span></span>
+        <span id="jp-smeter-val" class="jp-meter-val">&mdash;</span>
+      </span>
+      <span id="jp-pwr-group" class="jp-meter-group hidden" title="Measured forward power (watts) — only while transmitting">
+        <span class="jp-meter-label">PWR</span>
+        <span class="jp-meter"><span id="jp-pwr-bar" class="jp-meter-bar"></span></span>
+        <span id="jp-pwr-val" class="jp-meter-val">&mdash;</span>
+      </span>
+      <span class="jp-meter-group" title="SWR — only measurable while transmitting">
+        <span class="jp-meter-label">SWR</span>
+        <span class="jp-meter"><span id="jp-swr-bar" class="jp-meter-bar"></span></span>
+        <span id="jp-swr-val" class="jp-meter-val">&mdash;</span>
+      </span>
+      <span id="jp-alc-group" class="jp-meter-group hidden" title="Automatic level control reported by the radio while transmitting">
+        <span class="jp-meter-label">ALC</span>
+        <span class="jp-meter"><span id="jp-alc-bar" class="jp-meter-bar"></span></span>
+        <span id="jp-alc-val" class="jp-meter-val">&mdash;</span>
+      </span>
+    </div>
   </div>
 
   <!-- Band scope: the radio's OWN spectrum (FT-710 over USB) as a strip above
@@ -1632,6 +1649,7 @@
   <script src="../lib/jtcat-zoom.js"></script>
   <script src="../lib/qsos-today.js"></script>
   <script src="qsos-today-widget.js"></script>
+  <script src="../lib/alc-meter.js"></script>
   <script src="jtcat-popout.js"></script>
 </body>
 </html>
