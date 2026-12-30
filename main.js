@@ -30441,7 +30441,7 @@ function connectRemote() {
   // origin check.
   remoteServer.on('server-state', onEchocatServerState);
 
-  remoteServer.on('tune', ({ freqKhz, mode, bearing, channelId, pickSideband }) => {
+  remoteServer.on('tune', ({ freqKhz, mode, bearing, channelId, pickSideband, sstv }) => {
     // A Channels tap from ECHOCAT names its channel: one with a memory
     // number is recalled on the radio instead (#308). Older apps send no
     // channelId and are tuned by frequency, as before.
@@ -30487,7 +30487,7 @@ function connectRemote() {
     // Only clear XIT for manual freq entry (no mode); apply CW XIT for spot clicks
     // A band button or typed frequency from the device: the band's sideband
     // in voice SSB, the same as on the desktop (#445).
-    mode = sstvSideband.modeFromDevice(freqKhz, mode);
+    mode = sstvSideband.modeFromDevice(freqKhz, mode, sstv);
     const _tuned = tuneRadio(freqKhz, mode || (pickSideband && bandJumpMode(freqKhz)) || mode, bearing, { clearXit: !mode });
     if (_tuned && _tuned.refused) {
       // Said on the device that asked, not a silent snap-back (#1202).
@@ -33196,14 +33196,14 @@ function connectRemote() {
       // radio is not moved for it.
       const plan = guest ? { act: 'stay' } : SstvSend.sendChannel({
         radioHz: _currentFreqHz, requestedKhz: freqKhz, bands: activeRigBands(),
-        daytime: gridToLatLon(settings.grid) ? isDaytimeAtStation() : true, split: !!_currentSplit, modeFor: sstvSideband.pictureMode, settle: sstvSideband.modeToSettle,
+        daytime: gridToLatLon(settings.grid) ? isDaytimeAtStation() : true, split: !!_currentSplit, modeFor: sstvSideband.modeFor,
       });
       if (plan.why) sendCatLog('[SSTV] ' + plan.why);
       // Open the desktop popout so the operator can see what's being sent. The
       // popout also owns TX audio playback for the Flex audio path, and opening
       // it hands the radio over from JTCAT before the tune below. It opens on
       // the frequency chosen here (or the one the radio is on) and
-      // does not tune: main has settled the radio by the time the picture keys.
+      // does not tune: a mode sent by it later would land in the picture.
       const popoutWasOpen = !!(sstvPopoutWin && !sstvPopoutWin.isDestroyed());
       if (!popoutWasOpen && openSstvPopout) {
         const hereKhz = plan.act === 'tune' ? plan.freqKhz : Math.round((_currentFreqHz || 0) / 1000);
@@ -33211,7 +33211,6 @@ function connectRemote() {
       }
       if (plan.act === 'tune') {
         sendCatLog(`[SSTV] picture from ECHOCAT: tuning to ${(plan.freqKhz / 1000).toFixed(3)} MHz ${plan.mode} before it is sent`);
-        _lastTuneFreq = 0; // the rate limiter is for tunes, not for this
         tuneRadio(plan.freqKhz, plan.mode, undefined, { origin: 'SSTV picture from ECHOCAT' });
       }
       // Show the outgoing image on the desktop popout's TX canvas so the op
@@ -33238,11 +33237,8 @@ function connectRemote() {
       // the array it was given empty, and pushTxImage reads rgba later.
       // #326: the picture waits at encode-complete for a quiet frequency when
       // the shack's setting is on, or when this client asked (waitQuiet).
-      sstvSideband.whenSettled(plan, SstvSend.guard(() => {
-        if (!sstvEngine || !sstvEngine.running) { sstvSendFailed('Picture not sent: SSTV was stopped.'); return; }
-        _sstvNextPicture = { requested: waitQuiet === true, from: guest ? 'guest ' + (guest.call || '') : 'ECHOCAT', queuedBy: guest ? { code: guest.code, call: guest.call || '' } : null };
-        sstvEngine.encode(SstvSend.ownCopy(rgba), size.width, size.height, mode);
-      }, (err) => sstvSendFailed(SstvSend.failText(err), { log: 'ECHOCAT picture not sent: ' + err.message })));
+      _sstvNextPicture = { requested: waitQuiet === true, from: guest ? 'guest ' + (guest.call || '') : 'ECHOCAT', queuedBy: guest ? { code: guest.code, call: guest.call || '' } : null };
+      sstvEngine.encode(SstvSend.ownCopy(rgba), size.width, size.height, mode);
     } catch (err) {
       sstvSendFailed(SstvSend.failText(err), { log: 'ECHOCAT picture not sent: ' + err.message });
     }
@@ -33289,6 +33285,7 @@ function connectRemote() {
   // Release PTT FIRST (FCC safety — don't leave the Flex keyed), then tell
   // the popout to stop audio playback, then notify all clients.
   remoteServer.on('sstv-send-now', ({ guest, refuse } = {}) => sstvQuietSendNow('ECHOCAT', guest, refuse)); // #326: the waiting picture goes now
+  remoteServer.on('estop', () => sstvQuietCancel('halt')); // a waiting picture must not key after an emergency stop
   remoteServer.on('sstv-halt-tx', ({ guest, refuse } = {}) => {
     // #974: a guest's HALT while someone else's picture waits does not cancel
     // that picture (refused, with the reason); a real transmission still stops.
@@ -40213,7 +40210,6 @@ function sstvQuietSendNow(by, guest, refuse) {
 }
 
 function sstvQuietCancel(reason) {
-  sstvSideband.cancelSettle(); // one still waiting for the radio's tune
   if (_sstvQuietGate) _sstvQuietGate.cancel(reason);
 }
 

@@ -16,58 +16,17 @@ function modeFor(khz) {
   return SstvFreq.resolveSideband(khz, { forNow, saved: settings.sstvSidebandByBand }).mode;
 }
 
-// The sideband a device named with its last tune: { khz, side, at }, or null.
-let named = null;
-const NAMED_FRESH_MS = 5000; // the radio's own report may be this far behind a tune
-
 /**
- * A tune from an ECHOCAT device. "SSB" leaves the sideband to the shack; on an
- * SSTV channel that is this choice, whether SSTV is open here or not. A named
- * sideband is kept: a reply names the one its picture was heard on.
+ * The mode for a tune from an ECHOCAT device. Only its SSTV view's list pick
+ * says it is for SSTV (`sstv: true`): that gets this choice, whatever sideband
+ * the pick names and whether SSTV is open here or not. Any other tune keeps
+ * its own mode: "SSB" is a voice request, a reply names the sideband its
+ * picture was heard on.
  */
-function modeFromDevice(khz, mode) {
-  const m = String(mode || '').toUpperCase();
-  named = (m === 'LSB' || m === 'USB') && isSstvChannel(khz, SstvFreq.NEAR_CHANNEL_KHZ) ? { khz: Number(khz), side: m, at: Date.now() } : null;
-  return m === 'SSB' && isSstvChannel(khz, 0) ? modeFor(khz) : mode;
-}
-
-/**
- * The mode a picture from a device goes out in: the one the device named for
- * this frequency (a reply), while the radio is still in it; else modeFor.
- */
-function pictureMode(khz) {
-  const here = named && Math.abs(named.khz - Number(khz)) <= 0.5
-    && (Date.now() - named.at < NAMED_FRESH_MS || !SstvFreq.radioModeFor(getRadio(), named.side));
-  return here ? named.side : modeFor(khz);
-}
-
-/** What the radio must change to before a picture on this frequency; '' when it is right already. */
-function modeToSettle(khz) { return SstvFreq.radioModeFor(getRadio(), pictureMode(khz)); }
-
-// A picture from a device waits here after its tune, until the radio reports
-// the frequency and the mode: PTT picks the radio's data mode from that report,
-// and a mode sent after PTT would change the sideband under the picture.
-let settling = null;
-const SETTLE_MIN_MS = 500, SETTLE_MAX_MS = 4000, SETTLE_LOOK_MS = 100;
-function whenSettled(plan, send) {
-  if (plan.act !== 'tune') { send(); return; }
-  cancelSettle();
-  const look = (waited) => {
-    settling = setTimeout(() => {
-      const t = waited + SETTLE_LOOK_MS, radio = getRadio();
-      const there = Math.abs((Number(radio.freqHz) || 0) - plan.freqKhz * 1000) <= 100 && !SstvFreq.radioModeFor(radio, SstvFreq.sideOf(plan.mode) || plan.mode);
-      if (t < SETTLE_MIN_MS || (!there && t < SETTLE_MAX_MS)) { look(t); return; }
-      settling = null;
-      if (!there) sendCatLog(`[SSTV] the radio did not report ${FreqDots.khzMhz(plan.freqKhz)} ${plan.mode} within ${SETTLE_MAX_MS / 1000} s: sending the picture anyway`);
-      send();
-    }, SETTLE_LOOK_MS);
-  };
-  look(0);
-}
-function cancelSettle() { clearTimeout(settling); settling = null; }
+function modeFromDevice(khz, mode, forSstv) { return forSstv ? modeFor(khz) : mode; }
 
 /** A picture is going out, or about to: the SSTV window leaves the radio alone. */
-function busy() { return !!settling || isPictureDue() || isTransmitting(); }
+function busy() { return isPictureDue() || isTransmitting(); }
 
 function state(note) {
   return { forNow: { ...forNow }, saved: SstvFreq.cleanSidebands(settings.sstvSidebandByBand), note: note || '', busy: busy() };
@@ -112,7 +71,6 @@ function choose({ band, choice, remember } = {}) {
   const next = SstvFreq.chooseSideband({ forNow, saved: settings.sstvSidebandByBand }, { band, choice, remember });
   if (!next) return state();
   forNow = next.forNow;
-  named = null;
   if (JSON.stringify(next.saved) !== JSON.stringify(SstvFreq.cleanSidebands(settings.sstvSidebandByBand))) {
     settings.sstvSidebandByBand = next.saved;
     saveSettings(settings);
@@ -122,7 +80,6 @@ function choose({ band, choice, remember } = {}) {
 
 function windowClosed() {
   forNow = {};
-  cancelSettle();
   clearTimeout(waiting);
   waiting = null;
 }
@@ -132,5 +89,5 @@ function register(ipcMain) {
   ipcMain.handle('sstv-sideband-set', (_e, d) => choose(d || {}));
 }
 
-return { share, register, modeFor, modeFromDevice, pictureMode, modeToSettle, whenSettled, cancelSettle, busy, windowClosed };
+return { share, register, modeFor, modeFromDevice, busy, windowClosed };
 };

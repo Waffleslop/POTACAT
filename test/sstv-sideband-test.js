@@ -131,15 +131,23 @@ test('never during a transmission: the change waits until it has been over for a
   } finally { mock.timers.reset(); }
 });
 
-test('an ECHOCAT tune that leaves the sideband to the shack gets the choice; a reply keeps the sideband it names', () => {
-  const { st, mod, set } = rig();
+test('only the SSTV view\'s own pick gets the choice: a voice tap, a reply and any other tune keep their mode', () => {
+  const { mod, set } = rig();
   set({ band: '40m', choice: 'USB', remember: true });
-  assert.strictEqual(mod.modeFromDevice('7171', 'SSB'), 'USB');
-  assert.strictEqual(mod.modeFromDevice('7171', 'LSB'), 'LSB');
-  assert.strictEqual(mod.modeFromDevice('7200', 'SSB'), 'SSB', 'a voice spot is not SSTV');
-  assert.strictEqual(mod.modeFromDevice('7171', undefined), undefined);
-  mod.windowClosed();
-  assert.strictEqual(mod.modeFromDevice('7171', 'SSB'), 'USB', 'a remembered choice counts with the SSTV window closed and SSTV stopped');
+  mod.windowClosed(); // and SSTV stopped: a remembered choice still counts
+  assert.strictEqual(mod.modeFromDevice(7171, 'SSB', true), 'USB', 'ECHOCAT Web');
+  assert.strictEqual(mod.modeFromDevice(7171, 'LSB', true), 'USB', 'a phone that also names the sideband for older desktops');
+  assert.strictEqual(mod.modeFromDevice(14230, 'LSB', true), 'USB', 'no choice on 20 m: the shared rule');
+  assert.strictEqual(mod.modeFromDevice(7171, 'SSB', false), 'SSB', 'a voice spot on 7.171');
+  assert.strictEqual(mod.modeFromDevice(7171, 'LSB', false), 'LSB', 'a reply');
+  assert.strictEqual(mod.modeFromDevice(7171, undefined, undefined), undefined);
+  const { RemoteServer } = require('../lib/remote-server');
+  const got = [];
+  const srv = { _vfoLocked: false, emit: (_ev, d) => got.push(d.sstv), broadcastRadioStatus() {} };
+  for (const extra of [{ sstv: true }, {}, { sstv: 'yes' }]) RemoteServer.prototype._handleTune.call(srv, {}, { type: 'tune', freqKhz: '7171', mode: 'SSB', ...extra }, 1);
+  assert.deepStrictEqual(got, [true, false, false], 'through the server');
+  assert.ok(/modeFromDevice\(freqKhz, mode, sstv\)/.test(R('main.js')));
+  assert.strictEqual((R('renderer/remote.js').match(/mode: 'SSB', sstv: true/g) || []).length, 2, 'the view opening and its list');
 });
 
 test('60 m is USB: no choice, with the reason, and a saved one is ignored', () => {
@@ -171,67 +179,23 @@ test('running multi-slice receivers are left alone, and the window says when the
   assert.strictEqual(mod.modeFor(7171), 'USB');
 });
 
-// A picture from the phone, as main.js handles it: plan, tune, wait, send.
-// The radio reports a tune `lag` ms late.
-function picture(o, lag = 900) {
-  const { st, mod } = rig(o);
-  const log = [];
-  const plan = SstvSend.sendChannel({ radioHz: st.radio.freqHz, requestedKhz: o.want, modeFor: mod.pictureMode, settle: mod.modeToSettle });
-  if (plan.act === 'tune') {
-    log.push('tune ' + plan.freqKhz + ' ' + plan.mode);
-    setTimeout(() => { st.radio = { freqHz: plan.freqKhz * 1000, mode: plan.mode }; }, lag);
-  }
-  mod.whenSettled(plan, () => { log.push('key ' + st.radio.mode); st.tx = true; });
-  return { st, mod, log, plan };
-}
 const run = (ms) => { for (let t = 0; t < ms; t += 100) mock.timers.tick(100); };
 function withClock(fn) {
-  mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  mock.timers.enable({ apis: ['setTimeout'] });
   try { fn(); } finally { mock.timers.reset(); }
 }
 
-test('a picture from the phone, window closed, 7.171 LSB, USB remembered: the radio is on USB before it keys', () => withClock(() => {
-  const o = { settings: { sstvSidebandByBand: { '40m': 'USB' } } };
-  for (const want of [undefined, 7171]) {
-    const { log, mod } = picture({ ...o, want });
-    assert.deepStrictEqual(log, ['tune 7171 USB']);
-    assert.strictEqual(mod.busy(), true);
-    run(800);
-    assert.strictEqual(log.length, 1, 'not keyed while the radio still reports LSB');
-    run(300);
-    assert.deepStrictEqual(log, ['tune 7171 USB', 'key USB']);
-  }
-}));
-
-test('a picture: already right goes at once; a radio that reports nothing is waited for 4 s; HALT and closing drop it', () => withClock(() => {
-  const saved = { settings: { sstvSidebandByBand: { '40m': 'USB' } } };
-  assert.deepStrictEqual(picture({ ...saved, radio: { freqHz: 7171000, mode: 'USB' } }).log, ['key USB']);
-  assert.deepStrictEqual(picture({ ...saved, radio: { freqHz: 7171000, mode: 'USB-D' } }).log, ['key USB-D']);
-  const silent = picture(saved, 1e9);
-  run(3900); assert.strictEqual(silent.log.length, 1);
-  run(200); assert.strictEqual(silent.log.length, 2);
-  for (const stop of ['cancelSettle', 'windowClosed']) {
-    const p = picture(saved);
-    p.mod[stop]();
-    run(6000);
-    assert.strictEqual(p.log.length, 1, stop);
-  }
-  const m = R('main.js'), q = m.indexOf('function sstvQuietCancel(');
-  assert.ok(m.slice(q, q + 200).includes('sstvSideband.cancelSettle();'), 'Cancel, HALT, stop and close all come through here');
-}));
-
-test('a picture after a reply stays on the sideband the device named for it', () => withClock(() => {
-  const { st, mod } = rig({ radio: { freqHz: 7171000, mode: 'USB' } });
-  assert.strictEqual(mod.modeFromDevice('7171', 'USB'), 'USB');
-  const plan = () => SstvSend.sendChannel({ radioHz: st.radio.freqHz, modeFor: mod.pictureMode, settle: mod.modeToSettle });
-  assert.deepStrictEqual(plan(), { act: 'stay' });
-  run(60000);
-  assert.deepStrictEqual(plan(), { act: 'stay' });
-  st.radio = { freqHz: 14230000, mode: 'USB' };
-  mod.modeFromDevice('14230', 'SSB');
-  st.radio = { freqHz: 7171000, mode: 'USB' };
-  assert.strictEqual(plan().mode, 'LSB', 'another tune since: the band\'s own answer again');
-}));
+test('an emergency stop drops a picture waiting for a quiet frequency', () => {
+  const Q = require('../lib/sstv-quiet-wait');
+  const sent = [], dropped = [];
+  const gate = new Q.SendGate({ onSend: () => sent.push(1), onCancel: (_p, why) => dropped.push(why) });
+  assert.strictEqual(gate.hold({}, { enabled: true, now: 1000 }), 'waiting');
+  const main = R('main.js'), i = main.indexOf('function sstvQuietCancel(');
+  const line = main.match(/remoteServer\.on\('estop', \(\) => sstvQuietCancel\('halt'\)\);/);
+  assert.ok(line, 'wired');
+  new Function('_sstvQuietGate', 'remoteServer', main.slice(i, main.indexOf('\n}\n', i) + 3) + line[0])(gate, { on: (_ev, fn) => fn() });
+  assert.deepStrictEqual([gate.waiting(), dropped, sent], [false, ['halt'], []]);
+});
 
 test('the choice waits for a picture that is about to go out, too', () => withClock(() => {
   const { st, set } = rig({ due: true });
@@ -272,11 +236,11 @@ test('every SSTV tune asks the one answer', () => {
   const main = R('main.js'), pop = R('renderer/sstv-popout.js'), web = R('renderer/remote.js');
   assert.ok(/s\.rigMode = sstvSideband\.modeFor\(s\.freqKhz\)/.test(main) && !/tuneSlice\(sliceIndex, s\.freqKhz \/ 1000, 'USB'\)/.test(main), 'multi-slice');
   assert.ok(/mode: sstvSideband\.modeFor\(ch\.freqKhz\)/.test(main), 'start band and schedule');
-  assert.ok(/modeFor: sstvSideband\.pictureMode, settle: sstvSideband\.modeToSettle/.test(main) && /sstvSideband\.whenSettled\(plan, /.test(main), 'a picture from ECHOCAT');
+  assert.ok(/modeFor: sstvSideband\.modeFor/.test(main), 'a picture from ECHOCAT');
   assert.ok(!/must be USB on all bands/.test(main), 'the log line told operators the wrong sideband');
   assert.ok(!/dataset\.mode/.test(pop), 'the window does not read a second list of sidebands');
   const i = web.indexOf("sstvFreqPhone.addEventListener('change'");
-  assert.ok(i > 0 && /freqKhz: sstvFreqPhone\.value, mode: 'SSB'/.test(web.slice(i, i + 700)), 'ECHOCAT Web');
+  assert.ok(i > 0 && /freqKhz: sstvFreqPhone\.value, mode: 'SSB', sstv: true/.test(web.slice(i, i + 700)), 'ECHOCAT Web');
   const html = R('renderer/remote.html'), s = html.indexOf('id="sstv-freq-phone"');
   assert.ok(s > 0 && !/data-mode/.test(html.slice(s, html.indexOf('</select>', s))), 'ECHOCAT Web marks no sidebands of its own');
 });

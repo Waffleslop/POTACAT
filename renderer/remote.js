@@ -7989,7 +7989,7 @@
         try {
           var freqEl = document.getElementById('sstv-freq-phone');
           if (freqEl && freqEl.value) {
-            ws.send(JSON.stringify({ type: 'tune', freqKhz: freqEl.value, mode: 'SSB' })); // the shack picks the sideband
+            ws.send(JSON.stringify({ type: 'tune', freqKhz: freqEl.value, mode: 'SSB', sstv: true })); // the shack picks the sideband
           }
         } catch (e) {}
       }
@@ -14903,7 +14903,7 @@ var _paddleHoldTimer = { dit: null, dah: null };
   if (sstvFreqPhone) {
     sstvFreqPhone.addEventListener('change', function() {
       // 'SSB': the shack picks the sideband, the band's own or the one chosen in its SSTV window.
-      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'tune', freqKhz: sstvFreqPhone.value, mode: 'SSB' }));
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'tune', freqKhz: sstvFreqPhone.value, mode: 'SSB', sstv: true }));
       try { localStorage.setItem('sstv-phone-freq', sstvFreqPhone.value); } catch (e) {}
     });
   }
