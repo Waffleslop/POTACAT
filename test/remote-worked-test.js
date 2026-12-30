@@ -77,7 +77,7 @@ function shack(o) {
   const save = fnSrc('async function saveQsoRecord(');
   const cut = save.indexOf('  // Duplicate-save guard');
   assert.ok(cut > 0);
-  vm.runInContext([fnSrc('function rosterAddWorked('), fnSrc('function remoteWorkedAdd('), fnSrc('function jtcatWorkedInfo('), fnSrc('function buildRosterSets('),
+  vm.runInContext([fnSrc('function rosterAddWorked('), fnSrc('function remoteWorkedStation('), fnSrc('function remoteWorkedAdd('), fnSrc('function jtcatWorkedInfo('), fnSrc('function buildRosterSets('),
     fnSrc('function shouldForwardClientDriven('), save.slice(0, cut) + "  return { success: true, local: true };\n}\n"].join('\n')
     + '\nthis.save = saveQsoRecord; this.info = jtcatWorkedInfo; this.roster = buildRosterSets;', c);
   return c;
@@ -122,6 +122,27 @@ test('a contact that could not be handed over is not marked worked', async () =>
   assert.strictEqual(c.info('K1ABC', '20M', 'FT8').worked, false);
 });
 
+test('the warning names the latest contact, whichever list holds it', async () => {
+  const c = shack();
+  c.workedQsos.set('K1ABC', [{ date: '20260101', band: '20M', mode: 'FT8' }, { date: '20261230', band: '40M', mode: 'FT8' }]);
+  await c.save({ ...QSO }, { origin: 'jtcat-engine' });
+  assert.strictEqual(c.info('K1ABC', '20M', 'FT8').last.date, '20261230');
+  assert.strictEqual(c.workedQsos.get('K1ABC').length, 2, 'the log\'s own list is not touched');
+});
+
+test('one list per operator profile; a contact logged for another operator is not this one\'s', async () => {
+  const c = shack();
+  c.settings.activeProfile = 'K3SBP';
+  await c.save({ ...QSO }, { origin: 'jtcat-engine' });
+  c.settings.myCallsign = 'K3SBP/P';
+  assert.strictEqual(c.info('K1ABC', '20M', 'FT8').worked, true, 'a changed callsign keeps it');
+  c.settings.activeProfile = 'W1AW';
+  assert.strictEqual(c.info('K1ABC', '20M', 'FT8').worked, false);
+  const d = shack({ resolveLogAsForSave: () => ({ call: 'W1AW', settings: {} }) });
+  await d.save({ ...QSO }, { origin: 'jtcat-engine' });
+  assert.strictEqual(d.info('K1ABC', '20M', 'FT8').worked, false);
+});
+
 test('a phone, and the shack\'s own window, log here as before', async () => {
   for (const [platform, origin] of [['ios', 'jtcat-engine'], ['desktop-win32', 'local-manual']]) {
     const c = shack();
@@ -143,6 +164,7 @@ test('the default log is read at start when no log path was ever saved', () => {
   vm.runInContext(fnSrc('function qsoLogPath(') + fnSrc('function loadWorkedQsos(') + 'this.load = loadWorkedQsos;', c);
   c.load();
   assert.ok(c.workedQsos.has('N0XYZ'));
+  assert.ok(/const logPath = qsoLogPath\(\);[^\n]*\n\s*if \(!fs\.existsSync\(logPath\)\) return;/.test(fnSrc('function buildQsoDetailsIndex(')), 'and the past contacts');
   fs.unlinkSync(log);
   c.workedQsos = new Map();
   c.load();

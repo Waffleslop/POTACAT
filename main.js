@@ -2407,9 +2407,11 @@ function rosterAddWorked(call, gridIn, bandIn) {
   if (entity) rosterWorkedDxcc.add(entity.name + '|' + band);
   return { call, grid, entity: entity ? entity.name : '', band };
 }
+/** Whose list: the operator profile (one log each), so a changed My Callsign keeps it. */
+function remoteWorkedStation() { return settings.activeProfile || settings.myCallsign; }
 /** A contact just handed to the operator's own remote POTACAT. */
 function remoteWorkedAdd(qsoData) {
-  const e = remoteWorked.add(qsoData, settings.myCallsign, normalizeLogMode(qsoData.mode, qsoData.submode));
+  const e = remoteWorked.add(qsoData, remoteWorkedStation(), normalizeLogMode(qsoData.mode, qsoData.submode));
   if (e) jtcatWorkedUpdate(rosterAddWorked(e.call, e.grid, e.band));
 }
 let workedParks = new Map(); // reference -> park data from POTA parks CSV
@@ -20777,7 +20779,7 @@ async function saveQsoRecord(qsoData, opts) {
       remoteServer.sendToActor({ type: 'qso-attributed', qso: qsoData });
       sendCatLog(`[architecture-b] forwarded ${origin} QSO to client (${qsoData.callsign || '?'})`);
       // The operator's own second POTACAT, never a Guest Pass guest (#1364).
-      if (!ctx.passSession) {
+      if (!ctx.passSession && !logAs) { // nor one logged for another operator
         try { remoteWorkedAdd(qsoData); } catch (err) { sendCatLog(`[remote worked] ${qsoData.callsign || '?'} not kept: ${err.message}`); }
       }
       return { success: true, forwarded: true };
@@ -21608,8 +21610,9 @@ function jtcatReworkDaysSetting() {
 function jtcatWorkedInfo(call, band, mode) {
   const c = (call || '').toUpperCase();
   const logged = (workedQsos && workedQsos.get(c)) || [];
-  const remote = remoteWorked.entriesFor(c, settings.myCallsign); // #1364
-  const entries = remote.length ? logged.concat(remote) : logged;
+  const remote = remoteWorked.entriesFor(c, remoteWorkedStation()); // #1364
+  // Oldest first, as the log is: the warning names the last one.
+  const entries = remote.length ? logged.concat(remote).sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))) : logged;
   const hunted = jtcatSpottedActivator(c);
   return WorkedBefore.decideWorkedBefore(entries, {
     band, mode,
@@ -40225,9 +40228,10 @@ function adifFreqToKhz(freq) {
 /** Build qsoDetails Map by parsing the full ADIF log. */
 function buildQsoDetailsIndex() {
   qsoDetails = new Map();
-  if (!settings.adifLogPath || !fs.existsSync(settings.adifLogPath)) return;
+  const logPath = qsoLogPath(); // the default log too (#1364)
+  if (!fs.existsSync(logPath)) return;
   try {
-    const all = parseAllRawQsos(settings.adifLogPath);
+    const all = parseAllRawQsos(logPath);
     for (const rec of all) {
       const key = normalizeCallForIndex(rec.CALL);
       if (!key) continue;
@@ -40408,7 +40412,7 @@ function buildRosterSets() {
   rosterWorkedDxcc.clear();
   rosterWorkedCalls.clear();
   rosterWorkedGrids.clear();
-  for (const e of remoteWorked.all(settings.myCallsign)) rosterAddWorked(e.call, e.grid, e.band); // #1364
+  for (const e of remoteWorked.all(remoteWorkedStation())) rosterAddWorked(e.call, e.grid, e.band); // #1364
   const logPath = settings.adifLogPath || path.join(app.getPath('userData'), 'potacat_qso_log.adi');
   if (!fs.existsSync(logPath)) return;
   try {
