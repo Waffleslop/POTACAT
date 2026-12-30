@@ -40,6 +40,14 @@ t('#911 a Yaesu with no verified path, or in a DATA mode, gets a plain step and 
     assert.ok(!/RADIO SETTING|REAR SELECT|MOD SOURCE/.test(h), model + ' ' + mode + ': ' + h);
   }
 });
+t('#1458 FTX-1: the menu path for voice and for DATA (CAT manual 2508-C, PDF p.11-12), and the jack on the side', () => {
+  for (const model of ['FTX-1 Field', 'FTX-1 Optima']) for (const [mode, item] of [['USB', 'MODE SSB'], ['DATA-U', 'MODE DATA']]) {
+    const h = decideVoiceTxHint({ ...silent, brand: 'Yaesu', model, mode }).hint;
+    assert.ok(h.includes('hold [FUNC], then RADIO SETTING > ' + item + ' > MOD SOURCE = AUTO or USB, and USB MOD GAIN = 50'), h);
+    assert.ok(/jack on the side of the field head/.test(h) && !/on the back|REAR/.test(h), h);
+    assert.strictEqual(/MODE FM/.test(h), mode === 'USB', h);
+  }
+});
 t('every Yaesu path in the table is a model POTACAT knows', () => {
   const { YAESU_SSB_MOD_SOURCE_STEPS } = require('../lib/rig-setup-notes');
   const { RIG_MODELS } = require('../lib/rig-models');
