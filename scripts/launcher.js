@@ -20,7 +20,7 @@
 const http = require('http');
 const https = require('https');
 const crypto = require('crypto');
-const { execSync, spawn } = require('child_process');
+const { execSync, execFile, spawn } = require('child_process');
 const os = require('os');
 const fs = require('fs');
 const path = require('path');
@@ -214,7 +214,7 @@ function appPidsFromProcessTable(rows, myPid) {
  * tray launcher (potacat.bin --launcher) and its zygote/gpu/utility helpers
  * are not "POTACAT is running" and are never killed by Restart.
  */
-function unixAppPidsFromPs(text, myPid, isMac) {
+function unixAppPidsFromPs(text, myPid, isMac, knownExe) {
   const nameRe = isMac
     // Anchored to the executable at the start of the command line, with
     // space-free path segments: an editor, debugger or shell with the binary
@@ -230,7 +230,8 @@ function unixAppPidsFromPs(text, myPid, isMac) {
     const pid = Number(m[1]);
     // Keep our own row and any launcher row so appPidsFromProcessTable can
     // recognise them (and their children), whatever the binary is called.
-    if (!nameRe.test(cmd) && pid !== myPid && !/--launcher\b|launcher\.js/i.test(cmd)) continue;
+    const known = knownExe && (cmd === knownExe || cmd.startsWith(knownExe + ' ')); // a path with a space
+    if (!known && !nameRe.test(cmd) && pid !== myPid && !/--launcher\b|launcher\.js/i.test(cmd)) continue;
     rows.push({ ProcessId: pid, ParentProcessId: Number(m[2]), CommandLine: cmd });
   }
   // On Linux a launcher's gpu/utility helper can hang off its zygote rather
@@ -390,7 +391,7 @@ function getOtherPids() {
       // Same filter as Windows: one process-table read, then drop this launcher,
       // anything running --launcher / launcher.js, and a launcher's own helpers.
       const out = execSync('ps -eww -o pid=,ppid=,args=', { encoding: 'utf8', timeout: 5000, maxBuffer: 16 * 1024 * 1024 });
-      return unixAppPidsFromPs(out, MY_PID, IS_MAC);
+      return unixAppPidsFromPs(out, MY_PID, IS_MAC, _macExe);
     }
   } catch {
     return [];
@@ -443,7 +444,11 @@ function findPotacatPath() {
     candidates.push(path.join(process.env.LOCALAPPDATA || '', 'Programs', 'POTACAT', 'POTACAT.exe'));
     candidates.push(path.join(process.env.PROGRAMFILES || '', 'POTACAT', 'POTACAT.exe'));
   } else if (IS_MAC) {
+    // The copy that was just running comes back, wherever it is installed.
+    const last = macLastRun();
+    if (last && fs.existsSync(last.exePath)) return (_macExe = last.exePath);
     candidates.push('/Applications/POTACAT.app/Contents/MacOS/POTACAT');
+    candidates.push(path.join(os.homedir(), 'Applications', 'POTACAT.app', 'Contents', 'MacOS', 'POTACAT'));
   } else {
     // deb/rpm install lowercase names; keep the old guesses too.
     candidates.push('/usr/bin/potacat');
@@ -466,6 +471,7 @@ function findPotacatPath() {
   if (best && candidates[0] && best !== candidates[0] && fs.existsSync(candidates[0])) {
     console.warn(`[Launcher] ${candidates[0]} is older than ${best} - launching the newest install (uninstall the old copy or update launcher-config.json to silence this).`);
   }
+  if (IS_MAC) _macExe = best;
   return best;
 }
 
@@ -485,15 +491,131 @@ function appEnv(env) {
   return out;
 }
 
+// --- macOS: open the app, do not run its program (#1434) ---
+// macOS decides microphone access by the process it holds responsible, and a
+// child program usually counts as its parent's. A POTACAT this launcher ran
+// directly came back with the microphone refused and no radio audio on the
+// phone; opened from Applications it was allowed. `open` hands the start to
+// macOS, the way Applications does.
+
+/** Pure: '/Applications/POTACAT.app' from the program inside it, or null. */
+function macBundleOf(exePath) {
+  const m = /^(\/.*\.app)\/Contents\/MacOS\/[^/]+$/.exec(String(exePath || ''));
+  return m ? m[1] : null;
+}
+
+/**
+ * Pure: the copy that is running and the options it was started with, from its
+ * ps command line. Only --options are kept: a potacat:// link was for that one
+ * start. ps does not show where a value with a space ends, so such an option is
+ * left out rather than handed back cut short. A download macOS runs from a
+ * temporary folder has no lasting path.
+ */
+function macRunningCopy(args, knownExe) {
+  const cmd = String(args || '').trim();
+  const known = knownExe && (cmd === knownExe || cmd.startsWith(knownExe + ' ')) ? knownExe : null;
+  const exePath = known || (/^(?:\/[^\s/]+)*\/MacOS\/POTACAT(?=\s|$)/.exec(cmd) || [])[0];
+  if (!exePath || /\/AppTranslocation\//.test(exePath)) return null;
+  const options = [];
+  for (const a of cmd.slice(exePath.length).split(/\s+/).filter(Boolean)) {
+    if (/^--[a-z]/i.test(a)) options.push(a);
+    else if (!/^potacat:/i.test(a) && options.length && options[options.length - 1].includes('=')) options.pop();
+  }
+  return { exePath, options };
+}
+
+/** Pure: the arguments for `open`. -n because a launcher that runs as POTACAT --launcher is the same app to macOS. */
+function macOpenArgs(bundle, options) {
+  return ['-n', bundle, ...(options && options.length ? ['--args', ...options] : [])];
+}
+
+// What Stop or Restart just closed, so it comes back the same. Kept a short
+// while only: by then someone at the Mac may have run POTACAT another way.
+let _macLastRun = null;
+const MAC_LAST_RUN_MS = 10 * 60 * 1000;
+let _macExe = null;       // the installed program, for a path with a space in it
+function noteMacRunning(pid) {
+  if (!IS_MAC) return;
+  _macLastRun = null;
+  try {
+    const run = macRunningCopy(execSync(`ps -ww -o args= -p ${pid}`, { encoding: 'utf8', timeout: 5000 }), _macExe);
+    if (run) _macLastRun = { ...run, at: Date.now() };
+  } catch { /* the installed copy is started */ }
+}
+function macLastRun() {
+  return _macLastRun && Date.now() - _macLastRun.at < MAC_LAST_RUN_MS ? _macLastRun : null;
+}
+
+/**
+ * Open the app and say whether it is really running. The app is not our child
+ * here, so its process is looked for instead of waited on. ECHOCAT gives a
+ * start 8 seconds, so a good one answers in about START_CONFIRM_MS.
+ * @param {{bundle: string, options: string[], env: object, run: Function, findPid: Function, sleep: Function, now: Function}} o
+ *   run(args, env) resolves to '' or the error `open` gave
+ */
+async function openMacApp(o) {
+  const began = o.now();
+  const failed = await o.run(macOpenArgs(o.bundle, o.options), o.env);
+  // An `open` that was only slow has still opened it.
+  if (failed && !o.findPid()) return { ok: false, openFailed: true, error: `macOS could not open ${o.bundle}: ${failed}` };
+  let pid = null, seenAt = 0;
+  for (;;) {
+    const p = o.findPid();
+    const t = o.now();
+    if (p && !pid) { pid = p; seenAt = t; }
+    if (!p && pid) return { ok: false, error: 'POTACAT started and exited immediately.' };
+    if (!p && t - began >= MAC_APPEAR_MS) return { ok: false, error: `macOS was asked to open ${o.bundle}, but POTACAT did not start.` };
+    if (p && t - began >= START_CONFIRM_MS && t - seenAt >= MAC_STAY_MS) return { ok: true, pid };
+    await o.sleep(300);
+  }
+}
+const MAC_APPEAR_MS = 6000;
+const MAC_STAY_MS = 1500;
+
+function runOpen(args, env) {
+  return new Promise((resolve) => {
+    execFile('/usr/bin/open', args, { env, timeout: 5000 }, (err, _out, stderr) => {
+      resolve(err ? (String(stderr || '').trim().split('\n')[0] || err.message) : '');
+    });
+  });
+}
+
+async function startMacApp(bundle) {
+  const options = (macLastRun() || {}).options || [];
+  const r = await openMacApp({
+    bundle, options, env: appEnv(process.env), run: runOpen, findPid: getPid,
+    sleep: (ms) => new Promise((done) => setTimeout(done, ms)), now: Date.now,
+  });
+  if (r.ok) { startedAt = Date.now(); console.log(`[Launcher] Opened POTACAT (PID ${r.pid}) from ${bundle}${options.length ? ' with ' + options.join(' ') : ''}`); }
+  else console.error(`[Launcher] ${r.error}`);
+  return { ...r, options };
+}
+
+let _macStarting = null;  // on a Mac two requests at once open one POTACAT
 async function startPotacat() {
+  if (!IS_MAC) return startOnce();
+  if (!_macStarting) _macStarting = startOnce().then((r) => { if (!r.already) _macLastRun = null; return r; }).finally(() => { _macStarting = null; });
+  return _macStarting;
+}
+
+async function startOnce() {
   const exePath = findPotacatPath();
   if (!exePath) return { ok: false, error: 'POTACAT executable not found. Set potacatPath in launcher-config.json.' };
   _pidCache = null;
   if (isRunning()) return { ok: true, already: true, pid: getPid() };
+  const bundle = IS_MAC ? macBundleOf(exePath) : null;
+  let args = [];
+  if (bundle) {
+    const { openFailed, options, ...result } = await startMacApp(bundle);
+    if (!openFailed) return result;
+    // Better a POTACAT that may lack the microphone than none at all.
+    console.warn('[Launcher] Running the program directly instead; macOS may refuse it the microphone');
+    args = options;
+  }
 
   let child;
   try {
-    child = spawn(exePath, [], {
+    child = spawn(exePath, args, {
       detached: true,
       stdio: 'ignore',
       windowsHide: false,
@@ -511,6 +633,7 @@ async function startPotacat() {
     child.once('error', (err) => { clearTimeout(t); resolve({ code: null, signal: null, error: err.message }); });
   });
   child.unref();
+  if (exited && bundle && isRunning()) return { ok: true, pid: getPid() }; // `open` was only late
   if (exited) {
     const why = exited.error || `exit code ${exited.code}${exited.signal ? ', ' + exited.signal : ''}`;
     console.error(`[Launcher] POTACAT exited right after starting (${why}) from ${exePath}`);
@@ -530,6 +653,7 @@ async function stopPotacat() {
   _pidCache = null;
   const pids = getOtherPids();
   if (pids.length === 0) return { ok: true, already: true };
+  noteMacRunning(pids[0]);
   // Electron is multi-process: renderers/GPU are ALSO POTACAT.exe. Killing a
   // child just makes the main process respawn it ("Stop restarts the service",
   // #71) — so kill each PID's TREE, tolerate per-PID failures (children die
@@ -627,9 +751,19 @@ async function stopPotacat() {
   return { ok: false, error: `still running after 5s: ${survivors.join(', ')} (${errors.join('; ') || 'kill reported success'})` };
 }
 
+const SLOW_CLOSE_MS = 20000;
 async function restartPotacat() {
-  await stopPotacat();
-  await new Promise(r => setTimeout(r, 3000));
+  const stopped = await stopPotacat();
+  // Closing can take longer than Stop waits (a radio still transmitting is
+  // released first). Starting now would only find the old copy, which then
+  // closes and leaves nothing running.
+  if (!stopped.ok && !IS_WIN) {
+    const until = Date.now() + SLOW_CLOSE_MS;
+    while (isRunning() && Date.now() < until) await new Promise(r => setTimeout(r, 500));
+    if (isRunning()) return stopped;
+  }
+  // The phone waits 8 seconds in all, and on a Mac a program that is gone has let go of the radio.
+  await new Promise(r => setTimeout(r, IS_MAC ? 500 : 3000));
   return startPotacat();
 }
 
@@ -1340,4 +1474,4 @@ function main() {
 // Run directly (node launcher.js, the extracted copy) it starts at once;
 // POTACAT.exe --launcher requires it and calls main(); tests only require it.
 if (require.main === module) main();
-module.exports = { main, unixAppPidsFromPs, parseProcessTable, treeKillPlan, stillAlive, readWindowsProcessTable, taskkillEach, createDualServer, generateTlsCert, _derInt: derInt, isTunnelRequest, clientKey, routeOf, readPairedDevices, deviceForToken, authorize, sameSecret, CloudReplica, handleRequest };
+module.exports = { main, macBundleOf, macRunningCopy, macOpenArgs, openMacApp, unixAppPidsFromPs, parseProcessTable, treeKillPlan, stillAlive, readWindowsProcessTable, taskkillEach, createDualServer, generateTlsCert, _derInt: derInt, isTunnelRequest, clientKey, routeOf, readPairedDevices, deviceForToken, authorize, sameSecret, CloudReplica, handleRequest };
