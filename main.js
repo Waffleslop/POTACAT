@@ -6087,7 +6087,7 @@ function checkCatSwr(source, val) {
     const rig = _activeRigForMeters();
     // CW text and paddle keying run beside PTT (cw): the gaps between elements read as no SWR.
     const cw = Date.now() < _cwTxLockoutUntilMs || _cwOwnKeyingNow();
-    const trip = catSwrWatch.reading({ rig, wire: val, max: CatSwrGuard.maxLimit(rig, getActiveRigModel()), cw, now: Date.now(),
+    const trip = catSwrWatch.reading({ rig, wire: val, max: CatSwrGuard.maxLimit(rig, getActiveRigModel(), cat._codec), cw, now: Date.now(),
       keyed: _remoteTxState || cat._pttCommanded || cw, tuning: _externalAtuActive, band: _currentFreqHz ? freqToBand(_currentFreqHz / 1e6) : '' });
     if (trip) tripSwrGuard(trip.swr, trip.limit);
   }
@@ -52783,7 +52783,7 @@ function cloudShackNotice(text, kind) {
     // mode — this PC's rigs are not the radio then).
     if (has('rigs') && !isRemoteMode()) {
       const rigNow = (settings.rigs || []).find(r => r && r.id === settings.activeRigId);
-      if (_catTripLimit && !CatSwrGuard.config(rigNow, CatSwrGuard.maxLimit(rigNow, getActiveRigModel())).enabled) clearSwrTrip('CAT SWR guard disabled');
+      if (_catTripLimit && !CatSwrGuard.config(rigNow, CatSwrGuard.maxLimit(rigNow, getActiveRigModel(), cat && cat._codec)).enabled) clearSwrTrip('CAT SWR guard disabled');
       const lvl = rigNow && rigNow.rxLevelDb != null ? Math.round(Number(rigNow.rxLevelDb)) : 0;
       if (Number.isFinite(lvl) && lvl !== currentRxLevel()) ipcMain.emit('rx-level-set', null, lvl);
       applyRigModeOptions(cat, { onSave: true }); // Voice in DATA mode, CW sideband: now, not at the next restart

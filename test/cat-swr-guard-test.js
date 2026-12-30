@@ -93,6 +93,44 @@ test('only limits the radio\'s meter can pass are offered: each codec at full sc
   assert.equal(guard.config(high, 0).enabled, false);
 });
 
+test('TS-890S and TS-990S: no cutoff through Hamlib or flrig either, however the radio is known', () => {
+  const max = (type, more = {}, codec) => guard.maxLimit({ ...rig(type), ...more }, FT710, codec);
+  for (const type of ['rigctld', 'rigctldnet', 'flrig']) {
+    assert.equal(max(type), 5, type);
+    for (const model of ['TS-890S', 'TS-990S']) assert.equal(max(type, { model }), 0, `${type} ${model}`);
+    assert.equal(max(type, { model: 'TS-590S/SG' }), 5);
+  }
+  for (const id of [2039, 2041]) {
+    assert.equal(max('rigctld', { catTarget: { type: 'rigctld', rigId: id } }), 0, 'picked in the Hamlib list');
+    assert.equal(max('rigctldnet', {}, { _hamlibRigId: id }), 0, 'said by a Hamlib elsewhere');
+  }
+  assert.equal(max('rigctldnet', {}, { _hamlibRigId: 2037 }), 5);
+  for (const _xcvr of ['TS-890S', 'TS990S', 'TS-990']) assert.equal(max('flrig', {}, { _xcvr }), 0, _xcvr);
+  assert.equal(max('flrig', {}, { _xcvr: 'TS-590SG' }), 5);
+
+  const row = {}, box = { addEventListener() {} }, list = { value: '', addEventListener(_, cb) { this.change = cb; } };
+  const elements = { 'rig-cat-swr': row, 'set-cat-swr-guard': box, 'set-cat-swr-limit': {}, 'cat-swr-range': {}, 'set-rig-model': list };
+  const editor = guard.editor({ getElementById: id => elements[id] });
+  editor.load({ catTarget: { type: 'rigctld', rigId: 2041 } });
+  editor.show('hamlib', '', getModelList());
+  assert.equal(row.hidden, true, 'a saved radio, before the Hamlib list has loaded');
+  list.value = '3073'; list.change();
+  assert.equal(row.hidden, false);
+  list.value = '2039';
+  assert.equal(editor.read(), undefined, 'the list filled in without a change event');
+  editor.show('flrig', 'TS-890S', getModelList());
+  assert.equal(row.hidden, true);
+  editor.show('flrig', '', getModelList());
+  assert.equal(row.hidden, false, 'the Hamlib number counts only for Hamlib');
+});
+
+test('the rig editor says what is and is not covered', () => {
+  const html = require('fs').readFileSync(require('path').join(__dirname, '../renderer/index.html'), 'utf8');
+  const help = html.slice(html.indexOf('id="cat-swr-help"'), html.indexOf('id="cat-swr-range"'));
+  assert.match(help, /Tune tone in JTCAT/);
+  assert.match(help, /paddle is covered only with a CW Key Port/);
+});
+
 test('editor handles saved settings, unsupported links, invalid values and a new rig', () => {
   const row = {}, range = {}, field = { reportValidity() { this.warned = true; } };
   const box = { addEventListener(_, cb) { this.change = cb; } };
