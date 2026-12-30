@@ -1,0 +1,174 @@
+#!/usr/bin/env node
+'use strict';
+// Which names does a piece of main-process code use without declaring them?
+// A function moved out of main.js that still uses something left behind parses
+// fine, passes every text test, and throws only when an operator presses the
+// button. test/main-process-names-test.js runs this over main.js and main/*.js.
+//
+// The parser is the acorn inside Node itself, so no package is added; that
+// needs --expose-internals:
+//   node --expose-internals scripts/js-names.js FILE...        undeclared names
+//   node --expose-internals scripts/js-names.js FILE 100-250   what lines
+//     100-250 (whole statements) need from the rest of the file, and give to it
+const fs = require('fs');
+
+let acorn;
+function parse(src) {
+  if (!acorn) acorn = require('internal/deps/acorn/acorn/dist/acorn');
+  return acorn.parse(src, { ecmaVersion: 'latest', sourceType: 'commonjs' in acorn ? 'commonjs' : 'script', allowReturnOutsideFunction: true, allowHashBang: true, locations: true });
+}
+
+/** Names a binding pattern declares. */
+function patternNames(p, out = []) {
+  if (!p) return out;
+  if (p.type === 'Identifier') out.push(p.name);
+  else if (p.type === 'ObjectPattern') for (const x of p.properties) patternNames(x.type === 'RestElement' ? x.argument : x.value, out);
+  else if (p.type === 'ArrayPattern') for (const x of p.elements) patternNames(x, out);
+  else if (p.type === 'AssignmentPattern') patternNames(p.left, out);
+  else if (p.type === 'RestElement') patternNames(p.argument, out);
+  return out;
+}
+const FN = /^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/;
+
+/** Every use of a name, resolved: { name, node, write, scope } where scope is
+ *  the declaring scope or null (undeclared: a global, or a mistake). */
+function uses(ast) {
+  const found = [];
+  const mk = (parent, fn) => ({ parent, fn, names: new Set() });
+  // Declarations first (hoisting), then references.
+  function hoistVars(node, scope) { // var and nested statements, not inner functions
+    if (!node || typeof node.type !== 'string') return;
+    if (FN.test(node.type) || node.type === 'ClassDeclaration' || node.type === 'ClassExpression') return;
+    if (node.type === 'VariableDeclaration' && node.kind === 'var') for (const d of node.declarations) patternNames(d.id).forEach((n) => scope.names.add(n));
+    each(node, (c) => hoistVars(c, scope));
+  }
+  function lexical(body, scope) {
+    for (const s of body) {
+      if (s.type === 'FunctionDeclaration' || s.type === 'ClassDeclaration') scope.names.add(s.id.name);
+      else if (s.type === 'VariableDeclaration' && s.kind !== 'var') for (const d of s.declarations) patternNames(d.id).forEach((n) => scope.names.add(n));
+    }
+  }
+  function each(node, f) {
+    for (const k of Object.keys(node)) {
+      if (k === 'loc' || k === 'type') continue;
+      const v = node[k];
+      if (Array.isArray(v)) v.forEach((x) => x && typeof x.type === 'string' && f(x));
+      else if (v && typeof v.type === 'string') f(v);
+    }
+  }
+  function ref(name, node, scope, write) {
+    let s = scope;
+    while (s && !s.names.has(name)) s = s.parent;
+    found.push({ name, node, write: !!write, scope: s });
+  }
+  function pattern(p, scope, write) { // defaults and computed keys are references; targets are writes when assigning
+    if (!p) return;
+    if (p.type === 'Identifier') { if (write) ref(p.name, p, scope, true); }
+    else if (p.type === 'ObjectPattern') for (const x of p.properties) { if (x.type === 'RestElement') pattern(x.argument, scope, write); else { if (x.computed) walk(x.key, scope); pattern(x.value, scope, write); } }
+    else if (p.type === 'ArrayPattern') p.elements.forEach((x) => pattern(x, scope, write));
+    else if (p.type === 'AssignmentPattern') { pattern(p.left, scope, write); walk(p.right, scope); }
+    else if (p.type === 'RestElement') pattern(p.argument, scope, write);
+    else walk(p, scope);
+  }
+  function walk(node, scope) {
+    if (!node) return;
+    switch (node.type) {
+      case 'Identifier': ref(node.name, node, scope); return;
+      case 'FunctionDeclaration': case 'FunctionExpression': case 'ArrowFunctionExpression': {
+        const s = mk(scope, true);
+        if (node.type === 'FunctionExpression' && node.id) s.names.add(node.id.name);
+        if (node.type !== 'ArrowFunctionExpression') s.names.add('arguments');
+        node.params.forEach((p) => patternNames(p).forEach((n) => s.names.add(n)));
+        if (node.body.type === 'BlockStatement') { hoistVars(node.body, s); lexical(node.body.body, s); }
+        node.params.forEach((p) => pattern(p, s, false));
+        if (node.body.type === 'BlockStatement') node.body.body.forEach((x) => walk(x, s)); else walk(node.body, s);
+        return;
+      }
+      case 'ClassDeclaration': case 'ClassExpression': {
+        const s = mk(scope); if (node.id) s.names.add(node.id.name);
+        walk(node.superClass, s); walk(node.body, s); return;
+      }
+      case 'MethodDefinition': case 'PropertyDefinition': case 'Property':
+        if (node.computed) walk(node.key, scope);
+        walk(node.value, scope); return;
+      case 'MemberExpression': walk(node.object, scope); if (node.computed) walk(node.property, scope); return;
+      case 'BlockStatement': case 'StaticBlock': { const s = mk(scope); lexical(node.body, s); node.body.forEach((x) => walk(x, s)); return; }
+      case 'SwitchStatement': { walk(node.discriminant, scope); const s = mk(scope); lexical(node.cases.flatMap((c) => c.consequent), s); node.cases.forEach((c) => { walk(c.test, s); c.consequent.forEach((x) => walk(x, s)); }); return; }
+      case 'ForStatement': case 'ForInStatement': case 'ForOfStatement': {
+        const s = mk(scope), init = node.type === 'ForStatement' ? node.init : node.left;
+        if (init && init.type === 'VariableDeclaration') { if (init.kind !== 'var') lexical([init], s); walk(init, s); }
+        else if (node.type === 'ForStatement') walk(init, s); else pattern(init, s, true);
+        if (node.type === 'ForStatement') { walk(node.test, s); walk(node.update, s); } else walk(node.right, s);
+        walk(node.body, s); return;
+      }
+      case 'CatchClause': { const s = mk(scope); patternNames(node.param).forEach((n) => s.names.add(n)); pattern(node.param, s, false); walk(node.body, s); return; }
+      case 'VariableDeclarator': pattern(node.id, scope, false); walk(node.init, scope); return;
+      case 'AssignmentExpression': pattern(node.left, scope, true); if (node.operator !== '=' && node.left.type === 'Identifier') ref(node.left.name, node.left, scope); walk(node.right, scope); return;
+      case 'UpdateExpression': if (node.argument.type === 'Identifier') { ref(node.argument.name, node.argument, scope, true); return; } walk(node.argument, scope); return;
+      case 'UnaryExpression': if (node.operator === 'typeof' && node.argument.type === 'Identifier') { let s = scope; while (s && !s.names.has(node.argument.name)) s = s.parent; if (!s) return; } walk(node.argument, scope); return;
+      case 'LabeledStatement': walk(node.body, scope); return;
+      case 'BreakStatement': case 'ContinueStatement': case 'MetaProperty': return;
+      default: each(node, (c) => walk(c, scope));
+    }
+  }
+  const top = mk(null, true);
+  hoistVars({ type: 'Program', body: ast.body }, top); lexical(ast.body, top);
+  ast.body.forEach((x) => walk(x, top));
+  return { found, top };
+}
+
+/** @returns {Map<string, number>} undeclared name -> the first line that uses it */
+function undeclared(src, known = new Set()) {
+  const out = new Map();
+  for (const u of uses(parse(src)).found) if (!u.scope && !known.has(u.name) && !out.has(u.name)) out.set(u.name, u.node.loc.start.line);
+  return out;
+}
+
+/** What a run of top-level lines needs from the rest of the file and gives to it. */
+function edges(src, from, to) {
+  const ast = parse(src), { found, top } = uses(ast);
+  const inside = (n) => n.loc.start.line >= from && n.loc.end.line <= to;
+  const cut = ast.body.filter((s) => s.loc.start.line <= to && s.loc.end.line >= from && !inside(s));
+  const own = new Set();
+  for (const s of ast.body.filter(inside)) {
+    if (s.id) own.add(s.id.name);
+    if (s.type === 'VariableDeclaration') s.declarations.forEach((d) => patternNames(d.id).forEach((n) => own.add(n)));
+  }
+  const needs = {}, gives = {}, add = (o, u) => { const e = (o[u.name] ||= { reads: 0, writes: 0 }); e[u.write ? 'writes' : 'reads']++; };
+  for (const u of found) {
+    if (u.scope !== top) continue;
+    if (inside(u.node) && !own.has(u.name)) add(needs, u);
+    if (!inside(u.node) && own.has(u.name)) add(gives, u);
+  }
+  return { cut: cut.map((s) => s.loc.start.line), own: [...own], needs, gives };
+}
+
+/** Names handed by value to a main/ file's start function, require('./main/x')({ a, b }),
+ *  that main.js assigns again somewhere: the moved code would keep the old value. */
+function staleHandovers(src) {
+  const ast = parse(src), { found } = uses(ast), out = [];
+  const calls = [];
+  (function each(n) {
+    if (!n || typeof n !== 'object') return;
+    if (Array.isArray(n)) { n.forEach(each); return; }
+    if (n.type === 'CallExpression' && n.callee.type === 'CallExpression' && n.callee.callee.name === 'require' && /^\.\/main\//.test((n.callee.arguments[0] || {}).value || '')) calls.push(n);
+    for (const k of Object.keys(n)) if (k !== 'loc') each(n[k]);
+  })(ast);
+  for (const c of calls) for (const p of (c.arguments[0] && c.arguments[0].properties) || []) {
+    if (!p.value || p.value.type !== 'Identifier') continue;
+    const u = found.find((x) => x.node === p.value);
+    const w = u && u.scope && found.find((x) => x.write && x.name === u.name && x.scope === u.scope);
+    if (w) out.push(`${u.name} (assigned at line ${w.node.loc.start.line})`);
+  }
+  return out;
+}
+
+module.exports = { parse, uses, undeclared, edges, staleHandovers };
+
+if (require.main === module) {
+  const [file, ...rest] = process.argv.slice(2);
+  if (/^\d+-\d+$/.test(rest[0] || '')) {
+    const [a, b] = rest[0].split('-').map(Number);
+    console.log(JSON.stringify(edges(fs.readFileSync(file, 'utf8'), a, b), null, 1));
+  } else for (const f of [file, ...rest]) console.log(JSON.stringify({ file: f, undeclared: Object.fromEntries(undeclared(fs.readFileSync(f, 'utf8'))) }));
+}

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // Which two calls are one station (#1391, lib/same-station.js), and what that
 // does to the park lookup Hunt and the log share.
 // Run: node test/same-station-test.js
@@ -105,7 +106,7 @@ test('a two-fer by one W1AW/ operator still logs both parks, and other calls mat
 });
 
 test('every park lookup in main.js says which mode the contact is in', () => {
-  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'main.js'), 'utf8');
+  const src = readSrc(require('node:path').join(__dirname, '..', 'main.js'));
   const calls = src.match(/HuntedPark\.findHuntedRefs\([\s\S]*?\}\)/g) || [];
   assert.ok(calls.length >= 4);
   for (const c of calls) assert.match(c, /\bmode\b/, c);

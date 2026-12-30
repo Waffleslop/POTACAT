@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // FDV1: decoded FreeDV speech reaches the phone on the ECHOCAT audio track,
 // freedv-status carries state, modes, sync, SNR and a plain reason, and the
 // protocol drift is fixed (agreed with ECHOCAT 2026-11-16).
@@ -11,7 +12,7 @@ const proto = require('../lib/echocat-protocol');
 
 let passed = 0;
 function t(name, fn) { fn(); passed++; console.log('  ok', name); }
-const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8').replace(/\r\n/g, '\n');
+const read = (p) => readSrc(path.join(__dirname, '..', p)).replace(/\r\n/g, '\n');
 const both = { classic: true, rade: true };
 
 // --- freedv-status ---

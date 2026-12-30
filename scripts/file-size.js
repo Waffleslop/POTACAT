@@ -40,7 +40,7 @@ function check(limits, size) {
   for (const [f, base] of Object.entries(listed)) {
     const n = size[f], max = base + raisedBy(limits, f);
     if (n == null) { bad.push(`${f} is gone: take it out of scripts/file-size-limits.json`); continue; }
-    if (n > max) bad.push(`${f} has ${n} lines, ${n - max} over its limit of ${max}. Put the new code in lib/. If it cannot wait, add { "file": "${f}", "lines": ${n - max}, "why": "..." } to "raised" in scripts/file-size-limits.json`);
+    if (n > max) bad.push(`${f} has ${n} lines, ${n - max} over its limit of ${max}. Put the new code in lib/ (or its area's file in main/). If it cannot wait, add { "file": "${f}", "lines": ${n - max}, "why": "..." } to "raised" in scripts/file-size-limits.json`);
     else if (limits.strict[f] != null && n < max - LOWER_WITHIN) bad.push(`${f} is down to ${n} lines (limit ${max}): run node scripts/file-size.js --lower`);
   }
   for (const [f, n] of Object.entries(size)) {

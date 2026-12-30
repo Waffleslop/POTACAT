@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // #1097: the Bottom Banner Logger showed a call-area estimate (EM12 for every
 // US "5" call) exactly like a QRZ grid, with a distance and heading. Now:
 //   - QRZ / spot grids read as before: "FN20 | 97mi | 92°"
@@ -17,7 +18,7 @@ const path = require('path');
 const G = require('../lib/banner-station-geo');
 
 const root = path.join(__dirname, '..');
-const read = (f) => fs.readFileSync(path.join(root, f), 'utf8').replace(/\r\n/g, '\n');
+const read = (f) => readSrc(path.join(root, f)).replace(/\r\n/g, '\n');
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log('ok -', name); };
 

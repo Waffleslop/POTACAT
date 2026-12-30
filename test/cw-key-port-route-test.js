@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #1117: a configured CW Key Port keys the paddle; the CAT port's DTR does not.
 // Run: node test/cw-key-port-route-test.js
 
@@ -169,7 +170,7 @@ test('saved "none" becomes empty in the setting and every rig copy; a rig with n
 });
 
 // Wiring guards in main.js: the rules above are what the router uses.
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const main = readSrc(path.join(__dirname, '..', 'main.js'));
 test('main.js save handler keeps the rig copy in step through the lib rule', () => {
   assert.match(main, /CwKeyPortRoute\.syncActiveRigKeyPort\(settings, newSettings\)/);
   assert.doesNotMatch(main, /has\('cwKeyPort'\) && !has\('rigs'\)/);

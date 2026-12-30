@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // GitHub #541: a valid Guest Pass is never shown as revoked.
 //
 // A guest used one pass on the phone and on POTACAT as a remote. Cloud never
@@ -303,7 +304,7 @@ check('live re-read ends a session only on pass_over or not_found', () => {
 
 // ------------------------------------- 6. main.js pass-ended keeps the row
 check('pass-ended marks the row used up only for expired / revoked', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const src = readSrc(path.join(__dirname, '..', 'main.js'));
   const i = src.indexOf("remoteClient.on('pass-ended'");
   assert.ok(i > 0);
   const body = src.slice(i, src.indexOf("remoteClient.on('revoked'", i));

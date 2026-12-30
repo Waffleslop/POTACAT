@@ -4,6 +4,7 @@
 // desktop must know this proactively at rig-connect so the phone blocks the
 // press instead of dead-keying. Run: node test/cw-paddle-availability-test.js
 'use strict';
+const { readSrc } = require('./_src');
 
 const assert = require('assert');
 const { cwPaddleAvailability } = require('../lib/cw-paddle-availability');
@@ -90,7 +91,7 @@ expect({ transportType: 'serial', paddleKey: 'ta', taKey: true, protocol: 'kenwo
 }
 {
   // main.js must pass taKey, or the rule above never sees it.
-  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'main.js'), 'utf8');
+  const src = readSrc(require('path').join(__dirname, '..', 'main.js'));
   const call = src.slice(src.indexOf('const _pa = cwPaddleAvailability({'), src.indexOf('_setCwPaddleAvailability(_pa.available'));
   check(call.includes('taKey: !!(_newRigModel && _newRigModel.cw && _newRigModel.cw.taKey)'), 'main.js passes the model taKey at rig connect');
 }

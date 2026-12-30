@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // Pairing a second desktop with a shack through POTACAT Cloud (2026-11-17).
 // The operator saw "Pair failed: cloud authorize failed: client_not_registered".
 // Now: this computer registers itself before it asks Cloud for a pair token,
@@ -85,7 +86,7 @@ t('an import keeps this computer\'s Cloud device id, even from an old export tha
 });
 
 // Wiring in main.js (glue only).
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const main = readSrc(path.join(__dirname, '..', 'main.js'));
 const fnStart = main.indexOf('async function cloudPairShackById(');
 const fnBody = main.slice(fnStart, main.indexOf('_doPairAccountRedeem(', fnStart));
 

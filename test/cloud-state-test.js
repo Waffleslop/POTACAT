@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // ECHOCAT ask 2026-11-21 ("cloud trial just works", item 2; Casey: "yes"):
 // the shack tells its own devices its Cloud state, so the phone need not
 // poll cloud-get-status: auth-ok carries `cloud: {signedIn, access:
@@ -19,7 +20,7 @@ function test(name, fn) {
   try { fn(); pass++; console.log('  ok  ' + name); }
   catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + (e.stack || e.message)); }
 }
-const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+const read = (f) => readSrc(path.join(__dirname, '..', f));
 
 console.log('Cloud state to the shack\'s devices');
 

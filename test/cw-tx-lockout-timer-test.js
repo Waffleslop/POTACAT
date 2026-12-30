@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /* eslint-disable no-console */
 'use strict';
+const { readSrc } = require('./_src');
 //
 // The CW text TX lockout (main.js _setCwTxLockout) holds the unified TX state
 // true while a CW macro plays, and its timer re-broadcasts when it ends. A
@@ -27,7 +28,7 @@ function ok(cond, msg) {
 }
 function section(name) { console.log(`\n=== ${name} ===`); }
 
-const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const src = readSrc(path.join(__dirname, '..', 'main.js'));
 
 /** The source of `function name(...) { ... }` from main.js, braces matched. */
 function fnSource(name) {

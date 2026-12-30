@@ -23,6 +23,8 @@ const path = require('path');
 const TESTS = [
   'test/cw-spots-qrz-grid-test.js', // #1061: CW Spots placed by refineClusterSpotWithQrz (cache, low-priority queue, enableQrz); cached calls add no flush
   'test/syntax-check-test.js', // every source file parses (a main.js syntax error passed every other test)
+  'test/main-process-names-test.js', // main.js and main/*.js: every name used is declared, nothing goes stale when handed over, text tests see moved code
+  'test/ipc-messages-test.js', // every message a window sends is handled in the main process, exactly once
   'test/file-size-limit-test.js', // main.js and the other big files may not grow past scripts/file-size-limits.json; a new file has 1,500 lines at most
   'test/sota-latest-spot-test.js', // #1185: a SOTA QSY to another band replaces the old row; the newest spot per activator, not the oldest per band
   'test/icom-civ-address-learn-test.js', // sweep 3c: a USB Icom at another CI-V address is found from its own replies, used and saved
@@ -1154,10 +1156,11 @@ function finish(list, failed) {
 
 // One file, its own Node process. inherit = live output (a file running alone);
 // otherwise stdout and stderr are kept in one buffer, in arrival order.
+const MAIN_READ_GUARD = path.join(root, 'test', '_main-read-guard.js'); // a test reads main.js through test/_src.js only
 function runFile(f, inherit) {
   return new Promise((resolve) => {
     const t0 = Date.now();
-    const child = spawn(process.execPath, [f], {
+    const child = spawn(process.execPath, ['-r', MAIN_READ_GUARD, f], {
       cwd: root,
       stdio: inherit ? 'inherit' : ['ignore', 'pipe', 'pipe'],
     });

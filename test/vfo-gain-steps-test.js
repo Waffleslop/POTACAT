@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #997: the VFO window's Preamp and Att buttons sent a boolean, so they reached
 // only the first step (FTX-1 AMP2, Att 12/18 dB on the Yaesus). They now step
 // through the radio's own ladder, the way the main Rig panel's "Pre"/"Att" do.
@@ -20,7 +21,7 @@ function test(name, fn) {
   catch (err) { failed++; console.log('  FAIL ' + name + '\n       ' + (err.stack || err.message)); }
 }
 const root = path.join(__dirname, '..');
-const read = (...p) => fs.readFileSync(path.join(root, ...p), 'utf8');
+const read = (...p) => readSrc(path.join(root, ...p));
 
 // One press of the VFO window's button, end to end: the window picks the value
 // from the ladder it was sent, main's handler resolves it, the codec writes it.

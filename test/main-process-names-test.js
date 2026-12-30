@@ -1,0 +1,86 @@
+#!/usr/bin/env node
+'use strict';
+// main.js is being split into main/*.js. A moved function that uses something
+// left behind (or main.js calling something that left) parses, passes every
+// text test, and throws only when an operator presses the button. This finds
+// it: every name used in the main process is declared, or a known global.
+if (!process.execArgv.includes('--expose-internals')) {
+  process.exit(require('child_process').spawnSync(process.execPath, ['--expose-internals', __filename], { stdio: 'inherit' }).status);
+}
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const { readFileOnly, readMainProcess } = require('./_src');
+const { undeclared, staleHandovers, edges } = require('../scripts/js-names');
+const ROOT = path.join(__dirname, '..');
+
+const GLOBALS = new Set([...Object.getOwnPropertyNames(globalThis), 'require', 'module', 'exports', '__dirname', '__filename', 'undefined']);
+// Used in main.js outside the block that declares them, inside a try or a catch
+// that hides the error. Found by this test on 2026-12-30; each is a fault to fix
+// on its own, not in a move. Take a name out when it is fixed.
+const KNOWN = { 'main.js': ['execSync', 'getPastActivations', 'loadActivatedParks', 'stopSstv', 'stopSstvMulti'] };
+
+let pass = 0, fail = 0;
+function test(name, fn) {
+  try { fn(); pass++; console.log('  ok  ' + name); }
+  catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + e.message); }
+}
+const names = (src) => [...undeclared(src).keys()].sort().join();
+
+const dir = path.join(ROOT, 'main');
+const files = ['main.js', ...(fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.js')).map((f) => 'main/' + f) : [])];
+for (const f of files) {
+  test(`${f}: every name it uses is declared`, () => {
+    const u = undeclared(readFileOnly(path.join(ROOT, f)), GLOBALS);
+    assert.deepStrictEqual([...u.keys()].sort(), KNOWN[f] || [], [...u].map(([n, l]) => `${n} (${f}:${l})`).join(', '));
+  });
+}
+test('nothing main.js assigns again is handed to a main/ file by value', () => {
+  assert.deepStrictEqual(staleHandovers(readFileOnly(path.join(ROOT, 'main.js'))), []);
+});
+test('every main/ file is started once by main.js, and ships in the package', () => {
+  const main = readFileOnly(path.join(ROOT, 'main.js'));
+  for (const f of files.slice(1)) assert.strictEqual(main.split(`require('./${f.slice(0, -3)}')`).length, 2, f);
+  assert.ok(JSON.parse(readFileOnly(path.join(ROOT, 'package.json'))).build.files.includes('main/**/*'));
+});
+
+test('the check itself: scopes, hoisting, patterns, writes', () => {
+  for (const [src, want] of [
+    ['function a(){b()} function b(){}', ''], ['function a(){c()}', 'c'], ['const {x:{y=z}}=q;y', 'q,z'], ['for(const i of l)i;i', 'i,l'],
+    ['try{}catch(e){e}e', 'e'], ['({a,b:c,[d]:1})', 'a,c,d'], ['x.y.z', 'x'], ['a:for(;;)break a', ''], ['typeof q', ''], ['q=1', 'q'],
+    ['{let k}k', 'k'], ['if(1){var v}v', ''], ['class A extends B{m(){A}}', 'B'], ['(a=>a)(b)', 'b'], ['let f=function g(){g};g', 'g'],
+    ['switch(1){case 1:let m;m}m', 'm'], ['function o(){function i(){}} i()', 'i'],
+  ]) assert.strictEqual(names(src), want, src);
+  assert.deepStrictEqual(staleHandovers("let w=null,k=1;const s={};const {f}=require('./main/x')({w,k,s,g:()=>w});function o(){w=1}"), ['w (assigned at line 1)']);
+  const e = edges('let a,b;\nfunction m(){a=b;h()}\nfunction h(){m()}', 2, 2);
+  assert.deepStrictEqual([e.own, Object.keys(e.needs).sort(), Object.keys(e.gives), e.needs.a.writes], [['m'], ['a', 'b', 'h'], ['m'], 1]);
+});
+
+// The trap the split had to avoid: the text tests see code after it moves.
+test('a "this must not appear" test still fails when the text is in a moved file', () => {
+  const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'main-split-'));
+  try {
+    fs.mkdirSync(path.join(tmp, 'main'));
+    fs.writeFileSync(path.join(tmp, 'main.js'), "// require('./main/a') is below\r\nconst before = 1;\r\nconst { bad } = require('./main/a')({ before });\r\nconst after = 2;\r\n");
+    fs.writeFileSync(path.join(tmp, 'main', 'a.js'), 'function bad() { transmitNow(); }\r\n');
+    fs.writeFileSync(path.join(tmp, 'main', 'forgotten.js'), 'forgottenCode();');
+    const seen = readMainProcess(tmp);
+    assert.ok(!/transmitNow/.test(fs.readFileSync(path.join(tmp, 'main.js'), 'utf8')), 'main.js alone does not have it');
+    assert.throws(() => assert.ok(!/transmitNow/.test(seen)));
+    assert.ok(seen.indexOf('before = 1') < seen.indexOf('transmitNow') && seen.indexOf('transmitNow') < seen.indexOf('after = 2'), 'and it is where the code was');
+    assert.ok(seen.includes('forgottenCode') && !seen.includes('\r'));
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+test('a test cannot read main.js past readSrc', () => {
+  const run = (code) => require('child_process').spawnSync(process.execPath, ['-r', path.join(__dirname, '_main-read-guard.js'), '-e', code], { cwd: ROOT, encoding: 'utf8' });
+  for (const code of ["require('fs').readFileSync('main.js','utf8')", "require('fs').readFile(require('path').resolve('main.js'),()=>{})", "require('fs').promises.readFile('main.js').catch((e)=>{throw e})"]) {
+    const r = run(code);
+    assert.ok(r.status !== 0 && /readSrc from test\/_src\.js/.test(r.stderr), code + '\n' + r.stderr);
+  }
+  const ok = run("const t=require('./test/_src').readSrc('main.js');if(t.length<1e6)throw 1;require('fs').readFileSync('preload.js');");
+  assert.strictEqual(ok.status, 0, ok.stderr);
+  assert.ok(/spawn\(process\.execPath, \['-r', MAIN_READ_GUARD, f\]/.test(readFileOnly(path.join(ROOT, 'scripts', 'run-tests.js'))), 'the runner loads the guard');
+});
+
+console.log(`\nMain process names: ${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

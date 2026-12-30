@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 /**
  * #519: clicking a second caller in the middle of a QSO must log the station
  * actually worked, never the first one. Two operators (Discord bug-reports,
@@ -215,7 +216,7 @@ test('B\'s TIME_ON is B\'s own, even when A began long before', () => {
 });
 
 // ---------------------------------------------------------------- guards
-const MAIN = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const MAIN = readSrc(path.join(__dirname, '..', 'main.js'));
 test('main: both reply handlers supersede through the shared helper', () => {
   assert.ok(MAIN.includes("await jtcatSupersedeQsos(data.call, 'popout')"), 'window / GridTracker handler');
   assert.ok(MAIN.includes("await jtcatSupersedeQsos(call, 'remote')"), 'ECHOCAT / ECHOCAT Web / remote pop-out handler');

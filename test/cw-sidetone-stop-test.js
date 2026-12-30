@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #1270: the desktop-made CW audio copy sent to the phone stops on every CW
 // stop (the phone's CW Stop, the desktop's Stop and ESC, the phone's
 // emergency stop). Audio only; keying is untouched.
@@ -8,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const V = require('../lib/cw-sidetone-voices');
 
-const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+const read = (f) => readSrc(path.join(__dirname, '..', f));
 
 function fakeTone() {
   const calls = [];

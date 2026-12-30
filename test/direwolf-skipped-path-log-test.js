@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // #1031: a configured winlinkDirewolfPath that is missing or not executable falls back to
 // the bundled Dire Wolf; the log must say so. Run: node test/direwolf-skipped-path-log-test.js
 
@@ -33,7 +34,7 @@ test('a usable file is silent', () => {
   assert.strictEqual(D.skippedConfiguredPathMessage({ winlinkDirewolfPath: '/opt/dw/direwolf' }, ok, ok), '');
 });
 test('main.js logs the message from findDirewolf', () => {
-  const src = fs.readFileSync(require('path').join(__dirname, '..', 'main.js'), 'utf8');
+  const src = readSrc(require('path').join(__dirname, '..', 'main.js'));
   assert.ok(/skippedConfiguredPathMessage\(/.test(src));
 });
 

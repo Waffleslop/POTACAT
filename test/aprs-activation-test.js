@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // APRS extra 1: the activation in the beacon comment ("POTA US-1234 14.062 CW"),
 // off by default. The text always fits the 43-character APRS comment, and the
 // internet and radio beacons both carry it. Pure; no network, no radio.
@@ -119,7 +120,7 @@ test('while APRS listening holds the dial, the activation\'s frequency is the pl
 // Wiring (source text; CRLF and LF both pass).
 const fs = require('fs');
 const path = require('path');
-const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n');
+const read = (f) => readSrc(path.join(__dirname, '..', f)).replace(/\r\n/g, '\n');
 const fnBody = (src, name) => {
   const i = src.indexOf('function ' + name + '(');
   assert.ok(i >= 0, name + ' exists');

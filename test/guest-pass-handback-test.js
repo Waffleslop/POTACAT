@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // GitHub #200, #541 step 4: the hand-back rule (Casey 2026-11-14).
 //
 // The radio stays the owner's while the owner uses it. After 5 minutes with
@@ -32,7 +33,7 @@ const protocol = require('../lib/echocat-protocol');
 const { RemoteServer } = require('../lib/remote-server');
 
 const ROOT = path.join(__dirname, '..');
-const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
+const read = (f) => readSrc(path.join(ROOT, f));
 let passed = 0, failed = 0;
 async function check(name, fn) {
   try { await fn(); passed++; console.log('  ok  ' + name); }

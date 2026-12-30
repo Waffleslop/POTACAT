@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // APRS A2: message templates as wired in main.js, the preload and the
 // Messages view (source-text guards; CRLF and LF both pass). The rules
 // themselves are in test/aprs-templates-test.js.
@@ -14,7 +15,7 @@ function test(name, fn) {
   try { fn(); pass++; console.log('  ok  ' + name); }
   catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + (e && e.stack || e)); }
 }
-const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n');
+const read = (f) => readSrc(path.join(__dirname, '..', f)).replace(/\r\n/g, '\n');
 const fnBody = (src, name) => {
   const i = src.indexOf('function ' + name + '(');
   assert.ok(i >= 0, name + ' exists');

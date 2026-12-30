@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #633 (based on w5lee's PR): the radio a contact was logged on is ADIF MY_RIG.
 // The active rig's name is captured in logContact; an external logger
 // (WSJT-X bridge) keeps its own value; rebuilt records carry it through.
@@ -22,7 +23,7 @@ t('MY_RIG left out when there is no rig', () => {
   assert.ok(!('MY_RIG' in buildAdifFields({ ...base, myRig: '' })));
 });
 
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const main = readSrc(path.join(__dirname, '..', 'main.js'));
 const lc = main.slice(main.indexOf('async function logContact('), main.indexOf('async function logContact(') + 2500);
 t('logContact captures the active rig, not for the WSJT-X bridge or a remote client', () => {
   assert.ok(/const myRig = entry\.myRig \|\|/.test(lc), 'myRig capture');

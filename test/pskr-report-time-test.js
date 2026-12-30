@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // #1246: PSKReporter reports carry the time the signal was on the air, not
 // the time the decode finished. Run: node test/pskr-report-time-test.js
 
@@ -33,7 +34,7 @@ t('FT8: slot unknown falls back to the clock at arrival', () => {
   assert.strictEqual(slotReportTimeSec(null, at(14, 6, 31)), at(14, 6, 31) / 1000);
 });
 
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const main = readSrc(path.join(__dirname, '..', 'main.js'));
 t('main.js: WSPR reports are stamped with the window start', () => {
   const i = main.indexOf('function pskrQueueWsprSpots(');
   assert.ok(i > 0, 'pskrQueueWsprSpots not found');

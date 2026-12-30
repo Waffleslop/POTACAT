@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // APRS phase 7: the radio beacon as wired in main.js, the preload and the APRS
 // window (source-text guards; CRLF and LF both pass). The rules: only the
 // operator's click sends (one click since 2026-11-19: Casey asked for a
@@ -19,7 +20,7 @@ function test(name, fn) {
   try { fn(); pass++; console.log('  ok  ' + name); }
   catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + (e.message || e)); }
 }
-const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n');
+const read = (f) => readSrc(path.join(__dirname, '..', f)).replace(/\r\n/g, '\n');
 const fnBody = (src, name) => {
   let i = src.indexOf('\nfunction ' + name + '(');
   if (i < 0) i = src.indexOf('\nasync function ' + name + '(');

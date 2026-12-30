@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #394: an SDR wired to a radio's IF output stays on the IF; an antenna or
 // RX OUT connection follows the dial exactly as before.
 const assert = require('assert');
@@ -68,7 +69,7 @@ test('fixed IF: a listener sharing the IQ is given the dial as the centre', () =
 });
 
 test('main.js tunes, retunes and shares through the fixed-IF helpers', () => {
-  const MAIN = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const MAIN = readSrc(path.join(__dirname, '..', 'main.js'));
   assert.ok(/sdrScopeTunedHz = SdrScope\.sdrTuneHz\(dial, cfg\)/.test(MAIN));
   assert.ok(/SdrScope\.sdrTuneHz\(dialHz, sdrScopeCfg\)/.test(MAIN));
   assert.ok(/SdrScope\.sdrTuneHz\(yaesuScopeState\.centerHz, sdrScopeCfg\)/.test(MAIN));

@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // QRZ Logbook uploads are visible (B8 row 3: an operator's contacts came IN
 // from QRZ but never went out, and nothing anywhere said why).
 // - every upload writes one [QRZ] line: sent, already there, refused, or skipped;
@@ -75,7 +76,7 @@ check('the API key never appears in any [QRZ] line', () => {
 
 const ROOT = path.join(__dirname, '..');
 const app = fs.readFileSync(path.join(ROOT, 'renderer', 'app.js'), 'utf8');
-const main = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
+const main = readSrc(path.join(ROOT, 'main.js'));
 
 check('the log toast names a QRZ refusal', () => {
   assert.ok(/else if \(lastResult\.qrzError\) \{\s*showLogToast\(`Logged \$\{displayCalls\}, but QRZ Logbook did not take it: \$\{lastResult\.qrzError\}`/.test(app));

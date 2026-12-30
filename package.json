@@ -46,6 +46,7 @@
     "afterPack": "scripts/linux-after-pack.js",
     "files": [
       "main.js",
+      "main/**/*",
       "preload.js",
       "preload-*.js",
       "lib/**/*",
