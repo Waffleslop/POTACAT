@@ -121,7 +121,7 @@ test('main: one contact window, opened by contact-card-open, in the theme and re
   assert.ok(/ipcMain\.on\('contact-card-open', \(_e, req\) => openContactCard\(req\)\)/.test(main));
   assert.ok(/contactCardWin = new BrowserWindow\(\{/.test(main));
   assert.ok(/rememberWindowPlace\(contactCardWin, 'contactCardBounds'/.test(main));
-  assert.ok(/contactCardWin\.loadFile\(path\.join\(__dirname, 'renderer', 'contact-popout\.html'\), \{ query: themeQuery\(\) \}\)/.test(main));
+  assert.ok(/contactCardWin\.loadFile\(path\.join\((__dirname|appRoot), 'renderer', 'contact-popout\.html'\), \{ query: themeQuery\(\) \}\)/.test(main));
   const html = read('renderer/contact-popout.html');
   assert.ok(html.indexOf('<script src="popout-theme-boot.js"></script>') < html.indexOf('<link rel="stylesheet"'));
 });
