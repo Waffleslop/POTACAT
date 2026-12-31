@@ -23578,6 +23578,8 @@ function applyRigBandsMain() {
     RB.applyToElements(sel, 'option', rigBandsList);
     RB.fixSelect(sel);
   }
+  const idleSstvNote = document.getElementById('idle-sstv-note');
+  if (idleSstvNote && window.SstvStartBand) idleSstvNote.textContent = window.SstvStartBand.idleNote(rigBandsList);
   try { renderBandActivity(); } catch { /* not built yet */ }
   // The Landmarks tab hides what this radio cannot tune.
   try { if (currentView === 'directory' && dirvActiveTab === 'landmarks') renderDirectoryView(); } catch { /* not built yet */ }
