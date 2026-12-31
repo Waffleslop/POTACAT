@@ -2265,7 +2265,7 @@
       case 'tune-blocked':
         showToast(msg.reason || 'Tune blocked by license restrictions', 4000);
         break;
-
+      case 'swr-guard-state': if (msg.tripped && msg.message) showToast(msg.message, 12000, true); break;
       // The shack will not act on that message for this client — on a Guest
       // Pass, anything outside the pass (lib/guest-pass-authority.js). Said
       // out loud, never a silent dead control.
@@ -11992,7 +11992,7 @@
     var expanded = CwRemoteExpand.expandForCall(text, call, qrzOpByCall, JtcatParser.baseCall).text;
     if (/\{(op_firstname|state)\}/i.test(text)) requestQrzOp(call);
     ws.send(JSON.stringify({ type: 'cw-text', text: expanded }));
-    playCwTextSidetone(expanded);
+    playCwTextSidetone(expanded.replace(/\{(?!mycall\})[^{}]*\}/gi, ' ')); // the shack fills the rest (#1483)
   }
 
   // --- Macro buttons ---
