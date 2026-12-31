@@ -279,6 +279,7 @@ const TESTS = [
   'test/k4-tx-hold-test.js', // #2132: a K4 POTACAT left in transmit gets RX; on the next connect; no other K4, and never during an over of ours
   'test/k4-voice-tx-test.js', // #2132: ECHOCAT voice over a K4 network link: only the microphone of whoever keyed, nothing after the release, refused when it cannot be sent
   'test/k4-macro-test.js', // #2132: a voice macro goes over a K4 network link, ready before the key; refused, the radio is sent nothing
+  'test/k4-tune-test.js', // #2132: the Tune tone goes over a K4 network link, ready before the key; refused, the radio is sent nothing
   'test/k4-refused-over-test.js', // #2132: a refused over on a K4 network link sends the radio nothing, now or at link-up, and counts as a try
   'test/k4-network-sstv-meter-test.js', // K4 over the network: S-meter from SMH (dBm), SSTV over the K4 link
   'test/k4-opus-pcm-test.js', // #1279: K4 network RX audio: Opus decode() bytes are viewed as Int16 samples (aligned and odd offsets, real round trip)

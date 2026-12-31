@@ -23925,6 +23925,10 @@ function jtcatDirectTxActive() {
 let _jtcatTuneTxActive = false; // a Tune tone is in flight on the direct dax_tx path
 const JTCAT_TUNE_FREQ_HZ = 1500;   // matches WSJT-X tune tone + the renderer path
 const JTCAT_TUNE_DIRECT_AMP = 1.0; // Flex direct dax_tx: the FT8 encoder's own full-scale level
+function jtcatTuneToneHz() {
+  return jtcatTuneState.toneHz
+    || ((ft8Engine && ft8Engine._txFreq > 100 && ft8Engine._txFreq < 3000) ? ft8Engine._txFreq : JTCAT_TUNE_FREQ_HZ);
+}
 function _startDirectTuneTone() {
   // Same sender as FT8 (smartSdrAudio.sendTxAudio: one buffer, paced to real
   // time, with a short silent lead-in). Tune used to push 20 ms chunks from a
@@ -23942,8 +23946,7 @@ function _startDirectTuneTone() {
   // where FT8 made 53 W at a 69 W setting, and 0.014 W where FT8 made 4 W at
   // 6 W (K3SBP's 8600, 2026-09-25) — so Tune and the Station Setup test read
   // "no power" on a radio that was working.
-  const toneHz = jtcatTuneState.toneHz
-    || ((ft8Engine && ft8Engine._txFreq > 100 && ft8Engine._txFreq < 3000) ? ft8Engine._txFreq : JTCAT_TUNE_FREQ_HZ);
+  const toneHz = jtcatTuneToneHz();
   const dPhase = 2 * Math.PI * toneHz / RATE;
   for (let i = 0; i < n; i++) buf[i] = JTCAT_TUNE_DIRECT_AMP * Math.sin(i * dPhase);
   sendCatLog(`[JTCAT] Tune tone: ${Math.round(toneHz)} Hz at FT8 drive`);
@@ -23994,6 +23997,10 @@ function startJtcatTune(opts = {}) {
     broadcastJtcatTuneState();
     return;
   }
+  // A K4 on its network link (#2132): the tone is ready before the key, or nothing is keyed.
+  const k4Link = !jtcatDirectTxActive() && !directIcomReady && !directYaesuReady && k4JtcatTxTarget();
+  const k4Tone = k4Link ? k4Tune.prepare() : null;
+  if (k4Link && !k4Tone) { broadcastJtcatTuneState(); return; }
   jtcatTuneState.active = true;
   jtcatTuneState.endsAt = Date.now() + JTCAT_TUNE_DURATION_S * 1000;
   jtcatTuneState.directIcom = directIcomReady;
@@ -24065,6 +24072,8 @@ function startJtcatTune(opts = {}) {
           stopJtcatTune();
         }
       });
+  } else if (k4Tone) {
+    k4Tune.send(k4Tone);
   } else if (win && !win.isDestroyed()) {
     win.webContents.send('jtcat-tune-audio-start');
   }
@@ -24080,6 +24089,7 @@ function stopJtcatTune() {
   if (jtcatTuneState.endTimer) { clearTimeout(jtcatTuneState.endTimer); jtcatTuneState.endTimer = null; }
   if (jtcatTuneState.tickTimer) { clearInterval(jtcatTuneState.tickTimer); jtcatTuneState.tickTimer = null; }
   _stopDirectTuneTone(); // no-op unless the Flex SmartSDR-Direct path was used
+  k4Tune.cancel();
   const wasDirectIcom = jtcatTuneState.directIcom;
   jtcatTuneState.directIcom = false;
   const wasDirectYaesu = jtcatTuneState.directYaesu;
@@ -26456,6 +26466,12 @@ function k4PhoneVoiceRefused(pressedAt) {
   try { remoteServer.sendToClient({ type: 'ptt-applied', state: false, ms: Date.now() - pressedAt }); } catch { /* no phone */ }
   return true;
 }
+// Tune over the K4 link (#2132): the drive and the tone of an FT8 transmission.
+const k4Tune = require('./lib/k4-tune').createK4Tune({
+  over: K4Over.createK4Over({ ...k4OverIo, name: '[K4-Audio] Tune' }), state: jtcatTuneState,
+  tone: () => makeSineToneSamples(jtcatTuneToneHz(), JTCAT_TUNE_DURATION_S, K4JtcatTx.RATE, 1), gain: () => _jtcatDirectTxGainLevel,
+  gate: () => pttKeyGate(), transmitting: () => _remoteTxState, stop: () => stopJtcatTune(), say: k4JtcatSay,
+});
 // A voice macro over the K4 link, in place of this computer's speakers (#2132).
 const k4Macro = require('./lib/k4-macro').createK4Macro({
   over: K4Over.createK4Over({ ...k4OverIo, name: '[Voice] macro' }), log: sendCatLog,
