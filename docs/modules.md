@@ -18,6 +18,7 @@
 | SSTV | `sstv-sideband.js` | Hold the sideband chosen for each band and answer every SSTV tune with it |
 | Channels, parks, counties | `channel-files.js`, `park-lists.js`, `counties.js` | CHIRP files, the POTA park lists, the county list and a park's county. What a contact is filled with stays in `main.js` |
 | Bug reports, pictures, links | `bug-report.js`, `share-pictures.js`, `open-links.js` | The log a bug report carries (masked), saving a share picture, which links may leave the app |
+| Tailscale | `tailscale-certs.js` | Tailscale's state and the certificate it issues; restarts ECHOCAT with a new one |
 | Windows | `map-windows.js`, `spot-windows.js`, `activation-map-window.js`, `conditions-window.js` | Open the map, propagation, Spots, DX Cluster, Activation Map and Conditions windows, and pass on what the main window sends them |
 | Windows | `logbook-window.js`, `log-window.js` | Open the Logbook and Log QSO windows. Reading, writing and reviewing contacts stays in `main.js` |
 | Windows | `window-look.js` | Open every window in the theme, with its frame and icon, where it was the last time |
