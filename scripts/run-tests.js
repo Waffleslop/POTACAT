@@ -337,6 +337,7 @@ const TESTS = [
   'test/event-phone-sync-test.js', // #1030: event tracking changes reach the phone
   'test/hunted-park-test.js',
   'test/same-station-test.js', // #1391: W1AW/4AL is not W1AW/8MI, K1ABC is K1ABC/P: Hunt, the log's park, the re-spot
+  'test/spot-click-same-station-test.js', // #1430: a click on a W1AW/2NJ spot never calls W1AW/8OH
   'test/nfer-refs-test.js', // an n-fer's other parks, read from the activator's own spot comment (#353)
   'test/js8-audio-feed-test.js',
   'test/aprs-parser-test.js', // APRS phase 1: TNC2 lines (positions, compressed, Mic-E, objects, items, status, messages, weather, third party)
