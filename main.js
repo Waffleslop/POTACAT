@@ -3278,8 +3278,8 @@ function pushVfoSwrState() {
   try { vfoPopoutWin.webContents.send('vfo-swr-guard-state', state); } catch {}
 }
 
-/** The SSTV window's view of the radio: whether it has a tuner, and the SWR
- *  guard's state for the trip banner. */
+/** The SSTV window's view of the radio: whether it has a tuner, whether it
+ *  reports ALC, and the SWR guard's state for the trip banner. */
 function pushSstvRigState() {
   if (!sstvPopoutWin || sstvPopoutWin.isDestroyed()) return;
   let atu = false;
@@ -3287,6 +3287,7 @@ function pushSstvRigState() {
   try {
     sstvPopoutWin.webContents.send('sstv-rig-state', {
       atu, atuActive: !!_currentAtuState,
+      alc: vfoMetersAvailable().alc, rigId: settings.activeRigId || '',
       swrTripped: !!_swrTripped, swrMessage: _swrTripMessage || '',
       power: sstvPowerState(),
     });
@@ -5520,6 +5521,7 @@ function noteMeterSeen(key) {
     }
   }
   sendVfoState(); pushJtcatPopoutRigPower();
+  if (key === 'alc') pushSstvRigState(); // reveal the meter before its first sample
 }
 function vfoMetersAvailable() {
   const out = {};
@@ -6011,9 +6013,7 @@ function sendCatAlc(val) {
     _voiceTxCheck.alcEvents++;
     if (val > _voiceTxCheck.peakAlc) _voiceTxCheck.peakAlc = val;
   }
-  if (win && !win.isDestroyed()) win.webContents.send('cat-alc', val);
-  if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) vfoPopoutWin.webContents.send('cat-alc', val);
-  if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('cat-alc', val);
+  for (const w of [win, vfoPopoutWin, jtcatPopoutWin, sstvPopoutWin]) if (w && !w.isDestroyed()) w.webContents.send('cat-alc', val);
   _currentAlc = val;
   if (remoteServer && remoteServer.running) remoteServer.sendToClient({ type: 'alc', value: val });
 }
@@ -9323,7 +9323,7 @@ async function connectCat() {
   // what this rig reported before still comes from rig.metersSeen.
   _metersSeenSession.clear();
   if (_powerRigId !== settings.activeRigId) { _powerRigId = settings.activeRigId; _currentTxPower = 0; } // another radio: its power is not known yet (#1448)
-  pushJtcatPopoutRigPower();
+  pushJtcatPopoutRigPower(); pushSstvRigState();
   if (_connectCatPending) {
     if (settings && settings.catTarget && settings.catTarget.type === 'icom-network') {
       appendIcomNetworkDiagnostic('[Icom Network] connectCat skipped because another connect is already pending');
