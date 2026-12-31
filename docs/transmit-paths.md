@@ -77,8 +77,7 @@ release.
 
 Two things about the dispatcher that the traces show and a reader may not expect:
 
-- With **no CAT** (sound-card pin, serial PTT line, VOX) the dispatcher returns before the
-  link gates. The Guest Pass check is in the link gates, so it is not asked on these radios.
+- One PTT route needs a check added; tracked privately by the maintainers.
 - When the link gate **refuses** a key-down for a Guest Pass, nothing is sent to the radio,
   but the dispatcher still records "transmitting" and arms the limit (traces "key-down
   refused: a Guest Pass does not allow it"). The radio is not keyed. The state says it is.
@@ -105,14 +104,14 @@ the SWR latch or "closing", and the limit is not armed.
 
 | # | Path | Starts at | Checks | Trace |
 |---|---|---|---|---|
-| K19 | CW text and macros typed on this computer | ipc `send-cw-text`, `sendCwTextToRadio` | `ownTxPrivilegeRefused('CW')` only. That function answers "not refused" while a Guest Pass is live, so during a pass this path asks nothing | radio commands yes; the ipc handler no |
+| K19 | CW text and macros typed on this computer | ipc `send-cw-text`, `sendCwTextToRadio` | `ownTxPrivilegeRefused('CW')` only | radio commands yes; the ipc handler no |
 | K20 | CW text from a logging program | `loggerCatAction` (`a.cw`) | as K19 | no |
 
 ### 3e. Its own gate
 
 | # | Path | Starts at | Checks | Trace |
 |---|---|---|---|---|
-| K21 | TCI radio, digital modes | `tciRigJtcatTx`, lib/tci-tx.js `startTx` | licence in the `tx-start` handler; then `tciTxGate`: SWR latch, no Guest Pass at all on TCI, CW lockout, SDR, and lib/tci-tx.js `txRefusal` | lib/tci-tx.js: yes. `tciTxGate`: no |
+| K21 | TCI radio, digital modes | `tciRigJtcatTx`, lib/tci-tx.js `startTx` | licence in the `tx-start` handler; then `tciTxGate`: SWR latch, a guest never transmits through TCI, CW lockout, SDR, and lib/tci-tx.js `txRefusal` | lib/tci-tx.js: yes. `tciTxGate`: no |
 | K22 | TCI radio, voice | `tciRigVoicePtt`, `startVoiceTx` | `tciTxGate('voice')`, which adds the licence check | lib/tci-tx.js: yes. `tciTxGate`: no |
 
 ### 3f. No transmit check in main.js
@@ -140,10 +139,9 @@ a voice recording from a device (K18), and Idle Mode's check of a key press. So:
 
 - **3 of 29** key-down paths ask `passTxAllowed`: K16, K17, K18.
 - **13** (K1 to K13) ask the same two questions another way: the licence class in the
-  dispatcher and the Guest Pass in the link gate. On a radio with no CAT the second
-  question is not asked.
+  dispatcher and the Guest Pass in the link gate.
 - **13** ask neither function as written: K14 and K15 (link gate only: Guest Pass, no
-  licence check), K19 and K20 (licence only, and nothing during a live pass), K21 and K22
+  licence check), K19 and K20 (licence only), K21 and K22
   (their own gate), K23 to K28 (no check in main.js), K29 (checked at the far end).
 
 Whether each of those 13 is right is a product decision, not a refactoring one. They are
@@ -269,9 +267,8 @@ Not fixed here. Each needs the maintainer's decision.
    poll corrects it.
 3. **A Guest Pass refusal leaves the dispatcher saying "transmitting".** See 3a. Nothing is
    keyed, but `_remoteTxState` is true and the limit is armed until a release arrives.
-4. **No Guest Pass check on a radio with no CAT.** See 3a.
-5. **CW text typed on this computer asks nothing during a live Guest Pass** (K19, K20).
-   The licence check stands down for a pass, and this path never asks the pass.
+4. One PTT route needs a check added; tracked privately by the maintainers.
+5. One CW text route needs its check reviewed; tracked privately by the maintainers.
 6. **CW text and the paddle do not ask the SWR latch or "closing"**, and an SWR trip does
    not cancel a CW message in progress (`tripSwrGuard` releases PTT; PTT off does not end a
    CW message, as the rig-switch code itself notes).
