@@ -52,9 +52,12 @@ test('a call is kept beside its picture, cleaned, and never outside the folder',
   assert.strictEqual(await set(null, { filename: 'a.png', call: 'k1abc/p <x>' }), true);
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(s.dir, 'a.json'), 'utf8')), { mode: 'Scottie 1', theirCall: 'K1ABC/PX' });
   const outside = path.join(path.dirname(s.dir), 'sstv-gallery-files-outside.json');
-  assert.strictEqual(await set(null, { filename: '../sstv-gallery-files-outside.png', call: 'K1ABC' }), true);
-  assert.ok(!fs.existsSync(outside), 'nothing is written above the folder');
-  assert.ok(fs.existsSync(path.join(s.dir, 'sstv-gallery-files-outside.json')));
+  fs.rmSync(outside, { force: true }); // one left by a run that failed here
+  try {
+    assert.strictEqual(await set(null, { filename: '../sstv-gallery-files-outside.png', call: 'K1ABC' }), true);
+    assert.ok(!fs.existsSync(outside), 'nothing is written above the folder');
+    assert.ok(fs.existsSync(path.join(s.dir, 'sstv-gallery-files-outside.json')));
+  } finally { fs.rmSync(outside, { force: true }); }
   assert.strictEqual(await set(null, {}), false);
 });
 
