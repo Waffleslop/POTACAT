@@ -38092,11 +38092,11 @@ const eventBoards = require('./main/events')({
   matchingRegionEntry, unplacedCall, activeScheduleEntry, coveringScheduleEntries,
 });
 const {
-  BUILTIN_EVENTS, EVENTS_FEED_SOURCE, loadEventsCache, fetchActiveEvents, eventUrlAllowed, eventRowCounts,
-  pushEventsToRenderer, getEventProgress, setEventOptIn, setEventBanner, setEventWatchlist, buildEventCatalogPayload,
-  pollCloudAnnouncements, pushEventAnnouncement, answerEventAnnouncement, recountEventMeters, scheduleEventMeterRecount,
-  pollEventMeters, jtcatEventMeterLine, setEventMeter, setEventSubscription, setEventSnooze, markEventRegion,
-  mergedEventProgress, setEventItemManual, rebuildContestHistory, scheduleContestHistoryRebuild, scheduleEventBoardRescan,
+  BUILTIN_EVENTS, EVENTS_FEED_SOURCE, loadEventsCache, fetchActiveEvents, eventUrlAllowed,
+  pushEventsToRenderer, buildEventCatalogPayload,
+  pollCloudAnnouncements, pushEventAnnouncement, recountEventMeters, scheduleEventMeterRecount,
+  pollEventMeters, jtcatEventMeterLine, setEventSubscription,
+  setEventItemManual, rebuildContestHistory, scheduleContestHistoryRebuild, scheduleEventBoardRescan,
   scanLogForEvents, checkEventQso,
   currentEvents, currentContestHistory,
 } = eventBoards;
@@ -41381,6 +41381,11 @@ const pairingCodes = require('./main/pairing-codes')({
   ipcMain, windows, sendCatLog, getRemoteServer: () => remoteServer, getCloudTunnel: () => cloudTunnel, ensureTailscaleCertReady,
 });
 const { _pairQrParamsFor } = pairingCodes;
+
+// --- Contests and event boards for the windows: main/event-messages.js ---
+const eventMessages = require('./main/event-messages')({
+  app, ipcMain, dialog, windows, getSettings: () => settings, saveSettings, contestsFeed, eventBoards,
+});
 
 // The windows that files in main/ open: main.js keeps a copy of each, for what it sends them.
 // Here, after every file shareWithMain() tells has started.
@@ -47605,53 +47610,7 @@ function cloudShackNotice(text, kind) {
     return { metadata, activity };
   });
 
-  ipcMain.handle('get-contests', () => {
-    const now = new Date();
-    const resolved = contestsFeed.resolvedAt(now);
-    // Unified-registry Phase B: contests superseded by a live tracked event
-    // (alias-resolved — 13 Colonies exists in both catalogs) carry the event
-    // linkage so the Contests view renders ONE connected row: tracked state,
-    // live progress, and a jump to the event board instead of a static
-    // disconnected entry.
-    const aliasByContest = new Map();
-    for (const ev of currentEvents()) {
-      const cid = EventRegistry.contestIdForEvent(ev);
-      if (cid) aliasByContest.set(cid, ev.id);
-    }
-    const eventStates = settings.events || {};
-    const rows = resolved.map((c) => {
-      const out = {
-        ...c,
-        kind: EventRegistry.kindForContest(c),
-        start: c.start ? c.start.toISOString() : null,
-        end: c.end ? c.end.toISOString() : null,
-      };
-      const evId = aliasByContest.get(c.id);
-      if (evId) {
-        const ev = currentEvents().find((e) => e.id === evId);
-        const st = eventStates[evId];
-        out.supersededBy = evId;
-        out.eventTracked = !!(st && st.optedIn);
-        Object.assign(out, eventRowCounts(ev, st));
-      }
-      return out;
-    });
-    // Phase B, the server-drivable half: scheduled events with NO catalog
-    // counterpart (WRTC 2026) render as contest rows too — push a definition
-    // to events/active.json and it appears in this view within the 4-hour
-    // refetch, no release. `supersededBy` here points at the event itself so
-    // the existing tracked-chip renderer links the row to the event board.
-    for (const ev of currentEvents()) {
-      const synth = EventRegistry.synthesizeContestEntry(ev, resolved);
-      if (!synth) continue;
-      const st = eventStates[ev.id];
-      synth.supersededBy = ev.id;
-      synth.eventTracked = !!(st && st.optedIn);
-      Object.assign(synth, eventRowCounts(ev, st));
-      rows.push(synth);
-    }
-    return { now: now.toISOString(), contests: rows };
-  });
+  eventMessages.registerContests(); // the Contests list: main/event-messages.js
 
   tailscaleCerts.register(); // Tailscale status and certificate: main/tailscale-certs.js
 
@@ -48840,75 +48799,7 @@ function cloudShackNotice(text, kind) {
   channelFiles.register(); // CHIRP import and export: main/channel-files.js
 
   // --- Events IPC ---
-  ipcMain.handle('get-active-events', () => {
-    const eventStates = settings.events || {};
-    return currentEvents().map(ev => ({
-      ...ev,
-      optedIn: !!(eventStates[ev.id] && eventStates[ev.id].optedIn),
-      dismissed: !!(eventStates[ev.id] && eventStates[ev.id].dismissed),
-      watchlistOn: !!(eventStates[ev.id] && eventStates[ev.id].watchlistOn),
-      snoozeUntil: (eventStates[ev.id] && eventStates[ev.id].snoozeUntil) || 0,
-      bannerHidden: !!(eventStates[ev.id] && eventStates[ev.id].bannerHidden),
-      progress: mergedEventProgress(eventStates[ev.id]),
-    }));
-  });
-
-  ipcMain.handle('set-event-optin', (_e, { eventId, optedIn, dismissed }) => {
-    setEventOptIn(eventId, optedIn, dismissed);
-    // Scan existing log for matching QSOs when user opts in
-    if (optedIn) scanLogForEvents();
-    return true;
-  });
-
-  ipcMain.handle('set-event-watchlist', (_e, { eventId, on }) => {
-    setEventWatchlist(eventId, on);
-    return true;
-  });
-
-  ipcMain.handle('set-event-snooze', (_e, { eventId, snoozeUntil }) => {
-    setEventSnooze(eventId, snoozeUntil);
-    return true;
-  });
-
-  // "Not now" on the wolf meter (shown: false), or "Show the meter" on the board.
-  ipcMain.handle('set-event-meter', (_e, { eventId, shown } = {}) => {
-    setEventMeter(String(eventId || ''), !!shown);
-    return true;
-  });
-
-  // The announcement dialog's answer: 'cta' or 'later'. Both mark it seen.
-  ipcMain.handle('event-announce-answer', (_e, { id, answer } = {}) => {
-    return answerEventAnnouncement(String(id || ''), answer === 'cta' ? 'cta' : 'later');
-  });
-
-  ipcMain.handle('set-event-banner', (_e, { eventId, shown } = {}) => {
-    setEventBanner(String(eventId || ''), !!shown);
-    return true;
-  });
-
-  ipcMain.handle('get-event-progress', (_e, eventId) => {
-    return getEventProgress(eventId);
-  });
-
-  ipcMain.handle('mark-event-region', (_e, { eventId, region, qsoData }) => {
-    markEventRegion(eventId, region, qsoData);
-    return true;
-  });
-
-  // Manual checklist toggle from the desktop board (station worked outside POTACAT).
-  ipcMain.handle('set-event-item', (_e, { eventId, itemId, worked }) => {
-    setEventItemManual(eventId, itemId, !!worked);
-    return true;
-  });
-
-  ipcMain.handle('reset-event-progress', (_e, eventId) => {
-    if (settings.events && settings.events[eventId]) {
-      settings.events[eventId].progress = {};
-      saveSettings(settings);
-      pushEventsToRenderer();
-    }
-    return true;
-  });
+  eventMessages.registerBoards(); // event boards and their progress: main/event-messages.js
 
   // Retro-stamp (events-roadmap #3): write an event into matching PAST log
   // records — explicit button, never automatic (silent bulk edits to a
@@ -48975,87 +48866,7 @@ function cloudShackNotice(text, kind) {
     }
   });
 
-  ipcMain.handle('export-event-adif', async (_e, { eventId }) => {
-    const state = settings.events && settings.events[eventId];
-    const event = currentEvents().find(ev => ev.id === eventId);
-    if (!event) return { success: false, error: 'Event not found' };
-
-    // Preferred source: log records stamped with this event at save time
-    // (APP_POTACAT_EVENT) — the COMPLETE set with full fidelity, including
-    // repeat contacts with the same station on other bands/modes (a WRTC
-    // chaser can work each of the 50 stations up to 10 times; the progress
-    // board keeps one per checklist item). Falls back to progress-derived
-    // records for events/QSOs that predate stamping.
-    let records = [];
-    try {
-      const logPath = settings.adifLogPath || path.join(app.getPath('userData'), 'potacat_qso_log.adi');
-      if (fs.existsSync(logPath)) {
-        records = parseAllRawQsos(logPath)
-          .filter((r) => String(r.APP_POTACAT_EVENT || '').trim() === eventId)
-          .map((r) => {
-            // Strip app-internal bookkeeping from the share copy.
-            const { APP_POTACAT_UUID, APP_POTACAT_VERSION, APP_POTACAT_MERGED_UUIDS, ...out } = r;
-            return out;
-          });
-      }
-    } catch { /* fall through to progress-derived records */ }
-
-    if (!records.length) {
-      if (!state || !state.progress) return { success: false, error: 'No progress data' };
-      // Build ADIF records from progress entries (legacy pre-stamping path)
-      for (const [region, qso] of Object.entries(state.progress)) {
-        const entry = (event.schedule || []).find(s => s.region === region);
-        // The progress entry keeps the app mode; ADIF wants MFSK/JS8 etc.
-        const ms = adifModeSubmode(qso.mode, '');
-        records.push({
-          CALL: qso.call,
-          QSO_DATE: (qso.date || '').replace(/-/g, ''),
-          TIME_ON: qso.time || '0000',
-          BAND: qso.band,
-          MODE: ms.mode,
-          SUBMODE: ms.submode || '',
-          FREQ: qso.freq ? (parseFloat(qso.freq) / 1000).toFixed(6) : '',
-          RST_SENT: qso.rstSent || '59',
-          RST_RCVD: qso.rstRcvd || '59',
-          STATE: region,
-          COMMENT: `${event.name} - ${entry ? entry.regionName : region}`,
-          STATION_CALLSIGN: settings.myCallsign || '',
-          OPERATOR: settings.myCallsign || '',
-        });
-      }
-    }
-
-    const parentWin = win;
-    const startDir = (settings.lastAdifExportDir && fs.existsSync(settings.lastAdifExportDir))
-      ? settings.lastAdifExportDir
-      : app.getPath('documents');
-    const result = await dialog.showSaveDialog(parentWin, {
-      title: `Export ${event.name} ADIF for LOTW`,
-      defaultPath: path.join(startDir, `potacat_${eventId}.adi`),
-      filters: [
-        { name: 'ADIF Files', extensions: ['adi', 'adif'] },
-        { name: 'All Files', extensions: ['*'] },
-      ],
-    });
-    if (result.canceled) return null;
-
-    let content = ADIF_HEADER;
-    for (const rec of records) {
-      const parts = [];
-      for (const [key, value] of Object.entries(rec)) {
-        if (value != null && value !== '') parts.push(adifField(key, value));
-      }
-      content += '\n' + parts.join(' ') + ' <EOR>\n';
-    }
-    fs.writeFileSync(result.filePath, content, 'utf-8');
-    // Remember folder for the next export
-    const dir = path.dirname(result.filePath);
-    if (dir && dir !== settings.lastAdifExportDir) {
-      settings.lastAdifExportDir = dir;
-      saveSettings(settings);
-    }
-    return { success: true, filePath: result.filePath, count: records.length };
-  });
+  eventMessages.registerExport(); // an event's contacts as an ADIF file: main/event-messages.js
 
   // Hamlib rotor models for the Settings picker ("rotctld -l").
   ipcMain.handle('rotctld-list-models', () => new Promise((resolve) => {
