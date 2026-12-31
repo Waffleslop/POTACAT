@@ -18,7 +18,11 @@ All four original reproductions passed at `f07bbcca`. The follow-up review uncov
 
 Phase 5A.5 addresses findings 5 and 6. [Resuming backups](../lib/logbook-backup-settings.js) verifies the current log even with prior automatic history. A new removal list requires fresh confirmation. [Rotation](../lib/logbook-backup.js) checks the approved IDs, the retained automatic copies and the active file before saving and deleting. An invalid older copy needed for cleanup allows an explicit choice to resume without deleting anything. Automatic cleanup waits while the log is empty or missing.
 
-[Regression tests](../test/logbook-backup-settings-test.js) cover a full disk, malformed input, disconnected storage, an empty log across a daily check, new removals after capture, changes during confirmation, cancellation, reuse on retry and resumed scheduling with cleanup deferred. Findings 7 and 8 remain open.
+[Regression tests](../test/logbook-backup-settings-test.js) cover a full disk, malformed input, disconnected storage, an empty log across a daily check, new removals after capture, changes during confirmation, cancellation, reuse on retry and resumed scheduling with cleanup deferred.
+
+Phase 5A.6 addresses finding 7. The [planner](../lib/logbook-recovery-plan.js) checks each otherwise eligible missing contact with the ADIF writer and active log reader in memory. Contacts that would lose or change fields remain available for exact export and still count in duplicate checks. The staged readback and interruption guard remain in place.
+
+[Desktop regression coverage](../test/logbook-backup-settings-test.js) checks both examples below, the displayed reasons, direct and mixed selection rejection before confirmation, export of both original records and successful recovery of the remaining contact with one receipt and no interruption notice. Finding 8 remains open.
 
 ## Phase 5A.4 · Follow-up safety review at `f07bbcca`
 
@@ -46,7 +50,7 @@ Repeat the paused scenario with a structurally invalid but intact automatic arch
 
 Use a two-contact backup with distinct calls and UUIDs, valid ownership, dates, times, bands and modes. Use a header-only active log. Add an explicit `<NAME:0>` field to the first record. Repeat separately with a properly length-delimited COMMENT containing the literal text `Received <NAME:3>Sam`.
 
-Verify and Compare accepted each backup. The [planner](../lib/logbook-recovery-plan.js#L85) offered both contacts. The [serializer](../lib/adif-writer.js#L18) omits empty values, and the [reader](../lib/adif.js#L36) recognizes tag-like text inside values. In both cases the [staged readback](../lib/logbook-recovery.js#L169) correctly rejected the batch before rename. The active file stayed byte-identical, no receipt was written and the interruption state was `before`. Another recovery was blocked until the notice was reviewed and dismissed. Recovering the unaffected contact alone then succeeded. The two-contact control without either special field also succeeded.
+Verify and Compare accepted each backup. The [planner](../lib/logbook-recovery-plan.js) offered both contacts. The [serializer](../lib/adif-writer.js#L135) omits empty values, and the [reader](../lib/adif.js#L36) recognizes tag-like text inside values. In both cases the [staged readback](../lib/logbook-recovery.js#L169) correctly rejected the batch before rename. The active file stayed byte-identical, no receipt was written and the interruption state was `before`. Another recovery was blocked until the notice was reviewed and dismissed. Recovering the unaffected contact alone then succeeded. The two-contact control without either special field also succeeded.
 
 **Acceptance check.** Check round-trip compatibility before offering a contact for recovery. Preserve exact field values or leave incompatible records export-only with an explanation. Select all should include the unaffected contact. Keep the final staged readback and the interruption guard intact. An existing writer test covers rejection after staging. Add coverage from comparison through selection.
 

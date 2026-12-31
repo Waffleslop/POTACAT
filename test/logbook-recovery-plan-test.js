@@ -171,3 +171,9 @@ test('replacement binds one exact previous value and excludes conflicts on uncer
     assert.throws(() => selectFields({ ...row, review: unsafe }, ['NAME'], 0, true));
   }
 });
+
+test('an export-only contact still counts as a duplicate when planning recovery', () => {
+  const result = plan([q(1, { NAME: '' }), q(2, { CALL: 'W1ABC' }), q(3)]);
+  assert.match(result.reason(1), /duplicate/);
+  assert.deepEqual(result.select('all').indices, [2]);
+});

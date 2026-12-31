@@ -954,3 +954,56 @@ test('a recovery point arriving during the revised prompt needs its own approval
   assert.deepEqual((await save()).versions.map(v => v.contacts), [3]);
   assert.equal(prompts, 3);
 });
+
+test('Select all skips missing contacts that cannot preserve their ADIF fields and keeps exact export', async t => {
+  const { file, dir, call, launch, dialog } = fixture(t);
+  const { ADIF_HEADER, serializeAdifFields } = require('../lib/adif-writer');
+  const record = (CALL, COMMENT) => ({ CALL, COMMENT, OPERATOR: 'K1ABC', STATION_CALLSIGN: 'K1ABC',
+    QSO_DATE: '20261231', TIME_ON: '120000', BAND: '20m', MODE: 'CW',
+    APP_POTACAT_UUID: require('node:crypto').randomUUID(), APP_POTACAT_VERSION: '2' });
+  const safe = record('W3ABC', '  café <plain text>  ');
+  const excluded = [
+    serializeAdifFields(record('W1ABC', 'first')).replace('<EOR>', '<NAME:0><EOR>'),
+    serializeAdifFields(record('W2ABC', 'Received <NAME:3>Sam')),
+  ];
+  fs.writeFileSync(file, ADIF_HEADER + [...excluded, serializeAdifFields(safe)].join('\n'));
+  await launch().idle();
+  const { id } = (await call('manual')).versions.find(v => v.kind === 'manual');
+  fs.writeFileSync(file, ADIF_HEADER);
+  const session = await call('compare', { id });
+  t.after(() => call('compare-close', session));
+  let status;
+  for (let i = 0; i < 200; i++) {
+    status = await call('compare-status', session);
+    if (!status.stage) break;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.deepEqual(status.localPlan, { eligible: 1, excluded: 2 }, status.error);
+  const { rows } = await call('compare-page', { ...session, group: 'missing', offset: 0 });
+  assert.match(rows[0].recovery.reason, /empty.*NAME/i);
+  assert.match(rows[1].recovery.reason, /preserve.*ADIF/i);
+  assert.equal(rows[2].recovery.reason, null);
+  const all = await call('compare-all', session);
+  assert.deepEqual(all.indices, [2]);
+  let prompts = 0;
+  dialog.showMessageBox = async () => { prompts++; return { response: 1 }; };
+  const recover = indices => call('compare-recover', { ...session, indices });
+  for (const indices of [[0], [1], [1, 2]]) assert.match((await recover(indices)).error, /recovery candidates/);
+  assert.equal(prompts, 0);
+  assert.equal(fs.readFileSync(file, 'utf8'), ADIF_HEADER);
+  const before = await call('status');
+  assert.equal(before.interruption, null);
+  assert.deepEqual(before.receipts, []);
+  assert.ok(!before.versions.some(v => v.kind === 'safety'));
+  const filePath = path.join(dir, 'excluded.adi');
+  dialog.showSaveDialog = async () => ({ filePath });
+  assert.match((await call('compare-export', { ...session, indices: [0, 1] })).message, /Exported 2/);
+  assert.equal(fs.readFileSync(filePath, 'utf8'), ADIF_HEADER + excluded.join('\n') + '\n');
+  const result = await recover(all.indices);
+  assert.equal(result.recovered, 1, result.error);
+  assert.equal(prompts, 1);
+  assert.deepEqual(require('../lib/qso-log').readLog(file), [safe]);
+  const after = await call('status');
+  assert.equal(after.interruption, null);
+  assert.equal(after.receipts.length, 1);
+});
