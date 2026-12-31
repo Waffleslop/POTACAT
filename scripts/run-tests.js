@@ -644,6 +644,7 @@ const TESTS = [
   'test/cloud-pair-errors-test.js', // a second desktop registers before Cloud pairing; Cloud answers in plain words; its device id never leaves in an export
   'test/cloud-pair-verify-test.js', // Cloud's message and hint reach the browser sign-in page when it refuses a pairing code; shacks not holding their Cloud address are not offered
   'test/launch-origin-test.js',
+  'test/launcher-mac-autostart-test.js',
   'test/cloud-merge-dupe-test.js',
   'test/cloud-pull-refresh-test.js', // #1311: a pull that changed the log refreshes the open Logbook window and worked parks
   'test/qso-match-refs-test.js', // a two-fer hunt (same station, same minute, another park) is two contacts, not a duplicate
@@ -885,6 +886,7 @@ const TESTS = [
   'test/cloud-tab-ui-test.js',
   'test/jtcat-slider-wheel-test.js',
   'test/alc-meter-test.js',
+  'test/pwr-scale-test.js',
   'test/jtcat-rx-slider-range-test.js',
   'test/cloud-phase2-ui-test.js',
   'test/onair-callsign-test.js',
