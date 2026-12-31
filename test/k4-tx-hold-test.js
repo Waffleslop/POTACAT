@@ -10,7 +10,7 @@ const fs = require('fs');
 const net = require('net');
 const os = require('os');
 const path = require('path');
-const { createK4TxHold, PROOF_MS } = require('../lib/k4-tx-hold');
+const { createK4TxHold, PROOF_MS, MAX_AGE_MS } = require('../lib/k4-tx-hold');
 const { CatClient } = require('../lib/cat');
 
 const START = Buffer.from([0xFE, 0xFD, 0xFC, 0xFB]);
@@ -30,14 +30,14 @@ test('the mark: on disk before TX;, gone only when the K4 answers well after RX;
   h.sending('K4.local', 'TX;');
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { 'k4.local': 1000 });
   t += 60000;
-  h.heard('k4.local');
+  h.heard('k4.local', true);
   assert.ok(fs.existsSync(file), 'answers while keyed prove nothing');
   h.sending('k4.local', 'RX;');
   t += PROOF_MS - 1;
-  h.heard('k4.local');
+  h.heard('k4.local', true);
   assert.ok(fs.existsSync(file), 'too early: the answer may be to a question sent before the RX;');
   t += 1;
-  h.heard('k4.local');
+  h.heard('k4.local', true);
   assert.ok(!fs.existsSync(file));
 });
 
@@ -47,7 +47,7 @@ test('keyed again before the proof: the mark stays', () => {
   const h = createK4TxHold({ file, overInHand: () => false, now: () => ++t });
   h.sending('a', 'TX;'); h.sending('a', 'RX;'); h.sending('a', 'TX;');
   t += PROOF_MS * 2;
-  h.heard('a');
+  h.heard('a', true);
   assert.ok(fs.existsSync(file));
 });
 
@@ -73,9 +73,53 @@ test('a mark that cannot be read or written never stops anything, and is said on
   assert.strictEqual(logs.length, 1);
 });
 
+test('closing the link after a release clears the mark only when the link was alive and took the RX;', () => {
+  const closeAfter = ({ taken = true, silentMs = 0, connected = true, rekey = false, release = true } = {}) => {
+    const file = newFile();
+    let t = 1e6;
+    const h = createK4TxHold({ file, overInHand: () => false, now: () => t });
+    h.sending('a', 'TX;');
+    h.heard('a', false);
+    t += silentMs;
+    const cb = release ? h.sending('a', 'RX;') : null;
+    if (cb) cb(taken ? null : new Error('closed'));
+    if (rekey) h.sending('a', 'TX;');
+    t += 200;
+    h.closing(connected);
+    return fs.existsSync(file) ? 'kept' : 'cleared';
+  };
+  assert.strictEqual(closeAfter(), 'cleared');
+  assert.strictEqual(closeAfter({ release: false }), 'kept', 'closed while keyed');
+  assert.strictEqual(closeAfter({ rekey: true }), 'kept', 'keyed again');
+  assert.strictEqual(closeAfter({ taken: false }), 'kept', 'the socket never took it');
+  assert.strictEqual(closeAfter({ silentMs: 5000 }), 'kept', 'the K4 had gone silent');
+  assert.strictEqual(closeAfter({ connected: false }), 'kept', 'the link was down');
+});
+
+test('a mark older than the limit sends nothing and is dropped; a new TX; renews one', () => {
+  const file = newFile();
+  let t = 1e12;
+  const mk = () => createK4TxHold({ file, overInHand: () => false, now: () => t });
+  mk().sending('a', 'TX;');
+  t += MAX_AGE_MS - 1;
+  assert.strictEqual(mk().releaseOwed('a'), true);
+  t += 1;
+  const h = mk();
+  h.sending('a', 'TX;');
+  assert.strictEqual(mk().releaseOwed('a'), true, 'renewed');
+  t += MAX_AGE_MS;
+  assert.strictEqual(mk().releaseOwed('a'), false);
+  assert.ok(!fs.existsSync(file));
+});
+
+const open = []; // a failed test must not leave the run waiting on a socket
+test.after(() => { for (const f of open) f(); });
 // ── the real client on a real socket ──────────────────────────────────────
 async function k4Server() {
-  const s = { cat: [], socks: [] };
+  const s = { cat: [], socks: [], answered: 0 };
+  const answer = Buffer.from('\0\0\0FA00014074000;', 'latin1');
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(answer.length);
   s.server = net.createServer((sock) => {
     s.socks.push(sock);
     let buf = Buffer.alloc(0);
@@ -88,19 +132,25 @@ async function k4Server() {
         assert.ok(buf.subarray(0, 4).equals(START));
         const n = buf.readUInt32BE(4);
         if (buf.length < 12 + n) return;
-        if (buf[8] === 0) s.cat.push(buf.subarray(11, 8 + n).toString('ascii'));
+        if (buf[8] === 0) {
+          const text = buf.subarray(11, 8 + n).toString('ascii');
+          s.cat.push(text);
+          if (text === 'FA;') { sock.write(Buffer.concat([START, len, answer, END])); s.answered++; }
+        }
         buf = buf.subarray(12 + n);
       }
     });
   });
   await new Promise((r) => s.server.listen(0, '127.0.0.1', r));
   s.port = s.server.address().port;
+  open.push(() => { s.server.close(); for (const k of s.socks) k.destroy(); });
   return s;
 }
 const until = async (what, fn) => { for (let i = 0; i < 400; i++) { if (fn()) return; await new Promise((r) => setTimeout(r, 10)); } assert.fail('timed out: ' + what); };
 const INIT = ['RDY;', 'K41;', 'ER1;', 'EM3;', 'SL3;'];
 async function connect(s, file, overInHand = () => false) {
   const c = new CatClient();
+  open.push(() => c.disconnect());
   if (file) c.k4TxHold = createK4TxHold({ file, overInHand });
   s.cat.length = 0;
   c.connect({ type: 'k4-network', host: '127.0.0.1', port: s.port, password: 'x' });
@@ -132,6 +182,24 @@ test('POTACAT dies during an over: the next start sends RX; once, after the sess
   const c = await connect(s, file);
   assert.deepStrictEqual(beforePolling(s), [...INIT, 'RX;']);
   c.disconnect();
+  s.server.close();
+});
+
+test('a normal over, then POTACAT is closed at once: the next start sends nothing', async () => {
+  const s = await k4Server();
+  const file = newFile();
+  const c = await connect(s, file);
+  await until('an answer to a poll', () => s.answered > 0);
+  await new Promise((r) => setTimeout(r, 50));
+  c.setTransmit(true);
+  await until('TX;', () => s.cat.includes('TX;'));
+  c.setTransmit(false);
+  await until('RX;', () => s.cat.includes('RX;'));
+  c.disconnect(); // what closing POTACAT does
+  assert.ok(!fs.existsSync(file));
+  const next = await connect(s, file);
+  assert.deepStrictEqual(beforePolling(s), INIT);
+  next.disconnect();
   s.server.close();
 });
 

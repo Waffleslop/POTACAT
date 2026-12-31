@@ -115,7 +115,14 @@ test('the link drops mid-over: the over ends within one tick', () => {
   b.link = null;
   b.run(10);
   assert.strictEqual(b.events.at(-1), 'RX; ' + LINK_DOWN);
-  assert.match(stoppedText(LINK_DOWN), /when the link is back/);
+});
+
+test('a fault during the over never claims the radio is in receive: nobody knows that', () => {
+  for (const why of [LINK_DOWN, 'the frame could not be sent', 'the audio for the K4 could not be encoded (boom)']) {
+    const text = stoppedText(why);
+    assert.doesNotMatch(text, /The radio is back in receive/, why);
+    assert.match(text, /Check that the radio is back in receive\. If the link is down, POTACAT releases the radio when it is back\./);
+  }
 });
 
 test('the link goes between the audio being ready and the send: stopped, never left keyed', () => {

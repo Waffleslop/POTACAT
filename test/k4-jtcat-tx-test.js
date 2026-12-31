@@ -131,10 +131,13 @@ test('main.js: the K4 over is prepared before the key-down, and a refusal keys n
   const prep = h.search(/k4JtcatTxTarget\(\) \? k4JtcatPrepare\(data, modeForTx\) : null;\n\s*if \(k4Over && !k4Over\.ok\) return;/);
   assert.ok(prep > 0);
   assert.ok(prep < h.indexOf('fakeItShiftForTx(data)'), 'before the dial moves');
-  assert.ok(prep < h.indexOf('_lastTxPeriodKey = '), 'like every other refusal, it is not a try');
+  assert.ok(prep < h.indexOf('rigPresetFlushPending()'), 'before a pending preset goes to the radio');
+  assert.ok(h.indexOf('k4TxHold.overStarts(_remoteTxState)') < h.indexOf('jtcatRefuseTx('), 'the over begins before any refusal');
   assert.ok(prep < h.indexOf('jtcatNoteTxSent('), 'an over that was not sent is not noted, or logged, as sent');
   assert.ok(prep < h.indexOf('handleRemotePtt(true'), 'before the key-down');
   const p = MAIN.slice(MAIN.indexOf('function k4JtcatPrepare('), MAIN.indexOf('function k4JtcatTx('));
   assert.ok(!/handleRemotePtt/.test(p), 'preparing never touches PTT');
-  assert.match(p, /k4JtcatSay\(K4Over\.notSentText\(over\.why\)\); jtcatRefuseTx\(over\.why\);/);
+  assert.match(p, /k4JtcatSay\(K4Over\.notSentText\(over\.why\)\);\n\s*jtcatRefuseTx\(over\.why\);/);
+  const end = MAIN.slice(MAIN.indexOf("ft8Engine.on('tx-end', () => {"), MAIN.indexOf("fakeItRestoreDial('end of transmission')"));
+  assert.ok(/else jtcatUnkeyAtTxEnd\(\);/.test(end) && !/handleRemotePtt\(false\)/.test(end), 'tx-end asks whether the over keyed');
 });

@@ -23286,6 +23286,7 @@ function startJtcat(mode) {
   });
 
   ft8Engine.on('tx-start', (data) => {
+    if (cat && cat.k4TxHold) cat.k4TxHold.overStarts(_remoteTxState); // jtcatUnkeyAtTxEnd
     // Radio-owner arbiter: Mercury (HF data) and JTCAT must never both key. If
     // Mercury holds the radio, refuse this transmission and unwind the engine
     // cleanly. tx-end is guarded to NOT drop Mercury's PTT in this case.
@@ -23440,11 +23441,10 @@ function startJtcat(mode) {
     // lib/tci-tx.js; no PTT line, no sound card. Refused = jtcatRefuseTx.
     const tciDirectTx = !!tciRigTarget();
     if (tciDirectTx && !tciRigJtcatTx(data, modeForTx)) return;
+    const k4Over = !tciDirectTx && !smartSdrDirectTxOk && !icomNetworkDirectTxOk && !yaesuLanDirectTxOk && k4JtcatTxTarget() ? k4JtcatPrepare(data, modeForTx) : null;
+    if (k4Over && !k4Over.ok) return; // no audio ready (#2132): nothing at all goes to the radio
     rigPresetFlushPending(); // a preset still settling for this mode goes on BEFORE the key-down
     jtcatNoteTxPowerForMode(modeForTx, data.message, data.freq, ft8Engine ? ft8Engine._txFreq : undefined);
-    // K4 network link (#2132): the audio is ready before the key; if it is not, nothing is keyed.
-    const k4Over = !tciDirectTx && !smartSdrDirectTxOk && !icomNetworkDirectTxOk && !yaesuLanDirectTxOk && k4JtcatTxTarget() ? k4JtcatPrepare(data, modeForTx) : null;
-    if (k4Over && !k4Over.ok) return;
     // Stamp the period this transmission goes out in — jtcatHandleRetryStall
     // counts one try per stamped TX (never per decode period). Placed after
     // every TX-block guard above so refused cycles don't count as tries.
@@ -23634,7 +23634,7 @@ function startJtcat(mode) {
 	      // SCU-LAN10: a slot refused because the LAN was busy ends here too,
 	      // and must not unkey the transmission that holds it.
 	      if (settings.audioSource === 'yaesu-lan') endYaesuLanTx('jtcat', 'JTCAT tx-end');
-	      else handleRemotePtt(false);
+	      else jtcatUnkeyAtTxEnd();
 	      releaseRadio('jtcat');
 	    }
 	    // A beacon frame that changed the radio's power puts it back now, after
@@ -26432,10 +26432,19 @@ function k4JtcatSay(error) {
   if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-qso-state', { phase: 'error', error });
   if (remoteServer && remoteServer.hasClient()) remoteServer.broadcastJtcatQsoState({ phase: 'error', error });
 }
+/** The PTT release at a JTCAT tx-end. A K4 whose over was refused before any TX; is sent
+ *  nothing: an RX; would cut an operator transmitting at the radio (#2132). */
+function jtcatUnkeyAtTxEnd() {
+  if (cat && cat.k4TxHold && !cat.k4TxHold.overKeyed(_remoteTxState)) return;
+  handleRemotePtt(false);
+}
 /** A JTCAT over, before the key. Not ok: said, the slot refused, and nothing may be keyed. */
 function k4JtcatPrepare(data, mode) {
   const over = k4JtcatOver.prepare(data.samples, { gain: _jtcatDirectTxGainLevel, leadMs: Math.max(0, jtcatNetworkTxStartDelayMs(mode) - (data.offsetMs || 0)) });
-  if (!over.ok) { k4JtcatSay(K4Over.notSentText(over.why)); jtcatRefuseTx(over.why); }
+  if (over.ok) return over;
+  if (ft8Engine) ft8Engine._lastTxPeriodKey = jtcatPeriodUtc(mode); // counts as a try: a fault that stays must not repeat without end
+  k4JtcatSay(K4Over.notSentText(over.why));
+  jtcatRefuseTx(over.why);
   return over;
 }
 /** The over, once the radio is keyed. */
@@ -33105,7 +33114,7 @@ function handleRemotePtt(state, opts = {}) {
           .catch(() => false)
           .then((keyed) => { if (_pttKeyPending === pending) _pttKeyPending = null; return keyed; });
         _pttKeyPending = pending;
-      } else {
+      } else if (!opts.neverKeyed || !cat.k4TxHold) { // a K4 that got no TX; gets no RX;
         linkRefused = !gatedSetTransmit(state, pttEmission);
       }
     } else if (state) {
@@ -33119,13 +33128,13 @@ function handleRemotePtt(state, opts = {}) {
       // out, until something else happened to send one (KF0U's FT-710 at
       // 0 W for hours, released only by closing the browser or POTACAT,
       // 2026-10-19/20). Remember it; sendCatStatus sends it on link-up.
-      _pttReleasePending = true;
-      sendCatLog('[PTT] RX requested while the radio link is down — it will be sent the moment the link is back');
+      _pttReleasePending = !(cat && cat.k4TxHold) || cat.k4TxHold.mayBeKeyed(target && target.host); // a K4 we never keyed is owed nothing
+      if (_pttReleasePending) sendCatLog('[PTT] RX requested while the radio link is down — it will be sent the moment the link is back');
     }
   }
   if (state) _pttReleasePending = false;
   // Refused at the link: the state stays "not transmitting", no time limit is armed, and the release puts back what this key-down set up.
-  if (state && linkRefused) { if (!_remoteTxState) handleRemotePtt(false, opts); return false; }
+  if (state && linkRefused) { if (!_remoteTxState) handleRemotePtt(false, { ...opts, neverKeyed: true }); return false; }
 
   if (!state && _ssbModeBeforePtt) {
     // Restore original voice mode after PTT release (mode-only, no retune).

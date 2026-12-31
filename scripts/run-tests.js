@@ -277,6 +277,7 @@ const TESTS = [
   'test/k4-jtcat-tx-test.js', // #1283: JTCAT over a K4 network link: Opus frames (lead/tail, clip), real-time pace, PTT release and send failure stop it, dispatcher branch
   'test/k4-over-test.js', // #2132: K4 network link: the audio is ready before the key; a failure before it keys nothing, one during the over unkeys
   'test/k4-tx-hold-test.js', // #2132: a K4 POTACAT left in transmit gets RX; on the next connect; no other K4, and never during an over of ours
+  'test/k4-refused-over-test.js', // #2132: a refused over on a K4 network link sends the radio nothing, now or at link-up, and counts as a try
   'test/k4-network-sstv-meter-test.js', // K4 over the network: S-meter from SMH (dBm), SSTV over the K4 link
   'test/k4-opus-pcm-test.js', // #1279: K4 network RX audio: Opus decode() bytes are viewed as Int16 samples (aligned and odd offsets, real round trip)
   'test/opus-loader-test.js', // #1281: @discordjs/opus under Electron falls back to its N-API v3 prebuild for this platform/arch; the normal require still wins
