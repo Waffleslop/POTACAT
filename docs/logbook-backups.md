@@ -33,11 +33,33 @@ Each backup contact appears once. A possible match can involve several active co
 
 Nothing is selected automatically. Check the backup contacts you want across pages and groups, then choose **Export selected ADIF** and an unused filename. This writes a new ADIF header and the selected original backup records in backup order, including custom fields. Use **Clear selection** to uncheck everything. Leaving the preview clears the selection and releases the in-memory snapshot. Comparison and export do not restore, upload, journal or change any contacts.
 
+## Recovery safeguards
+
+Phase 4C adds the internal transaction and interruption checks. The desktop still offers comparison and export only. No command to restore contacts is enabled.
+
+A **Protected · Before recovery** copy preserves the exact active file before a recovery write, even if automatic backups are off. It has its own lifetime. Rotation never removes it. After review, **Delete protected copy** requires separate confirmation. Export a copy first if you want to keep it elsewhere.
+
+### If POTACAT reports an interrupted recovery
+
+1. Open **Settings → Logging → Backup & Recovery**. The notice reports whether the live file matches the protected copy, matches the intended result, differs from both, or is unavailable. A matching result alone cannot prove that all later steps completed.
+2. Reconnect the backup drive if needed. Find **Protected · Interrupted recovery** in history. Verify the copy, compare it with the active log and export a separate ADIF file if needed. A log that differs from both may contain new contacts worth keeping.
+3. After reviewing, choose **Dismiss after review** and confirm. This requires an available active file and verification of the protected copy. Dismissing the notice clears the interruption record and any matching completed staging file. The active log and protected copy stay intact. A damaged record or incomplete staging file needs manual inspection.
+
+POTACAT never retries or reverses the interrupted change automatically. An unresolved interruption blocks another recovery, folder changes and protected-copy deletion for that logbook. Normal contact logging and ordinary backup rotation continue to limit disk usage. Headless installations report the interruption in the logs.
+
+### Internal transaction contract
+
+- A comparison worker keeps hashes of both files and the parsed active records in the main process. The renderer receives no write authority. A future command must use the current comparison session and provide a synchronous eligibility check, mutation and change sink. It must enforce station ownership, transmit state and Cloud eligibility before allowing any recovery.
+- The backup manager serializes recovery with backup actions and rechecks the active path, folder, session, eligibility and shutdown state. It verifies the chosen version and creates and verifies a fresh protected copy. An empty or header-only active file is permitted for this copy only. A missing live file, symlink or multiply linked file cannot be replaced.
+- All contact mutations go through `mutateLog`. Before writing, the transaction flushes a local `.recovery.json` intent under the default backup root. It holds hashes, a protected version ID, a staging suffix and a transaction ID. No contact fields are stored there.
+- The writer flushes a private file beside the active log and checks both files before a single rename. A locked destination stops recovery. The existing in-place fallback remains available for ordinary edits. The transaction verifies the replacement and requires the synchronous change sink to finish before removing the intent. An exception after intent creation leaves a notice for review.
+- The log and change sink are separate operations. This mechanism cannot guarantee an atomic Cloud update or prevent a different program writing between the last check and rename. Use one writer. File flushes and directory sync where supported reduce crash exposure. The interruption checks cover process exits and cannot guarantee survival of storage failure.
+
 ## Automatic operation
 
 - At startup, after the active settings load, check the selected ADIF log or the default `potacat_qso_log.adi`. Check again at the configured interval, hourly by default. Empty or missing files and SQLite inputs are skipped.
 - Changing the log path requests a final snapshot of the previous file and a baseline of the new one. Other operators' logbooks written through Log as are included in scheduled and shutdown checks for that session.
-- Check for expired copies on startup and every 24 hours for the logbooks being monitored. Only managed versions are eligible. Unselected logbooks retain their history until monitored again.
+- Check for expired copies on startup and every 24 hours for the logbooks being monitored. Only managed automatic and ordinary recovery versions are eligible. Unselected logbooks retain their history until monitored again.
 - On normal quit, restart, SIGINT or SIGTERM, allow up to three seconds for queued work and a final snapshot after transmit release. A forced termination or a timeout can leave recent changes without a new automatic version. Startup checks again.
 - Failures go to the CAT and session logs. On desktop, an operator who enables popup notifications also gets a silent warning at most once an hour. A failed periodic backup never blocks ordinary contact logging.
 
@@ -60,7 +82,7 @@ The manager queues gzip compression and verification separately from the writer.
 
 Each version directory contains `logbook.adi.gz` and `version.json`. The gzip expands to the exact original file, including custom fields and line endings. The manifest records the format version, source path, app version, creation time in Unix milliseconds, reason, sizes, contact count and checksum. Both files contain private station information. Compression does not encrypt them.
 
-Creation requires nonempty ADIF with complete EOR-delimited contacts and a recognizable call in each record. An interrupted append, a changed source during capture or a failed verification prevents publication. Retry after the writer finishes. The caller should report failures without blocking normal logging. Verification checks byte preservation and basic record structure. It cannot establish whether earlier edits were correct.
+Ordinary backup creation requires nonempty ADIF with complete EOR-delimited contacts and a recognizable call in each record. An interrupted append, a changed source during capture or a failed verification prevents publication. Retry after the writer finishes. The caller should report failures without blocking normal logging. Verification checks byte preservation and basic record structure. It cannot establish whether earlier edits were correct.
 
 ## Rotation policy
 
@@ -75,4 +97,4 @@ The defaults in `lib/logbook-retention.js` apply separately to each logbook.
 
 Partial UTC days can add a version. Manual backups never expire. Recovery points are exempt from thinning and the storage budget. The last automatic copy survives even when over age or budget. If the newest retained automatic copy fails verification, or none is available, deletion stops. Existing repair files and live logs are outside this store.
 
-Run `node scripts/run-tests.js logbook-backup logbook-retention logbook-compare cloud-pull-refresh` for the isolated tests.
+Run `node scripts/run-tests.js logbook-backup logbook-retention logbook-compare logbook-recovery cloud-pull-refresh` for the isolated tests.

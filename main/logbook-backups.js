@@ -1,6 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
+const Recovery = require('../lib/logbook-recovery');
 const { startComparison } = require('../lib/logbook-compare-session');
 const { startBackups } = require('../lib/logbook-backup-manager');
 const { backupSettings, validatePolicy } = require('../lib/logbook-backup-settings');
@@ -20,8 +21,10 @@ module.exports = function startLogbookBackups({ app, Notification, getLogPath, s
         sendCatLog(`[Logbook backup] WARNING (${action}): ${err.message}`);
         if (Date.now() < nextNotice || !canNotify() || !Notification.isSupported()) return;
         nextNotice = Date.now() + 3600000;
-        new Notification({ title: 'POTACAT — logbook backup failed', silent: true,
-          body: 'Check the backup drive and available space. See the CAT log for details.' }).show();
+        const interrupted = action === 'interrupted recovery';
+        new Notification({ title: interrupted ? 'POTACAT — review interrupted recovery' : 'POTACAT — logbook backup failed',
+          silent: true, body: interrupted ? 'Open Settings → Logging → Backup & Recovery.' :
+            'Check the backup drive and available space. See the CAT log for details.' }).show();
       },
     });
     if (ipcMain) ipcMain.handle('logbook-backups', handle);
@@ -45,7 +48,8 @@ module.exports = function startLogbookBackups({ app, Notification, getLogPath, s
     } catch (err) {
       warning = 'Check the backup drive or change folders. ' + err.message;
     }
-    return { file, policy, dir: store.dir, custom: policy.location !== root,
+    const interruption = await Recovery.interruption(root, file);
+    return { file, interruption, policy, dir: store.dir, custom: policy.location !== root,
       damaged: damaged.length, pending: pending.length, warning,
       versions: versions.map(({ id, created, reason, kind, contacts, compressedBytes, appVersion }) =>
         ({ id, created, reason, kind, contacts, compressedBytes, appVersion })) };
@@ -126,7 +130,31 @@ module.exports = function startLogbookBackups({ app, Notification, getLogPath, s
           ' · ' + v.contacts.toLocaleString() + ' contacts. The active logbook will stay unchanged.', 'Delete backup')) return { canceled: true };
         await run(() => store.deleteManual(id));
         message = 'Manual backup deleted.';
+      } else if (action === 'acknowledge') {
+        const notice = await run(() => Recovery.interruption(root, file));
+        if (!notice?.token || notice.token !== request.token) throw new Error('Review the recovery notice again.');
+        if (!await confirm('Dismiss this recovery notice?', notice.message +
+          '\n\nThis clears the interruption record. The protected copy and active log will stay unchanged.', 'Dismiss notice')) {
+          return { canceled: true };
+        }
+        await run(() => Recovery.acknowledge(root, file, store, notice, check));
+        message = 'Recovery notice dismissed. The protected copy is still available.';
+      } else if (action === 'delete-safety') {
+        const v = await run(async () => {
+          Recovery.assertClear(root, file);
+          return store.verify(id);
+        });
+        if (v.kind !== 'safety') throw new Error('Select a protected copy.');
+        if (!await confirm('Permanently delete this protected copy?', new Date(v.created).toLocaleString() +
+          ' · ' + v.contacts.toLocaleString() + ' contacts. This removes the snapshot from before recovery. This cannot be undone.',
+          'Delete protected copy')) return { canceled: true };
+        await run(() => {
+          Recovery.assertClear(root, file);
+          return store.deleteSafety(id);
+        });
+        message = 'Protected copy deleted.';
       } else if (action === 'folder' || action === 'default') {
+        Recovery.assertClear(root, file);
         let location = root;
         if (action === 'folder') {
           const choice = await dialog.showOpenDialog(win, { title: 'Choose a parent folder for POTACAT backups',

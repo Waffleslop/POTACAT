@@ -229,3 +229,33 @@ test('comparison IPC isolates snapshots, cancels and exports only selected backu
   await call('compare-close', next);
   assert.match((await call('compare-page', next)).error, /expired/);
 });
+
+test('interruption UI requires review and separate confirmation to delete a protected copy', async t => {
+  const { root, file, call, dialog, launch, store } = fixture(t);
+  const manager = launch();
+  const { id } = (await call('manual')).versions.find(v => v.kind === 'manual');
+  const { baseline } = await require('../lib/logbook-compare').compare({ root, file, id });
+  await assert.rejects(manager.recover({
+    comparison: { baseline: () => baseline }, eligible: () => true,
+    mutate: rows => rows.concat({ CALL: 'K9XYZ' }), sink() { throw new Error('interrupted'); },
+  }), /interrupted/);
+  const live = fs.readFileSync(file);
+  const { interruption } = await call('status');
+  assert.equal(interruption.state, 'after');
+  const safety = { id: interruption.safety };
+  assert.match((await call('delete', safety)).error, /manual/);
+  assert.match((await call('delete-safety', safety)).error, /interrupted/);
+  assert.match((await call('default')).error, /interrupted/);
+  assert.match((await call('recover')).error, /Unknown/);
+  assert.match((await call('acknowledge', { token: 'old' })).error, /again/);
+  const token = { token: interruption.token };
+  assert.ok((await call('acknowledge', token)).canceled);
+  dialog.showMessageBox = async () => ({ response: 1 });
+  assert.equal((await call('acknowledge', token)).interruption, null);
+  assert.equal((await store.verify(safety.id)).kind, 'safety');
+  dialog.showMessageBox = async () => ({ response: 0 });
+  assert.ok((await call('delete-safety', safety)).canceled);
+  dialog.showMessageBox = async () => ({ response: 1 });
+  assert.match((await call('delete-safety', safety)).message, /deleted/);
+  assert.deepEqual(fs.readFileSync(file), live);
+});

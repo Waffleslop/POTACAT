@@ -42,14 +42,16 @@
     row.className = 'lb-row';
     const info = document.createElement('div');
     const title = document.createElement('strong');
-    const kind = v.kind === 'manual' ? 'Manual' : v.kind === 'recovery' ? 'Recovery' : 'Automatic';
+    const kind = v.kind === 'safety' ? (state.interruption?.safety === v.id ? 'Protected · Interrupted recovery' : 'Protected · Before recovery')
+      : v.kind === 'manual' ? 'Manual' : v.kind === 'recovery' ? 'Recovery' : 'Automatic';
     title.textContent = new Date(v.created).toLocaleString() + ' · ' + kind;
     const detail = document.createElement('small');
     const reason = v.kind === 'recovery' ? ' · Before ' + String(v.reason).replace(/^pre-/, '').replaceAll('-', ' ') : '';
     detail.textContent = v.contacts.toLocaleString() + ' contacts · ' + size(v.compressedBytes) + ' · v' + v.appVersion + reason;
     info.append(title, detail);
     row.append(info);
-    for (const [action, label] of [['compare', 'Compare'], ['verify', 'Verify'], ['export', 'Export ADIF'], ['delete', 'Delete…']]) {
+    for (const [action, label] of [['compare', 'Compare'], ['verify', 'Verify'], ['export', 'Export ADIF'], ['delete', 'Delete…'], ['delete-safety', 'Delete protected copy…']]) {
+      if (action === 'delete-safety' && (v.kind !== 'safety' || state.interruption)) continue;
       if (action === 'delete' && v.kind !== 'manual') continue;
       const button = document.createElement('button');
       button.type = 'button';
@@ -90,6 +92,9 @@
       new Date(versions.at(-1).created).toLocaleDateString() : '';
     const notes = [data.warning, data.damaged && data.damaged + ' unreadable backup(s) need review in the folder.',
       data.pending && data.pending + ' uncompressed recovery file(s) awaiting verification.'].filter(Boolean);
+    el('interrupted').hidden = !data.interruption;
+    el('notice').textContent = data.interruption?.message || '';
+    el('ack').hidden = !data.interruption?.token || data.interruption.state === 'unavailable';
     el('warning').hidden = !notes.length;
     el('warning').textContent = notes.join(' ');
     el('list').replaceChildren(...versions.map(historyRow));
@@ -104,6 +109,7 @@
     message('');
     try {
       const options = { action, file: state?.file, id: button?.dataset.id };
+      if (action === 'acknowledge') options.token = state.interruption.token;
       if (action === 'save') options.policy = { enabled: el('enabled').checked, days: el('days').valueAsNumber,
         intervalMinutes: Number(el('interval').value), thin: el('thin').checked, maxBytes: el('budget').valueAsNumber * 1e6 };
       const result = await window.api.logbookBackups(options);

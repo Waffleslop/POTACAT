@@ -31,7 +31,7 @@
 #log-backups input[type=checkbox] { display: inline; width: 17px; height: 17px; vertical-align: middle; margin: 0 5px 0 0; }
 #lb-options .lb-row { margin: 12px 0; }
 #log-backups #lb-message { color: var(--accent-green); }
-#log-backups #lb-warning, #log-backups #lb-message.error { color: var(--accent-red-text); }
+#log-backups #lb-notice, #log-backups #lb-warning, #log-backups #lb-message.error { color: var(--accent-red-text); }
 #log-backups #lb-message:empty { display: none; }
 #lb-list { max-height: 38vh; overflow: auto; margin: 8px 0; }
 #lb-list article { border-top: 1px solid var(--border-primary); padding: 10px 0; }
