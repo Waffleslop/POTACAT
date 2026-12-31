@@ -106,7 +106,7 @@
       "_sendCwTextToRadioImpl": 203,
       "buildPaddleKeyRig": 237,
       "paddleKeyRig": 229,
-      "connectRemote": 2974,
+      "connectRemote": 2910,
       "remoteServer.on('client-connected') callback": 199,
       "remoteServer.on('log-qso') callback": 188,
       "remoteServer.on('jtcat-reply') callback": 171,

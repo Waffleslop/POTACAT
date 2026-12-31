@@ -30355,21 +30355,6 @@ function connectRemote() {
     remoteServer.sendToClient(CatGate.rigReconnectAck(settings));
   });
 
-  remoteServer.on('refresh-events', () => {
-    // Phone-initiated event-catalog refetch — force the 4-hour active.json
-    // poll NOW (a just-published event, e.g. WRTC landing minutes before its
-    // contest, shouldn't wait out the cycle). fetchActiveEvents' success path
-    // already pushes everywhere: renderer boards, events-meta, the phone's
-    // settings blob (availableEvents/contestCatalogExtras), and the log scan.
-    // The ack means "refetch started"; the catalog itself arrives via the
-    // normal settings-update broadcast. remote-server rate-limits to 1/10s.
-    sendCatLog('[Echo CAT] Event catalog refresh requested from phone');
-    try { fetchActiveEvents(); } catch (err) {
-      sendCatLog('[Echo CAT] refresh-events fetch failed: ' + err.message);
-    }
-    remoteServer.sendToClient({ type: 'refresh-events-ack' });
-  });
-
   remoteServer.on('switch-rig', ({ rigId }) => {
     const rig = (settings.rigs || []).find(r => r.id === rigId);
     if (!rig) return;
@@ -30629,28 +30614,6 @@ function connectRemote() {
   // refused what a guest may not do; the dispatcher refuses raw CAT again).
   remoteServer.on('rig-control', (data, meta) => applyRigControl(data, 'echocat', meta));
 
-  // Phone subscribes / unsubscribes / mutes a special event. The phone half of
-  // the desktop's per-event toggle, extended with per-device mute. Only the
-  // fields present are applied; setEventSubscription re-broadcasts the updated
-  // eventSubscriptions so both devices converge. (ECHOCAT 13C contract 2026-06-29)
-  remoteServer.on('set-event-subscription', ({ eventId, tracking, mutedPhone, mutedDesktop } = {}) => {
-    if (!eventId) return;
-    setEventSubscription(eventId, { tracking, mutedPhone, mutedDesktop });
-    const changed = [['tracking', tracking], ['mutedPhone', mutedPhone], ['mutedDesktop', mutedDesktop]]
-      .filter(([, v]) => typeof v === 'boolean').map(([k, v]) => `${k}=${v}`).join(' ');
-    sendCatLog(`[events] set-event-subscription ${eventId}: ${changed || '(no-op)'}`);
-  });
-
-  // Phone manually checks/unchecks a station on the event checklist (13 Colonies
-  // et al.) — the mobile half of the desktop board's manual toggle, for QSOs
-  // logged outside POTACAT. setEventItemManual re-broadcasts eventSubscriptions
-  // (with merged progress) so both devices converge.
-  remoteServer.on('set-event-progress', ({ eventId, itemId, worked } = {}) => {
-    if (!eventId || !itemId) return;
-    setEventItemManual(eventId, itemId, !!worked);
-    sendCatLog(`[events] set-event-progress ${eventId}: ${itemId}=${!!worked}`);
-  });
-
   remoteServer.on('set-activator-park', async ({ parkRef, parkRefs, activationType, activationName: actName, sig, onAirCallsign, end, county, tuneWant, tuneAskId, clientCanAsk }) => {
     console.log('[Echo CAT] Set activator park:', parkRef || actName, 'type:', activationType, end ? '(ended)' : '');
     settings.appMode = end ? 'hunter' : 'activator';
@@ -30714,33 +30677,6 @@ function connectRemote() {
         remoteServer.sendToClient({ type: 'tune-blocked', reason: `${rig.name} did not connect, so POTACAT did not move it. Check its link on the desktop.` });
       }
     }, 500);
-  });
-
-  remoteServer.on('set-park-county', ({ ref, state, county }) => {
-    const r = setParkCounty(ref, state, county, 'ECHOCAT device');
-    if (!r.ok) sendCatLog(`[county] from the device: ${r.error}`);
-  });
-
-  remoteServer.on('search-parks', ({ query }) => {
-    try {
-      const results = searchParksDb(parksArray, query);
-      remoteServer.sendParkResults(results || []);
-    } catch (err) {
-      console.error('[Echo CAT] Park search error:', err.message);
-      remoteServer.sendParkResults([]);
-    }
-  });
-
-  // "Parks near me" for the mobile activation-start screen — distance-sorted
-  // from the phone's GPS fix (docs/mobile-handoff-activation-start.md)
-  remoteServer.on('nearby-parks', ({ lat, lon, limit }) => {
-    try {
-      const results = nearbyParksDb(parksArray, lat, lon, limit || 15);
-      remoteServer.sendNearbyParkResults(results || []);
-    } catch (err) {
-      console.error('[Echo CAT] Nearby parks error:', err.message);
-      remoteServer.sendNearbyParkResults([]);
-    }
   });
 
   remoteServer.on('set-refresh-interval', ({ value }) => {
@@ -38286,6 +38222,10 @@ const {
   scanLogForEvents, checkEventQso,
   currentEvents, currentContestHistory,
 } = eventBoards;
+
+// --- ECHOCAT messages about events: main/echocat-events.js ---
+const echocatEvents = require('./main/echocat-events')({ onRemoteServer, fetchActiveEvents, setEventSubscription, setEventItemManual, sendCatLog });
+const echocatParks = require('./main/echocat-parks')({ onRemoteServer, getParksArray: () => parksArray, setParkCounty, sendCatLog });
 
 // --- Update check: main/updates.js ---
 const updates = require('./main/updates')({ app, fs, path, ipcMain, sendCatLog, txAtQuit });
