@@ -208,7 +208,8 @@
     const date = f.QSO_DATE?.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
     const time = f.TIME_ON?.replace(/^(\d{2})(\d{2})(\d{2})?$/, (_, h, m, s) => h + ':' + m + (s ? ':' + s : ''));
     title.textContent = [f.CALL, date, time && time + ' UTC', f.BAND || f.FREQ, f.SUBMODE || f.MODE,
-      f.STATION_CALLSIGN, f.POTA_REF || f.SIG_INFO, row.reason].filter(Boolean).join(' · ');
+      f.STATION_CALLSIGN, f.POTA_REF || f.SIG_INFO, row.reason,
+      row.recovery && (row.recovery.reason ? 'Export only · ' + row.recovery.reason : 'Local recovery candidate')].filter(Boolean).join(' · ');
     if (row.index !== null) {
       const box = document.createElement('input');
       box.type = 'checkbox';
@@ -267,7 +268,11 @@
     try {
       const { rows } = await request('compare-page', { group, offset: start });
       offset = start;
-      el('hint').textContent = groups[group][1];
+      const { eligible, excluded } = summary.localPlan;
+      el('hint').textContent = group === 'missing'
+        ? eligible.toLocaleString() + (eligible === 1 ? ' local recovery candidate' : ' local recovery candidates') +
+          ' · ' + excluded.toLocaleString() + ' excluded. Checkboxes select contacts for ADIF export only.'
+        : groups[group][1];
       el('page').textContent = (start + 1) + '–' + (start + rows.length) + ' of ' + summary.counts[group].toLocaleString();
       el('rows').replaceChildren(...rows.map(contactRow));
       el('rows').scrollTop = 0;

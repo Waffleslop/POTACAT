@@ -1,6 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
+const { recoveryProfile } = require('../lib/logbook-recovery-plan');
 const Recovery = require('../lib/logbook-recovery');
 const { startComparison } = require('../lib/logbook-compare-session');
 const { startBackups } = require('../lib/logbook-backup-manager');
@@ -9,10 +10,11 @@ const { openFolder } = require('../lib/open-folder');
 const { isSqliteFile } = require('../lib/adif');
 
 module.exports = function startLogbookBackups({ app, Notification, getLogPath, sendCatLog, canNotify,
-  ipcMain, dialog, getWin, shell }) {
+  ipcMain, dialog, getWin, shell, getSettings }) {
   let nextNotice = 0;
   const root = path.join(app.getPath('userData'), 'backups', 'logbooks');
   const prefs = backupSettings(root);
+  const profile = () => recoveryProfile(getSettings?.());
   let manager;
   function start() {
     manager = startBackups({
@@ -85,21 +87,32 @@ module.exports = function startLogbookBackups({ app, Notification, getLogPath, s
       check();
       if (action === 'compare') {
         comparison?.close();
-        comparison = startComparison({ file, root: prefs.get(file).location, id }, event.sender);
+        comparison = startComparison({ file, root: prefs.get(file).location, id, profile: profile() }, event.sender);
         return { token: comparison.token };
       }
       if (['compare-status', 'compare-page', 'compare-export'].includes(action)) {
         if (!comparison || comparison.token !== request.token || comparison.file !== active ||
             comparison.root !== prefs.get(active).location) throw new Error('Comparison expired. Compare again.');
+        function checkProfile() {
+          check();
+          if (JSON.stringify(comparison.profile) !== JSON.stringify(profile())) {
+            comparison.close();
+            comparison = null;
+            throw new Error('Operator settings changed. Compare again.');
+          }
+        }
+        checkProfile();
         if (action === 'compare-status') return comparison.status();
         if (action === 'compare-page') {
           const { group, offset, candidate } = request;
-          return await comparison.request({ group, offset, candidate });
+          const page = await comparison.request({ group, offset, candidate });
+          checkProfile();
+          return page;
         }
         const choice = await dialog.showSaveDialog(win, { title: 'Export selected backup contacts to a new file',
           defaultPath: 'POTACAT-selected.adi', filters: [{ name: 'ADIF', extensions: ['adi', 'adif'] }] });
         if (choice.canceled) return { canceled: true };
-        check();
+        checkProfile();
         return await comparison.request({ indices: request.indices, destination: choice.filePath });
       }
       let message = '';

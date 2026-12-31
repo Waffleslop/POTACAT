@@ -34781,7 +34781,7 @@ const {
 // --- QSO log writes ---
 // lib/qso-log.js journals every change to the active log.
 const backupService = require('./main/logbook-backups')({
-  ipcMain, dialog, getWin: () => win, shell: require('electron').shell,
+  ipcMain, dialog, getWin: () => win, shell: require('electron').shell, getSettings: () => settings,
   app, Notification, getLogPath: qsoLogPath, sendCatLog, canNotify: () => !HEADLESS && settings.notifyPopup !== false,
 });
 let logBackups;

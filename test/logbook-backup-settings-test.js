@@ -23,9 +23,9 @@ function fixture(t) {
   const getLogPath = () => file;
   const prefs = backupSettings(root);
   const ipcMain = { handle(channel, fn) { assert.equal(channel, 'logbook-backups'); handler = fn; } };
-  function launch() {
+  function launch(getSettings) {
     manager = start({ app: { getPath: () => dir }, getLogPath, sendCatLog() {}, canNotify: () => false,
-      getWin: () => win, ipcMain, dialog, shell }).start();
+      getWin: () => win, ipcMain, dialog, shell, getSettings }).start();
     return manager;
   }
   function call(action, args = {}, from = event) { return handler(from, { action, file, ...args }); }
@@ -258,4 +258,26 @@ test('interruption UI requires review and separate confirmation to delete a prot
   dialog.showMessageBox = async () => ({ response: 1 });
   assert.match((await call('delete-safety', safety)).message, /deleted/);
   assert.deepEqual(fs.readFileSync(file), live);
+});
+
+test('profile comes from local settings and a change on the same file expires the preview', async t => {
+  const { file, call, launch } = fixture(t);
+  const settings = { activeProfile: 'K1ABC', myCallsign: 'K1ABC' };
+  launch(() => settings);
+  appendRecords(file, [{ CALL: 'W9XYZ', OPERATOR: 'K1ABC', STATION_CALLSIGN: 'K1ABC',
+    QSO_DATE: '20261231', TIME_ON: '1234', BAND: '20m', MODE: 'CW' }]);
+  const { id } = (await call('manual')).versions.find(v => v.kind === 'manual');
+  require('../lib/qso-log').mutateLog(file, rows => rows.slice(0, 1));
+  const session = await call('compare', { id, profile: { operator: 'W9XYZ' } });
+  t.after(() => call('compare-close', session));
+  let status;
+  for (let i = 0; i < 200; i++) {
+    status = await call('compare-status', session);
+    if (!status.stage) break;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.deepEqual(status.localPlan, { eligible: 1, excluded: 0 });
+  assert.equal(status.profile, undefined);
+  settings.activeProfile = 'N1ABC';
+  assert.match((await call('compare-page', { ...session, group: 'missing', offset: 0 })).error, /Operator settings changed/);
 });

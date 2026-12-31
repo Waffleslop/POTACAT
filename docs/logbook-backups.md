@@ -33,6 +33,20 @@ Each backup contact appears once. A possible match can involve several active co
 
 Nothing is selected automatically. Check the backup contacts you want across pages and groups, then choose **Export selected ADIF** and an unused filename. This writes a new ADIF header and the selected original backup records in backup order, including custom fields. Use **Clear selection** to uncheck everything. Leaving the preview clears the selection and releases the in-memory snapshot. Comparison and export do not restore, upload, journal or change any contacts.
 
+### Local recovery planning
+
+Under **Missing from active log**, the preview now counts local recovery candidates and explains why other missing rows are export-only. Checkboxes still select contacts for ADIF export. No restore button is enabled. Planning reads local data and never contacts Cloud, changes a QSO, starts an upload or creates a recovery receipt.
+
+The local planner applies these checks to the verified snapshot.
+
+- The active profile and configured operator callsigns must agree. The record must name that operator in `OPERATOR`. A station call or owner by itself cannot identify the person who logged the contact.
+- `STATION_CALLSIGN` may be the operator, the configured activation callsign (including a club or special-event call), or the operator with a /P, /M, /MM, /AM, /QRP or single-digit district suffix. If present, `OWNER_CALLSIGN` must match the configured owner, falling back to the operator when no owner is configured. Guest Pass contacts and unrecognized historical station configurations stay export-only. No callsigns are rewritten.
+- A candidate needs a unique POTACAT UUID, no merge history, a valid date and UTC start time, a mode, and a band or positive frequency. The comparison already screens for live UUIDs, aliases and likely duplicates.
+- Every candidate is checked against the entire backup, including unselected contacts, contacts in other groups and IDs absorbed by merges. All members of a likely duplicate pair are excluded. The shared contact matcher keeps distinct portable callsigns and different park references separate.
+- Changing operator settings expires the comparison. Compare again after a change. A plan describes the displayed snapshot. It cannot authorize a write or establish Cloud eligibility.
+
+The worker can calculate a proposed total for distinct selected candidate indices or all candidates in backup order across pages. A mixed or invalid selection fails as a whole. Any future write must revalidate the selection, operator, live log, radio and upload safeguards. See the [Cloud recovery handoff](handoffs/DESKTOP_TO_CLOUD_LOGBOOK_RECOVERY.md).
+
 ## Recovery safeguards
 
 Phase 4C adds the internal transaction and interruption checks. The desktop still offers comparison and export only. No command to restore contacts is enabled.
