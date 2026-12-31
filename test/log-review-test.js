@@ -161,7 +161,8 @@ test('the window a review opened closes after the last Save; one the operator ha
   assert.ok(/if \(!logPopoutWin \|\| logPopoutWin\.isDestroyed\(\)\) _logPopoutForReview = true;/.test(m));
   assert.ok(/if \(jtcatLogReviews\.current\) jtcatShowLogReview\(\);[\s\S]{0,200}logReviewCloseSoon\(\)/.test(m));
   assert.ok(/function logReviewCloseSoon\(\) \{\s*if \(!_logPopoutForReview \|\| !logPopoutWin/.test(m), 'only a window the review opened');
-  assert.ok(/logPopoutWin = null;[\s\S]{0,120}_logPopoutForReview = false;/.test(m));
+  assert.ok(/logPopoutWin = null;\n\s+windows\.set\('log', logPopoutWin\);\n\s+onClosed\(\);/.test(m) && /onClosed: logWindowClosed\b/.test(m)); // main/log-window.js to main.js
+  assert.ok(/function logWindowClosed\(\) \{[\s\S]{0,120}_logPopoutForReview = false;/.test(m));
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);
