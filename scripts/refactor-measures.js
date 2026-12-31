@@ -131,48 +131,76 @@ function handed(src) {
 const startFunction = (ast) => ast.body.map((s) => s.type === 'ExpressionStatement' && s.expression.type === 'AssignmentExpression' && s.expression.right).find((f) => f && FN.test(f.type));
 const keyName = (p) => (p.key ? (p.key.name != null ? p.key.name : String(p.key.value)) : '');
 
+/** The names an expression can turn out to be: `a`, `a || null` and `x ? a : b`; for a
+ *  function (`isGetter`), the names it can return. */
+function couldBe(v) {
+  if (!v) return [];
+  if (v.type === 'Identifier') return [v.name];
+  if (v.type === 'LogicalExpression') return [...couldBe(v.left), ...couldBe(v.right)];
+  if (v.type === 'ConditionalExpression') return [...couldBe(v.consequent), ...couldBe(v.alternate)];
+  return [];
+}
+function returns(fn) {
+  if (fn.body.type !== 'BlockStatement') return couldBe(fn.body);
+  const out = [];
+  (function look(n) { // not into functions inside it
+    if (!n || typeof n !== 'object' || FN.test(n.type)) return;
+    if (Array.isArray(n)) { n.forEach(look); return; }
+    if (n.type === 'ReturnStatement') out.push(...couldBe(n.argument));
+    for (const k of Object.keys(n)) if (k !== 'loc') look(n[k]);
+  })(fn.body);
+  return out;
+}
+
 /** Which names of main.js are a whole main/ file, `const look = require('./main/look')({ ... })`
  *  or another name for one: name -> './main/look'. */
 function wholeFiles(mainAst) {
   const calls = new Map(require('./js-names').starts(mainAst).calls.map((c) => [c.call, c.file])), out = new Map();
   for (const s of mainAst.body) if (s.type === 'VariableDeclaration') for (const d of s.declarations) {
     if (d.id.type !== 'Identifier' || !d.init) continue;
-    const file = calls.get(d.init) || (d.init.type === 'Identifier' && out.get(d.init.name));
+    const file = calls.get(d.init) || couldBe(d.init).map((n) => out.get(n)).find(Boolean);
     if (file) out.set(d.id.name, file);
   }
   return out;
 }
 
-/** What a file uses of an object it holds under `name` (or gets from `name()`): the names, and
- *  `whole` when the object goes somewhere this cannot follow (passed on, spread, read by a computed name). */
-function usedOf(ast, name, isGetter) {
+/** What a file uses of an object it holds: the names, and `whole` when the object goes somewhere
+ *  this cannot follow (passed on, spread, read by a computed name). `from` says where the object is:
+ *  under `name`; what `name()` gives (`isGetter`); or either of these in `name.key` (`key`). */
+function usedOf(ast, from) {
   const { found } = require('./js-names').uses(ast), up = new Map();
   each(ast, (n, parent) => { up.set(n, parent); });
-  const used = new Set();
+  const used = new Set(), seen = new Set(), todo = [from];
   let whole = false;
-  const seen = new Set(), todo = [{ name, isGetter }];
   while (todo.length) {
-    const t = todo.pop(), id = t.name + (t.isGetter ? '()' : '');
+    const t = todo.pop(), id = JSON.stringify([t.name, t.key, !!t.isGetter]);
     if (seen.has(id)) continue;
     seen.add(id);
     for (const u of found) {
       if (u.name !== t.name || !u.scope || u.write) continue;
-      let n = u.node, p = up.get(n);
-      const into = (to, getter) => { // the object lands in a pattern or another name
-        if (to.type === 'Identifier') todo.push({ name: to.name, isGetter: getter });
-        else if (to.type === 'ObjectPattern' && !getter) for (const x of to.properties) { if (x.type === 'RestElement' || x.computed) whole = true; else used.add(keyName(x)); } else whole = true;
+      let n = u.node, p, key = t.key, getter = t.isGetter;
+      const climb = () => { // `two || {}` and `x ? two : null` are still the object
+        for (p = up.get(n); (p.type === 'LogicalExpression' && !(p.operator === '&&' && p.left === n)) || (p.type === 'ConditionalExpression' && p.test !== n); p = up.get(n)) n = p;
       };
-      if (t.isGetter) {
-        if (p.type === 'CallExpression' && p.callee === n) { n = p; p = up.get(n); } else {
-          if (p.type === 'VariableDeclarator') into(p.id, true); else if (p.type !== 'LogicalExpression' && p.type !== 'IfStatement') whole = true;
-          continue;
+      climb();
+      const reads = (name) => p.type === 'MemberExpression' && p.object === n && (p.computed ? p.property.type === 'Literal' && String(p.property.value) === name : p.property.name === name);
+      const into = (to) => { // it lands in another name, or is taken apart
+        if (to.type === 'Identifier') todo.push({ name: to.name, key, isGetter: getter });
+        else if (to.type !== 'ObjectPattern' || (getter && key == null)) whole = true;
+        else for (const x of to.properties) {
+          if (x.type === 'RestElement' || x.computed) whole = true;
+          else if (key == null) used.add(keyName(x));
+          else if (keyName(x) === key) { const v = x.value.type === 'AssignmentPattern' ? x.value.left : x.value; if (v.type === 'Identifier') todo.push({ name: v.name, isGetter: getter }); else whole = true; }
         }
+      };
+      if (key != null) { // `name` only holds it: go on from name.key
+        if (reads(key)) { n = p; key = undefined; climb(); } else if (p.type === 'MemberExpression' && p.object === n && (!p.computed || p.property.type === 'Literal')) continue;
       }
-      if (p.type === 'MemberExpression' && p.object === n && !p.computed) used.add(p.property.name);
-      else if (p.type === 'MemberExpression' && p.object === n && p.property.type === 'Literal') used.add(String(p.property.value));
-      else if (p.type === 'VariableDeclarator' && p.init === n) into(p.id);
+      if (key == null && getter && p.type === 'CallExpression' && p.callee === n) { n = p; getter = false; climb(); }
+      if (p.type === 'VariableDeclarator' && p.init === n) into(p.id);
       else if (p.type === 'AssignmentExpression' && p.right === n) into(p.left);
-      else if (p.type === 'ExpressionStatement' || (p.type === 'IfStatement' && p.test === n) || p.type === 'UnaryExpression' || (p.type === 'LogicalExpression' && p.operator === '&&' && p.left === n)) continue; // only asks whether it is there
+      else if (p.type === 'ExpressionStatement' || ((p.type === 'IfStatement' || p.type === 'ConditionalExpression') && p.test === n) || p.type === 'UnaryExpression' || (p.type === 'LogicalExpression' && p.operator === '&&' && p.left === n)) continue; // only asks whether it is there
+      else if (key == null && !getter && p.type === 'MemberExpression' && p.object === n && (!p.computed || p.property.type === 'Literal')) used.add(p.computed ? String(p.property.value) : p.property.name);
       else whole = true;
     }
   }
@@ -191,32 +219,34 @@ function reach(src, file, mainSrc, readFile) {
   const ast = parse(src), main = parse(mainSrc), files = wholeFiles(main), of = {};
   const call = require('./js-names').starts(main).calls.find((c) => c.file === file);
   let total = h.total;
-  const count = (patternProps, given) => {
-    for (const g of given) {
+  // What main.js gives (an object literal), and the parameter it arrives in.
+  const count = (given, param0) => {
+    const param = param0 && param0.type === 'AssignmentPattern' ? param0.left : param0;
+    for (const g of given && param ? given.properties : []) {
       if (g.type !== 'Property') continue;
-      let v = g.value, isGetter = false;
-      if (FN.test(v.type)) { // () => look
-        const b = v.body.type === 'BlockStatement' ? v.body.body[v.body.body.length - 1] : { argument: v.body };
-        v = (b && b.argument) || v; isGetter = true;
+      const isGetter = FN.test(g.value.type), key = keyName(g);
+      const theirs = (isGetter ? returns(g.value) : couldBe(g.value)).map((n) => files.get(n)).find(Boolean);
+      if (!theirs) continue;
+      let from = { name: param.name, key, isGetter };
+      if (param.type === 'ObjectPattern') {
+        const mine = param.properties.find((p) => p.type === 'Property' && keyName(p) === key);
+        const local = mine && (mine.value.type === 'AssignmentPattern' ? mine.value.left : mine.value);
+        if (!local || local.type !== 'Identifier') continue; // not asked for, or taken apart and counted name by name
+        from = { name: local.name, key: undefined, isGetter };
       }
-      const from = v.type === 'Identifier' && files.get(v.name);
-      const mine = from && patternProps.find((p) => p.type === 'Property' && keyName(p) === keyName(g));
-      const local = mine && (mine.value.type === 'AssignmentPattern' ? mine.value.left : mine.value);
-      if (!local || local.type !== 'Identifier') continue; // not asked for, or taken apart and counted name by name
-      const u = usedOf(ast, local.name, isGetter);
-      const n = Math.max(1, u.used.size, u.whole ? returned(parse(readFile(from))) : 0);
-      of[keyName(g)] = n;
+      const u = usedOf(ast, from);
+      const n = Math.max(1, u.used.size, u.whole ? returned(parse(readFile(theirs))) : 0);
+      of[key] = n;
       total += n - 1;
     }
   };
-  const start = startFunction(ast);
-  if (call && start.params[0] && start.params[0].type === 'ObjectPattern') count(start.params[0].properties, call.call.arguments[0].properties);
+  if (call) count(call.call.arguments[0], startFunction(ast).params[0]);
   const own = main.body.flatMap((s) => (s.type === 'VariableDeclaration' && s.declarations) || []).find((d) => call && d.init === call.call);
   const sent = own && own.id.type === 'Identifier' && require('./js-names').shareCalls(main).get(own.id.name);
   if (sent && sent.arguments[0] && sent.arguments[0].type === 'ObjectExpression') {
-    let pattern = null;
-    each(ast, (n) => { if (n.type === 'FunctionDeclaration' && n.id && n.id.name === 'share') each(n, (x) => { if (!pattern && x.type === 'ObjectPattern') pattern = x; }); });
-    if (pattern) count(pattern.properties, sent.arguments[0].properties);
+    let share = null;
+    each(ast, (n) => { if (!share && n.type === 'FunctionDeclaration' && n.id && n.id.name === 'share') share = n; });
+    if (share) count(sent.arguments[0], share.params[0]);
   }
   return { total, of };
 }
