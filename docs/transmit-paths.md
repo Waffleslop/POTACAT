@@ -16,7 +16,7 @@ move. This document says which paths have such a trace and which do not.
 - **Key-down**: anything that makes the radio transmit. **Key-up** / **release**: what ends it.
 - **The dispatcher**: `handleRemotePtt(state, opts)` in main.js. Most PTT goes through it.
 - **The link gates**: `gatedSetTransmit` (CAT radios) and `gatedSmartSdrTransmit` (Flex),
-  called by the dispatcher. They hold the Guest Pass check for a PTT.
+  called by the dispatcher. The Guest Pass check for a PTT is in the dispatcher, before them.
 - **The CW gate**: `passTxAllowed(mode)`.
 - **The limit**: the stuck-transmit time limit, `txLimitNote` / `txLimitTrip` with lib/tx-limit.js.
 
