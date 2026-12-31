@@ -195,7 +195,7 @@
   const groups = {
     missing: ['Missing from active log', 'No matching UUID, merged ID or likely duplicate was found.'],
     changed: ['Changed', 'Expand a contact to fill blanks or review one replacement. The checkbox beside the callsign selects the whole backup contact for export.'],
-    review: ['Needs review', 'Identity is uncertain. Check station details and possible duplicates before using an export.'],
+    review: ['Needs review', 'Export only. Expand a contact to see why recovery is blocked. A possible match may be a separate contact.'],
     merged: ['Merged', 'These contacts share a merged ID. They may already be represented in the active log.'],
     current: ['Active only', 'These contacts have no backup match. Only backup contacts can be exported here.'],
     unchanged: ['Unchanged', 'These contacts share an ID and have the same data apart from any version number.'],
@@ -290,7 +290,7 @@
     const date = f.QSO_DATE?.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
     const time = f.TIME_ON?.replace(/^(\d{2})(\d{2})(\d{2})?$/, (_, h, m, s) => h + ':' + m + (s ? ':' + s : ''));
     const conflicts = row.review?.fields.filter(kind => kind === 'conflict').length;
-    title.textContent = [f.CALL, date, time && time + ' UTC', f.BAND || f.FREQ, f.SUBMODE || f.MODE,
+    title.textContent = [row.evidence && 'Backup #' + (row.index + 1), f.CALL, date, time && time + ' UTC', f.BAND || f.FREQ, f.SUBMODE || f.MODE,
       f.STATION_CALLSIGN, f.POTA_REF || f.SIG_INFO, row.reason,
       row.review && (row.review.reason || (row.review.blanks
         ? row.review.blanks + (row.review.blanks === 1 ? ' blank field to review' : ' blank fields to review')
@@ -322,12 +322,15 @@
           tr.append(cell);
         }
       }
-      line(['Field', 'Backup', 'Active log'], true);
-      const names = row.changes.length ? row.changes : Object.keys(f);
+      const evidence = row.evidence;
+      line(['Field', 'Backup', evidence?.active ? 'Active #' + evidence.active : 'Active log'], true);
+      const names = evidence ? [...new Set([...Object.keys(f), ...Object.keys(row.live || {})])]
+        : row.changes.length ? row.changes : Object.keys(f);
       const display = value => row.review && value != null && !value.trim() ? '(blank)' : value;
       const blanks = new Set();
       for (const [i, name] of names.entries()) {
         line([name, display(row.backup?.[name]), display(row.live?.[name])]);
+        if (evidence && row.live && row.changes.includes(name)) table.rows[table.rows.length - 1].className = 'lb-different';
         if (row.review) {
           const note = table.insertRow().insertCell();
           note.colSpan = 3;
@@ -349,23 +352,50 @@
           else note.textContent = fieldLabels[kind];
         }
       }
-      if (row.candidates) {
-        const next = document.createElement('button');
-        next.type = 'button';
-        next.className = 'btn';
-        next.textContent = 'Active match ' + (row.candidate + 1) + ' of ' + row.candidates + ' · Show next';
-        next.onclick = async () => {
-          lock(true);
-          try {
-            const result = await request('compare-page', { group: 'review', offset: offset + position,
-              candidate: (row.candidate + 1) % row.candidates });
-            const replacement = contactRow(result.rows[0], position);
-            article.replaceWith(replacement);
-            replacement.querySelector('details').open = true;
-          } catch (err) { message(err.message, true); }
-          finally { lock(false); }
-        };
-        detail.append(next);
+      if (evidence) {
+        const nav = document.createElement('div');
+        nav.className = 'lb-row';
+        const status = document.createElement('strong');
+        status.textContent = evidence.active ? 'Active #' + evidence.active + (row.candidates
+          ? ' · Candidate ' + (row.candidate + 1) + ' of ' + row.candidates : '') : 'No active match';
+        nav.append(status);
+        function button(label, handler) {
+          const control = document.createElement('button');
+          control.type = 'button';
+          control.className = 'btn';
+          control.textContent = label;
+          control.disabled = loading;
+          control.onclick = handler;
+          nav.append(control);
+        }
+        if (row.candidates) {
+          for (const step of [-1, 1]) {
+            button(step < 0 ? 'Previous match' : 'Next match', async () => {
+              lock(true);
+              try {
+                const candidate = (row.candidate + step + row.candidates) % row.candidates;
+                const result = await request('compare-page', { group: 'review', offset: offset + position, candidate });
+                const replacement = contactRow(result.rows[0], position);
+                article.replaceWith(replacement);
+                openReview(replacement);
+              } catch (err) { message(err.message, true); }
+              finally { lock(false); }
+            });
+          }
+        }
+        if (evidence.related) {
+          const peer = evidence.related;
+          button('Show related backup #' + peer.number, () => showPage(
+            Math.floor(peer.offset / summary.pageSize) * summary.pageSize, peer));
+        }
+        const notes = document.createElement('ul');
+        notes.className = 'lb-evidence';
+        for (const text of evidence.notes) {
+          const item = document.createElement('li');
+          item.textContent = text;
+          notes.append(item);
+        }
+        detail.append(nav, notes);
       }
       detail.append(table);
       if (row.review?.blanks) {
@@ -381,13 +411,28 @@
     article.append(detail);
     return article;
   }
-  async function showPage(start) {
+  function openReview(article) {
+    const detail = article.querySelector('details');
+    const title = detail.querySelector('summary');
+    // The table is built on toggle. Wait for it before positioning the row.
+    detail.addEventListener('toggle', () => {
+      title.scrollIntoView({ block: 'start' });
+    }, { once: true });
+    detail.open = true;
+    title.focus({ preventScroll: true });
+  }
+
+  async function showPage(start, peer) {
     lock(true);
     message('');
     const group = el('group').value;
     el('rows').replaceChildren();
     try {
       const { rows } = await request('compare-page', { group, offset: start });
+      if (peer?.candidate !== undefined) {
+        const result = await request('compare-page', { group, offset: peer.offset, candidate: peer.candidate });
+        rows[peer.offset - start] = result.rows[0];
+      }
       offset = start;
       const { eligible, excluded } = summary.localPlan;
       el('hint').textContent = group === 'missing'
@@ -398,6 +443,7 @@
       el('page').textContent = (start + 1) + '–' + (start + rows.length) + ' of ' + summary.counts[group].toLocaleString();
       el('rows').replaceChildren(...rows.map(contactRow));
       el('rows').scrollTop = 0;
+      if (peer) openReview(el('rows').children[peer.offset - start]);
     } catch (err) { message(err.message, true); }
     finally { lock(false); }
   }

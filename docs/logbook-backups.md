@@ -24,7 +24,7 @@ The preview shows a snapshot as of the displayed time. Return to history and com
 | --- | --- |
 | Missing from active log | A backup contact has a valid unique ID and no matching ID, merge alias or likely duplicate in the active log. This does not establish why the contact is absent. |
 | Changed | The same UUID has different field values. Expand the contact to see the backup and active values side by side. |
-| Needs review | An ID is missing, invalid or repeated, station or operator information differs, or the usual duplicate checks found a possible match. Expand a contact and use **Show next** to cycle through multiple active candidates. |
+| Needs review | An ID is missing, invalid or repeated, station or operator information differs, or the comparison found a possible duplicate or competing matches. These contacts are export only. |
 | Merged | The records share a merge alias. Exporting and reimporting these could duplicate a contact. |
 | Active only | No backup contact matched this active contact, even as a possible duplicate. These rows cannot be selected for backup export. |
 | Unchanged | The same UUID and normalized ADIF values appear in both files. UUID capitalization, field order and POTACAT version numbers alone do not count as changes. |
@@ -32,6 +32,18 @@ The preview shows a snapshot as of the displayed time. Return to history and com
 Each backup contact appears once. A possible match can involve several active contacts, so group counts need not add up to the active log total. A likely duplicate uses POTACAT's existing callsign, mode, time, frequency or band, and award reference rules. A likely match alone never establishes identity.
 
 Nothing is selected automatically. Check the backup contacts you want across pages and groups, then choose **Export selected ADIF** and an unused filename. This writes a new ADIF header and the selected original backup records in backup order, including custom fields. Use **Clear selection** to uncheck everything. Leaving the preview clears the selection and releases the in-memory snapshot. Comparison and export do not restore, upload, journal or change any contacts.
+
+### Inspect possible duplicates
+
+Expand a contact under **Needs review** or **Merged**. The preview explains the ID link, missing details and differences in time or frequency when known. Compare both records side by side. Fields marked **differs** have different values. Backup and active numbers refer to positions in the two files at comparison time.
+
+- Use **Previous match** and **Next match** when one backup contact has several possible active matches. A shared UUID can appear alongside another plausible contact.
+- Use **Show related backup** when several backup contacts point to one active contact. This opens the next backup record at the same active match, even across pages.
+- The checkbox selects the original backup contact for export. It stays selected as you navigate. Opening a candidate never resolves a conflict or authorizes a write.
+
+Recovery checks the full callsign including portable suffixes. It uses the usual three-minute window and 5 kHz tolerance when both frequencies are available. Conflicting award references keep otherwise similar contacts distinct in proximity checks. A missing reference can leave several plausible matches.
+
+Incomplete records can block recovery. For example, a matching callsign on the same date with compatible band and mode can warrant review even when the start time is missing. The comparison also checks for older frequencies that appear to use kHz in a MHz field. These checks only restrict local recovery. They leave the stored values, ordinary logging, imports, sync and Find Duplicates unchanged. Possible duplicates within the backup can appear under **Missing from active log** with an export-only reason.
 
 ### Review an existing contact and fill blank fields
 
@@ -75,6 +87,8 @@ For a disposable example, run `node scripts/demo-logbook-recovery.js` from the d
 3. For W2ABC open **Conflicting values · Review COMMENT**. Check that the current value is “Updated note” and the backup value is “First note”. Cancel and confirm separately. Verify the four contacts and LoTW confirmation remain. Compare the newest protected copy to recover “Updated note”, then compare the manual copy again.
 4. Under **Missing from active log**, select W1ABC for local recovery. Cancel once and verify four contacts remain. Confirm once and check that the receipt reports five contacts and matches the active log. W4ABC and the newer W5ABC should remain intact.
 5. Reopen with the same launch command and verify the receipt is still available. Retire the disposable profile after testing.
+
+**Phase 4F needs operator testing.** Run `node scripts/demo-logbook-recovery.js --review` for a separate nine-contact profile. Open the printed command and compare the **Manual** copy. Under **Needs review**, check the missing start time on W6ABC. Select W7ABC for export and switch between its UUID match and the contact one minute later. Follow the related W8ABC records and compare the two park references. Verify the export selection stays at one and no recovery or field editing controls appear. Check W9ABC under **Merged**. Only W1ABC should qualify for local recovery.
 
 ### Recover missing contacts locally
 
@@ -178,4 +192,4 @@ The defaults in `lib/logbook-retention.js` apply separately to each logbook.
 
 Partial UTC days can add a version. Manual backups never expire. Recovery points are exempt from thinning and the storage budget. The last automatic copy survives even when over age or budget. If the newest retained automatic copy fails verification, or none is available, deletion stops. Existing repair files and live logs are outside this store.
 
-Run `node scripts/run-tests.js logbook-backup logbook-retention logbook-compare logbook-recovery logbook-receipts logbook-upload-holds cloud-log-sync lotw-flags cloud-pull-refresh` for the isolated tests.
+Run `node scripts/run-tests.js logbook-backup logbook-retention logbook-compare logbook-review logbook-recovery logbook-receipts logbook-upload-holds cloud-log-sync lotw-flags cloud-pull-refresh` for the isolated tests.

@@ -46,3 +46,6 @@
 #lb-rows td, #lb-rows th { vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; padding: 5px; border-top: 1px solid var(--border-primary); }
 #lb-compare label, #lb-compare select { max-width: 100%; }
 #lb-rows td.lb-field-note { border: 0; color: var(--text-secondary); padding: 0 5px 9px; }
+#lb-rows .lb-evidence { margin: 8px 0; padding-left: 22px; }
+#lb-rows .lb-different td:first-child { font-weight: 700; color: var(--accent-blue); }
+#lb-rows .lb-different td:first-child::after { content: ' · differs'; }
