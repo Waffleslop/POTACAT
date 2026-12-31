@@ -133,7 +133,7 @@ test('a new connection with the flag gets the full list again', () => {
 
 test('main.js pushes the reloaded list as a full-log change', () => {
   const src = readSrc(path.join(__dirname, '..', 'main.js'));
-  const fn = src.slice(src.indexOf('function loadWorkedQsos()'), src.indexOf('function rebuildWorkedRoster()'));
+  const fn = src.slice(src.indexOf('function loadWorkedQsos('), src.indexOf('function rebuildWorkedRoster()'));
   assert.ok(/remoteServer\.sendWorkedQsos\(\[\.\.\.workedQsos\.entries\(\)\], \{ fullLogChange: true \}\)/.test(fn), 'loadWorkedQsos does not tell the remote server');
 });
 

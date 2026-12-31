@@ -157,19 +157,25 @@ test('the default log is read at start when no log path was ever saved', () => {
   fs.writeFileSync(log, 'x <EOH>\n<CALL:5>N0XYZ<BAND:3>20M<MODE:3>FT8<QSO_DATE:8>20261201<EOR>\n');
   const c = {
     settings: {}, workedQsos: new Map(), fs, path, app: { getPath: () => dir }, parseWorkedQsos, console, setTimeout() {},
-    repairQsoLogFieldNames() {}, repairQsoLogMhzFreqs() {}, publishWorkedQsos() {}, remoteServer: null, checkRemoteQsoMilestone() {},
+    repairs: [], repairQsoLogFieldNames() { c.repairs.push('names'); }, repairQsoLogMhzFreqs() { c.repairs.push('frequency'); },
+    publishWorkedQsos() {}, remoteServer: null, checkRemoteQsoMilestone() {},
     buildQsoDetailsIndex() {}, buildRosterSets: () => { c.built = (c.built || 0) + 1; }, rebuildWorkedRoster() {},
   };
   vm.createContext(c);
   vm.runInContext(fnSrc('function qsoLogPath(') + fnSrc('function loadWorkedQsos(') + 'this.load = loadWorkedQsos;', c);
   c.load();
   assert.ok(c.workedQsos.has('N0XYZ'));
+  assert.deepStrictEqual(c.repairs, ['names', 'frequency']);
+  c.workedQsos.clear();
+  c.load(false);
+  assert.ok(c.workedQsos.has('N0XYZ'), 'recovery reloads worked contacts');
+  assert.deepStrictEqual(c.repairs, ['names', 'frequency'], 'recovery must not rewrite the verified log');
   assert.ok(/const logPath = qsoLogPath\(\);[^\n]*\n\s*if \(!fs\.existsSync\(logPath\)\) return;/.test(fnSrc('function buildQsoDetailsIndex(')), 'and the past contacts');
   fs.unlinkSync(log);
   c.workedQsos = new Map();
   c.load();
   assert.strictEqual(c.workedQsos.size, 0);
-  assert.strictEqual(c.built, 2, 'no log yet: the remote list still feeds the tags');
+  assert.strictEqual(c.built, 3, 'no log yet: the remote list still feeds the tags');
 });
 
 (async () => {

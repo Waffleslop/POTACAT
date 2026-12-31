@@ -34778,10 +34778,11 @@ const {
   buildDxccData, sendDxccData,
 } = dxcc;
 
-// --- QSO log writes through lib/qso-log.js ---
 const backupService = require('./main/logbook-backups')({
   ipcMain, dialog, getWin: () => win, shell: require('electron').shell, getSettings: () => settings,
   app, Notification, getLogPath: qsoLogPath, sendCatLog, canNotify: () => !HEADLESS && settings.notifyPopup !== false,
+  afterRecovery: () => { loadWorkedQsos(false); loadWorkedParks(); refreshAfterImport(); },
+  recount: () => { scheduleEventMeterRecount(); scheduleEventBoardRescan(null); },
   getRecoveryState: () => ({ tx: soundTxActive(), pending: _pttKeyPending || _nocatPttPending || _pttReleasePending,
     ptt: _flexTxRf || cat?._pttCommanded || remoteServer?._pttActive, repeat: _jtcatRr73Watch,
     cw: _cwOwnKeyingNow() || winKeyer?.busy || _wkEchoIdleTimer || _cwDtrEndTimer || cat?._cwHoldTimer,
@@ -34941,14 +34942,14 @@ function sendJtcatToday() {
   _jtcatTodayTimer = setTimeout(sendJtcatToday, QsosToday.msUntilUtcMidnight(now) + 1000);
 }
 
-function loadWorkedQsos() {
-  repairQsoLogFieldNames(qsoLogPath());
-  repairQsoLogMhzFreqs(qsoLogPath());
-  // The log's uuid index (#733): built once here, off the startup path, then
-  // kept in step by every write. Free when it is already current.
+function loadWorkedQsos(repair = true) {
+  if (repair) {
+    repairQsoLogFieldNames(qsoLogPath());
+    repairQsoLogMhzFreqs(qsoLogPath());
+  }
+  // Build the UUID index off the startup path. Writes keep it current (#733).
   setTimeout(() => { try { QsoLog.uuidIndex(qsoLogPath()); } catch (err) { console.error('[QSO] uuid index:', err.message); } }, 3000);
-  // The default log counts too: it was skipped until a log path was saved, so
-  // every station was new again after a restart (#1364).
+  // Include the default log so worked stations survive a restart (#1364).
   const logPath = qsoLogPath();
   if (!settings.adifLogPath && !fs.existsSync(logPath)) { buildRosterSets(); return; }
   try {
@@ -37642,16 +37643,15 @@ function gridTrackerInbound(buf) {
   jtcatPopoutWin.webContents.send('jtcat-external-reply', d);
 }
 extraUdpBridge.onInbound = gridTrackerInbound;
-
-
+function refreshAfterImport() {
+  scanLogForEvents();
+  rebuildContestHistory();
+  if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) qsoPopoutWin.webContents.send('qso-popout-refresh');
+}
 const logbookForwarding = require('./main/logbook-forwarding')({
   beforeConfirmations: file => logBackups?.checkpoint(file, 'pre-n3fjp-import'),
   addClublog: (entry) => { initClublogOutbox(); clublogOutbox.add(entry); },
-  refreshAfterImport: () => {
-    scanLogForEvents();
-    rebuildContestHistory();
-    if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) qsoPopoutWin.webContents.send('qso-popout-refresh');
-  },
+  refreshAfterImport,
   LogFreqField, adifAppMode, buildAdifRecord, sendCatLog, extraUdpBridge, LoggerForward, StationCounty,
   hamrsBridge, buildWrlContactInfo, QsoLog, qsoLogPath, qsoLogSink, path, app, fs, mutateQsoLog, N3fjpEdits,
   N3fjpDeleted, importQsoRecords, saveSettings, loadWorkedQsos, loadWorkedParks, QrzClient,

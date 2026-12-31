@@ -166,7 +166,9 @@
     current: ['Active only', 'These contacts have no backup match. Only backup contacts can be exported here.'],
     unchanged: ['Unchanged', 'These contacts share an ID and have the same data apart from any version number.'],
   };
-  const selected = new Set();
+  const exports = new Set();
+  const recovery = new Set();
+  let selected = exports;
   let token, summary, offset, timer, loading;
   async function request(action, args = {}) {
     const result = await window.api.logbookBackups({ action, file: state.file, token, ...args });
@@ -180,6 +182,17 @@
     if (!value && summary) {
       el('prev').disabled = !offset;
       el('next').disabled = offset + summary.pageSize >= summary.counts[el('group').value];
+      const recovering = selected === recovery;
+      el('group').disabled = recovering;
+      el('mode').hidden = el('group').value !== 'missing' || !summary.localPlan.eligible;
+      el('mode').textContent = recovering ? 'Back to export' : 'Choose contacts to recover…';
+      el('purpose').textContent = recovering ? 'Local recovery · Existing contacts will stay unchanged.'
+        : 'Export selections to a new ADIF file.';
+      el('all').hidden = el('recover').hidden = !recovering;
+      el('all').disabled = selected.size === summary.localPlan.eligible;
+      el('recover').disabled = !selected.size;
+      el('recover').textContent = 'Recover locally (' + selected.size.toLocaleString() + ')…';
+      el('selected').hidden = recovering;
       el('selected').textContent = 'Export selected ADIF (' + selected.size.toLocaleString() + ')';
       el('selected').disabled = el('clear').disabled = !selected.size;
     }
@@ -192,7 +205,9 @@
       if (token) await request('compare-close');
     } catch (err) { message(err.message, true); }
     token = summary = null;
-    selected.clear();
+    recovery.clear();
+    exports.clear();
+    selected = exports;
     el('rows').replaceChildren();
     el('compare').hidden = true;
     el('panel').hidden = false;
@@ -210,7 +225,7 @@
     title.textContent = [f.CALL, date, time && time + ' UTC', f.BAND || f.FREQ, f.SUBMODE || f.MODE,
       f.STATION_CALLSIGN, f.POTA_REF || f.SIG_INFO, row.reason,
       row.recovery && (row.recovery.reason ? 'Export only · ' + row.recovery.reason : 'Local recovery candidate')].filter(Boolean).join(' · ');
-    if (row.index !== null) {
+    if (row.index !== null && (selected === exports || (row.recovery && !row.recovery.reason))) {
       const box = document.createElement('input');
       box.type = 'checkbox';
       box.setAttribute('aria-label', 'Select backup contact ' + title.textContent);
@@ -271,7 +286,8 @@
       const { eligible, excluded } = summary.localPlan;
       el('hint').textContent = group === 'missing'
         ? eligible.toLocaleString() + (eligible === 1 ? ' local recovery candidate' : ' local recovery candidates') +
-          ' · ' + excluded.toLocaleString() + ' excluded. Checkboxes select contacts for ADIF export only.'
+          ' · ' + excluded.toLocaleString() + ' excluded. ' +
+          (selected === recovery ? 'Select missing contacts to review before recovery.' : 'Checkboxes select contacts for ADIF export only.')
         : groups[group][1];
       el('page').textContent = (start + 1) + '–' + (start + rows.length) + ' of ' + summary.counts[group].toLocaleString();
       el('rows').replaceChildren(...rows.map(contactRow));
@@ -333,6 +349,34 @@
     selected.clear();
     for (const box of el('rows').querySelectorAll('input')) box.checked = false;
     lock(false);
+  };
+  el('mode').onclick = () => {
+    recovery.clear();
+    selected = selected === exports ? recovery : exports;
+    showPage(offset);
+  };
+  el('all').onclick = async () => {
+    lock(true);
+    try {
+      const { indices } = await request('compare-all');
+      for (const index of indices) recovery.add(index);
+      await showPage(offset);
+    } catch (err) { message(err.message, true); }
+    finally { lock(false); }
+  };
+  el('recover').onclick = async () => {
+    lock(true);
+    message('Checking the selection and preparing local recovery…');
+    try {
+      const result = await request('compare-recover', { indices: [...recovery] });
+      if (result.canceled) return message('Recovery canceled. No contacts added.');
+      lock(false);
+      await leave(false);
+      await perform('status');
+      const warning = el('message').textContent;
+      message([result.message, warning].filter(Boolean).join(' '), !!(result.warning || result.interrupted || warning));
+    } catch (err) { message(err.message, true); }
+    finally { lock(false); }
   };
   el('selected').onclick = async () => {
     lock(true);

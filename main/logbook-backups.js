@@ -11,16 +11,17 @@ const { openFolder } = require('../lib/open-folder');
 const { isSqliteFile } = require('../lib/adif');
 
 module.exports = function startLogbookBackups({ app, Notification, getLogPath, sendCatLog, canNotify,
-  ipcMain, dialog, getWin, shell, getSettings, getRecoveryState }) {
+  ipcMain, dialog, getWin, shell, getSettings, getRecoveryState, afterRecovery, recount }) {
   let nextNotice = 0;
   const root = path.join(app.getPath('userData'), 'backups', 'logbooks');
   const prefs = backupSettings(root);
   const profile = () => recoveryProfile(getSettings?.());
+  const block = session => recoveryBlock(getSettings?.(), getRecoveryState?.(), session.profile);
   let manager;
   function start() {
     manager = startBackups({
       root, getLogPath, getPolicy: prefs.get, storeFor: (_, file) => prefs.store(file),
-      recoveryBlock: session => recoveryBlock(getSettings?.(), getRecoveryState?.(), session.profile),
+      recoveryBlock: block,
       report(action, err) {
         sendCatLog(`[Logbook backup] WARNING (${action}): ${err.message}`);
         if (Date.now() < nextNotice || !canNotify() || !Notification.isSupported()) return;
@@ -92,7 +93,7 @@ module.exports = function startLogbookBackups({ app, Notification, getLogPath, s
         comparison = startComparison({ file, root: prefs.get(file).location, id, profile: profile() }, event.sender);
         return { token: comparison.token };
       }
-      if (['compare-status', 'compare-page', 'compare-export'].includes(action)) {
+      if (['compare-status', 'compare-page', 'compare-export', 'compare-all', 'compare-recover'].includes(action)) {
         if (!comparison || comparison.token !== request.token || comparison.file !== active ||
             comparison.root !== prefs.get(active).location) throw new Error('Comparison expired. Compare again.');
         function checkProfile() {
@@ -110,6 +111,64 @@ module.exports = function startLogbookBackups({ app, Notification, getLogPath, s
           const page = await comparison.request({ group, offset, candidate });
           checkProfile();
           return page;
+        }
+        if (action === 'compare-all') {
+          const result = await comparison.request({ selection: 'all' });
+          checkProfile();
+          return result.error ? result : { indices: result.plan.indices };
+        }
+        if (action === 'compare-recover') {
+          const session = comparison;
+          if (!Array.isArray(request.indices)) throw new Error('Select contacts to recover.');
+          const { plan, error } = await session.request({ selection: request.indices });
+          if (error) return { error };
+          checkProfile();
+          Recovery.assertClear(root, file);
+          const reason = block(session);
+          if (reason) throw new Error(reason);
+          const count = plan.selected.toLocaleString();
+          const total = plan.expected.toLocaleString();
+          const totalText = total + (plan.expected === 1 ? ' contact' : ' contacts');
+          const detail = [
+            'Operator ' + session.profile.operator + ' · Backup from ' + new Date(session.status().created).toLocaleString(),
+            file, plan.current.toLocaleString() + ' existing + ' + count + ' missing = ' + totalText,
+            'POTACAT will verify a protected copy first. Existing contacts will stay unchanged.',
+            'Recovery stays local. A later manual upload or edit while signed in can sync these contacts.',
+          ].join('\n\n');
+          if (!await confirm('Recover ' + count + ' missing contact' + (plan.selected === 1 ? '' : 's') + '?',
+            detail, 'Recover locally')) return { canceled: true };
+          checkProfile();
+          // Only the verified worker snapshot supplies fields. The transaction
+          // checks both file hashes again and holds the additions before rename.
+          const result = await session.request({ recover: true, indices: plan.indices });
+          if (result.error) return result;
+          try {
+            await manager.recover({ comparison: session,
+              eligible: () => comparison === session && getWin() === win && !win.isDestroyed(),
+              mutate: rows => rows.concat(result.additions),
+              sink(changes) {
+                if (changes.length !== plan.selected || changes.some(c => c.action !== 'create')) {
+                  throw new Error('Unexpected recovery changes. Review the logbook.');
+                }
+              } });
+          } catch (err) {
+            if (await Recovery.interruption(root, file)) return { interrupted: true, message: err.message };
+            if (err.code === 'ENOENT') {
+              return { error: 'The logbook or backup is unavailable. Check the drive, reopen history and compare again.' };
+            }
+            throw err;
+          }
+          session.close();
+          comparison = null;
+          const message = 'Recovered ' + count + ' locally. ' + totalText + ' in the log. Protected copy saved.';
+          try {
+            recount();
+            await afterRecovery();
+          } catch (err) {
+            sendCatLog('[Logbook recovery] Refresh failed: ' + err.message);
+            return { recovered: plan.selected, warning: true, message: message + ' Restart POTACAT to refresh the displays.' };
+          }
+          return { recovered: plan.selected, message };
         }
         const choice = await dialog.showSaveDialog(win, { title: 'Export selected backup contacts to a new file',
           defaultPath: 'POTACAT-selected.adi', filters: [{ name: 'ADIF', extensions: ['adi', 'adif'] }] });

@@ -34,7 +34,7 @@ test('one counter, one panel: both windows use the shared widget and neither bui
 test('main sends JTCAT the count wherever the main window gets the worked list, and follows its switch', () => {
   const main = src('main.js');
   assert.strictEqual((main.match(/webContents\.send\('worked-qsos'/g) || []).length, 1, 'only publishWorkedQsos sends the list');
-  const pub = main.slice(main.indexOf('function publishWorkedQsos()'), main.indexOf('function loadWorkedQsos()'));
+  const pub = main.slice(main.indexOf('function publishWorkedQsos()'), main.indexOf('function loadWorkedQsos('));
   assert.ok(/send\('worked-qsos'[\s\S]*sendJtcatToday\(\);/.test(pub));
   assert.ok(/settings\.showQsosToday !== false/.test(pub) && /QsosToday\.countWorked\(workedQsos, day\)/.test(pub));
   assert.ok(/setTimeout\(sendJtcatToday, QsosToday\.msUntilUtcMidnight\(now\) \+ 1000\)/.test(pub), 'starts over at 0000z');

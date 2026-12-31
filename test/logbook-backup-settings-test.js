@@ -10,7 +10,7 @@ const start = require('../main/logbook-backups');
 const { DEFAULTS } = require('../lib/logbook-retention');
 const { appendRecords } = require('../lib/qso-log');
 
-function fixture(t) {
+function fixture(t, afterRecovery = () => {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'backup-ui-'));
   const root = path.join(dir, 'backups', 'logbooks');
   const file = path.join(dir, 'station.adi');
@@ -26,7 +26,7 @@ function fixture(t) {
   function launch(getSettings = () => ({ activeProfile: 'K1ABC', myCallsign: 'K1ABC' }),
     getRecoveryState = () => ({ radioOwner: 'none', hunt: 'off', tx: false })) {
     manager = start({ app: { getPath: () => dir }, getLogPath, sendCatLog() {}, canNotify: () => false,
-      getWin: () => win, ipcMain, dialog, shell, getSettings, getRecoveryState }).start();
+      getWin: () => win, ipcMain, dialog, shell, getSettings, getRecoveryState, afterRecovery, recount() {} }).start();
     return manager;
   }
   function call(action, args = {}, from = event) { return handler(from, { action, file, ...args }); }
@@ -309,4 +309,91 @@ test('the desktop refuses recovery on TX even if it begins during preparation', 
   settings.cloudUser = { id: 'test' };
   state.tx = false;
   await assert.rejects(run(), /Cloud/);
+});
+
+async function missingContacts(t, refresh) {
+  const env = fixture(t, refresh);
+  const { call, file, launch } = env;
+  launch();
+  const log = require('../lib/qso-log');
+  appendRecords(file, Array.from({ length: 28 }, (_, i) => ({
+    CALL: 'W' + i + 'ABC', OPERATOR: i === 0 ? 'K2XYZ' : 'K1ABC', STATION_CALLSIGN: 'K1ABC',
+    QSO_DATE: '20261231', TIME_ON: '1234', BAND: '20m', MODE: 'CW', LOTW_QSL_SENT: 'Y', COMMENT: 'café',
+  })));
+  const original = log.readLog(file);
+  const { id } = (await call('manual')).versions.find(v => v.kind === 'manual');
+  log.mutateLog(file, rows => rows.slice(0, 1));
+  appendRecords(file, [{ CALL: 'N4NEW', MODE: 'SSB' }]);
+  const session = await call('compare', { id });
+  t.after(() => call('compare-close', session));
+  for (let i = 0; i < 200; i++) {
+    const status = await call('compare-status', session);
+    if (!status.stage) {
+      assert.deepEqual(status.localPlan, { eligible: 27, excluded: 1 });
+      return { ...env, id, original, session, live: log.readLog(file) };
+    }
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.fail('Comparison timed out');
+}
+
+test('local recovery checks all pages, confirms the exact selection and appends only verified fields once', async t => {
+  let refreshed = 0;
+  const { root, file, call, session, original, live, dialog } = await missingContacts(t, () => refreshed++);
+  const all = await call('compare-all', session);
+  assert.deepEqual(all.indices, Array.from({ length: 27 }, (_, i) => i + 2));
+  let prompts = 0;
+  dialog.showMessageBox = async (_, options) => {
+    prompts++;
+    assert.equal(options.cancelId, 0);
+    assert.equal(options.defaultId, 0);
+    assert.match(options.detail, /2 existing \+ 2 missing = 4 contacts/);
+    assert.ok(options.detail.includes(file));
+    return { response: prompts === 1 ? 0 : 1 };
+  };
+  const recover = indices => call('compare-recover', { ...session, indices, additions: [{ CALL: 'FAKE' }] });
+  const before = fs.readFileSync(file);
+  for (const bad of ['all', [], [0], [2, 1], [2, 2], [29]]) assert.ok((await recover(bad)).error);
+  assert.equal(prompts, 0);
+  assert.ok((await recover([28, 2])).canceled);
+  assert.deepEqual(fs.readFileSync(file), before);
+  assert.equal((await call('status')).versions.filter(v => v.kind === 'safety').length, 0);
+  const result = await recover([28, 2]);
+  assert.equal(result.recovered, 2, result.error);
+  assert.equal(refreshed, 1);
+  const after = require('../lib/qso-log').readLog(file);
+  assert.deepEqual(after, [...live, original[2], original[28]]);
+  assert.deepEqual(require('../lib/logbook-upload-holds').automaticRecords(root, file, after), live);
+  assert.equal((await call('status')).versions.find(v => v.kind === 'safety').contacts, 2);
+  assert.match((await recover([2])).error, /expired/);
+});
+
+test('a new contact during confirmation invalidates recovery', async t => {
+  const { call, file, session, dialog } = await missingContacts(t);
+  let changed;
+  dialog.showMessageBox = async () => {
+    appendRecords(file, [{ CALL: 'W9NEW' }]);
+    changed = fs.readFileSync(file);
+    return { response: 1 };
+  };
+  assert.match((await call('compare-recover', { ...session, indices: [2] })).error, /changed/);
+  assert.deepEqual(fs.readFileSync(file), changed);
+});
+
+test('display failures after a successful recovery report success and expire the preview', async t => {
+  const { call, session, dialog } = await missingContacts(t, () => { throw new Error('refresh'); });
+  dialog.showMessageBox = async () => ({ response: 1 });
+  const result = await call('compare-recover', { ...session, ...await call('compare-all', session) });
+  assert.equal(result.recovered, 27);
+  assert.match(result.message, /Restart/);
+  assert.match((await call('compare-status', session)).error, /expired/);
+});
+
+test('a backup removed during preview leaves the live file unchanged and explains how to proceed', async t => {
+  const { call, file, session, id, store, dialog } = await missingContacts(t);
+  const before = fs.readFileSync(file);
+  await store.deleteManual(id);
+  dialog.showMessageBox = async () => ({ response: 1 });
+  assert.match((await call('compare-recover', { ...session, indices: [2] })).error, /reopen history and compare again/);
+  assert.deepEqual(fs.readFileSync(file), before);
 });

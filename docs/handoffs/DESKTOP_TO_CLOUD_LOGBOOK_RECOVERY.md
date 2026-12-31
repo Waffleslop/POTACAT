@@ -2,11 +2,11 @@
 
 **For Casey and the Cloud maintainer** — design review requested before Cloud-connected recovery.
 
-Phase 4D.1 plans missing contacts from verified local ADIF snapshots. It has no restore command and makes no Cloud requests. Desktop will keep Phase 4D local. This handoff proposes questions for a separate Cloud change.
+Phase 4D.3 recovers selected missing contacts from verified local ADIF snapshots on an idle desktop. It blocks connected recovery, makes no Cloud requests and queues no creates. The desktop excludes recovered IDs and aliases from automatic startup and sign-in catch-up for that log path. Manual uploads, later edits, existing queues, incoming sync and copies on other devices remain outside this protection.
 
 ## Why a server decision is needed
 
-The desktop sign-in and startup reconciliation in `lib/cloud-ipc.js` asks `/v1/sync/missing` about each UUID and its merged aliases. A deletion tombstone counts as held. The response cannot tell the desktop whether a held contact is live or deleted. A signed-out local addition can also enter a later catch-up upload. Signing out does not guarantee lasting isolation.
+The desktop sign-in and startup reconciliation in `lib/cloud-ipc.js` asks `/v1/sync/missing` about each UUID and its merged aliases. A deletion tombstone counts as held. The response cannot tell the desktop whether a held contact is live or deleted. Moving the ADIF file to a new path or device leaves local upload holds behind. Signing out does not guarantee lasting isolation.
 
 A user may intentionally delete a contact on one shack and later find it in an older backup on another. Recovery must preserve the original UUID and respect that deletion until the operator explicitly resolves it. Minting a replacement UUID would bypass the existing duplicate and deletion protections.
 

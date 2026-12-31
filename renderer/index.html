@@ -1532,7 +1532,10 @@
       </div>
       <p id="lb-progress" role="status"></p>
       <div id="lb-results" hidden>
-        <p>Read-only snapshot. Export saves selected backup contacts to a new ADIF file. Your active log and Cloud stay unchanged.</p>
+        <div class="lb-row">
+          <button type="button" class="btn" id="lb-mode" hidden>Choose contacts to recover…</button>
+          <span id="lb-purpose"></span>
+        </div>
         <div class="lb-row">
           <label>Show <select id="lb-group"></select></label>
           <button type="button" class="btn" id="lb-prev">Previous</button>
@@ -1542,6 +1545,8 @@
         <p id="lb-hint"></p>
         <div id="lb-rows"></div>
         <div class="lb-row">
+          <button type="button" class="btn" id="lb-all" hidden>Select all eligible across pages</button>
+          <button type="button" class="btn" id="lb-recover" hidden>Recover locally…</button>
           <button type="button" class="btn" id="lb-selected">Export selected ADIF</button>
           <button type="button" class="btn" id="lb-clear">Clear selection</button>
         </div>
