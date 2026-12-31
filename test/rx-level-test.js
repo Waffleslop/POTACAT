@@ -149,7 +149,7 @@ function rawStream() {
 
   await test('bridge: stand-in before the system default on the direct routes, level wrapped on the capture routes', () => {
     const start = slice(html, 'window.api.onStartAudio(async (config) => {', 'pc.ontrack = async (event) => {');
-    assert.ok(/\} else if \(config\.daxTxDirect\) \{[\s\S]*silentStandInStream\(\);[\s\S]*\} else \{\n\s+localStream = await navigator\.mediaDevices\.getUserMedia\(\{ audio: baseAudio \}\);/.test(start),
+    assert.ok(/\} else if \(config\.daxTxDirect \|\| config\.k4\) \{[\s\S]*silentStandInStream\(\);[\s\S]*\} else \{\n\s+localStream = await navigator\.mediaDevices\.getUserMedia\(\{ audio: baseAudio \}\);/.test(start),
       'daxTxDirect with no input gets the stand-in, never the default recording device');
     assert.ok(/if \(!config\.daxTxDirect\) localStream = wrapRxLevel\(localStream\);/.test(start));
     assert.ok(/if \(config\.rxLevelDb != null\) _rxLevelDb = Number\(config\.rxLevelDb\) \|\| 0;/.test(start), 'seeded from the bridge config');

@@ -36,10 +36,10 @@ test('lib/bands.js: the three bands above 70cm, and the classifier places their 
 });
 
 test('every hand-written band list in the renderer and main carries the full set', () => {
-  const app = R('renderer/app.js'), main = R('main.js'), vfo = R('renderer/vfo-popout.html');
+  const app = R('renderer/app.js'), vfo = R('renderer/vfo-popout.html');
   const lists = {
     'app.js WATCH_BANDS': app.match(/const WATCH_BANDS = new Set\(\[(.*?)\]\)/)[1],
-    'main.js WATCH_BANDS': main.match(/const WATCH_BANDS = new Set\(\[(.*?)\]\)/)[1],
+    'lib/watchlist-rules.js WATCH_BANDS': R('lib/watchlist-rules.js').match(/const WATCH_BANDS = new Set\(\[(.*?)\]\)/)[1],
     'app.js BAND_QSY_ORDER': app.match(/const BAND_QSY_ORDER = \[(.*?)\]/)[1],
     'app.js DXCC_BANDS': app.match(/const DXCC_BANDS = \[(.*?)\]/)[1],
     'app.js HEATMAP_BANDS': app.match(/const HEATMAP_BANDS = \[(.*?)\]/)[1],

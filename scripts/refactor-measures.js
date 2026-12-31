@@ -21,7 +21,7 @@ const NEW_FILE_HANDED = 8; // a new main/ file may be handed this many things
 const LONG = 300; // a function over this many lines is listed by name, and there may be no new one
 // A number this far above today's value must come down (--lower). Not zero: two
 // pull requests that each lower a number would fail on master once both merged.
-const SLACK = { topLevelVars: 10, longFunctions: 50, handed: 2, textTests: 10 };
+const SLACK = { topLevelVars: 10, longFunctions: 50, handed: 2, reach: 2, textTests: 10 };
 const FN = /^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/;
 const TEXT_TEST = /\brequire\(\s*(['"])(?:\.\.?\/)+(?:test\/)?_src(?:\.js)?\1\s*\)/;
 
@@ -119,13 +119,142 @@ function takes(fn) {
  *  main.js keeps sending it through share(). */
 function handed(src) {
   const ast = parse(src);
-  const start = ast.body.map((s) => s.type === 'ExpressionStatement' && s.expression.type === 'AssignmentExpression' && s.expression.right).find((f) => f && FN.test(f.type));
+  const start = startFunction(ast);
   if (!start) return null; // not started the usual way: test/main-process-names-test.js says so
   let shared = 0;
   let rest = false;
   each(ast, (n) => { if (n.type === 'FunctionDeclaration' && n.id && n.id.name === 'share') { const t = takes(n); shared = Math.max(shared, t.n); rest = rest || t.rest; } });
   const t = takes(start);
   return { atStart: t.n, shared, total: t.n + shared, rest: rest || t.rest };
+}
+
+const startFunction = (ast) => ast.body.map((s) => s.type === 'ExpressionStatement' && s.expression.type === 'AssignmentExpression' && s.expression.right).find((f) => f && FN.test(f.type));
+const keyName = (p) => (p.key ? (p.key.name != null ? p.key.name : String(p.key.value)) : '');
+
+/** The names an expression can turn out to be: `a`, `a || null` and `x ? a : b`; for a
+ *  function (`isGetter`), the names it can return. */
+function couldBe(v) {
+  if (!v) return [];
+  if (v.type === 'Identifier') return [v.name];
+  if (v.type === 'LogicalExpression') return [...couldBe(v.left), ...couldBe(v.right)];
+  if (v.type === 'ConditionalExpression') return [...couldBe(v.consequent), ...couldBe(v.alternate)];
+  return [];
+}
+function returns(fn) {
+  if (fn.body.type !== 'BlockStatement') return couldBe(fn.body);
+  const out = [];
+  (function look(n) { // not into functions inside it
+    if (!n || typeof n !== 'object' || FN.test(n.type)) return;
+    if (Array.isArray(n)) { n.forEach(look); return; }
+    if (n.type === 'ReturnStatement') out.push(...couldBe(n.argument));
+    for (const k of Object.keys(n)) if (k !== 'loc') look(n[k]);
+  })(fn.body);
+  return out;
+}
+
+/** Which names of main.js are a whole main/ file, `const look = require('./main/look')({ ... })`
+ *  or another name for one: name -> './main/look'. */
+function wholeFiles(mainAst) {
+  const calls = new Map(require('./js-names').starts(mainAst).calls.map((c) => [c.call, c.file])), out = new Map();
+  for (const s of mainAst.body) if (s.type === 'VariableDeclaration') for (const d of s.declarations) {
+    if (d.id.type !== 'Identifier' || !d.init) continue;
+    const file = calls.get(d.init) || couldBe(d.init).map((n) => out.get(n)).find(Boolean);
+    if (file) out.set(d.id.name, file);
+  }
+  return out;
+}
+
+/** What a file uses of an object it holds: the names, and `whole` when the object goes somewhere
+ *  this cannot follow (passed on, spread, read by a computed name). `from` says where the object is:
+ *  under `name`; what `name()` gives (`isGetter`); or either of these in `name.key` (`key`). */
+function usedOf(ast, from) {
+  const { found } = require('./js-names').uses(ast), up = new Map();
+  each(ast, (n, parent) => { up.set(n, parent); });
+  const used = new Set(), seen = new Set(), todo = [from];
+  let whole = false;
+  while (todo.length) {
+    const t = todo.pop(), id = JSON.stringify([t.name, t.key, !!t.isGetter]);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    for (const u of found) {
+      if (u.name !== t.name || !u.scope || u.write) continue;
+      let n = u.node, p, key = t.key, getter = t.isGetter;
+      const climb = () => { // `two || {}` and `x ? two : null` are still the object
+        for (p = up.get(n); (p.type === 'LogicalExpression' && !(p.operator === '&&' && p.left === n)) || (p.type === 'ConditionalExpression' && p.test !== n); p = up.get(n)) n = p;
+      };
+      climb();
+      const reads = (name) => p.type === 'MemberExpression' && p.object === n && (p.computed ? p.property.type === 'Literal' && String(p.property.value) === name : p.property.name === name);
+      const into = (to) => { // it lands in another name, or is taken apart
+        if (to.type === 'Identifier') todo.push({ name: to.name, key, isGetter: getter });
+        else if (to.type !== 'ObjectPattern' || (getter && key == null)) whole = true;
+        else for (const x of to.properties) {
+          if (x.type === 'RestElement' || x.computed) whole = true;
+          else if (key == null) used.add(keyName(x));
+          else if (keyName(x) === key) { const v = x.value.type === 'AssignmentPattern' ? x.value.left : x.value; if (v.type === 'Identifier') todo.push({ name: v.name, isGetter: getter }); else whole = true; }
+        }
+      };
+      if (key != null) { // `name` only holds it: go on from name.key
+        if (reads(key)) { n = p; key = undefined; climb(); } else if (p.type === 'MemberExpression' && p.object === n && (!p.computed || p.property.type === 'Literal')) continue;
+      }
+      if (key == null && getter && p.type === 'CallExpression' && p.callee === n) { n = p; getter = false; climb(); }
+      if (p.type === 'VariableDeclarator' && p.init === n) into(p.id);
+      else if (p.type === 'AssignmentExpression' && p.right === n) into(p.left);
+      else if (p.type === 'ExpressionStatement' || ((p.type === 'IfStatement' || p.type === 'ConditionalExpression') && p.test === n) || p.type === 'UnaryExpression' || (p.type === 'LogicalExpression' && p.operator === '&&' && p.left === n)) continue; // only asks whether it is there
+      else if (key == null && !getter && p.type === 'MemberExpression' && p.object === n && (!p.computed || p.property.type === 'Literal')) used.add(p.computed ? String(p.property.value) : p.property.name);
+      else whole = true;
+    }
+  }
+  return { used, whole };
+}
+
+/** `handed`, with every object that comes from another main/ file counted by what is used
+ *  from it: one name can carry a whole file. An owner from lib/owned-value.js has one way
+ *  in and counts one, as anything else from lib/ does.
+ *  @param {string} src the main/ file; @param {string} file './main/x'
+ *  @param {(f: string) => string} readFile the text of another main/ file, by the same kind of name
+ *  @returns {{ total: number, of: Object<string, number> }|null} of: each such object and its count */
+function reach(src, file, mainSrc, readFile) {
+  const h = handed(src);
+  if (!h) return null;
+  const ast = parse(src), main = parse(mainSrc), files = wholeFiles(main), of = {};
+  const call = require('./js-names').starts(main).calls.find((c) => c.file === file);
+  let total = h.total;
+  // What main.js gives (an object literal), and the parameter it arrives in.
+  const count = (given, param0) => {
+    const param = param0 && param0.type === 'AssignmentPattern' ? param0.left : param0;
+    for (const g of given && param ? given.properties : []) {
+      if (g.type !== 'Property') continue;
+      const isGetter = FN.test(g.value.type), key = keyName(g);
+      const theirs = (isGetter ? returns(g.value) : couldBe(g.value)).map((n) => files.get(n)).find(Boolean);
+      if (!theirs) continue;
+      let from = { name: param.name, key, isGetter };
+      if (param.type === 'ObjectPattern') {
+        const mine = param.properties.find((p) => p.type === 'Property' && keyName(p) === key);
+        const local = mine && (mine.value.type === 'AssignmentPattern' ? mine.value.left : mine.value);
+        if (!local || local.type !== 'Identifier') continue; // not asked for, or taken apart and counted name by name
+        from = { name: local.name, key: undefined, isGetter };
+      }
+      const u = usedOf(ast, from);
+      const n = Math.max(1, u.used.size, u.whole ? returned(parse(readFile(theirs))) : 0);
+      of[key] = n;
+      total += n - 1;
+    }
+  };
+  if (call) count(call.call.arguments[0], startFunction(ast).params[0]);
+  const own = main.body.flatMap((s) => (s.type === 'VariableDeclaration' && s.declarations) || []).find((d) => call && d.init === call.call);
+  const sent = own && own.id.type === 'Identifier' && require('./js-names').shareCalls(main).get(own.id.name);
+  if (sent && sent.arguments[0] && sent.arguments[0].type === 'ObjectExpression') {
+    let share = null;
+    each(ast, (n) => { if (!share && n.type === 'FunctionDeclaration' && n.id && n.id.name === 'share') share = n; });
+    if (share) count(sent.arguments[0], share.params[0]);
+  }
+  return { total, of };
+}
+/** How many names a main/ file gives back: all that a holder of the whole object can reach. */
+function returned(ast) {
+  const start = startFunction(ast);
+  const ret = start && (start.body.body || []).find((s) => s.type === 'ReturnStatement');
+  return ret && ret.argument && ret.argument.type === 'ObjectExpression' ? ret.argument.properties.length : 0;
 }
 
 /** The files one main/ file loads that are themselves in main/, and any
@@ -159,7 +288,7 @@ function measure(root = ROOT) {
       'renderer/app.js': ['renderer/app.js', ...appFiles].reduce((a, f) => a + topLevelVars(read(f)), 0),
     },
     longFunctions: {}, where: {},
-    handed: {}, handedParts: {}, handedRest: [], mainLoads: [],
+    handed: {}, handedParts: {}, handedRest: [], reach: {}, reachOf: {}, mainLoads: [],
   };
   // One list for main.js with main/*.js, one for app.js with renderer/app/*.js: a
   // long function that moves to another file of the group keeps its line.
@@ -172,6 +301,8 @@ function measure(root = ROOT) {
   for (const f of mainFiles) {
     const src = read(f), h = handed(src);
     if (h) { now.handed[f] = h.total; now.handedParts[f] = h; if (h.rest) now.handedRest.push(f); }
+    const r = reach(src, './' + f.slice(0, -3), read('main.js'), (x) => read(x + '.js'));
+    if (r) { now.reach[f] = r.total; now.reachOf[f] = r.of; }
     now.mainLoads.push(...mainLoads(src, f, root));
   }
   const list = execFileSync('git', ['ls-files', '-co', '--exclude-standard', 'test/*.js', 'lib/*test.js'], { cwd: root, encoding: 'utf8', maxBuffer: 1e8 });
@@ -199,6 +330,7 @@ function rows(limits, now) {
     for (const name of union(was, is)) add({ measure: 'longFunctions', file: f, name, now: is[name], listed: was[name] }, LONG);
   }
   for (const f of union(limits.handed, now.handed)) add({ measure: 'handed', file: f, now: (now.handed || {})[f], listed: (limits.handed || {})[f] }, NEW_FILE_HANDED);
+  for (const f of union(limits.reach, now.reach)) add({ measure: 'reach', file: f, now: (now.reach || {})[f], listed: (limits.reach || {})[f] }, NEW_FILE_HANDED);
   add({ measure: 'textTests', now: now.textTests, listed: limits.textTests }, null);
   return out;
 }
@@ -207,6 +339,7 @@ const HOW = {
   topLevelVars: 'Keep new state inside a module in lib/ or main/, not in a top-level let or var.',
   longFunctions: 'Put the new code in a function of its own, or in lib/.',
   handed: 'Let the file own its state, so that it needs fewer things from main.js. An object taken whole is counted by the properties used.',
+  reach: 'Hand the file the few functions it needs, or let it own them, not another main/ file whole.',
   textTests: 'Test what the code does (load it with fakes) rather than reading its text through test/_src.js.',
 };
 const LOWER = 'node scripts/refactor-measures.js --lower';
@@ -222,7 +355,7 @@ function check(limits, now) {
     if (r.now > r.max) {
       const raise = JSON.stringify({ measure: r.measure, ...(r.file ? { file: r.file } : {}), ...(r.name ? { name: r.name } : {}), by: r.now - r.max, why: '...' });
       const at = r.measure === 'longFunctions' && now.where ? ` at ${now.where[r.file + '|' + r.name]}` : '';
-      const fresh = r.listed != null ? '' : r.measure === 'handed' ? ` (a new main/ file may be handed ${NEW_FILE_HANDED} things)` : r.measure === 'longFunctions' ? ` (no new function over ${LONG} lines)` : '';
+      const fresh = r.listed != null ? '' : r.measure === 'handed' || r.measure === 'reach' ? ` (a new main/ file may ${r.measure === 'handed' ? 'be handed' : 'reach'} ${NEW_FILE_HANDED} things)` : r.measure === 'longFunctions' ? ` (no new function over ${LONG} lines)` : '';
       bad.push(`${what}${at} is ${r.now}, ${r.now - r.max} over its limit of ${r.max}${fresh}. ${HOW[r.measure]} If it cannot wait, add ${raise} to "raised" in scripts/refactor-limits.json; for main.js and renderer/app.js that needs the maintainer's yes first`);
     } else if (r.listed != null && r.now < r.max - r.slack) bad.push(`${what} is down to ${r.now} (limit ${r.max}): run ${LOWER}`);
   }
@@ -242,7 +375,7 @@ function lower(limits0, now, notes = { carried: [], unclear: [] }) {
   const c = carryOver(limits0.longFunctions || {}, now.longFunctions || {});
   notes.carried.push(...c.carried); notes.unclear.push(...c.unclear);
   const limits = { ...limits0, longFunctions: c.listed };
-  const out = { topLevelVars: {}, longFunctions: {}, handed: {}, textTests: limits.textTests, raised: [] };
+  const out = { topLevelVars: {}, longFunctions: {}, handed: {}, reach: {}, textTests: limits.textTests, raised: [] };
   const over = {}; // how much of a raise is still in use
   for (const r of rows(limits, now)) {
     if (r.listed == null || r.now == null) continue;
@@ -266,7 +399,7 @@ function lower(limits0, now, notes = { carried: [], unclear: [] }) {
   return out;
 }
 
-module.exports = { measure, check, lower, rows, topLevelVars, longFunctions, handed, mainLoads, patternNames, NEW_FILE_HANDED, LONG, SLACK, TEXT_TEST };
+module.exports = { measure, check, lower, rows, topLevelVars, longFunctions, handed, reach, mainLoads, patternNames, NEW_FILE_HANDED, LONG, SLACK, TEXT_TEST };
 
 if (require.main === module) {
   if (!process.execArgv.includes('--expose-internals')) {
@@ -277,7 +410,7 @@ if (require.main === module) {
   // request that adds the measures. After that a number goes up only through "raised".
   if (process.argv.includes('--baseline')) {
     if (fs.existsSync(LIMITS)) { console.log('scripts/refactor-limits.json is there already. --baseline only makes the first one; a number goes up through "raised", with a reason.'); process.exit(2); }
-    fs.writeFileSync(LIMITS, JSON.stringify({ topLevelVars: now.topLevelVars, longFunctions: now.longFunctions, handed: now.handed, textTests: now.textTests, raised: [] }, null, 2) + '\n');
+    fs.writeFileSync(LIMITS, JSON.stringify({ topLevelVars: now.topLevelVars, longFunctions: now.longFunctions, handed: now.handed, reach: now.reach, textTests: now.textTests, raised: [] }, null, 2) + '\n');
   }
   let limits = JSON.parse(fs.readFileSync(LIMITS, 'utf8'));
   if (process.argv.includes('--lower')) {
@@ -288,7 +421,8 @@ if (require.main === module) {
     fs.writeFileSync(LIMITS, JSON.stringify(limits, null, 2) + '\n');
   }
   for (const r of rows(limits, now)) {
-    const note = r.measure === 'longFunctions' ? now.where[r.file + '|' + r.name] : r.measure === 'handed' && now.handedParts[r.file] ? `${now.handedParts[r.file].atStart} at start + ${now.handedParts[r.file].shared} shared` : '';
+    const note = r.measure === 'longFunctions' ? now.where[r.file + '|' + r.name] : r.measure === 'handed' && now.handedParts[r.file] ? `${now.handedParts[r.file].atStart} at start + ${now.handedParts[r.file].shared} shared`
+      : r.measure === 'reach' ? Object.entries(now.reachOf[r.file] || {}).map(([k, n]) => `${n} of ${k}`).join(', ') : '';
     console.log(String(r.now).padStart(6), '/', String(r.max).padStart(6), describe(r), note ? ` (${note})` : '');
   }
   const bad = check(limits, now);

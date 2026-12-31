@@ -22,7 +22,7 @@ console.log('sstv tx data mode');
 test('SSTV key-down declares audio and forces data mode on an Icom', () => {
   const at = src.indexOf('const sstvKeyAndSend = SstvSend.guard('); // #326: held at encode-complete by the quiet gate
   assert.ok(at > 0, 'encode-complete handler not found');
-  const handler = src.slice(at, at + 3000);
+  const handler = src.slice(at, at + 4500);
   assert.ok(/const _sstvIcom = detectRigType\(\) === 'icom' \|\| \(getActiveRigModel\(\)\?\.brand === 'Icom'\);/.test(handler), 'Icom detection');
   assert.ok(/handleRemotePtt\(true, \{ audio: true, forceDataMode: _sstvIcom, emission: 'SSTV', txKind: 'sstv'(, lanOwner: [^}]+)? \}\) === false\) \{/.test(handler), 'key-down options (SSTV is judged where phone goes)');
   assert.ok(!/handleRemotePtt\(true\);/.test(handler), 'a bare key-down is back');

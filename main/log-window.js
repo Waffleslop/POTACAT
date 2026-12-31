@@ -1,5 +1,6 @@
 // The Log QSO window (Ctrl+L). Saving a contact, and a contact under review, stay in main.js.
 const path = require('path');
+const ClusterNodeStatus = require('../lib/cluster-node-status');
 
 module.exports = function startLogWindow({
   appRoot, ipcMain, BrowserWindow, windows, windowLook, clusterClients, isQuiet, onClosed,
@@ -66,11 +67,7 @@ function register() {
       if (prefill) logPopoutWin.webContents.send('log-popout-prefill', prefill);
       // Replay current cluster status so the DX-spot toggle hydrates on
       // open without waiting for the next status broadcast.
-      const nodes = [];
-      for (const [id, entry] of clusterClients) {
-        nodes.push({ id, name: entry.nodeConfig.name, host: entry.nodeConfig.host, connected: entry.client.connected });
-      }
-      logPopoutWin.webContents.send('cluster-status', { nodes });
+      logPopoutWin.webContents.send('cluster-status', { nodes: ClusterNodeStatus.list(clusterClients) });
     });
 
     // F12 toggles DevTools, mirroring other pop-outs.

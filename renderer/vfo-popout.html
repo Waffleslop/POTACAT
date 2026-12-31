@@ -3829,6 +3829,8 @@ async function pttStart() {
       // voice into their headset. So no mic, no graph: only the key-down.
       if (s.remoteShack) {
         txPath = 'remote';
+      } else if (window.VfoPttMic.radioMicOnly(s, pttMicDeviceId)) {
+        txPath = 'radio-mic'; // a K4 on the network, no microphone picked here: only the key-down
       } else {
         stage = 'mic';
         const micConstraints = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
@@ -3842,7 +3844,8 @@ async function pttStart() {
         // because the VFO popout doesn't get the bridge's config object.
         const isDaxTxDirect =
           (s.audioSource === 'smartsdr') ||
-          (s.catTarget && s.catTarget.type === 'k4-network') ||
+          // A K4 on its network link, unless a sound device was chosen for it.
+          (s.catTarget && s.catTarget.type === 'k4-network' && !s.remoteAudioOutput) ||
           // Icom Network: the mic goes to the radio over RS-BA1. The legacy
           // branch played it on this computer's speakers (KG5EIU IC-9700 feedback).
           (s.audioSource === 'icom-network') ||
@@ -4392,7 +4395,9 @@ async function playVoiceMacro(idx, btn, outputDeviceId) {
   // Yaesu SCU-LAN10 (#227): the radio's audio is the LAN, not a sound card,
   // so no output device is needed. Same path as the main window's macro bar.
   const s = await window.api.getSettings();
-  if (s.audioSource === 'yaesu-lan' && s.catTarget && s.catTarget.type === 'yaesu-lan' && window.api.voiceMacroLan) {
+  // The same for a K4 on its network link (#2132).
+  if (((s.audioSource === 'yaesu-lan' && s.catTarget && s.catTarget.type === 'yaesu-lan')
+      || (s.catTarget && s.catTarget.type === 'k4-network' && !s.remoteAudioOutput)) && window.api.voiceMacroLan) {
     stopVoicePlayback();
     const b64 = await window.api.voiceMacroLoad(idx);
     if (!b64) return;

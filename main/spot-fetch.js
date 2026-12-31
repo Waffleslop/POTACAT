@@ -8,15 +8,17 @@ const { fetchSpots: fetchWwbotaSpots, disconnect: wwbotaDisconnect } = require('
 const { fetchSpots: fetchGmaSpots } = require('../lib/gma');
 const { fetchSpots: fetchParcSpots } = require('../lib/parc');
 const { fetchSpots: fetchTilesSpots } = require('../lib/tiles');
+const { parseWatchlist, watchlistMatch } = require('../lib/watchlist-rules');
 
 module.exports = function startSpotFetch({
-  sendCatLog, panadapterWantsSource, processPotaSpots, processSotaSpots, processWwffSpots, processLlotaSpots, processWwbotaSpots,
-  processGmaSpots, processParcSpots, processTilesSpots, sendMergedSpots, currentWsjtx, scheduleWsjtxHighlights, parseWatchlist,
-  watchlistMatch, notifyWatchlistSpot,
+  windows, settingsOwner, sendCatLog, panadapterWantsSource, processPotaSpots, processSotaSpots, processWwffSpots, processLlotaSpots, processWwbotaSpots,
+  processGmaSpots, processParcSpots, processTilesSpots, sendMergedSpots, currentWsjtx, scheduleWsjtxHighlights,
+  notifyWatchlistSpot,
 }) {
 let win = null;
 let settings = null;
-function share(now) { ({ win, settings } = now); }
+windows.watch('main', (w) => { win = w; });
+settingsOwner.watch((s) => { settings = s; });
 
 // Tiles polling has its own cadence, decoupled from the user's spot-
 // refresh interval — the tilesontheair.com operator foots the Supabase
@@ -261,5 +263,5 @@ async function refreshSpots() {
 // The list is replaced on every fetch: main.js asks for it each time.
 function currentPotaSotaSpots() { return lastPotaSotaSpots; }
 
-return { share, refreshSpots, currentPotaSotaSpots };
+return { refreshSpots, currentPotaSotaSpots };
 };
