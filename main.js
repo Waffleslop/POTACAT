@@ -1818,7 +1818,7 @@ function applyCwWpm(wpm, origin) {
   if (origin !== 'remote' && remoteServer) remoteServer.broadcastCwConfig({ wpm: v });
 }
 // The owner of the open windows (lib/owned-value.js), by name: null when it is closed. A main/ file is handed this.
-const windows = require('./lib/owned-value').ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop']);
+const windows = require('./lib/owned-value').ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop', 'map', 'spots', 'actmap', 'conditions']);
 // How a window opens: theme, frame, icon and its place (main/window-look.js).
 const windowLook = require('./main/window-look')({ appRoot: __dirname, screen, nativeTheme, getSettings: () => settings, saveSettings });
 const { isOnScreen, clampToWorkArea, rememberWindowPlace, placeWindow, getIconPath, resolveTheme, windowFrame, themeQuery, getThemeWindowBg } = windowLook;
@@ -2605,10 +2605,6 @@ let _remoteTxState = false;
 let _externalAtuActive = false;
 let _externalAtuCancel = false;
 let runExternalAtuTune = async () => false;
-// The Conditions pop-out's minimum size, which is also the smallest saved size
-// it restores (W9TEF keeps it as a narrow strip on a second screen).
-const CONDITIONS_MIN_W = 360;
-const CONDITIONS_MIN_H = 280;
 // The RF-sense tuner's carrier mode — AM, never CW (see runExternalAtuTune).
 const EXTERNAL_ATU_CARRIER_MODE = 'AM';
 const ExtAtuRestore = require('./lib/ext-atu-restore');
@@ -38499,11 +38495,25 @@ const {
 // --- Update check: main/updates.js ---
 const updates = require('./main/updates')({ app, fs, path, ipcMain, sendCatLog, txAtQuit });
 const { checkForUpdates } = updates;
+
+// --- Pop-out windows: each file opens its own and tells the owner, `windows` ---
+const mapWindows = require('./main/map-windows')({
+  appRoot: __dirname, ipcMain, BrowserWindow, windows, windowLook, currentRbnSpots, currentPskrMapSpots, sendPropStatus,
+});
+const spotWindows = require('./main/spot-windows')({
+  appRoot: __dirname, ipcMain, BrowserWindow, windows, windowLook, getClusterNodeList,
+  spotsNow: () => spotsWithinMaxAge([...currentPotaSotaSpots(), ...currentClusterSpots(), ...currentRbnWatchSpots(), ...currentPskrSpots()]),
+});
+const activationMapWindow = require('./main/activation-map-window')({ appRoot: __dirname, ipcMain, BrowserWindow, nativeImage, windows, windowLook });
+const { renderActivationShareImage } = activationMapWindow;
+const conditionsWindow = require('./main/conditions-window')({
+  appRoot: __dirname, ipcMain, BrowserWindow, windows, windowLook, getSettings: () => settings, saveSettings, showSolarConditions,
+});
+
 /** Tells the files in main/ the new value of a variable they read. Called right
  *  after each assignment (test/main-process-names-test.js checks that). */
 function shareWithMain() {
   windows.set('main', win); windows.set('jtcat', jtcatPopoutWin); windows.set('log', logPopoutWin);
-  windows.set('cluster', clusterPopoutWin); windows.set('prop', propPopoutWin);
   sstvSideband.share({ settings });
   cwMacroVars.share({ win });
   aprsInternet.share({ win, settings });
@@ -41719,6 +41729,15 @@ const qrzHandlers = require('./main/qrz')({
   loadWorkedQsos, path, app, fs,
 });
 
+// The windows that files in main/ open: main.js keeps a copy of each, for what it sends them.
+// Here, after every file shareWithMain() tells has started.
+windows.watch('cluster', (w) => { clusterPopoutWin = w; shareWithMain(); });
+windows.watch('prop', (w) => { propPopoutWin = w; shareWithMain(); });
+windows.watch('map', (w) => { popoutWin = w; });
+windows.watch('spots', (w) => { spotsPopoutWin = w; });
+windows.watch('actmap', (w) => { actmapPopoutWin = w; });
+windows.watch('conditions', (w) => { conditionsPopoutWin = w; });
+
 app.whenReady().then(() => {
   logStartupStage('app.whenReady fired');
   // #773: what Chromium got from the graphics driver, for "WebGL2 is not available" reports.
@@ -42989,146 +43008,7 @@ function cloudShackNotice(text, kind) {
   });
   ipcMain.on('win-close', () => { if (win) win.close(); });
 
-  // --- Pop-out Map Window ---
-  ipcMain.on('popout-map-open', () => {
-    if (popoutWin && !popoutWin.isDestroyed()) {
-      popoutWin.focus();
-      return;
-    }
-
-    const isMac = process.platform === 'darwin';
-    popoutWin = new BrowserWindow({
-      minWidth: 360, minHeight: 300, // never smaller than its own controls (N0KAH 2026-10-24)
-      width: 800,
-      height: 600,
-      title: 'POTACAT Map',
-      backgroundColor: getThemeWindowBg(),
-      show: false,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-popout.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-
-    rememberWindowPlace(popoutWin, 'mapPopoutBounds', { minWidth: 360, minHeight: 300 });
-    popoutWin.show();
-
-    popoutWin.setMenuBarVisibility(false);
-    popoutWin.loadFile(path.join(__dirname, 'renderer', 'map-popout.html'), { query: themeQuery() });
-
-
-    popoutWin.on('closed', () => {
-      popoutWin = null;
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('popout-map-status', false);
-      }
-    });
-
-    popoutWin.webContents.on('did-finish-load', () => {
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('popout-map-status', true);
-      }
-    });
-
-    // F12 opens DevTools in pop-out
-    popoutWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') {
-        popoutWin.webContents.toggleDevTools();
-      }
-    });
-  });
-
-  ipcMain.on('popout-map-close', () => {
-    if (popoutWin && !popoutWin.isDestroyed()) popoutWin.close();
-  });
-
-  // Relay filtered spots from main renderer to pop-out
-  ipcMain.on('popout-map-spots', (_e, data) => {
-    if (popoutWin && !popoutWin.isDestroyed()) {
-      popoutWin.webContents.send('popout-spots', data);
-    }
-  });
-
-  // Relay tune arc from main renderer to pop-out
-  ipcMain.on('popout-map-tune-arc', (_e, data) => {
-    if (popoutWin && !popoutWin.isDestroyed()) {
-      popoutWin.webContents.send('popout-tune-arc', data);
-    }
-  });
-
-  // Relay home position updates to pop-out
-  ipcMain.on('popout-map-home', (_e, data) => {
-    if (popoutWin && !popoutWin.isDestroyed()) {
-      popoutWin.webContents.send('popout-home', data);
-    }
-  });
-
-  // --- Propagation map pop-out ---
-  ipcMain.on('prop-popout-open', () => {
-    if (propPopoutWin && !propPopoutWin.isDestroyed()) {
-      propPopoutWin.focus();
-      return;
-    }
-
-    const isMac = process.platform === 'darwin';
-    propPopoutWin = new BrowserWindow({
-      minWidth: 480, minHeight: 360, // never smaller than its own controls (N0KAH 2026-10-24)
-      width: 900,
-      height: 650,
-      title: 'POTACAT — Propagation',
-      backgroundColor: getThemeWindowBg(),
-      show: false,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-prop-popout.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-    shareWithMain();
-
-    rememberWindowPlace(propPopoutWin, 'propPopoutBounds', { minWidth: 480, minHeight: 360 });
-    propPopoutWin.show();
-    propPopoutWin.setMenuBarVisibility(false);
-    propPopoutWin.loadFile(path.join(__dirname, 'renderer', 'prop-popout.html'), { query: themeQuery() });
-
-
-    propPopoutWin.on('closed', () => {
-      propPopoutWin = null;
-      shareWithMain();
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('prop-popout-status', false);
-      }
-    });
-
-    propPopoutWin.webContents.on('did-finish-load', () => {
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('prop-popout-status', true);
-      }
-      // Send current data to pop-out
-      if (currentRbnSpots().length > 0) propPopoutWin.webContents.send('rbn-spots', currentRbnSpots());
-      if (currentPskrMapSpots().length > 0) propPopoutWin.webContents.send('pskr-map-spots', currentPskrMapSpots());
-      sendPropStatus();
-    });
-
-    propPopoutWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') {
-        propPopoutWin.webContents.toggleDevTools();
-      }
-    });
-  });
-
-  ipcMain.on('prop-popout-minimize', () => { if (propPopoutWin && !propPopoutWin.isDestroyed()) propPopoutWin.minimize(); });
-  ipcMain.on('prop-popout-maximize', () => {
-    if (propPopoutWin && !propPopoutWin.isDestroyed()) {
-      propPopoutWin.isMaximized() ? propPopoutWin.unmaximize() : propPopoutWin.maximize();
-    }
-  });
-  ipcMain.on('prop-popout-close', () => { if (propPopoutWin && !propPopoutWin.isDestroyed()) propPopoutWin.close(); });
+  mapWindows.register(); // the map and propagation windows: main/map-windows.js
 
   // --- ECHOCAT pairing QR popout ---
   // Settings → ECHOCAT → "Open pairing QR" opens a small dedicated window
@@ -43344,29 +43224,7 @@ function cloudShackNotice(text, kind) {
     if (actmapPopoutWin && !actmapPopoutWin.isDestroyed()) actmapPopoutWin.webContents.send('wcag-mode', enabled);
   });
 
-  // Relay theme changes to pop-out
-  ipcMain.on('popout-map-theme', (_e, theme) => {
-    if (popoutWin && !popoutWin.isDestroyed()) {
-      popoutWin.webContents.send('popout-theme', theme);
-    }
-  });
-
-  // Pop-out window controls
-  ipcMain.on('popout-minimize', () => { if (popoutWin) popoutWin.minimize(); });
-  ipcMain.on('popout-maximize', () => {
-    if (!popoutWin) return;
-    if (popoutWin.isMaximized()) popoutWin.unmaximize();
-    else popoutWin.maximize();
-  });
-  ipcMain.on('popout-close', () => { if (popoutWin) popoutWin.close(); });
-
-  // Relay log dialog request from pop-out to main renderer
-  ipcMain.on('popout-open-log', (_e, spot) => {
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('popout-open-log', spot);
-      win.focus();
-    }
-  });
+  mapWindows.registerMapControls();
 
   // --- QSO Pop-out window ---
   ipcMain.on('qso-popout-open', () => {
@@ -43648,156 +43506,7 @@ function cloudShackNotice(text, kind) {
     }
   });
 
-  // --- Spots Pop-out Window ---
-  ipcMain.on('spots-popout-open', () => {
-    if (spotsPopoutWin && !spotsPopoutWin.isDestroyed()) {
-      spotsPopoutWin.focus();
-      return;
-    }
-
-    const isMac = process.platform === 'darwin';
-    spotsPopoutWin = new BrowserWindow({
-      minWidth: 480, minHeight: 300, // never smaller than its own controls (N0KAH 2026-10-24)
-      width: 900,
-      height: 500,
-      title: 'POTACAT Spots',
-      backgroundColor: getThemeWindowBg(),
-      show: false,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-spots-popout.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-
-    rememberWindowPlace(spotsPopoutWin, 'spotsPopoutBounds', { minWidth: 480, minHeight: 300 });
-    spotsPopoutWin.show();
-
-    spotsPopoutWin.setMenuBarVisibility(false);
-    spotsPopoutWin.loadFile(path.join(__dirname, 'renderer', 'spots-popout.html'), { query: themeQuery() });
-
-
-    spotsPopoutWin.on('closed', () => {
-      spotsPopoutWin = null;
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('spots-popout-status', false);
-      }
-    });
-
-    spotsPopoutWin.webContents.on('did-finish-load', () => {
-      // Send current spots immediately
-      const merged = [...currentPotaSotaSpots(), ...currentClusterSpots(), ...currentRbnWatchSpots(), ...currentPskrSpots()];
-      spotsPopoutWin.webContents.send('spots-popout-data', spotsWithinMaxAge(merged));
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('spots-popout-status', true);
-      }
-    });
-
-    // F12 opens DevTools in pop-out
-    spotsPopoutWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') {
-        spotsPopoutWin.webContents.toggleDevTools();
-      }
-    });
-  });
-
-  // Spots pop-out window controls
-  ipcMain.on('spots-popout-minimize', () => { if (spotsPopoutWin) spotsPopoutWin.minimize(); });
-  ipcMain.on('spots-popout-maximize', () => {
-    if (!spotsPopoutWin) return;
-    if (spotsPopoutWin.isMaximized()) spotsPopoutWin.unmaximize();
-    else spotsPopoutWin.maximize();
-  });
-  ipcMain.on('spots-popout-close', () => { if (spotsPopoutWin) spotsPopoutWin.close(); });
-
-  // Relay theme to spots pop-out
-  ipcMain.on('spots-popout-theme', (_e, theme) => {
-    if (spotsPopoutWin && !spotsPopoutWin.isDestroyed()) {
-      spotsPopoutWin.webContents.send('spots-popout-theme', theme);
-    }
-  });
-
-  // Relay log dialog request from spots pop-out to main renderer
-  ipcMain.on('spots-popout-open-log', (_e, spot) => {
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('popout-open-log', spot);
-      win.focus();
-    }
-  });
-
-  // --- DX Cluster Terminal Pop-out ---
-  ipcMain.on('cluster-popout-open', () => {
-    if (clusterPopoutWin && !clusterPopoutWin.isDestroyed()) {
-      clusterPopoutWin.focus();
-      return;
-    }
-
-    const isMac = process.platform === 'darwin';
-    clusterPopoutWin = new BrowserWindow({
-      minWidth: 420, minHeight: 260, // never smaller than its own controls (N0KAH 2026-10-24)
-      width: 700,
-      height: 450,
-      title: 'DX Cluster Terminal',
-      backgroundColor: getThemeWindowBg(),
-      show: false,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-cluster-popout.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-    shareWithMain();
-
-    rememberWindowPlace(clusterPopoutWin, 'clusterPopoutBounds', { minWidth: 420, minHeight: 260 });
-    clusterPopoutWin.show();
-
-    clusterPopoutWin.setMenuBarVisibility(false);
-    clusterPopoutWin.loadFile(path.join(__dirname, 'renderer', 'cluster-popout.html'), { query: themeQuery() });
-
-
-    clusterPopoutWin.on('closed', () => {
-      clusterPopoutWin = null;
-      shareWithMain();
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('cluster-popout-status', false);
-      }
-    });
-
-    clusterPopoutWin.webContents.on('did-finish-load', () => {
-      // Send current node list
-      clusterPopoutWin.webContents.send('cluster-popout-nodes', getClusterNodeList());
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('cluster-popout-status', true);
-      }
-    });
-
-    // F12 opens DevTools in pop-out
-    clusterPopoutWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') {
-        clusterPopoutWin.webContents.toggleDevTools();
-      }
-    });
-  });
-
-  // Cluster pop-out window controls
-  ipcMain.on('cluster-popout-minimize', () => { if (clusterPopoutWin) clusterPopoutWin.minimize(); });
-  ipcMain.on('cluster-popout-maximize', () => {
-    if (!clusterPopoutWin) return;
-    if (clusterPopoutWin.isMaximized()) clusterPopoutWin.unmaximize();
-    else clusterPopoutWin.maximize();
-  });
-  ipcMain.on('cluster-popout-close', () => { if (clusterPopoutWin) clusterPopoutWin.close(); });
-
-  // Relay theme to cluster pop-out
-  ipcMain.on('cluster-popout-theme', (_e, theme) => {
-    if (clusterPopoutWin && !clusterPopoutWin.isDestroyed()) {
-      clusterPopoutWin.webContents.send('cluster-popout-theme', theme);
-    }
-  });
+  spotWindows.register(); // the Spots and DX Cluster windows: main/spot-windows.js
 
   // --- Bandspread Pop-out ---
   ipcMain.on('bandspread-popout-open', () => {
@@ -43907,136 +43616,8 @@ function cloudShackNotice(text, kind) {
   });
 
 
-  // --- Activation Map Pop-out ---
-  ipcMain.on('actmap-popout-open', () => {
-    if (actmapPopoutWin && !actmapPopoutWin.isDestroyed()) {
-      actmapPopoutWin.focus();
-      return;
-    }
-
-    const isMac = process.platform === 'darwin';
-    actmapPopoutWin = new BrowserWindow({
-      minWidth: 420, minHeight: 360, // never smaller than its own controls (N0KAH 2026-10-24)
-      width: 700,
-      height: 500,
-      title: 'Activation Map',
-      backgroundColor: getThemeWindowBg(),
-      show: false,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-actmap-popout.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-
-    rememberWindowPlace(actmapPopoutWin, 'actmapPopoutBounds', { minWidth: 420, minHeight: 360 });
-    actmapPopoutWin.show();
-
-    actmapPopoutWin.setMenuBarVisibility(false);
-    actmapPopoutWin.loadFile(path.join(__dirname, 'renderer', 'actmap-popout.html'), { query: themeQuery() });
-
-
-    actmapPopoutWin.on('closed', () => {
-      actmapPopoutWin = null;
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('actmap-popout-status', false);
-      }
-    });
-
-    actmapPopoutWin.webContents.on('did-finish-load', () => {
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('actmap-popout-status', true);
-      }
-    });
-
-    actmapPopoutWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') {
-        actmapPopoutWin.webContents.toggleDevTools();
-      }
-    });
-  });
-
-  // Activation map pop-out window controls
-  ipcMain.on('actmap-popout-minimize', () => { if (actmapPopoutWin) actmapPopoutWin.minimize(); });
-  ipcMain.on('actmap-popout-maximize', () => {
-    if (!actmapPopoutWin) return;
-    if (actmapPopoutWin.isMaximized()) actmapPopoutWin.unmaximize();
-    else actmapPopoutWin.maximize();
-  });
-  ipcMain.on('actmap-popout-close', () => { if (actmapPopoutWin) actmapPopoutWin.close(); });
-
-  // Relay activation data to pop-out
-  ipcMain.on('actmap-popout-data', (_e, data) => {
-    if (actmapPopoutWin && !actmapPopoutWin.isDestroyed()) {
-      actmapPopoutWin.webContents.send('actmap-data', data);
-    }
-  });
-
-  ipcMain.on('actmap-popout-contact', (_e, data) => {
-    if (actmapPopoutWin && !actmapPopoutWin.isDestroyed()) {
-      actmapPopoutWin.webContents.send('actmap-contact-added', data);
-    }
-  });
-
-  ipcMain.on('actmap-popout-theme', (_e, theme) => {
-    if (actmapPopoutWin && !actmapPopoutWin.isDestroyed()) {
-      actmapPopoutWin.webContents.send('actmap-theme', theme);
-    }
-  });
-
-  // Capture activation map pop-out as PNG for social share image
-  // Save / Copy the activation as a social image (NO4D 2026-09-25: "is there
-  // a way to export the map of an activation?"; Casey: "an attractive image
-  // to be posted on IG/FB/TikTok ... mindful of safe zones"). Rendered
-  // off-screen at an exact size by renderer/actmap-share.html — post 4:5
-  // (1080x1350) or story 9:16 (1080x1920); the safe zones live in that page —
-  // so the result doesn't depend on how big the Activation window is.
-  const ACTMAP_SHARE_SIZES = { post: { width: 1080, height: 1350 }, story: { width: 1080, height: 1920 } };
-  async function renderActivationShareImage(share) {
-    const format = share && share.format === 'story' ? 'story' : 'post';
-    const size = ACTMAP_SHARE_SIZES[format];
-    // The window itself stays small: Windows clamps a window to the screen
-    // height even when hidden, so a 1920-tall window came out ~1000 tall and
-    // stretched. The page's viewport is set through the DevTools protocol
-    // instead, which is independent of the window, and captured from there.
-    const w = new BrowserWindow({
-      show: false, frame: false, width: 540, height: 540,
-      webPreferences: {
-        offscreen: true,
-        preload: path.join(__dirname, 'preload-actmap-share.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-    const dbg = w.webContents.debugger;
-    try {
-      dbg.attach('1.3');
-      const metrics = { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: false };
-      // Only AFTER a page has loaded: setDeviceMetricsOverride on the initial
-      // blank page crashes Electron 39 outright (the whole app). And the
-      // window must stay offscreen — a merely hidden one never paints, so the
-      // capture hangs.
-      await w.loadFile(path.join(__dirname, 'renderer', 'actmap-share.html'));
-      await dbg.sendCommand('Emulation.setDeviceMetricsOverride', metrics);
-      const ready = new Promise((resolve) => {
-        const onReady = (e) => { if (e.sender === w.webContents) { ipcMain.removeListener('actmap-share-ready', onReady); resolve(); } };
-        ipcMain.on('actmap-share-ready', onReady);
-        setTimeout(() => { ipcMain.removeListener('actmap-share-ready', onReady); resolve(); }, 15000);
-      });
-      w.webContents.send('actmap-share-data', { ...share, format });
-      await ready;
-      const shot = await dbg.sendCommand('Page.captureScreenshot', {
-        format: 'png', clip: { x: 0, y: 0, width: size.width, height: size.height, scale: 1 },
-      });
-      return nativeImage.createFromBuffer(Buffer.from(shot.data, 'base64'));
-    } finally {
-      try { dbg.detach(); } catch {}
-      if (!w.isDestroyed()) w.destroy();
-    }
-  }
-
+  activationMapWindow.register(); // the Activation Map window: main/activation-map-window.js
+  // Saving or copying its picture (drawn there) stays here: it asks for a file and looks up countries.
   ipcMain.handle('actmap-save-image', async (_e, opts) => {
     const owner = actmapPopoutWin && !actmapPopoutWin.isDestroyed() ? actmapPopoutWin : null;
     const action = opts && opts.action === 'copy' ? 'copy' : 'save';
@@ -44074,30 +43655,7 @@ function cloudShackNotice(text, kind) {
     }
   });
 
-  ipcMain.handle('capture-actmap-popout', async () => {
-    if (!actmapPopoutWin || actmapPopoutWin.isDestroyed()) {
-      return { success: false, error: 'Activation map is not open' };
-    }
-    try {
-      // Hide UI overlays before capture
-      await actmapPopoutWin.webContents.executeJavaScript(`
-        document.querySelector('.titlebar').style.display = 'none';
-        document.getElementById('qso-counter').style.display = 'none';
-      `);
-      // Wait a frame for Leaflet to reflow into the freed space
-      await new Promise(r => setTimeout(r, 200));
-      const nativeImage = await actmapPopoutWin.webContents.capturePage();
-      // Restore UI overlays
-      await actmapPopoutWin.webContents.executeJavaScript(`
-        document.querySelector('.titlebar').style.display = '';
-        document.getElementById('qso-counter').style.display = '';
-      `);
-      const dataUrl = nativeImage.toDataURL();
-      return { success: true, dataUrl, width: nativeImage.getSize().width, height: nativeImage.getSize().height };
-    } catch (err) {
-      return { success: false, error: err.message };
-    }
-  });
+  activationMapWindow.registerCapture();
 
   // --- VFO Pop-out Window ---
   ipcMain.on('vfo-popout-open', () => {
@@ -44285,95 +43843,7 @@ function cloudShackNotice(text, kind) {
     if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) vfoPopoutWin.webContents.send('vfo-popout-theme', theme);
   });
 
-  // Conditions popout — solar / propagation panel in its own window.
-  // Mirrors the VFO popout pattern: frameless on win/linux, hiddenInset
-  // titlebar on mac, bounds restored across sessions, theme propagated
-  // on open + on every theme toggle.
-  ipcMain.on('conditions-popout-open', () => {
-    if (conditionsPopoutWin && !conditionsPopoutWin.isDestroyed()) { conditionsPopoutWin.focus(); return; }
-    const isMac = process.platform === 'darwin';
-    conditionsPopoutWin = new BrowserWindow({
-      minWidth: CONDITIONS_MIN_W, minHeight: CONDITIONS_MIN_H, // never smaller than its own controls (N0KAH 2026-10-24)
-      width: 1100, height: 720, title: 'POTACAT — Conditions',
-      backgroundColor: getThemeWindowBg(),
-      show: false,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-conditions-popout.js'),
-        contextIsolation: true, nodeIntegration: false,
-      },
-    });
-    // Any saved size the window can have is restored. The old floor (wider
-    // than 400, taller than 300) threw away the narrow strip people keep on a
-    // second screen and reopened it at 1100x720 (W9TEF 2026-10-22: "remembers
-    // its open/close status, but not the size/position").
-    // #1159: the helper keeps maximized too; conditionsPopoutMaximized is the
-    // flag older versions wrote beside the bounds.
-    rememberWindowPlace(conditionsPopoutWin, 'conditionsPopoutBounds', { minWidth: CONDITIONS_MIN_W, minHeight: CONDITIONS_MIN_H },
-      { maximized: settings.conditionsPopoutMaximized });
-    conditionsPopoutWin.show();
-    conditionsPopoutWin.setMenuBarVisibility(false);
-    conditionsPopoutWin.loadFile(path.join(__dirname, 'renderer', 'conditions-popout.html'), { query: themeQuery() });
-    conditionsPopoutWin.webContents.on('did-finish-load', () => {
-      conditionsPopoutWin.webContents.send('conditions-popout-theme', themeQuery());
-      // Restore the user's last zoom level so Ctrl+ "sticks" across
-      // reopens. Default 0 = 100%. Electron clamps -8..+8 internally.
-      const savedZoom = typeof settings.conditionsPopoutZoom === 'number' ? settings.conditionsPopoutZoom : 0;
-      try { conditionsPopoutWin.webContents.setZoomLevel(savedZoom); } catch { /* ignore */ }
-      // Push whatever's in cache so the panel paints instantly. If
-      // nothing cached yet, kick a refresh — keeps cold-open from
-      // staring at "Loading…" for up to 10 minutes.
-      showSolarConditions();
-    });
-    conditionsPopoutWin.on('close', () => {
-      if (conditionsPopoutWin && !conditionsPopoutWin.isDestroyed() && !conditionsPopoutWin.isMinimized()) {
-        // The place (and maximized) is rememberWindowPlace's; this keeps the zoom.
-        settings.conditionsPopoutMaximized = conditionsPopoutWin.isMaximized();
-        try { settings.conditionsPopoutZoom = conditionsPopoutWin.webContents.getZoomLevel(); } catch { /* ignore */ }
-        saveSettings(settings);
-      }
-    });
-    conditionsPopoutWin.on('closed', () => { conditionsPopoutWin = null; });
-    // Ctrl/Cmd + = / + / - / 0 → zoom in / out / reset. Electron's
-    // built-in browser shortcuts don't fire when the menu bar is hidden,
-    // so wire them up here. Each step is 0.5 zoom-levels which roughly
-    // matches Chromium's default 110% → 125% → 150% progression.
-    conditionsPopoutWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.type !== 'keyDown') return;
-      const wc = conditionsPopoutWin.webContents;
-      if (input.key === 'F12') { wc.toggleDevTools(); return; }
-      const mod = input.control || input.meta;
-      if (!mod) return;
-      if (input.key === '=' || input.key === '+') {
-        wc.setZoomLevel(Math.min(8, wc.getZoomLevel() + 0.5));
-      } else if (input.key === '-' || input.key === '_') {
-        wc.setZoomLevel(Math.max(-3, wc.getZoomLevel() - 0.5));
-      } else if (input.key === '0') {
-        wc.setZoomLevel(0);
-      }
-    });
-  });
-  ipcMain.on('conditions-popout-minimize', () => { if (conditionsPopoutWin && !conditionsPopoutWin.isDestroyed()) conditionsPopoutWin.minimize(); });
-  ipcMain.on('conditions-popout-maximize', () => {
-    if (conditionsPopoutWin && !conditionsPopoutWin.isDestroyed()) {
-      conditionsPopoutWin.isMaximized() ? conditionsPopoutWin.unmaximize() : conditionsPopoutWin.maximize();
-    }
-  });
-  ipcMain.on('conditions-popout-close', () => { if (conditionsPopoutWin && !conditionsPopoutWin.isDestroyed()) conditionsPopoutWin.close(); });
-  ipcMain.on('conditions-popout-theme', (_e, theme) => {
-    if (conditionsPopoutWin && !conditionsPopoutWin.isDestroyed()) conditionsPopoutWin.webContents.send('conditions-popout-theme', theme);
-  });
-  // Renderer-driven zoom step (Ctrl+wheel). The renderer can't call
-  // webContents.setZoomLevel itself with contextIsolation on, so it
-  // emits a +1 / -1 hint and main applies the actual delta.
-  ipcMain.on('conditions-popout-zoom-by', (_e, delta) => {
-    if (!conditionsPopoutWin || conditionsPopoutWin.isDestroyed()) return;
-    const wc = conditionsPopoutWin.webContents;
-    const step = delta > 0 ? 0.5 : -0.5;
-    const next = Math.max(-3, Math.min(8, wc.getZoomLevel() + step));
-    wc.setZoomLevel(next);
-  });
+  conditionsWindow.register(); // the Conditions window: main/conditions-window.js
 
   ipcMain.on('vfo-tuned-spot', (_e, spot) => {
     _lastVfoTunedSpot = spot || null; // replayed when the VFO window loads
