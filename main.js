@@ -17316,7 +17316,7 @@ function js8TuneBand(band) {
   const freqKhz = JS8_DIAL_KHZ[band];
   if (!freqKhz) return { ok: false, error: 'Unknown band: ' + band };
   // Nothing meant for the old band goes out on the new one (#1429).
-  if (Math.abs((_currentFreqHz || 0) / 1000 - freqKhz) >= 2) { const eng = js8Engine(); if (eng) eng.dropTx('the band changed', { rest: true }); }
+  if (Math.abs((_currentFreqHz || 0) / 1000 - freqKhz) >= 2) js8DropTx('the band changed', { rest: true });
   tuneRadio(freqKhz, 'DIGU');
   _jtcatExpectedDialHz = Math.round(freqKhz * 1000); // pre-TX dial guard anchor
   js8RxAssembler = new Js8RxAssembler({});
@@ -17683,42 +17683,11 @@ function js8MailboxSave() {
   }, 1500);
 }
 
-/**
- * Transmit. Composes the directed form, hands the text to the engine's
- * frame queue, and arms TX — the engine fires each frame at a period
- * boundary through the standard dispatch (radio-owner, SWR guard,
- * wrong-band guard, every audio route).
- */
-function js8Transmit(text, to) {
-  const t = js8Addr.composeDirected(to, text);
-  const refuse = (why) => {
-    sendCatLog('[JS8] TX refused: ' + why);
-    return { ok: false, error: why, text: t };
-  };
-  const eng = js8Engine();
-  if (!eng) return refuse('JS8 is not running. Start JTCAT in JS8 mode first.');
-  if (!onAirCall()) return refuse(passLease ? PassEnforcementLib.NO_CALL_TEXT : 'Set your callsign in Settings first.');
-  if (radioOwner !== 'none' && radioOwner !== 'jtcat') {
-    return refuse(`the radio is busy (${radioOwner}).`);
-  }
-  eng.setStation({ call: onAirCall(), grid: settings.grid });
-  const waiting = eng.txMidMessage; // a message going out is never cut short: this one follows it (#1429)
-  // A CQ (no addressee) picks a clear offset like FT8 does; a directed message, or a waiting one, stays put.
-  if (!waiting && !to && /^\s*CQ\b/i.test(String(text || ''))) js8AutoPickQuietFreq(eng);
-  const { frames, full } = waiting ? eng.holdTxText(t) : { frames: eng.setTxText(t) };
-  if (full) return refuse('Three messages are already waiting. Send it again when one has gone out, or press Halt to stop them all.');
-  if (!frames) return refuse('nothing in that message can be encoded.');
-  if (!waiting) eng._txEnabled = true;
-  const sub = eng.submode;
-  sendCatLog(`[JS8] ${waiting ? 'waiting for the message going out, then' : 'queued'} ${frames} frame${frames > 1 ? 's' : ''} (~${frames * sub.period}s of air time): ${t}`);
-  if (!waiting) js8RecordSent(t); // one that waits joins the conversation when it starts (js8-tx-waited-start)
-  js8PushStatus();
-  return { ok: true, text: t, frames, waiting };
-}
-function js8RecordSent(text) {
-  const rec = js8Threads.recordOutgoing(text);
-  if (rec.threadId) js8PushThreads(rec.threadId);
-}
+// The one path a JS8 message is sent by, and what waits behind it.
+const { js8Transmit, js8WatchWaiting, js8DropTx } = require('./main/js8-send')({
+  js8Addr, PassEnforcementLib, sendCatLog, js8Engine, onAirCall, js8AutoPickQuietFreq, js8PushThreads, js8PushStatus,
+  now: () => ({ settings, passLease, radioOwner, js8Threads, js8PopoutWin, remoteServer }),
+});
 
 /** Log prefill for a JS8 thread — shared by the desktop IPC and the phone.
  *  The extraction itself is lib/js8-qso.js (pure, tested). */
@@ -23679,8 +23648,6 @@ function startJtcat(mode) {
   ft8Engine.removeAllListeners('js8-rx');
   ft8Engine.removeAllListeners('js8-tx-done');
   ft8Engine.removeAllListeners('js8-tx-refused');
-  ft8Engine.removeAllListeners('js8-tx-waited-start');
-  ft8Engine.removeAllListeners('js8-tx-dropped');
   ft8Engine.removeAllListeners('decode-ran');
 
   // JS8 continuous RX frames. Like psk-text, deliberately NOT routed through
@@ -23717,14 +23684,7 @@ function startJtcat(mode) {
         (framesDropped ? ` — ${framesDropped} queued frame${framesDropped === 1 ? '' : 's'} dropped; send it again once the block is cleared` : '')));
     js8PushStatus();
   });
-  ft8Engine.on('js8-tx-waited-start', ({ message }) => js8RecordSent(message));
-  ft8Engine.on('js8-tx-dropped', (d) => {
-    const r = { ok: false, error: d.text };
-    sendCatLog(`[JS8] ${r.error}${d.messages.length ? ' (' + d.messages.join(' | ') + ')' : ''}`);
-    if (js8PopoutWin && !js8PopoutWin.isDestroyed()) js8PopoutWin.webContents.send('js8call-send-result', r);
-    if (remoteServer && d.phone) remoteServer.sendJs8SendResult(r);
-    js8PushStatus();
-  });
+  js8WatchWaiting(ft8Engine);
   if (ft8Engine._mode === 'JS8') {
     // TX edges reach every JS8 surface (popout pill, phone js8-state.tx).
     // Registered here — after the removeAllListeners sweep — so they ride
@@ -28280,7 +28240,7 @@ function passLeaseBegin() {
   // end (an automatic transmitter must be attended — Part 97).
   if (js8HbEnabled) { js8SetHeartbeat(false); sendCatLog('[pass] JS8 heartbeat off for the lease'); }
   // JS8: the guest's own conversations; the owner's inbox is never sent.
-  try { const eng = js8Engine(); if (eng) eng.dropTx('a Guest Pass started', { phone: false }); } catch {}
+  js8DropTx('a Guest Pass started', { phone: false });
   js8Threads = new Js8Threads({});
   js8Threads.setMyCall(who.call);
   js8Station.call = who.call;
@@ -28306,7 +28266,7 @@ function passLeaseEnd() {
   const host = String(settings.myCallsign || '').toUpperCase();
   const was = passLease; passLease = null;
   if (remoteServer && remoteServer.setLeaseCall) remoteServer.setLeaseCall(null);
-  try { const eng = js8Engine(); if (eng) eng.dropTx('the Guest Pass ended', { phone: false }); } catch {}
+  js8DropTx('the Guest Pass ended', { phone: false });
   if (was && was.js8Threads) js8Threads = was.js8Threads;
   if (was && was.txDrive != null && was.txDrive !== currentTxDrive()) { try { ipcMain.emit('tx-drive-set', null, was.txDrive); } catch {} }
   // The owner's RF power, the way it was before the pass capped it. Raw: the

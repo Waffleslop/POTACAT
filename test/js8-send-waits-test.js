@@ -4,7 +4,7 @@ const { readSrc } = require('./_src');
 // #1429: pressing Send in the JS8 window while a message was going out threw
 // away the rest of that message and sent the new one instead. The new message
 // now waits; Halt drops everything. The real Js8Engine and main's own
-// js8Transmit, with the slot clock replayed by hand; nothing is keyed.
+// js8Transmit (main/js8-send.js), with the slot clock replayed by hand; nothing is keyed.
 // Run: node test/js8-send-waits-test.js
 const assert = require('assert');
 const path = require('path');
@@ -30,13 +30,16 @@ function station() {
   const fnOf = (head) => { const at = MAIN.indexOf(head); assert.ok(at > 0, head); return MAIN.slice(at, MAIN.indexOf('\n}\n', at) + 2); };
   const ctx = {
     js8Addr, js8Engine: () => eng, onAirCall: () => 'KI7LIK', passLease: null, radioOwner: 'none', settings: { grid: 'EM00' },
-    sendCatLog: (m) => log.push(m), js8AutoPickQuietFreq: () => quiet.push(1), js8Threads: { recordOutgoing: (t) => { recorded.push(t); return {}; } }, js8PushThreads() {}, js8PushStatus() {},
-    ft8Engine: { on: (name, fn) => { heard[name] = fn; } }, _currentFreqHz: 14078000, tuneRadio() {}, _jtcatExpectedDialHz: 0, Js8RxAssembler: class {}, js8RxAssembler: null, pushActivityState() {}, JS8_DIAL_KHZ: { '20m': 14078, '40m': 7078 },
+    sendCatLog: (m) => log.push(m), js8AutoPickQuietFreq: () => quiet.push(1), js8Threads: { recordOutgoing: (t) => { recorded.push(t); return {}; } }, js8PushThreads() {}, js8PushStatus() {}, PassEnforcementLib: {},
+    _currentFreqHz: 14078000, tuneRadio() {}, _jtcatExpectedDialHz: 0, Js8RxAssembler: class {}, js8RxAssembler: null, pushActivityState() {}, JS8_DIAL_KHZ: { '20m': 14078, '40m': 7078 },
     js8PopoutWin: { isDestroyed: () => false, webContents: { send: (ch, r) => told.push([ch, r.error]) } }, remoteServer: { sendJs8SendResult: (r) => phone.push(r.error) },
   };
   vm.createContext(ctx);
-  const on = MAIN.slice(MAIN.indexOf("  ft8Engine.on('js8-tx-waited-start'"), MAIN.indexOf("  if (ft8Engine._mode === 'JS8') {", MAIN.indexOf("  ft8Engine.on('js8-tx-waited-start'")));
-  const send = vm.runInContext(fnOf('function js8Transmit(text, to) {') + fnOf('function js8RecordSent(text) {') + fnOf('function js8TuneBand(band) {') + on + '\njs8Transmit', ctx);
+  eng.on = (name, fn) => { heard[name] = fn; return eng; };
+  const { js8Transmit: send, js8WatchWaiting, js8DropTx } = require('../main/js8-send')({ ...ctx, js8Engine: () => eng, now: () => ctx });
+  js8WatchWaiting(eng);
+  ctx.js8DropTx = js8DropTx;
+  vm.runInContext(fnOf('function js8TuneBand(band) {'), ctx);
   const s = {
     eng, ctx, events, quiet, log, send, recorded, told, phone, band: (b) => ctx.js8TuneBand(b), air: [],
     // What _slotTick does before it emits tx-start, and the frame's end.
@@ -222,7 +225,7 @@ test('another callsign, or a Guest Pass starting or ending, drops them', () => {
   // The pass drops them before the conversations and the callsign change hands.
   for (const [head, swap, why] of [['function passLeaseBegin() {', 'js8Threads = new Js8Threads({});', 'a Guest Pass started'], ['function passLeaseEnd() {', 'js8Threads = was.js8Threads;', 'the Guest Pass ended']]) {
     const fn = MAIN.slice(MAIN.indexOf(head), MAIN.indexOf('\n}\n', MAIN.indexOf(head)));
-    const at = fn.indexOf(`eng.dropTx('${why}', { phone: false })`);
+    const at = fn.indexOf(`js8DropTx('${why}', { phone: false })`);
     assert.ok(at > 0 && at < fn.indexOf(swap), head);
   }
   const g = busy('SNR?'); g.eng.dropTx('a Guest Pass started', { phone: false });
