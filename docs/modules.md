@@ -18,6 +18,7 @@
 | SSTV | `sstv-sideband.js` | Hold the sideband chosen for each band and answer every SSTV tune with it |
 | Channels, parks, counties | `channel-files.js`, `park-lists.js`, `counties.js` | CHIRP files, the POTA park lists, the county list. Choosing a park's county, and what a contact is filled with, stay in `main.js` |
 | Bug reports, pictures, links | `bug-report.js`, `share-pictures.js`, `open-links.js` | The log a bug report carries (masked), saving a share picture, which links may leave the app |
+| Pairing | `pair-windows.js`, `pairing-codes.js` | The pairing and Approve / Deny windows, the QR code and the links. The "Pair my device" screen and the Cloud's pairing stay in `main.js` |
 | Tailscale | `tailscale-certs.js` | Tailscale's state and the certificate it issues; restarts ECHOCAT with a new one |
 | SSTV | `sstv-gallery.js` | Hold the SSTV picture folder, read the gallery from it, and open and save the SSTV window's files. Sending a picture, template import and sync, and style packs stay in `main.js` |
 | Windows | `map-windows.js`, `spot-windows.js`, `activation-map-window.js`, `conditions-window.js` | Open the map, propagation, Spots, DX Cluster, Activation Map and Conditions windows, and pass on what the main window sends them |
