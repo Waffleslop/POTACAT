@@ -781,7 +781,7 @@ parcSetLogger(sendCatLog); // PARC (Protected Area Radio Community) — N3FMC re
 const { fetchNets: fetchDirectoryNets, fetchSwl: fetchDirectorySwl } = require('./lib/directory');
 const { QrzClient } = require('./lib/qrz');
 const ParksDb = require('./lib/pota-parks-db');
-const { callsignToProgram, fetchParksForProgram, loadParksCache, saveParksCache, isCacheStale, searchParks: searchParksDb, nearbyParks: nearbyParksDb, getPark: getParkDb, buildParksMap } = ParksDb;
+const { searchParks: searchParksDb, nearbyParks: nearbyParksDb, getPark: getParkDb } = ParksDb;
 
 // A hunted park's record for logging. The parks DB holds only the operator's
 // OWN program (a US hunter's copy has no CA-xxxx), so a park abroad came back
@@ -860,17 +860,9 @@ let cloudTunnel = null;
 let passEnforcement = null;
 let cloudTray = null;
 
-// --- Parks DB (activator mode) ---
+// --- Parks DB (activator mode): the operator's own list, as main/park-lists.js loaded it ---
 let parksArray = [];
 let parksMap = new Map();
-let parksDbPrefix = '';
-let parksDbLoading = false;
-const _parksLoads = new Map();   // program -> Promise of the load in flight
-const _parksOther = new Map();   // program -> { array, map }, insertion order = age
-const PARKS_OTHER_MAX = 5;
-const _parksNoList = new Map();  // program -> { at, ms }: its list failed to load at `at`, do not ask again for `ms`
-const PARKS_NO_LIST_MS = 15 * 60 * 1000; // POTA answered: no parks for this program
-const PARKS_RETRY_MS = 90 * 1000;        // a network error
 
 // --- cty.dat database (loaded once at startup) ---
 let ctyDb = null;
@@ -17365,26 +17357,6 @@ function stationLocationFillFor(rec, s = settings) {
   return { ...a, ...b };
 }
 
-// ── The county list LoTW accepts (assets/geo/us-counties.json, from TQSL) ──
-let _usCounties = null;
-function usCounties() {
-  if (_usCounties) return _usCounties;
-  try { _usCounties = JSON.parse(fs.readFileSync(path.join(__dirname, 'assets', 'geo', 'us-counties.json'), 'utf8')).states || {}; }
-  catch (err) { sendCatLog('[county] county list unavailable: ' + (err && err.message || err)); _usCounties = {}; }
-  return _usCounties;
-}
-/** A device's view of the park county: the choice, and the counties to pick from. */
-function activatorCountyState(ref) {
-  const r = String(ref || '').toUpperCase();
-  if (!r || !StationCounty.isUsParkRef(r)) return { county: null, countyChoices: null };
-  let park = null;
-  try { park = getParkDb(parksMap, r) || null; } catch {}
-  const list = usCounties();
-  const states = (park ? parkStatesFromLocation(park.locationDesc || '') : []).filter((st) => list[st]);
-  const counties = {};
-  for (const st of states) counties[st] = list[st].map((c) => c[0]);
-  return { county: (settings.parkCounties && settings.parkCounties[r]) || null, countyChoices: { states, counties } };
-}
 /**
  * The owner has the ECHOCAT app: one of their own phones or tablets connected
  * (never a Guest Pass device). Settings then drops the "Download ECHOCAT"
@@ -41376,6 +41348,20 @@ const qrzHandlers = require('./main/qrz')({
   loadWorkedQsos, path, app, fs,
 });
 
+// --- Channel files, park lists, counties ---
+const channelFiles = require('./main/channel-files')({
+  ipcMain, dialog, windows, getSettings: () => settings, saveSettings, channelsSaved, pushDirectoryToRenderer, sendCatLog,
+});
+const parkLists = require('./main/park-lists')({
+  app, ipcMain, dialog, windows, getSettings: () => settings, sendCatLog, parkInfoFor,
+  onHomeParks: (array, map) => { parksArray = array; parksMap = map; },
+});
+const { loadParksDbForCallsign, ensureParksForRef, parksListForRef } = parkLists;
+const counties = require('./main/counties')({
+  appRoot: __dirname, ipcMain, getSettings: () => settings, sendCatLog, parkByRef: (ref) => getParkDb(parksMap, ref),
+});
+const { usCounties, activatorCountyState } = counties;
+
 // The windows that files in main/ open: main.js keeps a copy of each, for what it sends them.
 // Here, after every file shareWithMain() tells has started.
 windows.watch('log', (w) => { logPopoutWin = w; shareWithMain(); });
@@ -44372,16 +44358,7 @@ function cloudShackNotice(text, kind) {
   // The operator's own county (lib/station-county.js; AE5JE 2026-10-27).
   // The state an activator's spot gives for a multi-state park ('' = ask).
   ipcMain.handle('spot-park-state', (_e, ref, call) => spotParkState(ref, call));
-  ipcMain.handle('county-list', () => usCounties());
-  ipcMain.handle('park-county-get', (_e, ref) => {
-    const r = String(ref || '').trim().toUpperCase();
-    if (!StationCounty.isUsParkRef(r)) return { ref: r, us: false };
-    let park = null;
-    try { park = getParkDb(parksMap, r) || null; } catch {}
-    const states = park ? parkStatesFromLocation(park.locationDesc || '') : [];
-    const choice = (settings.parkCounties && settings.parkCounties[r]) || null;
-    return { ref: r, us: true, states, choice };
-  });
+  counties.register(); // the county list and a park's county: main/counties.js
   ipcMain.handle('park-county-set', (_e, o = {}) => setParkCounty(o.ref, o.state, o.county, 'activation bar'));
   ipcMain.handle('home-county-from-qrz', async () => {
     const call = String(settings.myCallsign || '').trim().toUpperCase();
@@ -49632,54 +49609,7 @@ function cloudShackNotice(text, kind) {
   // Favourites (#329): every window reads and stars through main.
   ipcMain.handle('favorites-get', () => favoritesState());
   ipcMain.handle('favorite-set', (_e, { kind, id, on } = {}) => favoriteSet(String(kind || ''), String(id || ''), on, 'desktop'));
-  ipcMain.handle('channels-import-csv', async () => {
-    const r = await dialog.showOpenDialog(win, { title: 'Import a CHIRP CSV export', properties: ['openFile'], filters: [{ name: 'CHIRP CSV', extensions: ['csv'] }, { name: 'All files', extensions: ['*'] }] });
-    if (!r || r.canceled || !r.filePaths || !r.filePaths[0]) return { canceled: true };
-    const file = r.filePaths[0];
-    let text;
-    try {
-      const st = fs.statSync(file);
-      if (st.size > 5 * 1024 * 1024) return { error: 'That file is larger than 5 MB; a CHIRP export is a few hundred kB at most.' };
-      text = fs.readFileSync(file, 'utf8');
-    } catch (e) { return { error: 'Could not read the file: ' + e.message }; }
-    const group = path.basename(file).replace(/\.[^.]+$/, '').slice(0, 40) || 'Imported';
-    // A file read from this radio carries its memory numbers (CHIRP's
-    // Location); a RepeaterBook export's Location is only its list order. The
-    // operator says which (#308); the default keeps none.
-    let keepMemory = false;
-    if (Channels.parseChirpCsv(text, { group }).hasLocation) {
-      const a = await dialog.showMessageBox(win, {
-        type: 'question', buttons: ['No, only the frequencies', 'Yes, keep the memory numbers'], defaultId: 0, cancelId: 0,
-        title: 'Memory numbers',
-        message: 'Did this file come from programming your radio?',
-        detail: 'If you saved it from your own radio in CHIRP, its Location column is the radio\'s memory numbers. POTACAT keeps them, and a click on a channel then calls up that memory on the radio, offset and tone included.\n\nA file from RepeaterBook or another list: choose No. Its numbers are only its own list order.',
-      });
-      keepMemory = a.response === 1;
-    }
-    const parsed = Channels.parseChirpCsv(text, { group, keepMemory });
-    if (parsed.reason) return { error: parsed.reason };
-    const saved = channelsSaved();
-    const have = new Set(saved.list.map(c => `${c.khz}|${c.mode}|${c.name.toLowerCase()}`));
-    let added = 0, dupes = 0;
-    for (const c of parsed.channels) {
-      const k = `${c.khz}|${c.mode}|${c.name.toLowerCase()}`;
-      if (have.has(k)) { dupes++; continue; }
-      have.add(k); saved.list.push(c); added++;
-      if (saved.list.length >= Channels.LIST_MAX) break;
-    }
-    settings.channels = saved;
-    saveSettings(settings);
-    pushDirectoryToRenderer();
-    sendCatLog(`[Channels] imported ${added} channel${added === 1 ? '' : 's'} from a CHIRP file${keepMemory ? ' with the radio\'s memory numbers' : ''}${dupes ? `, ${dupes} already in the chart` : ''}${parsed.skipped ? `, ${parsed.skipped} row${parsed.skipped === 1 ? '' : 's'} without a frequency skipped` : ''}`);
-    return { added, dupes, skipped: parsed.skipped, group };
-  });
-  ipcMain.handle('channels-export-csv', async () => {
-    const r = await dialog.showSaveDialog(win, { title: 'Export the channel chart as a CHIRP CSV', defaultPath: 'potacat-channels.csv', filters: [{ name: 'CSV', extensions: ['csv'] }] });
-    if (!r || r.canceled || !r.filePath) return { canceled: true };
-    try { fs.writeFileSync(r.filePath, Channels.toChirpCsv(channelsSaved().list), 'utf8'); }
-    catch (e) { return { error: 'Could not write the file: ' + e.message }; }
-    return { ok: true, count: channelsSaved().list.length };
-  });
+  channelFiles.register(); // CHIRP import and export: main/channel-files.js
 
   // --- Events IPC ---
   ipcMain.handle('get-active-events', () => {
@@ -50745,18 +50675,7 @@ function cloudShackNotice(text, kind) {
 
 
 
-  ipcMain.handle('choose-pota-parks-file', async () => {
-    const result = await dialog.showOpenDialog(win, {
-      title: 'Select POTA Parks Worked CSV',
-      filters: [
-        { name: 'CSV Files', extensions: ['csv'] },
-        { name: 'All Files', extensions: ['*'] },
-      ],
-      properties: ['openFile'],
-    });
-    if (result.canceled || result.filePaths.length === 0) return null;
-    return result.filePaths[0];
-  });
+  parkLists.registerFileChoice();
 
   ipcMain.handle('parse-adif', async () => {
     return await buildDxccData();
@@ -52744,48 +52663,13 @@ function cloudShackNotice(text, kind) {
 
   const { qrzDownloadLogbook } = qrzHandlers.register();
 
-  // --- Activator Mode: Parks DB IPC ---
-  ipcMain.handle('fetch-parks-db', async (_e, prefix) => {
-    if (!prefix) return { success: false, error: 'No program prefix' };
-    try {
-      if (prefix === 'auto') await loadParksDbForCallsign(settings.myCallsign || '');
-      else await loadParksDbForProgram(prefix);
-      return { success: true, count: parksArray.length, prefix: parksDbPrefix };
-    } catch (err) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  ipcMain.handle('search-parks', async (_e, query) => {
-    // Typing another country's reference ("FI-00") searches that country.
-    const q = String(query || '');
-    const m = /^\s*([A-Z0-9]{1,4})-/i.exec(q);
-    if (m) {
-      await ensureParksForRef(m[1] + '-0');
-      const list = parksListForRef(m[1] + '-0');
-      // An old prefix ("K-12") searches today's ("US-12").
-      const program = ParksDb.currentProgram(m[1]);
-      const today = program !== m[1].toUpperCase() ? q.replace(/^\s*[A-Z0-9]{1,4}-/i, program + '-') : query;
-      if (list) return searchParksDb(list.array, today);
-    }
-    return searchParksDb(parksArray, query);
-  });
-
-  ipcMain.handle('get-park', async (_e, ref) => {
-    // POTA's practice reference is a real place to test from, never in a list.
-    if (ParksDb.isTestRef(ref)) return { reference: String(ref).trim().toUpperCase(), name: 'POTA test park', test: true };
-    await ensureParksForRef(ref);
-    // The DB, else the live spot — every log form's park lookup comes here.
-    return parkInfoFor(ref);
-  });
+  parkLists.register(); // the park lists: main/park-lists.js
 
   // The grid a station said on FT8/FT4 in the last 30 minutes, or '' (lib/heard-grids.js).
   // The Logbook's New QSO form fills its Grid box from it.
   ipcMain.handle('heard-grid', (_e, call) => jtcatHeardGrids.get(String(call || '')));
 
-  ipcMain.handle('parks-db-status', () => {
-    return { prefix: parksDbPrefix, count: parksArray.length, loading: parksDbLoading };
-  });
+  parkLists.registerStatus();
 
   ipcMain.handle('export-activation-adif', async (event, data) => {
     const { writeActivationAdifRaw, activationFileDate } = require('./lib/adif-writer');
@@ -53554,97 +53438,6 @@ function cloudShackNotice(text, kind) {
   _appendStartupLog('[FATAL] whenReady chain rejected: ' + (err && err.stack || err));
   console.error('[startup] FATAL in whenReady chain:', err);
 });
-
-// --- Parks DB loader ---
-// The park lists POTACAT looks references up in. POTA serves one list per
-// program, and the program is the ISO country code that starts every
-// reference (FI-0003 -> FI): lib/pota-parks-db.js programOfRef. The HOME list
-// (from the operator's callsign) is parksArray/parksMap, used by search,
-// nearby parks and every home-park lookup. A reference from another country
-// loads that country's list BESIDE it (_parksOther, the last five), so an
-// activator abroad finds their park (OG3E 2026-11-01: no parks at all) and a
-// hunter logging P2P with several countries never reloads the home list.
-// (_parksLoads / _parksOther / PARKS_OTHER_MAX are declared beside parksDbLoading,
-// so parkInfoFor can never meet them in their temporal dead zone.)
-
-/** Fetch (or read from cache) one program's parks. [] when nothing usable. */
-async function readParksProgram(prefix) {
-  const userDataPath = app.getPath('userData');
-  const cached = loadParksCache(userDataPath, prefix);
-  // An EMPTY cache is never trusted: the old program codes (OH, DL, ...)
-  // answered with zero parks, and that empty list was cached for 30 days.
-  if (cached && Array.isArray(cached.parks) && cached.parks.length && !isCacheStale(cached.updatedAt)) return cached.parks;
-  try {
-    const parks = await fetchParksForProgram(prefix);
-    if (!Array.isArray(parks) || !parks.length) throw new Error(`POTA has no parks for program ${prefix}`);
-    saveParksCache(userDataPath, prefix, parks);
-    sendCatLog(`[ParksDB] Loaded ${parks.length} parks for ${prefix}`);
-    return parks;
-  } catch (err) {
-    sendCatLog(`[ParksDB] Could not load parks for ${prefix}: ${err.message}`);
-    // Not asked again at once (ensureParksForRef): 15 minutes when POTA
-    // answered that the program has no parks, 90 s after a network error, so a
-    // blip does not hide a country's parks from the park search.
-    _parksNoList.set(prefix, { at: Date.now(), ms: /^POTA has no parks/.test(String(err && err.message)) ? PARKS_NO_LIST_MS : PARKS_RETRY_MS });
-    while (_parksNoList.size > 50) _parksNoList.delete(_parksNoList.keys().next().value);
-    return (cached && Array.isArray(cached.parks)) ? cached.parks : [];
-  }
-}
-
-/** Load a program; home = it becomes the operator's own list. */
-async function loadParksDbForProgram(program, { home = true } = {}) {
-  const prefix = String(program || '').toUpperCase();
-  if (!prefix) return;
-  if (home ? prefix === parksDbPrefix : (prefix === parksDbPrefix || _parksOther.has(prefix))) return;
-  const key = (home ? 'home:' : 'other:') + prefix;
-  if (_parksLoads.has(key)) return _parksLoads.get(key);
-  const job = (async () => {
-    if (home) parksDbLoading = true;
-    try {
-      const parks = await readParksProgram(prefix);
-      if (!parks.length) return;
-      if (home) {
-        parksArray = parks;
-        parksMap = buildParksMap(parksArray);
-        parksDbPrefix = prefix;
-        _parksOther.delete(prefix);
-      } else {
-        _parksOther.set(prefix, { array: parks, map: buildParksMap(parks) });
-        while (_parksOther.size > PARKS_OTHER_MAX) _parksOther.delete(_parksOther.keys().next().value);
-      }
-    } finally {
-      if (home) parksDbLoading = false;
-      _parksLoads.delete(key);
-    }
-  })();
-  _parksLoads.set(key, job);
-  return job;
-}
-
-async function loadParksDbForCallsign(callsign) {
-  return loadParksDbForProgram(callsignToProgram(callsign));
-}
-
-/** Have the list a reference belongs to at hand. Never throws. */
-async function ensureParksForRef(ref) {
-  if (ParksDb.isTestRef(ref)) return;
-  // K-1234 loads the US list (POTA has no program K): lib/park-ref-current.js.
-  const program = ParksDb.currentProgramOfRef(ref);
-  if (!program || program === parksDbPrefix) return;
-  // A program whose list just failed to load is not asked for again at every
-  // QSO start or keystroke (readParksProgram notes the failure and for how long).
-  const failed = _parksNoList.get(program);
-  if (failed && Date.now() - failed.at < failed.ms) return;
-  try { await loadParksDbForProgram(program, { home: false }); } catch { /* lookup falls back to spots */ }
-  if (program === parksDbPrefix || _parksOther.has(program)) _parksNoList.delete(program);
-}
-
-/** The loaded list for a reference's program (home or another), or null. */
-function parksListForRef(ref) {
-  const program = ParksDb.currentProgramOfRef(ref);
-  if (!program || program === parksDbPrefix) return { array: parksArray, map: parksMap };
-  return _parksOther.get(program) || null;
-}
 
 let cleanupDone = false;
 function gracefulCleanup() {

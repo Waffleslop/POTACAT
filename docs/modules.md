@@ -16,6 +16,7 @@
 | CW | `cw-macro-vars.js` | Ask the main window what a macro's variables mean, for the VFO window and for text from ECHOCAT devices |
 | Listings | `directory.js`, `events.js`, `expeditions.js` | Maintain directory data, event boards, supporter lists and DXpedition activity |
 | SSTV | `sstv-sideband.js` | Hold the sideband chosen for each band and answer every SSTV tune with it |
+| Channels, parks, counties | `channel-files.js`, `park-lists.js`, `counties.js` | CHIRP files, the POTA park lists, the county list. Choosing a park's county, and what a contact is filled with, stay in `main.js` |
 | SSTV | `sstv-gallery.js` | Hold the SSTV picture folder, read the gallery from it, and open and save the SSTV window's files. Sending a picture, template import and sync, and style packs stay in `main.js` |
 | Windows | `map-windows.js`, `spot-windows.js`, `activation-map-window.js`, `conditions-window.js` | Open the map, propagation, Spots, DX Cluster, Activation Map and Conditions windows, and pass on what the main window sends them |
 | Windows | `logbook-window.js`, `log-window.js` | Open the Logbook and Log QSO windows. Reading, writing and reviewing contacts stays in `main.js` |
