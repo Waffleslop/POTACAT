@@ -11,9 +11,12 @@ const WebSocket = require('ws');
 const { RemoteServer } = require('../lib/remote-server');
 
 let passed = 0, failed = 0;
+const waiting = [];
 function test(name, fn) {
-  try { fn(); passed++; console.log('  ok  ' + name); }
-  catch (e) { failed++; console.log('  FAIL ' + name + '\n       ' + (e && e.stack || e)); }
+  const ok = () => { passed++; console.log('  ok  ' + name); };
+  const bad = (e) => { failed++; console.log('  FAIL ' + name + '\n       ' + (e && e.stack || e)); };
+  try { const r = fn(); if (r && typeof r.then === 'function') waiting.push(r.then(ok, bad)); else ok(); }
+  catch (e) { bad(e); }
 }
 function fakeWs({ guest } = {}) {
   const ws = { readyState: WebSocket.OPEN, _authenticated: true, sent: [], _socket: { remoteAddress: '127.0.0.1' } };
@@ -49,18 +52,34 @@ function station() {
   require('../main/echocat-sstv')({ onRemoteServer, getOpenSstvPopout: () => s.sstv.open, getSstvPopoutWin: () => s.sstv.win, ensureSstvGalleryDirAsync: async () => { calls.push(['ensureSstvGalleryDirAsync']); return ''; }, sstvGalleryDeps: () => ({}), getSstvGalleryDir: call('getSstvGalleryDir', ''), sendCatLog: call('sendCatLog') });
   require('../main/echocat-device-prefs')({ onRemoteServer, getSettings, saveSettings, getWin, updateRemoteSettings: call('updateRemoteSettings'), sendCatLog: call('sendCatLog') });
   require('../main/echocat-audio')({ onRemoteServer, ipcMain: { emit: (...a) => calls.push(['ipcMain.emit', ...a]) }, getSettings, getWin, sendCatLog: call('sendCatLog'), currentRxLevel: () => 0.5 });
+  require('../main/echocat-preferences')({ onRemoteServer, getSettings, saveSettings, updateRemoteSettings: call('updateRemoteSettings'), getWin, applyTuneStep: call('applyTuneStep'), applyTuneSnap: call('applyTuneSnap'), currentTuneStepHz: call('currentTuneStepHz', 100) });
+  s.cty = null; s.parks = new Map(); s.qrz = { configured: false, lookup: async () => null };
+  const resolveCallsign = (c, db) => { calls.push(['resolveCallsign', c]); return db ? db[c] || null : null; };
+  require('../main/echocat-lookups')({ onRemoteServer, getSettings, getCtyDb: () => s.cty, qrz: s.qrz, resolveCallsign, contactCardData: async (req) => { calls.push(['contactCardData', req]); return { call: req.call }; }, sendCatLog: call('sendCatLog') });
+  require('../main/echocat-awards')({ onRemoteServer, getSettings, buildDxccData: async () => { calls.push(['buildDxccData']); return { entities: [] }; }, currentWorkedRoster: () => { calls.push(['currentWorkedRoster']); return null; }, sendCatLog: call('sendCatLog') });
+  require('../main/echocat-activation-map')({ onRemoteServer, app: { getPath: () => require('os').tmpdir() }, getSettings, getParksMap: () => { calls.push(['getParksMap']); return s.parks; }, getCtyDb: () => s.cty, resolveCallsign, getCallAreaCoords: () => null, sendCatLog: call('sendCatLog') });
+  s.files = [];
+  require('../main/echocat-pairing')({ onRemoteServer, getSettings, saveSettings, getWin, profileDir: (c) => require('path').join(require('os').tmpdir(), 'potacat-no-such-profile-' + process.pid, c), profileSettingsPath: (c) => c + '.json', _readJsonSafe: () => ({}), _writeJsonAtomic: (p, o) => s.files.push([p, o]) });
+  s.parksArray = [];
+  require('../main/echocat-events')({ onRemoteServer, fetchActiveEvents: call('fetchActiveEvents'), setEventSubscription: call('setEventSubscription'), setEventItemManual: call('setEventItemManual'), sendCatLog: call('sendCatLog') });
+  require('../main/echocat-parks')({ onRemoteServer, getParksArray: () => { calls.push(['getParksArray']); return s.parksArray; }, setParkCounty: call('setParkCounty', { ok: true }), sendCatLog: call('sendCatLog') });
   s.wire = (rs) => { for (const h of hooks) h(rs); };
   return s;
 }
 const MOVED = ['set-echo-filters', 'hide-spot', 'unhide-spot', 'skip-spot', 'set-spot-mute-rules', 'watchlist-edit', 'set-sources', 'set-cluster-node',
   'clock-apply', 'request-diagnostic', 'kiwi-connect', 'kiwi-tune',
   'sstv-open', 'sstv-get-compose', 'sstv-get-gallery', 'sstv-get-gallery-image', 'save-cw-macros', 'save-echo-pref',
-  'get-audio-devices', 'set-rx-level', 'rx-level-refused'];
+  'get-audio-devices', 'set-rx-level', 'rx-level-refused',
+  'toggle-rotor', 'set-scan-dwell', 'set-max-age', 'set-dist-unit', 'set-cw-filter', 'set-ssb-filter', 'set-digital-filter', 'set-enable-split', 'set-tune-click',
+  'set-tune-step', 'set-tune-snap', 'tune-step-refused',
+  'qrz-lookup', 'get-contact-card', 'lookup-call', 'award-table-get', 'get-activation-map-data',
+  'paired-devices-changed', 'pending-pair-links-changed',
+  'refresh-events', 'set-event-subscription', 'set-event-progress', 'set-park-county', 'search-parks', 'nearby-parks'];
 
 console.log('ECHOCAT messages in main/echocat-*.js');
 test('each file adds one hook, and a new server gets every handler once', () => {
   const s = station();
-  assert.strictEqual(s.hooks.length, 9);
+  assert.strictEqual(s.hooks.length, 16);
   for (let i = 0; i < 2; i++) { // a server, then the one that replaces it
     const rs = serverWith(fakeWs());
     s.wire(rs);
@@ -192,6 +211,115 @@ test('the receive level goes to the one writer; a refused change sends the real 
   assert.strictEqual(back, 0.5);
 });
 
+test('preferences from a device are limited, saved and sent on', () => {
+  const s = station(), ws = fakeWs(), rs = serverWith(ws);
+  s.wire(rs);
+  const send = (type, m) => rs._handleMessage(ws, { type, ...m }, null);
+  send('toggle-rotor', { enabled: true });
+  send('set-scan-dwell', { value: 0 });
+  send('set-max-age', { value: '12' });
+  send('set-dist-unit', { value: 'furlongs' });
+  send('set-dist-unit', { value: 'km' });
+  send('set-cw-filter', { value: 99999 });
+  send('set-ssb-filter', { value: 2400 });
+  send('set-digital-filter', { value: -5 });
+  send('set-enable-split', { value: 1 });
+  send('set-tune-click', { value: 0 });
+  const got = {}; for (const k of ['rotorActive', 'rotorMode', 'scanDwell', 'maxAgeMin', 'distUnit', 'cwFilterWidth', 'ssbFilterWidth', 'digitalFilterWidth', 'enableSplit', 'tuneClick']) got[k] = s.settings[k];
+  assert.deepStrictEqual(got, { rotorActive: true, rotorMode: 'auto', scanDwell: 7, maxAgeMin: 12, distUnit: 'km', cwFilterWidth: 3000, ssbFilterWidth: 2400, digitalFilterWidth: 0, enableSplit: true, tuneClick: false });
+  assert.strictEqual(s.saved.length, 9, 'the unit that is not one saved nothing');
+  assert.deepStrictEqual(s.toWindow, [['reload-prefs']], 'the spot age reaches the desktop table');
+  s.calls.length = 0;
+  send('set-tune-step', { hz: 10 });
+  send('set-tune-snap', { on: true });
+  assert.deepStrictEqual(s.calls.filter((c) => /^applyTune/.test(c[0])).map((c) => c[0]), ['applyTuneStep', 'applyTuneSnap']);
+  const back = [];
+  rs.broadcastTuneStep = (v) => back.push(v); rs.broadcastTuneSnap = (v) => back.push(v);
+  rs.emit('tune-step-refused');
+  assert.deepStrictEqual(back, [100, false]);
+});
+
+test('the activation map places a contact from the country list of that moment, and reads the log only', () => {
+  const s = station(), ws = fakeWs(), rs = serverWith(ws);
+  s.wire(rs);
+  s.settings.adifLogPath = require('path').join(require('os').tmpdir(), 'potacat-no-such-log-' + process.pid + '.adi');
+  s.cty = { W1AW: { name: 'United States', lat: 41.7, lon: -72.7 } }; // main.js loaded it after the files started
+  let sent = null;
+  rs.sendActivationMapData = (d) => { sent = d; };
+  rs._handleMessage(ws, { type: 'get-activation-map-data', parkRef: 'US-0001', contacts: [{ callsign: 'W1AW', mode: 'CW' }] }, null);
+  assert.ok(sent && sent.resolvedContacts.length === 1, JSON.stringify(sent));
+  assert.deepStrictEqual([sent.resolvedContacts[0].lat, sent.resolvedContacts[0].entityName, sent.resolvedContacts[0].placedBy], [41.7, 'United States', 'call-area']);
+  assert.ok(!require('fs').existsSync(s.settings.adifLogPath), 'the log file was not made');
+  assert.deepStrictEqual(s.saved, []);
+});
+
+test('a guest call lookup answers with the country when QRZ is not set up', async () => {
+  const s = station(), ws = fakeWs(), rs = serverWith(ws);
+  s.wire(rs);
+  s.cty = { K1ABC: { name: 'United States' } };
+  let sent = null;
+  rs.sendCallLookup = (d) => { sent = d; };
+  rs.emit('lookup-call', { callsign: ' k1abc ' });
+  await new Promise((r) => setImmediate(r));
+  assert.deepStrictEqual(sent, { callsign: 'K1ABC', name: '', location: 'United States' });
+});
+
+test('a new paired device and a new pair link are saved in the settings and shown in the window', () => {
+  const s = station(), ws = fakeWs(), rs = serverWith(ws);
+  s.settings.activeProfile = 'K1ABC';
+  s.wire(rs);
+  const dev = rs.mintPairedDevice({ name: 'Phone' });
+  assert.ok(dev, 'a device was made');
+  assert.strictEqual(s.settings.pairedDevices.length, 1, 'saved under the active operator');
+  assert.deepStrictEqual(s.settings.pairedDevices, rs.exportPairedDevices());
+  rs.createPairLink({ label: 'for a friend' });
+  assert.deepStrictEqual(s.settings.pendingPairLinks, rs.exportPendingPairLinks());
+  assert.strictEqual(s.settings.pendingPairLinks.length, 1);
+  assert.strictEqual(s.saved.length, 2);
+  assert.deepStrictEqual(s.toWindow.map((a) => a[0]), ['echocat-paired-devices', 'pair-links-updated']);
+  assert.deepStrictEqual(s.files, [], 'no other operator has a device: no other file is written');
+});
+
+// These two listeners used to be attached part of the way down connectRemote(), after the server was given its
+// lists. Attached when the server is made, they must not hear anything from that set-up, or it would be saved again.
+test('giving a new server its lists does not announce a change', () => {
+  const rs = new RemoteServer();
+  const heard = [];
+  rs.on('paired-devices-changed', () => heard.push('paired-devices-changed'));
+  rs.on('pending-pair-links-changed', () => heard.push('pending-pair-links-changed'));
+  rs.setRigModel('IC-7300');
+  rs.setPairedDevices([{ id: 'd1', name: 'Phone', tokenHash: 'x', createdAt: 1 }]);
+  if (typeof rs.setCurrentOperatorCallsign === 'function') rs.setCurrentOperatorCallsign('K1ABC');
+  rs.setPendingPairLinks([{ token: 't1', expiresAt: 1 }, { token: 't2', expiresAt: Date.now() + 60000 }]); // one already past its time
+  rs.setAllowPairRequests(true);
+  rs.setAdvertState({ pair: false, sid: '' });
+  rs.setMultiClient(false);
+  assert.deepStrictEqual(heard, []);
+});
+
+test('events and parks: each message reaches the one function that does the work, with what the device sent', () => {
+  const s = station(), ws = fakeWs(), rs = serverWith(ws);
+  s.wire(rs);
+  s.parksArray = [{ reference: 'US-0001', name: 'Valley Forge', latitude: '40.1', longitude: '-75.4' }]; // loaded after the files started
+  const answers = [];
+  rs.sendParkResults = (r) => answers.push(['search', r.length]); rs.sendNearbyParkResults = (r) => answers.push(['near', r.length]);
+  const send = (type, m) => rs._handleMessage(ws, { type, ...m }, null);
+  send('set-event-subscription', { eventId: 'e1', tracking: true, mutedPhone: false });
+  send('set-event-progress', { eventId: 'e1', itemId: 'K2A', worked: 1 });
+  send('set-event-progress', { eventId: 'e1' }); // no station named: nothing
+  send('set-park-county', { ref: 'US-0001', state: 'PA', county: 'Bucks' });
+  send('search-parks', { query: 'valley' });
+  send('nearby-parks', { lat: 40.1, lon: -75.4 });
+  const did = s.calls.filter((c) => !['sendCatLog', 'getParksArray'].includes(c[0]));
+  assert.deepStrictEqual(did, [
+    ['setEventSubscription', 'e1', { tracking: true, mutedPhone: false, mutedDesktop: undefined }],
+    ['setEventItemManual', 'e1', 'K2A', true],
+    ['setParkCounty', 'US-0001', 'PA', 'Bucks', 'ECHOCAT device'],
+  ]);
+  assert.deepStrictEqual(answers, [['search', 1], ['near', 1]], 'the parks list of that moment is searched');
+  assert.deepStrictEqual(s.saved, [], 'these handlers save nothing themselves');
+});
+
 test('a Guest Pass: what the server refuses never reaches a handler', () => {
   const A = require('../lib/guest-pass-authority');
   const s = station(), ws = fakeWs({ guest: true }), rs = serverWith(ws);
@@ -204,9 +332,17 @@ test('a Guest Pass: what the server refuses never reaches a handler', () => {
     'sstv-open': {}, 'sstv-get-compose': {}, 'sstv-get-gallery': { limit: 5 }, 'sstv-get-gallery-image': { filename: 'a.png' },
     'save-cw-macros': { macros: [{ label: 'X', text: 'X' }] }, 'save-echo-pref': { key: 'k', value: 1 },
     'get-audio-devices': {}, 'set-rx-level': { value: 0.4 },
+    'toggle-rotor': { enabled: true }, 'set-scan-dwell': { value: 9 }, 'set-max-age': { value: 9 }, 'set-dist-unit': { value: 'km' }, 'set-cw-filter': { value: 400 },
+    'set-ssb-filter': { value: 2400 }, 'set-digital-filter': { value: 3000 }, 'set-enable-split': { value: true }, 'set-tune-click': { value: true },
+    'set-tune-step': { hz: 10 }, 'set-tune-snap': { on: true },
+    'qrz-lookup': { callsign: 'W1AW' }, 'get-contact-card': { call: 'W1AW' }, 'lookup-call': { callsign: 'W1AW' }, 'award-table-get': { table: 'was' },
+    'get-activation-map-data': { parkRef: 'US-0001', contacts: [{ callsign: 'W1AW' }] },
+    'refresh-events': {}, 'set-event-subscription': { eventId: 'e1', tracking: true }, 'set-event-progress': { eventId: 'e1', itemId: 'K2A', worked: true },
+    'set-park-county': { ref: 'US-0001', state: 'PA', county: 'Bucks' }, 'search-parks': { query: 'valley' }, 'nearby-parks': { lat: 40, lon: -75 },
   };
   s.kiwi = { client: { tune: (f, m) => s.calls.push(['kiwi.tune', f, m]) }, active: true, mode: 'USB' };
   s.sstv.open = () => s.calls.push(['openSstvPopout']);
+  s.qrz.configured = true; s.qrz.lookup = async () => { s.calls.push(['qrz.lookup']); return null; }; s.settings.enableQrz = true;
   s.sstv.win = { isDestroyed: () => false, webContents: { send: () => s.calls.push(['sstv window']) } };
   const emitted = [];
   const emit = rs.emit.bind(rs);
@@ -233,5 +369,7 @@ test('a Guest Pass: what the server refuses never reaches a handler', () => {
   assert.strictEqual(s.settings.watchlist, '');
 });
 
-console.log(`\n${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+Promise.all(waiting).then(() => {
+  console.log(`\n${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+});
