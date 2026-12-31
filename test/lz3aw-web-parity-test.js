@@ -128,7 +128,8 @@ test('main: one setter broadcasts the winner to the window, the VFO pop-out and 
   assert.ok(/if \(now === prev\) return;/.test(fn), 'no broadcast when the winner is unchanged');
   assert.ok(/win\.webContents\.send\('log-popout-callsign', now\)/.test(fn) && /vfoPopoutWin\.webContents\.send\('log-popout-callsign', now\)/.test(fn) && /remoteServer\.sendTypedCall\(now\)/.test(fn));
   assert.ok(/ipcMain\.on\('log-popout-callsign', \(_e, call, source\) => \{/.test(main));
-  assert.ok(/logPopoutWin = null;\n\s+setTypedCall\('popout', ''\);/.test(main));
+  assert.ok(/logPopoutWin = null;\n\s+windows\.set\('log', logPopoutWin\);\n\s+onClosed\(\);/.test(main) && /onClosed: logWindowClosed\b/.test(main)); // main/log-window.js to main.js
+  assert.ok(/function logWindowClosed\(\) \{\n\s+setTypedCall\('popout', ''\);/.test(main));
   assert.ok(/vfoPopoutWin\.webContents\.send\('log-popout-callsign', typedCalls\.current\(\)\);/.test(main), 'VFO pop-out hydrated on open');
   assert.ok(/remoteServer\.on\('typed-call', \(\{ call, source \}\) => setTypedCall\('web:' \+ \(source \|\| 'log'\), call\)\);/.test(main));
 });
@@ -167,7 +168,7 @@ test('log pop-out: reports on code-set values as well as typing; preloads carry 
   assert.ok((lp.match(/reportCall\(\);/g) || []).length >= 3, 'clearForm + both prefills report');
   assert.ok(/ipcRenderer\.send\('log-popout-callsign', call, 'popout'\)/.test(readSrc(path.join(__dirname, '..', 'preload-log-popout.js'))));
   assert.ok(/reportLogCallsign: \(call, source\) => ipcRenderer\.send\('log-popout-callsign', call, source\)/.test(readSrc(path.join(__dirname, '..', 'preload.js'))));
-  assert.ok(/text\.replace\(\/\\\{call\\\}\/gi, cwTypedCall \|\| cwTunedCall \|\| ''\)/.test(vfo), 'VFO pop-out free text expands {call}');
+  assert.ok(/if \(\/\\\{\/\.test\(text\)\) sendCwMacroText\(text, .*\);\n\s+else window\.api\.sendCwText\(text\);/.test(vfo), 'VFO pop-out free text expands {call}, with the macros\' own filling (#1483)');
 });
 
 console.log('\n=== round 4b (his 2026-09-18 reply) ===');
@@ -187,7 +188,8 @@ test('CW Key Port: key-as-I-type APPENDS to the DTR queue instead of cancelling 
   assert.ok(/sendCwTextViaDtrKey\(expanded, wpm, txtPins, \{ live \}\)/.test(main), 'the live flag reaches the key port');
   // The paddle router is buildPaddleKeyRig()/paddleKeyRig since 2026-10-20
   // (shared by the desktop keyer and the ECHOCAT keyer); same first rule.
-  assert.ok(/paddleKeyRig = \(\{ down \}\) => \{\n[\s\S]{0,500}if \(down && cat && typeof cat\.noteTransmitting === 'function'\) cat\.noteTransmitting\(2000\);/.test(main), 'paddle edges hold TX too');
+  // The refusals (pass, SWR guard, closing) come first; the window allows for them.
+  assert.ok(/paddleKeyRig = \(\{ down \}\) => \{\n[\s\S]{0,700}if \(down && cat && typeof cat\.noteTransmitting === 'function'\) cat\.noteTransmitting\(2000\);/.test(main), 'paddle edges hold TX too');
 });
 test('manual entry: desktop New QSO and the web Log tab take a UTC date and time', () => {
   const html = R('qso-popout.html'), js = R('qso-popout.js');

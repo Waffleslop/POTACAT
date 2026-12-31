@@ -11,7 +11,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const { readFileOnly, readMainProcess } = require('./_src');
-const { parse, undeclared, staleHandovers, staleReturns, starts, unshared, edges, interfaceGaps, shareGaps, earlyHandovers } = require('../scripts/js-names');
+const { parse, undeclared, staleHandovers, staleReturns, starts, unshared, ownerFaults, busyWatchers, edges, interfaceGaps, shareGaps, earlyHandovers, handedModules } = require('../scripts/js-names');
 const ROOT = path.join(__dirname, '..');
 
 const GLOBALS = new Set([...Object.getOwnPropertyNames(globalThis).filter((n) => !require('module').builtinModules.includes(n) || n === 'console' || n === 'process'), 'require', 'module', 'exports', 'undefined']);
@@ -21,7 +21,14 @@ const MAIN_ONLY = new Set([...GLOBALS, '__dirname', '__filename']);
 // Used in main.js outside the block that declares them, inside a try or a catch
 // that hides the error. Found by this test on 2026-12-30; each is a fault to fix
 // on its own, not in a move. Take a name out when it is fixed.
-const KNOWN = { 'main.js': ['execSync', 'getPastActivations', 'loadActivatedParks', 'stopSstv', 'stopSstvMulti'] };
+const KNOWN = { 'main.js': ['getPastActivations', 'loadActivatedParks'] };
+
+// A main/ file loads its own lib/ and Node modules. These older ones are still handed
+// some by main.js: take a name out when its file loads its own; none is added.
+const STILL_HANDED = ['aprs-internet', 'contact-details', 'cw-macro-vars', 'dxcc', 'events', 'expeditions', 'js8-send', 'launcher',
+  'log-import', 'logbook-forwarding', 'logbook-uploads', 'qrz', 'rig-migration', 'rotor', 'setup-sharing', 'sstv-sideband', 'updates',
+  'winlink-catalog', 'winlink-diagnostics', 'winlink-files', 'winlink-folders', 'winlink-gateways', 'winlink-position', 'winlink-vara',
+  'worked-parks', 'worked-roster'];
 
 let pass = 0, fail = 0;
 function test(name, fn) {
@@ -50,6 +57,38 @@ test('main.js tells the main/ files each new value of a variable they read', () 
   assert.deepStrictEqual(unshared(src('shareWithMain();')), []);
   assert.deepStrictEqual(unshared(src('w.x();')), ['w (line 2)']);
   assert.deepStrictEqual(unshared(src('w.x(); shareWithMain();')), ['w (line 2)']);
+  const owned = (after) => src(after).replace('u.share({ w })', "windows.set('w', w)");
+  assert.deepStrictEqual(unshared(owned('shareWithMain();')), []);
+  assert.deepStrictEqual(unshared(owned("windows.set('w', w);")), ['w (line 2)']);
+  assert.throws(() => unshared(src('').replace('u.share({ w })', 'go()')), /only x\.share/);
+});
+test('an owned value reaches its readers: one file sets it, main.js sees it, and a copy is written only by its watcher', () => {
+  const sources = Object.fromEntries(files.map((f) => [f, readFileOnly(path.join(ROOT, f))]));
+  assert.deepStrictEqual(ownerFaults(sources), []);
+  const main = (more = '') => `const windows = require('./lib/owned-value').ownedValues(['map', 'win']);\nlet mapWin = null, win = null;\nfunction shareWithMain() { windows.set('win', win); }\n${more}\n`;
+  const file = (set = "windows.set('map', w);", more = '') => `module.exports = function startX({ windows }) { let w = null, win = null; windows.watch('win', (x) => { win = x; }); function o() { w = 1; ${set} } ${more} return { };\n};`;
+  const watch = "windows.watch('map', (w) => { mapWin = w; shareWithMain(); });";
+  const faults = (m, f) => ownerFaults({ 'main.js': m, 'main/x.js': f });
+  assert.deepStrictEqual(faults(main(watch), file()), []);
+  assert.deepStrictEqual(faults(main("windows.get('map');"), file()), []);
+  assert.deepStrictEqual(faults(main(watch), file('')), ['map: no file sets it']);
+  assert.deepStrictEqual(faults(main(), file()), ['map: main.js neither watches it nor asks for it']);
+  assert.deepStrictEqual(faults(main("windows.watch('map', () => { go(); });"), file()), ['map: main.js neither watches it nor asks for it']);
+  assert.match(faults(main(watch + ' function q() { mapWin = null; }'), file()).join(), /^main\.js line 4: mapWin is a copy/);
+  assert.match(faults(main(watch), file(undefined, 'function q() { win = null; }')).join(), /^main\/x\.js line 1: win is a copy/);
+  assert.deepStrictEqual(faults(main(watch + ' function q(mapWin) { mapWin = 2; }'), file()), [], 'another mapWin');
+  assert.deepStrictEqual(faults(main(watch + " function q() { windows.set('map', 2); }"), file()), ['map: set by main.js and main/x.js']);
+});
+test('a variable with an owner is given to it right after each assignment; a main/ file that watches only keeps its copy', () => {
+  for (const f of files) assert.deepStrictEqual(unshared(readFileOnly(path.join(ROOT, f))), [], f);
+  for (const f of files.slice(1)) assert.deepStrictEqual(busyWatchers(readFileOnly(path.join(ROOT, f))), [], f);
+  const file = (body) => unshared(`module.exports = function startX({ windows }) { let w = null; ${body} return { };\n};`);
+  assert.deepStrictEqual(file("function o() { w = 1; windows.set('w', w); w.on('closed', () => { w = null; windows.set('w', w); }); }"), []);
+  assert.strictEqual(file("function o() { w = 1; windows.set('w', w); w.on('closed', () => { w = null; }); }").length, 1);
+  assert.strictEqual(file("function o() { w = 1; w.show(); windows.set('w', w); }").length, 1);
+  assert.strictEqual(file("function o() { w = 1; windows.set('w', w); } function p(w) { w = 2; }").length, 0, 'another w');
+  assert.strictEqual(busyWatchers("windows.watch('w', (x) => { w = x; });").length, 0);
+  for (const f of ["(x) => { w = x; go(); }", '(x) => { go(x); }', '(x) => { w = y; }', 'go', '(x) => { w.a = x; }']) assert.strictEqual(busyWatchers(`windows.watch('w', ${f});`).length, 1, f);
 });
 test('main.js starts a main/ file only after everything it hands over is declared', () => {
   assert.deepStrictEqual(earlyHandovers(readFileOnly(path.join(ROOT, 'main.js'))), []);
@@ -67,6 +106,16 @@ test('main.js hands over every name a main/ file asks for, and takes back only w
   assert.strictEqual(gaps("const x = require('./main/x')({ a }); const { go } = x;"), 1);
   assert.strictEqual(gaps("const x = require('./main/x')({ a, b }); const { go, stop } = x;"), 1);
   assert.strictEqual(gaps("const { go, stop } = require('./main/x')({ a, b });"), 1);
+});
+test('main.js hands no lib/ or Node module to a main/ file, but for the older ones listed', () => {
+  const got = handedModules(readFileOnly(path.join(ROOT, 'main.js'))).map((h) => ({ ...h, file: h.file.replace('./main/', '') }));
+  assert.deepStrictEqual(got.filter((h) => !STILL_HANDED.includes(h.file)), []);
+  assert.deepStrictEqual(STILL_HANDED.filter((n) => !got.some((h) => h.file === n)), [], 'loads its own now: take it off the list');
+  const handed = (decl, args) => handedModules(`${decl}; const x = require('./main/x')({ ${args} });`).map((h) => h.name).join();
+  assert.strictEqual(handed("const A = require('./lib/a'), fs = require('fs'), net = require('node:net')", 'A, fs, net'), 'A,fs,net');
+  assert.strictEqual(handed("const { b: c, d } = require('./lib/b'), e = require('./lib/e').E", 'c, d, was: e'), 'c,d,was');
+  assert.strictEqual(handed('', "f: require('./lib/f')"), 'f');
+  assert.strictEqual(handed("const { app } = require('electron'), g = new (require('./lib/g').G)(); function h() {}", 'app, g, h, i: () => g'), '');
 });
 test('what main.js shares with a main/ file is what that file reads', () => {
   const main = readFileOnly(path.join(ROOT, 'main.js'));

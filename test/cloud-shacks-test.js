@@ -284,9 +284,9 @@ test('wiring: main, preload, Guest Pass, Cloud card', () => {
   const main = readSrc(path.join(root, 'main.js'));
   assert.ok(/'cloudShackName',/.test(main), 'machine-scoped like cloudDeviceId');
   assert.ok(/getShackName: \(\) => settings\.cloudShackName \|\| ''/.test(main));
-  assert.ok(/TunnelClaim\.conflictDialog\(c\.connectors, c\.unclaimed, cloudTunnel\.getState\(\)\.cloudHost, c\.ownAddress\)/.test(main));
-  assert.ok(/const after = await cloudTunnel\.resolveConflict\([\s\S]{0,200}if \(after && after\.ownAddress\) focusMainWindowAndOpenCloudPanel\(\)/.test(main));
-  assert.ok(/ipcMain\.handle\('cloud-tunnel-enable', async \(_e, opts\)[\s\S]{0,600}CloudShacks\.sanitizeShackName\(opts\.shackName\)[\s\S]{0,300}cloudTunnel\.enable\(typed \? \{ shackName: typed \} : \{\}\)/.test(main));
+  assert.ok(/TunnelClaim\.conflictDialog\(c\.connectors, c\.unclaimed, getCloudTunnel\(\)\.getState\(\)\.cloudHost, c\.ownAddress\)/.test(main));
+  assert.ok(/const after = await getCloudTunnel\(\)\.resolveConflict\([\s\S]{0,200}if \(after && after\.ownAddress\) focusMainWindowAndOpenCloudPanel\(\)/.test(main));
+  assert.ok(/ipcMain\.handle\('cloud-tunnel-enable', async \(_e, opts\)[\s\S]{0,600}CloudShacks\.sanitizeShackName\(opts\.shackName\)[\s\S]{0,300}getCloudTunnel\(\)\.enable\(typed \? \{ shackName: typed \} : \{\}\)/.test(main));
   assert.ok(/ipcMain\.handle\('cloud-tunnel-shacks'/.test(main));
   assert.ok(/ipcMain\.handle\('cloud-tunnel-remove-shack'[\s\S]{0,1500}buttons: \['Remove the address', 'Cancel'\][\s\S]{0,300}removeShack\(deviceId\)/.test(main));
   const pre = readSrc(path.join(root, 'preload.js'));

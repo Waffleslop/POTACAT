@@ -27,7 +27,11 @@ const TESTS = [
   'test/renderer-app-files-test.js', // renderer/app.js and renderer/app/*.js: files only declare, no name twice, loaded before app.js, text tests see moved code
   'test/main-modules-test.js', // main process factories, IPC registration and live station changes
   'test/ipc-messages-test.js', // every message a window sends is handled in the main process, exactly once
+  'test/owned-value-test.js', // lib/owned-value.js: a value with one owner, every reader told when it is replaced; a main/ file started with a real one
   'test/file-size-limit-test.js', // main.js and the other big files may not grow past scripts/file-size-limits.json; a new file has 1,500 lines at most
+  'test/refactor-measures-test.js', // top-level variables, every function over 300 lines by name, what each main/ file is handed and the count of text tests may only go down (scripts/refactor-limits.json); no main/ file loads another
+  'test/message-names-test.js', // the window and ECHOCAT message names in the code are the committed list (scripts/message-names.json)
+  'test/static-checks-test.js', // ESLint (undeclared names, leaked globals, no new function over 150 lines) and the type check of main/ find no new fault; needs the dev dependencies (npm ci)
   'test/sota-latest-spot-test.js', // #1185: a SOTA QSY to another band replaces the old row; the newest spot per activator, not the oldest per band
   'test/icom-civ-address-learn-test.js', // sweep 3c: a USB Icom at another CI-V address is found from its own replies, used and saved
   'test/icom-usb-data-mod-test.js', // sweep 1a: over USB CI-V, DATA MOD to USB for a data session and put back (IC-7300, MK II, IC-7100, IC-7610 DATA1/2/3, IC-9700 #892 with CI-V byte tests)
@@ -52,11 +56,17 @@ const TESTS = [
   'test/echocat-connect-diet-test.js',
   'test/cw-live-watchdog-test.js',
   'test/yaesu-cw-text-test.js',
+  'test/icom-cw-stop-test.js',
+  'test/tx-trace-key-unkey-test.js', // transmit trace (docs/transmit-paths.md): key and unkey for every rig family on a fake radio link, compared with test/fixtures/tx-traces/key-unkey.json
+  'test/tx-trace-cw-text-test.js', // transmit trace: CW text start and stop for every CW route
+  'test/tx-trace-main-test.js', // transmit trace: main.js's own dispatcher, limit, rig switch, closing, Guest Pass end, SWR trip, phone release and emergency stop, run from their text against the real lib modules
+  'test/tx-trace-harness-test.js', // the trace harness on itself: a function moved to main/ and handed the radio by value must fail the traces; a throwing scenario is a failure
   'test/cw-key-port-break-in-test.js', // #745: the CW Key Port turns BK-IN on like the CAT text path; no CAT keys as before
   'test/ftx1-cw-stuck-stop-test.js',
   'test/yaesu-audit-ft991a-test.js', // Yaesu CAT audit: FT-991A widths, AGC, ATT, PROC, power floor, CW text, RTTY-U
   'test/cw-stuck-wiring-test.js',
   'test/cwx-sidetone-mute-test.js', // 2026-12: Flex CW sidetone muted for CW text only when it came from ECHOCAT; desktop sends keep it; WinKeyer box governs WinKeyer only
+  'test/flex-cwx-stop-test.js', // a Flex CW stop clears the radio's CWX buffer (cwx clear) before key-up; every stop route reaches it; only when this client queued text
   'test/cw-tx-lockout-timer-test.js', // #583: the TX lockout ends when its timer fires a millisecond early
   'test/pass-radio-free-notify-test.js', // #541: the station tells Cloud the radio is free, once per idle offer
   'test/space-ptt-not-scan-test.js', // Space as Hold-a-key-to-talk never toggles scan (B9)
@@ -149,6 +159,7 @@ const TESTS = [
   'test/guest-settings-secrets-test.js', // a guest never receives the station's SDR passwords or other settings secrets; refusals in plain words
   'test/guest-pass-authority-test.js', // a Guest Pass is default-deny: the allowlist wall in the demux + the rig-control action wall
   'test/guest-pass-tx-gate-test.js', // the TX gate judges the effective TX frequency (split) and the radio's reported power against the cap
+  'test/ptt-pass-all-links-test.js', // PTT is checked against the Guest Pass on every kind of radio connection (CAT, Flex, no CAT); a refused key-down leaves the state "not transmitting"
   'test/revoke-device-test.js', // revoking a device closes EVERY socket of that device; a socket whose pairing is gone is closed on its next message
   'test/remote-access-test.js', // ECHOCAT access off | cloud | lan: migration, the loopback bind for Cloud only, Off starts no listener
   'test/pass-qso-outbox-test.js', // a guest's contacts reach the GUEST's cloud logbook, sent by the shack
@@ -168,6 +179,7 @@ const TESTS = [
   'test/sstv-quiet-wait-test.js', // #326: SSTV waits for a quiet frequency: busy waits, quiet sends, Send now, Cancel, the 4-minute give-up, off by default, the phone path, wiring
   'test/sstv-echocat-send-test.js', // #357: a picture from ECHOCAT: its own copy for the encoder, a status line not a dialog, tuned before it keys
   'test/sstv-freq-box-test.js', // #359: the frequency box is not overwritten while typing; kHz or MHz; FM from 2 m up
+  'test/sstv-sideband-test.js', // LSB/USB per band for SSTV: the shared rule, or the operator's choice for now or remembered
   'test/sstv-text-styles-test.js', // #327: typeface, outline, shadow, letter spacing per SSTV text layer
   'test/sstv-input-level-test.js',
   'test/voice-macros-test.js',
@@ -178,6 +190,8 @@ const TESTS = [
   'test/remote-audio-answerer-test.js',
   'test/remote-ptt-test.js',
   'test/tx-at-quit-test.js', // #1446: closing while keyed lets the radio go first (sound-card PTT, the real rigctld)
+  'test/cw-closing-test.js', // CW text and a paddle key-down are refused once POTACAT has begun closing, like a voice key-down; key-up always passes
+  'test/sstv-at-quit-test.js', // #1445: SSTV's clean-up runs when POTACAT closes, and never touches transmit
   'test/rig-switch-tx-release-test.js', // a rig switch releases transmit on the old radio first
   'test/vfo-remote-mic-loop-test.js', // #1346: the VFO window PTT opens no local mic chain while driving a remote shack
   'test/voice-ptt-route-test.js', // a voice PTT press while driving a remote shack keys the shack, never the local radio's LAN route (VFO window, ECHOCAT phone)
@@ -263,6 +277,7 @@ const TESTS = [
   'test/k4-jtcat-tx-test.js', // #1283: JTCAT over a K4 network link: Opus frames (lead/tail, clip), real-time pace, PTT release and send failure stop it, dispatcher branch
   'test/k4-network-sstv-meter-test.js', // K4 over the network: S-meter from SMH (dBm), SSTV over the K4 link
   'test/k4-opus-pcm-test.js', // #1279: K4 network RX audio: Opus decode() bytes are viewed as Int16 samples (aligned and odd offsets, real round trip)
+  'test/check-mac-minimum-test.js', // #1515: the macOS a compiled addon asks for is read from the file; newer than 12, the wrong processor or a build-machine library fails
   'test/opus-loader-test.js', // #1281: @discordjs/opus under Electron falls back to its N-API v3 prebuild for this platform/arch; the normal require still wins
   'test/freedv-mac-mic-test.js', // #718: FreeDV capture runs the macOS microphone check and a 10 s silence watch, the shared rule
   'test/freedv-stop-during-open-test.js', // #905: a FreeDV stop during the capture open wins: the late stream is stopped and nothing is kept
@@ -335,6 +350,7 @@ const TESTS = [
   'test/event-phone-sync-test.js', // #1030: event tracking changes reach the phone
   'test/hunted-park-test.js',
   'test/same-station-test.js', // #1391: W1AW/4AL is not W1AW/8MI, K1ABC is K1ABC/P: Hunt, the log's park, the re-spot
+  'test/spot-click-same-station-test.js', // #1430: a click on a W1AW/2NJ spot never calls W1AW/8OH
   'test/nfer-refs-test.js', // an n-fer's other parks, read from the activator's own spot comment (#353)
   'test/js8-audio-feed-test.js',
   'test/aprs-parser-test.js', // APRS phase 1: TNC2 lines (positions, compressed, Mic-E, objects, items, status, messages, weather, third party)
@@ -464,6 +480,7 @@ const TESTS = [
   'test/jtcat-hound-chip-test.js', // #160: HOUND chip is a two-way toggle on the main screen
   'test/jtcat-waterfall-off-test.js', // #391: Show the audio waterfall (off hides the pane and stops drawing; decoding unaffected)
   'test/qrz-login-message-test.js', // Settings > Logging QRZ line: signed in vs no subscription vs bad password (K0DHW)
+  'test/qrz-recheck-typed-test.js', // #1394: Recheck tests the QRZ details typed in Settings, at once
   'test/voice-tx-check-test.js', // 0 W / no ALC on a voice over: one hint naming the radio's audio-input menu
   'test/rig-test-saved-note-test.js', // a passing rig-editor Test says when its port is not saved yet
   'test/serial-reopen-test.js', // connectCat waits for the old port's release; Access denied on our own handle says so (KK6EZA)
@@ -610,6 +627,7 @@ const TESTS = [
   'test/js8-varicode-test.js',
   'test/js8-qso-test.js',
   'test/js8-rx-assembler-test.js',
+  'test/js8-send-waits-test.js', // #1429: Send during a transmission waits for the message going out; Halt drops both
   'test/js8-engine-test.js',
   'test/js8-remote-test.js',
   'test/js8-activity-entry-test.js',
@@ -630,6 +648,7 @@ const TESTS = [
   'test/mercury-audio-bridge-test.js',
   'test/mercury-app-protocol-test.js',
   'test/echocat-web-gate-test.js',
+  'test/cloud-tunnel-address-gone-test.js', // #1386: Cloud removed the address: the card says why, and access coming back gets a new one
   'test/tunnel-webui-gate-test.js',
   'test/cloud-session-change-test.js',
   'test/cloud-device-revoked-test.js', // a computer removed from the Cloud account is signed out: tokens cleared, loops and tunnel stopped
@@ -643,6 +662,7 @@ const TESTS = [
   'test/cloud-pair-errors-test.js', // a second desktop registers before Cloud pairing; Cloud answers in plain words; its device id never leaves in an export
   'test/cloud-pair-verify-test.js', // Cloud's message and hint reach the browser sign-in page when it refuses a pairing code; shacks not holding their Cloud address are not offered
   'test/launch-origin-test.js',
+  'test/launcher-mac-autostart-test.js',
   'test/cloud-merge-dupe-test.js',
   'test/cloud-pull-refresh-test.js', // #1311: a pull that changed the log refreshes the open Logbook window and worked parks
   'test/qso-match-refs-test.js', // a two-fer hunt (same station, same minute, another park) is two contacts, not a duplicate
@@ -653,6 +673,8 @@ const TESTS = [
   'test/cloud-delete-guard-test.js', // #245: delete pushes held (another profile's QSOs, or over 25 an hour) until the operator confirms; dupe guard keeps station callsigns apart
   'test/cloud-pull-forward-test.js', // #267/#838: this station's QSOs from a phone or any other device reach MacLoggerDX etc. via the pull, once, retried when a logger refuses; never another PC's or the history
   'test/swr-guard-test.js',
+  'test/cat-swr-guard-test.js',
+  'test/digital-tx-envelope-test.js',
   'test/atu-wizard-test.js',         // Flex ATU Calibration Wizard: plan vs privileges, classifier, run loop on a fake Flex, wiring
   'test/ft8-worker-respawn-test.js',
   'test/rig-setup-notes-test.js',
@@ -687,6 +709,9 @@ const TESTS = [
   'test/website-links-guard-test.js', // release.yml update-website pushes only version strings in the download block; anything else is a website handoff branch
   'test/contests-view-test.js',
   'test/remote-server-rewire-test.js',
+  'test/echocat-messages-test.js', // the ECHOCAT handlers in main/echocat-*.js, started as the app starts them and driven through the real server by an owner and by a guest
+  'test/sstv-gallery-files-test.js', // main/sstv-gallery.js started with fakes: the SSTV picture folder, and its file handlers kept inside it
+  'test/remote-audio-health-test.js', // main/remote-audio-health.js started with fakes: silence and recovery told to the phone once, squelch is not a fault
   'test/sstv-tx-data-mode-test.js',
   'test/contests-feed-test.js',
   'test/activation-share-test.js',
@@ -734,6 +759,9 @@ const TESTS = [
   'test/removed-features-test.js',
   'test/dxpedition-contests-test.js',
   'test/vfo-meters-test.js',
+  'test/supply-voltage-test.js', // #763: volts only on the maker's own scale; other radios are asked nothing; the question never moves another command, nor goes out during CW
+  'test/yaesu-rx-dsp-test.js', // #570: contour, manual notch, IF shift and width readback; other radios are sent nothing new, nothing goes out while transmitting
+  'test/filter-step-test.js', // #570: filter wider/narrower, also when the radio's width is not known
   'test/dxe-remote-test.js',
   'test/oh7dsq-rx-after-tx-test.js',
   'test/trusdx-poll-test.js',
@@ -825,6 +853,7 @@ const TESTS = [
   'test/k9cyt-requests-test.js',
   'test/respot-templates-remote-test.js',
   'test/cw-remote-expand-test.js',
+  'test/cw-macro-vars-test.js',
   'test/cw-esm-test.js', // #741 Enter Sends Message: Run and S&P state machine, log first then TU, Esc
   'test/cw-banks-test.js', // #741 the Run and S&P CW banks: N1MM positional keys, migration, variables
   'test/cw-esm-wiring-test.js', // #741 the main window's ESM keys: only the call field, only CW, only with ESM on
@@ -876,6 +905,7 @@ const TESTS = [
   'test/pota-spotter-column-test.js', // #1418: POTA and WWFF rows carry who posted the spot
   'test/pota-email-spot-test.js',
   'test/kf0u-stuck-ptt-test.js',
+  'test/tx-state-link-drop-test.js', // the link drops while keyed and comes back: the controller stops saying "transmitting", the release stays owed until receive is sent
   'test/active-rig-heal-test.js',
   'test/cw-popover-clamp-test.js',
   'test/atu-keep-on-test.js',
@@ -884,6 +914,7 @@ const TESTS = [
   'test/cloud-tab-ui-test.js',
   'test/jtcat-slider-wheel-test.js',
   'test/alc-meter-test.js',
+  'test/pwr-scale-test.js',
   'test/jtcat-rx-slider-range-test.js',
   'test/cloud-phase2-ui-test.js',
   'test/onair-callsign-test.js',
@@ -942,6 +973,7 @@ const TESTS = [
   'test/voice-data-mode-test.js',
   'test/n3fjp-pull-test.js',
   'test/tx-limit-test.js', // one stuck-TX limit over every key-down POTACAT starts; a radio keyed without us is logged
+  'test/custom-cat-keying-test.js', // a custom CAT button that sends the radio's own transmit command is checked like a PTT and arms the stuck-transmit limit; the list follows the codecs
   'test/msk144-dials-test.js', // #685: MSK144 dials per IARU region, T/R defaults by band, Sh on 2 m and up
   'test/msk144-codec-test.js', // #685: MSK144 tones match WSJT-X 3.0.2, the sample recordings decode, round trip (native and WASM)
   'test/msk144-engine-test.js', // #685: MSK144 streaming blocks, phase-continuous TX audio, pings and the period batch on a WSJT-X recording
@@ -979,7 +1011,7 @@ const TESTS = [
   'test/idle-mode-1051-wiring-test.js', // #1051: one return path, operator actions win, outside tuning is activity, Idle Mode off for new installs
   'test/idle-key-down-test.js', // #1354: CW text, the CW key and TCI key-downs end Idle Mode before keying; its closing window never unkeys them
   'test/idle-radio-use-test.js', // APRS listening is use of the radio: Idle Mode never starts or retunes under it (on air 2026-11-18)
-  'test/idle-wspr-band-test.js', // idle-RX WSPR uses only the rig's bands and offers 2 m (artificialjumpprotection IC-7100)
+  'test/idle-wspr-band-test.js', // idle-RX WSPR uses only the rig's bands and offers 2 m (artificialjumpprotection IC-7100); idle JTTY and JS8 never tune a radio without 20 m or 40 m there
   'test/park-db-check-test.js', // activator: only POTA refs are checked against the parks list (og3e WWFF/SOTA flagged as typos), and the warning never overflows
   'test/rigctld-passthrough-test.js', // custom CAT over rigctld: a + or \ command goes to rigctld as typed (electricfalcon)
   'test/mono-upmix-test.js', // the VFO monitor plays radio audio in both ears (hoogskev, macOS left-channel only)
@@ -1001,6 +1033,7 @@ const TESTS = [
   'test/civ-pacing-test.js', // one CI-V command in flight: an Icom abandons a reply when the next command arrives (NA4DQ IC-7300 Guest Pass)
   'test/guest-pass-no-power-test.js', // Guest Pass with no power report: plain refusal to the guest's windows, owner fix line, power read after the cap (NA4DQ/KF0WWL)
   'test/civ-pacing-adaptive-test.js', // CI-V pacing engages only on an Icom seen dropping replies; Auto / Always / Never per rig
+  'test/log-park-owner-test.js', // #1431: a different call clears the last station's park, with one click to keep it
   'test/log-false-p2p-test.js', // no false park-to-park: a General contact after a POTA spot or contact carries no park (web sheet, desktop banner)
   'test/n3fjp-confirm-keep-test.js', // N3FJP pull never deletes a confirmation; eQSL and ClubLog count as confirmed
   'test/n3fjp-deleted-test.js', // a contact deleted after an N3FJP pull is not brought back by the daily re-read

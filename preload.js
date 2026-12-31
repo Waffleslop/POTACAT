@@ -358,9 +358,10 @@ contextBridge.exposeInMainWorld('api', {
   onCatSwr: (cb) => ipcRenderer.on('cat-swr', (_e, val) => cb(val)),
   onCatSwrRatio: (cb) => ipcRenderer.on('cat-swr-ratio', (_e, val) => cb(val)),
   onCatAlc: (cb) => ipcRenderer.on('cat-alc', (_e, val) => cb(val)),
+  onCatSupplyVoltage: (cb) => ipcRenderer.on('cat-supply-voltage', (_e, volts, bound) => cb(volts, bound)),
   qrzLookup: (callsign) => ipcRenderer.invoke('qrz-lookup', callsign),
   resolveCallsignGeo: (callsign) => ipcRenderer.invoke('resolve-callsign-geo', callsign),
-  qrzCheckSub: (force) => ipcRenderer.invoke('qrz-check-sub', force),
+  qrzCheckSub: (force, typed) => ipcRenderer.invoke('qrz-check-sub', force, typed),
   qrzVerifyApiKey: (key) => ipcRenderer.invoke('qrz-verify-api-key', key),
   getReleaseNotes: (version) => ipcRenderer.invoke('get-release-notes', version),
   importAdif: () => ipcRenderer.invoke('import-adif'),
@@ -645,6 +646,9 @@ contextBridge.exposeInMainWorld('api', {
   cwSetWpm: (wpm) => ipcRenderer.send('cw-set-wpm', wpm),
   cwStop: () => ipcRenderer.send('cw-stop'),
   sendCwText: (text, opts) => ipcRenderer.send('send-cw-text', text, opts),
+  // What this window's macro variables mean for a call, asked by the VFO
+  // window and for ECHOCAT text (#1483).
+  onCwMacroVarsAsk: (fn) => ipcRenderer.on('cw-macro-vars-ask', (_e, id, call) => ipcRenderer.send('cw-macro-vars-answer', id, fn(call))),
   voiceMacroPtt: (state) => ipcRenderer.send('voice-macro-ptt', state),
   // SCU-LAN10 (#227): the decoded recording, 16 kHz mono, for main to send over the LAN.
   voiceMacroLan: (payload) => ipcRenderer.send('voice-macro-lan', payload),
@@ -764,9 +768,6 @@ contextBridge.exposeInMainWorld('api', {
   onCwWpmChanged: (cb) => ipcRenderer.on('cw-wpm-changed', (_e, wpm) => cb(wpm)),
   // Remote Access
   getLocalIPs: () => ipcRenderer.invoke('get-local-ips'),
-  // Remote Launcher
-  installLauncher: () => ipcRenderer.invoke('install-launcher'),
-  uninstallLauncher: () => ipcRenderer.invoke('uninstall-launcher'),
   // Rig Control Panel
   rigControl: (data) => ipcRenderer.invoke('rig-control', data),
   // Rig presets (TX power / RF gain / AF gain sets, lib/rig-presets.js)

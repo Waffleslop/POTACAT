@@ -1,0 +1,12 @@
+{
+  "lib/waterfall-palettes.js": {
+    "no-undef": {
+      "count": 3
+    }
+  },
+  "main.js": {
+    "no-undef": {
+      "count": 2
+    }
+  }
+}

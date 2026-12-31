@@ -88,5 +88,5 @@ test('every CW stop path sends cw-sidetone-stop, and keying calls are unchanged'
   assert.ok(!body.includes('stopCwSidetoneCopy'), 'cancelAllCwSends is unchanged');
   // The server tells an emergency stop apart from a plain PTT release.
   const rs = read('lib/remote-server.js');
-  assert.ok(/case 'estop':[\s\S]{0,400}this\.emit\('estop'\);/.test(rs));
+  assert.ok(/case 'estop':[\s\S]{0,400}this\.emit\('estop', /.test(rs));
 });
