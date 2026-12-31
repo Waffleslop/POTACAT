@@ -63,7 +63,7 @@
       "_handleMessage": 1694
     },
     "lib/rig-controller.js": {
-      "constructor": 401
+      "constructor": 403
     },
     "lib/rig-dispatcher.js": {
       "dispatch": 183
@@ -89,7 +89,6 @@
       "ensureRemoteClient": 448,
       "remoteClient.on('message') callback": 155,
       "connectCat": 845,
-      "connectRbn": 163,
       "winlinkStartSession": 249,
       "(called at once)": 152,
       "winlinkHandleRemote": 152,
@@ -97,52 +96,55 @@
       "saveQsoRecord": 565,
       "connectWsjtx": 182,
       "jtcatAutoLog": 155,
-      "startJtcat": 1138,
+      "startJtcat": 1143,
       "ft8Engine.on('decode') callback": 318,
-      "ft8Engine.on('tx-start') callback": 325,
+      "ft8Engine.on('tx-start') callback": 329,
       "connectSmartSdr": 507,
       "startSmartSdrAudio": 196,
       "updateRemoteSettings": 228,
       "connectCwKeyPort": 182,
       "_sendCwTextToRadioImpl": 203,
-      "buildPaddleKeyRig": 235,
-      "paddleKeyRig": 227,
-      "connectRemote": 3513,
+      "buildPaddleKeyRig": 237,
+      "paddleKeyRig": 229,
+      "connectRemote": 3525,
       "remoteServer.on('client-connected') callback": 199,
       "remoteServer.on('log-qso') callback": 188,
       "remoteServer.on('jtcat-reply') callback": 171,
-      "handleRemotePtt": 412,
+      "handleRemotePtt": 417,
       "broadcastRemoteRadioStatus": 153,
       "startYaesuScope": 190,
       "createWindow": 308,
       "win.webContents.on('did-finish-load') callback": 175,
       "tuneRadio": 454,
-      "app.whenReady().then() callback": 13013,
+      "app.whenReady().then() callback": 13038,
       "startSstv": 497,
       "SstvSend.guard() callback": 242,
       "ipcMain.on('jtcat-popout-reply') callback": 221,
       "ipcMain.on('kiwi-connect') callback": 207,
-      "applyRigControl": 783,
-      "ipcMain.handle('save-settings') callback": 810,
+      "applyRigControl": 787,
+      "ipcMain.handle('save-settings') callback": 812,
       "handleCatTest('test-icom-network') callback": 153,
-      "ipcMain.on('jtcat-start-multi') callback": 294,
+      "ipcMain.on('jtcat-start-multi') callback": 304,
       "engine.on('decode') callback": 165
     },
     "main/logbook-uploads.js": {
       "register": 368
+    },
+    "main/spot-feeds.js": {
+      "connectRbn": 163
     },
     "main/spot-fetch.js": {
       "refreshSpots": 206
     },
     "renderer/app.js": {
       "loadPrefs": 290,
-      "saveRigEditor": 203,
-      "saveBannerQso": 192,
+      "saveRigEditor": 207,
+      "saveBannerQso": 188,
       "_remoteRadiosRefreshList": 177,
       "_wireSummaryCardActionsOnce": 167,
       "document.addEventListener('keydown') callback": 178,
       "render": 729,
-      "logSaveBtn.addEventListener('click') callback": 245,
+      "logSaveBtn.addEventListener('click') callback": 246,
       "renderDirvNets": 159,
       "buildReport": 203,
       "renderVoiceMacroEditor": 171,
@@ -175,7 +177,7 @@
       "handleMessage": 1368,
       "updateStatus": 197,
       "renderCustomCatEditor": 161,
-      "switchTab": 156,
+      "switchTab": 154,
       "createLocalCwKeyer": 230,
       "setupVfoFullview": 381,
       "setupVfoWidgets": 570

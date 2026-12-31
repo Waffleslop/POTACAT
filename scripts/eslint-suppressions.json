@@ -6,7 +6,7 @@
   },
   "main.js": {
     "no-undef": {
-      "count": 4
+      "count": 2
     }
   }
 }

@@ -9,6 +9,9 @@
   "main/logbook-uploads.js": {
     "TS2339": 25
   },
+  "main/sstv-sideband.js": {
+    "TS2339": 3
+  },
   "main/winlink-vara.js": {
     "TS2339": 9,
     "TS2353": 1
