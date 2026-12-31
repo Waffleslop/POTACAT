@@ -12,8 +12,17 @@
 //     100-250 (whole statements) need from the rest of the file, and give to it
 const fs = require('fs');
 
+// The checks below ask for the same files many times, so each answer is kept: one
+// parse per text, one list per syntax tree. Nobody may change what these give back.
+const once = (f, kept = new WeakMap()) => (ast) => { if (!kept.has(ast)) kept.set(ast, f(ast)); return kept.get(ast); };
+
 let acorn;
+const trees = new Map(); // source text -> its syntax tree
 function parse(src) {
+  if (!trees.has(src)) trees.set(src, parseNow(src));
+  return trees.get(src);
+}
+function parseNow(src) {
   if (!acorn) acorn = require('internal/deps/acorn/acorn/dist/acorn');
   return acorn.parse(src, { ecmaVersion: 'latest', sourceType: 'commonjs' in acorn ? 'commonjs' : 'script', allowReturnOutsideFunction: true, allowHashBang: true, locations: true });
 }
@@ -32,7 +41,7 @@ const FN = /^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/;
 
 /** Every use of a name, resolved: { name, node, write, scope } where scope is
  *  the declaring scope or null (undeclared: a global, or a mistake). */
-function uses(ast) {
+const uses = once((ast) => {
   const found = [];
   const mk = (parent, fn) => ({ parent, fn, names: new Set() });
   // Declarations first (hoisting), then references.
@@ -115,7 +124,21 @@ function uses(ast) {
   hoistVars({ type: 'Program', body: ast.body }, top); lexical(ast.body, top);
   ast.body.forEach((x) => walk(x, top));
   return { found, top };
-}
+});
+
+/** The same uses, ready to look up: by the node, and the first assignment of a variable.
+ *  Searching the list for each name handed over took most of the test's time. */
+const index = once((ast) => {
+  const { found } = uses(ast), at = new Map(), writes = new Map();
+  for (const u of found) {
+    if (!at.has(u.node)) at.set(u.node, u);
+    if (!u.write || !u.scope) continue;
+    if (!writes.has(u.scope)) writes.set(u.scope, new Map());
+    const m = writes.get(u.scope);
+    if (!m.has(u.name)) m.set(u.name, u);
+  }
+  return { useOf: (node) => at.get(node), firstWrite: (u) => (writes.get(u.scope) || new Map()).get(u.name) };
+});
 
 /** @returns {Map<string, number>} undeclared name -> the first line that uses it */
 function undeclared(src, known = new Set()) {
@@ -148,7 +171,7 @@ const mainRequire = (n) => n && n.type === 'CallExpression' && n.callee.name ===
 /** The main/ files main.js starts: { file, call }. There is one accepted shape, a
  *  top-level `const x = require('./main/x')({ a, b });`, so that nothing below can
  *  be missed for being written another way; any other require of main/ is `odd`. */
-function starts(ast) {
+const starts = once((ast) => {
   const calls = [], odd = [], good = new Set();
   for (const s of ast.body) for (const d of (s.type === 'VariableDeclaration' && s.declarations) || []) {
     const c = d.init;
@@ -164,17 +187,17 @@ function starts(ast) {
     for (const k of Object.keys(n)) if (k !== 'loc') each(n[k]);
   })(ast);
   return { calls, odd };
-}
+});
 
 /** Names handed by value to a main/ file's start function that main.js assigns
  *  again somewhere: the moved code would keep the old value. */
 function staleHandovers(src) {
-  const ast = parse(src), { found } = uses(ast), { calls, odd } = starts(ast);
+  const ast = parse(src), { useOf, firstWrite } = index(ast), { calls, odd } = starts(ast);
   const out = odd.map((l) => `line ${l}: start a main/ file with const x = require('./main/x')({ a, b });`);
   for (const { call } of calls) for (const p of call.arguments[0].properties) {
     if (p.value.type !== 'Identifier') continue;
-    const u = found.find((x) => x.node === p.value);
-    const w = u && u.scope && found.find((x) => x.write && x.name === u.name && x.scope === u.scope);
+    const u = useOf(p.value);
+    const w = u && u.scope && firstWrite(u);
     if (w) out.push(`${u.name} (assigned at line ${w.node.loc.start.line})`);
   }
   return out;
@@ -183,7 +206,7 @@ function staleHandovers(src) {
 /** The same faults seen from a main/ file: it assigns a name it was handed (main.js
  *  keeps the old value), or returns by value a variable that it assigns later. */
 function staleReturns(src) {
-  const ast = parse(src), { found } = uses(ast), out = [];
+  const ast = parse(src), { found } = uses(ast), { useOf, firstWrite } = index(ast), out = [];
   const start = ast.body.map((s) => s.type === 'ExpressionStatement' && s.expression.type === 'AssignmentExpression' && s.expression.right).find((f) => f && /Function/.test(f.type));
   if (!start || start.params.length !== 1 || start.params[0].type !== 'ObjectPattern') return ['module.exports = function startX({ ... }) { ... } is missing'];
   const params = new Set(start.params.flatMap((p) => patternNames(p)));
@@ -192,8 +215,8 @@ function staleReturns(src) {
   const ret = (start.body.body || []).filter((s) => s.type === 'ReturnStatement' && s.argument && s.argument.type === 'ObjectExpression').flatMap((s) => s.argument.properties);
   for (const p of ret) {
     if (!p.value || p.value.type !== 'Identifier') continue;
-    const u = found.find((x) => x.node === p.value);
-    const w = u && u.scope && found.find((x) => x.write && x.name === u.name && x.scope === u.scope);
+    const u = useOf(p.value);
+    const w = u && u.scope && firstWrite(u);
     if (w) out.push(`${u.name} is returned by value and assigned later (line ${w.node.loc.start.line}): return a function that reads it`);
   }
   return out;
@@ -328,6 +351,18 @@ function interfaceGaps(mainSrc, file, modSrc) {
   return out;
 }
 
+/** The first `name.share(...)` call for each name, in the order of the text. */
+const shareCalls = once((ast) => {
+  const out = new Map();
+  (function each(n) {
+    if (!n || typeof n !== 'object') return;
+    if (Array.isArray(n)) { n.forEach(each); return; }
+    if (n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && n.callee.property.name === 'share' && !out.has(n.callee.object.name)) out.set(n.callee.object.name, n);
+    for (const k of Object.keys(n)) if (k !== 'loc') each(n[k]);
+  })(ast);
+  return out;
+});
+
 /** What a main/ file's share() reads, against what main.js shares with it: a name
  *  left out becomes undefined in the file, with no error. */
 function shareGaps(mainSrc, file, modSrc) {
@@ -342,7 +377,7 @@ function shareGaps(mainSrc, file, modSrc) {
   const share = find(parse(modSrc), (n) => n.type === 'FunctionDeclaration' && n.id.name === 'share');
   if (!share || !call) return out;
   const own = main.body.flatMap((s) => (s.type === 'VariableDeclaration' && s.declarations) || []).find((d) => d.init === call.call);
-  const sent = find(main, (n) => n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && n.callee.property.name === 'share' && n.callee.object.name === own.id.name);
+  const sent = shareCalls(main).get(own.id.name);
   if (!sent) return [`main.js never shares with ${file}`];
   const reads = names(find(share.body, (n) => n.type === 'ObjectPattern')), gives = names(sent.arguments[0]);
   for (const n of reads) if (!gives.has(n)) out.push(`${file} reads ${n} in share(), main.js does not share it`);
@@ -387,7 +422,7 @@ function handedModules(src) {
   return out;
 }
 
-module.exports = { parse, uses, undeclared, edges, staleHandovers, staleReturns, starts, unshared, ownerFaults, busyWatchers, interfaceGaps, shareGaps, earlyHandovers, handedModules };
+module.exports = { parse, uses, undeclared, edges, staleHandovers, staleReturns, starts, unshared, ownerFaults, busyWatchers, interfaceGaps, shareGaps, earlyHandovers, handedModules, shareCalls };
 
 if (require.main === module) {
   const [file, ...rest] = process.argv.slice(2);
