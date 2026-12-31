@@ -28662,6 +28662,7 @@ function sendCwTextToRadio(text, opts) {
   // recognized as RF-into-USB rather than a generic cable fault.
   // The one CW text sink: the operator's licence class applies to every surface.
   if (text && ownTxPrivilegeRefused('CW')) return;
+  if (text && txAtQuit.closing) return; // POTACAT is closing: no new CW, as for a voice key-down (#1446)
   if (text && cwRefusedBySwr()) return;
   if (text) _lastCwKeyMs = Date.now();
   if (text) text = expandCwGreeting(text);
@@ -29149,6 +29150,7 @@ function buildPaddleKeyRig() {
   paddleKeyRig = ({ down }) => {
     if (down && !passTxAllowed('CW')) return; // a guest's paddle obeys the pass like every other key
     if (down && cwRefusedBySwr()) return; // key-up always passes
+    if (down && txAtQuit.closing) return; // closing: no new key-down (#1446)
     // A paddle keys the rig outside the controller's own PTT path. Hold the
     // TX flag past each edge so a CAT-muted TS-480 is not declared DOWN ten
     // seconds into an over — which forced the key line low mid-word

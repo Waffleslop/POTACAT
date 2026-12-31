@@ -181,6 +181,7 @@ const TESTS = [
   'test/remote-audio-answerer-test.js',
   'test/remote-ptt-test.js',
   'test/tx-at-quit-test.js', // #1446: closing while keyed lets the radio go first (sound-card PTT, the real rigctld)
+  'test/cw-closing-test.js', // CW text and a paddle key-down are refused once POTACAT has begun closing, like a voice key-down; key-up always passes
   'test/sstv-at-quit-test.js', // #1445: SSTV's clean-up runs when POTACAT closes, and never touches transmit
   'test/rig-switch-tx-release-test.js', // a rig switch releases transmit on the old radio first
   'test/vfo-remote-mic-loop-test.js', // #1346: the VFO window PTT opens no local mic chain while driving a remote shack
