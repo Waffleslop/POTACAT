@@ -1,6 +1,6 @@
 {
   "topLevelVars": {
-    "main.js": 861,
+    "main.js": 856,
     "renderer/app.js": 493
   },
   "longFunctions": {
@@ -12,11 +12,11 @@
       "ft8Engine.on('decode') callback": 318,
       "ft8Engine.on('tx-start') callback": 329,
       "connectSmartSdr": 507,
-      "connectRemote": 3525,
+      "connectRemote": 2974,
       "handleRemotePtt": 417,
       "createWindow": 308,
       "tuneRadio": 454,
-      "app.whenReady().then() callback": 11177,
+      "app.whenReady().then() callback": 11072,
       "startSstv": 497,
       "applyRigControl": 787,
       "ipcMain.handle('save-settings') callback": 812,
