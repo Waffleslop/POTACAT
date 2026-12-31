@@ -41,9 +41,13 @@ Expand a contact under **Needs review** or **Merged**. The preview explains the 
 - Use **Show related backup** when several backup contacts point to one active contact. This opens the next backup record at the same active match, even across pages.
 - The checkbox selects the original backup contact for export. It stays selected as you navigate. Opening a candidate never resolves a conflict or authorizes a write.
 
-Recovery checks the full callsign including portable suffixes. It uses the usual three-minute window and 5 kHz tolerance when both frequencies are available. Conflicting award references keep otherwise similar contacts distinct in proximity checks. A missing reference can leave several plausible matches.
+Recovery checks the full callsign including portable suffixes. It uses the usual three-minute window. When both frequencies are available, recovery rounds each reading to the nearest hertz before checking the gap. A difference of exactly 5,000 Hz is inside the review window. A difference of 5,001 Hz is outside it. Conflicting award references keep otherwise similar contacts distinct in proximity checks. A missing reference can leave several plausible matches.
 
-Incomplete records can block recovery. For example, a matching callsign on the same date with compatible band and mode can warrant review even when the start time is missing. The comparison also checks for older frequencies that appear to use kHz in a MHz field. These checks only restrict local recovery. They leave the stored values, ordinary logging, imports, sync and Find Duplicates unchanged. Possible duplicates within the backup can appear under **Missing from active log** with an export-only reason.
+Incomplete records can block recovery. For example, a matching callsign on the same date with compatible band and mode can warrant review even when the start time is missing. The comparison also checks for older frequencies that appear to use kHz in a MHz field.
+
+For example, a 30 m contact recorded as `10125` may match one at `10.125` MHz. The review shows the possible kHz interpretation alongside the original values. With a 3 cm band or no recorded band, `10125` remains a valid microwave frequency in MHz. A matching callsign and time alone do not link it to the 30 m contact.
+
+These checks only restrict local recovery. They leave the stored values, ordinary logging, imports, sync and Find Duplicates unchanged. Possible duplicates within the backup can appear under **Missing from active log** with an export-only reason.
 
 ### Record decisions during a comparison
 

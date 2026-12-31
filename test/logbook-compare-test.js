@@ -221,3 +221,36 @@ test('Verify, Compare and rotation reject the same malformed second record while
     assert.deepEqual(fs.readFileSync(out), raw);
   }
 });
+
+for (const [label, BAND, left, right, delta] of [
+  ['ambiguous kHz', '30m', '10.125', '10125', 0],
+  ['exact tolerance', '20m', '14.030', '14.035', 5000],
+]) {
+  test(label + ' blocks explicit and bulk local recovery in either direction and preserves raw ADIF', async t => {
+    for (const [a, b] of [[left, right], [right, left]]) {
+      const backup = [owned(1, { BAND, FREQ: a }), owned(2)];
+      const live = [owned(1, { BAND, FREQ: b, APP_POTACAT_UUID: undefined })];
+      const data = await setup(t, backup, live);
+      const result = await compare({ ...data, profile });
+      assert.deepEqual(result.select('all').indices, [1]);
+      assert.throws(() => result.recoveryRows([0]));
+      assert.throws(() => result.recoveryRows([0, 1]));
+      const [row] = result.page('review', 0);
+      assert.equal(row.backup.FREQ, a);
+      assert.equal(row.live.FREQ, b);
+      const notes = row.evidence.notes.join(' ');
+      assert.match(notes, new RegExp(' ' + delta + ' Hz apart'));
+      if (!delta) assert.match(notes, /kHz instead of MHz/);
+      const out = path.join(data.root, 'original.adi');
+      await result.exportSelected([0], out);
+      assert.equal(fs.readFileSync(out, 'utf8').trim(), text([backup[0]]).trim());
+      assert.equal(fs.readFileSync(data.file, 'utf8'), text(live));
+
+      const sibling = owned(3, { CALL: backup[0].CALL, BAND, FREQ: b });
+      const only = await compare({ ...await setup(t, [...backup, sibling], []), profile });
+      assert.deepEqual(only.select('all').indices, [1]);
+      assert.equal(only.summary.localPlan.excluded, 2);
+      assert.throws(() => only.recoveryRows([2]));
+    }
+  });
+}

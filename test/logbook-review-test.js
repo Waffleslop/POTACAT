@@ -98,3 +98,40 @@ test('undo restores the prior decision for only the displayed pair, including af
   assert.equal(preview.status(a).choice, 'same');
   assert.equal(preview.status(b).choice, '');
 });
+
+test('a legacy 30m kHz value needs review without reinterpreting genuine microwave contacts', () => {
+  const hf = { ...q, BAND: '30m', FREQ: '10.125' };
+  const legacy = { ...hf, BAND: '30M', FREQ: '10125' };
+  for (const [a, b] of [[hf, legacy], [legacy, hf]]) {
+    assert.equal(possibleContact(a, b), true);
+    assert.equal(possibleContact(a, { ...b, TIME_ON: '' }), true);
+    assert.equal(possibleContact(a, { ...b, CALL: 'W1ABC/P' }), false);
+    assert.equal(possibleContact({ ...a, POTA_REF: 'US-1234' }, { ...b, POTA_REF: 'US-2345' }), false);
+    assert.equal(sameContact(a, b), false);
+    assert.equal(planImport([a], [b]).fresh.length, 1);
+    assert.equal(findDuplicateGroups([a, b]).length, 0);
+  }
+  // Don't discard the other plausible reading of an inconsistent record.
+  assert.ok(possibleContact(legacy, { ...legacy, BAND: '3cm', TIME_ON: '', FREQ: '10125.004' }));
+  for (const BAND of ['3cm', '']) {
+    const microwave = { ...legacy, BAND };
+    assert.equal(possibleContact(hf, microwave), false);
+    assert.equal(possibleContact(microwave, hf), false);
+    assert.equal(possibleContact(microwave, { ...microwave, FREQ: '10125.010' }), false);
+  }
+});
+
+test('recovery includes exactly 5000 Hz in both directions on HF and microwave bands', () => {
+  for (const [BAND, base] of [['20m', 14030000], ['30m', 10125000], ['3cm', 10125000000]]) {
+    const a = { ...q, BAND, FREQ: String(base / 1e6) };
+    for (const delta of [4999, 5000, 5001]) {
+      for (const scale of BAND === '3cm' ? [1e6] : [1e6, 1e3]) {
+        const b = { ...a, FREQ: String((base + delta) / scale) };
+        const expected = delta <= 5000;
+        assert.equal(possibleContact(a, b), expected, a.FREQ + ' vs ' + b.FREQ);
+        assert.equal(possibleContact(b, a), expected);
+        assert.equal(possibleContact(a, { ...b, TIME_ON: '' }), expected);
+      }
+    }
+  }
+});

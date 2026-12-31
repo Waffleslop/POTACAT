@@ -659,3 +659,36 @@ for (const [problem, damaged] of [
     assert.deepEqual(fs.readFileSync(file), damaged);
   });
 }
+
+test('frequency conflicts cannot reach the recovery prompt or ride along with eligible contacts', async t => {
+  const { file, call, launch, dialog } = fixture(t);
+  const { serializeAdifFields } = require('../lib/adif-writer');
+  const record = (CALL, BAND, FREQ) => ({ CALL, BAND, FREQ, MODE: 'CW', OPERATOR: 'K1ABC',
+    STATION_CALLSIGN: 'K1ABC', QSO_DATE: '20261231', TIME_ON: '120000' });
+  await launch().idle();
+  appendRecords(file, [record('W1ABC', '30m', '10.125'), record('W2ABC', '20m', '14.030'),
+    record('W3ABC', '30m', '10.125'), record('W4ABC', '20m', '14.030')]);
+  const { id } = (await call('manual')).versions.find(v => v.kind === 'manual');
+  const live = [record('W1ABC', '30m', '10125'), record('W2ABC', '20m', '14.035'),
+    record('W3ABC', '3cm', '10125'), record('W4ABC', '20m', '14.035001')];
+  const raw = live.map(serializeAdifFields).join('\n');
+  fs.writeFileSync(file, raw);
+  const session = await call('compare', { id });
+  t.after(() => call('compare-close', session));
+  let status;
+  for (let i = 0; i < 200; i++) {
+    status = await call('compare-status', session);
+    if (!status.stage) break;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.equal(status.counts?.review, 2, status.error);
+  assert.deepEqual((await call('compare-all', session)).indices, [3, 4]);
+  let prompts = 0;
+  dialog.showMessageBox = async () => { prompts++; return { response: 0 }; };
+  for (const indices of [[1], [2], [1, 3], [2, 4]]) {
+    assert.match((await call('compare-recover', { ...session, indices })).error, /recovery candidates/);
+  }
+  assert.equal(prompts, 0);
+  assert.equal(fs.readFileSync(file, 'utf8'), raw);
+  assert.deepEqual((await call('status')).receipts, []);
+});

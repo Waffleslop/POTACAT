@@ -8,7 +8,9 @@ This review follows the [backup and recovery contract](logbook-backups.md) from 
 
 Phase 5A.1 addresses finding 1. Verify, Compare and cleanup now share [ADIF parsing](../lib/logbook-adif.js). Cleanup verifies the newest automatic copy and the copies that cause removals through thinning or the storage limit. A failed check stops the entire batch before policy persistence or deletion. Raw export remains available for intact archives containing malformed ADIF.
 
-Regression cases cover startup, daily maintenance, operator confirmation and policy changes, including the case where a valid new day would otherwise mask a damaged previous day. Findings 2–4 remain open.
+Regression cases cover startup, daily maintenance, operator confirmation and policy changes, including the case where a valid new day would otherwise mask a damaged previous day.
+
+Phase 5A.2 addresses findings 2 and 3 in [local recovery](../lib/logbook-review.js). When a legacy value fits both 3 cm in MHz and 30 m in kHz, the recorded 30 m band supports checking the kHz interpretation. The comparison uses whole hertz and includes the 5,000 Hz boundary. Tests cover both directions, competing records within the backup, desktop selection and unchanged ADIF export. Shared import, sync and Find Duplicates behavior remains unchanged. Finding 4 remains open.
 
 ## Findings reproduced with synthetic records
 
@@ -26,7 +28,7 @@ Verify accepted one contact. Rotation removed the good version and kept only the
 
 ### 2. High · A 30 m unit ambiguity can reach Select all
 
-[Recovery frequency interpretation](../lib/logbook-review.js#L60) considers kHz only if the raw value is outside every known MHz band. A legacy 30 m entry of 10125 kHz also falls inside the 3 cm range when read as MHz.
+At the reviewed revision, [recovery frequency interpretation](../lib/logbook-review.js) considered kHz only if the raw value is outside every known MHz band. A legacy 30 m entry of 10125 kHz also falls inside the 3 cm range when read as MHz.
 
 Use a backup contact with a fresh unique UUID, call W1ABC, date 20261231, time 120000 UTC, mode CW and both operator and station K1ABC. Use the same active profile and operator. Put one otherwise identical contact in the active log without the UUID. Set both bands to 30m, the backup frequency to `10.125` and active frequency to `10125`.
 
@@ -36,7 +38,7 @@ The planner reported one eligible missing contact and zero review rows. Selectin
 
 ### 3. Medium · Exactly 5 kHz can fall outside the duplicate window
 
-Repeat finding 2 with both bands set to 20m and frequencies `14.030` and `14.035`. Both the [ordinary matcher](../lib/qso-match.js#L95) and [recovery fallback](../lib/logbook-review.js#L79) subtract floating-point MHz. The computed difference is `0.005000000000000782`. Select all included the contact and the local transaction appended it. The `14.034` control went to review.
+Repeat finding 2 with both bands set to 20m and frequencies `14.030` and `14.035`. Both the [ordinary matcher](../lib/qso-match.js#L95) and [recovery fallback](../lib/logbook-review.js) subtracted floating-point MHz at the reviewed revision. The computed difference is `0.005000000000000782`. Select all included the contact and the local transaction appended it. The `14.034` control went to review.
 
 **Acceptance check.** Compare at a defined precision with an inclusive 5 kHz boundary. Test 4,999, 5,000 and 5,001 Hz in both directions and across different bands. Preserve existing reference and portable-call distinctions. Scope any change to shared import and sync behavior separately.
 
