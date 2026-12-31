@@ -4955,8 +4955,11 @@ blType.addEventListener('change', () => {
   if (!needsRef) blRef.value = '';
   blRef.placeholder = type === 'pota' ? '1234 or 1234, 5678' : type === 'sota' ? 'W4C/CM-001' : type === 'wwff' ? 'KFF-1234' : type === 'llota' ? 'LLCL-0001' : type === 'wwbota' ? 'B/G-2392' : 'Ref';
   if (needsRef) blRef.focus();
-  updateBlRespotVisibility();
+  updateBlRespotVisibility(); blParkOwner.end();
 });
+// The bar keeps the park after a save; a different call clears it (lib/log-park-owner.js, #1431).
+const parkNote = (id) => { const note = document.getElementById(id); return { note, noteText: note.querySelector('span'), keep: note.querySelector('button'), baseCall: JtcatParser.baseCall }; };
+const blParkOwner = window.LogParkOwner.attach({ call: blCallsign, refs: [blRef], ...parkNote('bl-park-note'), onNote: () => updateEsmBadges() });
 
 // Banner resize: drag the top-edge handle up to enlarge / down to shrink.
 // 1px of vertical drag = 0.01 change in scale. Scale clamped 0.8x-3.0x.
@@ -4996,8 +4999,7 @@ blType.addEventListener('change', () => {
 blFreq.addEventListener('input', () => { blFreqEdited = true; });
 blMode.addEventListener('change', () => {
   blModeEdited = true;
-  // User is actively picking a mode — that's an explicit intent, so allow the
-  // RST default to refresh even if they'd typed a value earlier.
+  // Picking a mode is explicit: the RST default refreshes even over a typed value.
   blRstSentEdited = false;
   blRstRcvdEdited = false;
   updateBlRstDefaults(blMode.value);
@@ -5216,7 +5218,7 @@ function parseBannerFreq(s) {
 async function saveBannerQso() {
   const rawCallsign = blCallsign.value.trim().toUpperCase();
   if (!rawCallsign) { blCallsign.focus(); return; }
-  const frequency = LogFreqField.value(blFreq);
+  blParkOwner.check(); const frequency = LogFreqField.value(blFreq); // another station's park goes; no park stops the save below
   if (!frequency) { blFreq.focus(); return; }
   const type = blType.value;
   const rawRef = blRef.value.trim().toUpperCase();
@@ -5331,20 +5333,18 @@ async function saveBannerQso() {
     const result = lastResult;
     if (result && result.success) {
       saved = true;
-      // Keep type and ref sticky across QSOs (user is likely logging same park)
-      blCallsign.value = ''; try { window.api.reportLogCallsign('', 'main:banner'); } catch {}
+      // Type and ref stay for the next QSO with this station, or its park-mates.
+      blParkOwner.own(rawCallsign); blCallsign.value = ''; try { window.api.reportLogCallsign('', 'main:banner'); } catch {}
       blNotes.value = '';
       _blRenderStationInfo(null); // clears both name and geo spans
       blFreqEdited = false;
       blModeEdited = false;
       blTimeEdited = false;
-      // Clear RST edit flags so the next QSO gets fresh defaults from the current mode.
       blRstSentEdited = false;
       blRstRcvdEdited = false;
       updateBlFreqFromRadio();
       updateBlModeFromRadio();
       updateBlClock();
-      // Re-apply RST defaults now that the per-QSO edit flags are cleared.
       updateBlRstDefaults(blMode.value);
       blCallsign.focus();
       // If an activation is running (even from hunter-mode banner), append
@@ -5381,9 +5381,7 @@ async function saveBannerQso() {
         // contact we just logged — if the user is still sitting on the
         // same spot, the op-card needs to flip from "no dupe" to "DUPE".
         if (lastTunedSpot) notifyVfoTunedSpot(lastTunedSpot);
-        // And re-evaluate the banner DUPE chip itself for the same reason
-        // (next call entered will pick this up via its own input handler,
-        // but if the user re-enters a recent call, the chip should react).
+        // And the banner DUPE chip, for the same reason.
         updateBlDupeChip();
         window.api.qrzLookup(callsign).then(info => {
           if (info) {
@@ -5741,7 +5739,7 @@ qrzRecheckBtn.addEventListener('click', async () => {
   qrzSubStatus.style.color = '';
   qrzRecheckBtn.disabled = true;
   try {
-    showQrzLoginStatus(await window.api.qrzCheckSub(true));
+    showQrzLoginStatus(await window.api.qrzCheckSub(true, { username: setQrzUsername.value, password: setQrzPassword.value }));
   } catch {
     qrzSubStatus.textContent = 'Check failed';
     qrzSubStatus.style.color = '#e94560';
@@ -16891,7 +16889,9 @@ function freqKhzToBand(khz) {
 }
 
 let currentLogSpot = null;
-
+const logParkOwner = window.LogParkOwner.attachLogDialog({ call: logCallsign, inputs: logRefInputs, names: logRefNames, types: LOG_OTA_TYPES, activeTypes: logActiveTypes, ...parkNote('log-park-note'),
+  respot: { section: document.getElementById('log-respot-section'), box: document.getElementById('log-respot'), text: document.getElementById('log-respot-comment') },
+  leaveDx: () => { logDxActive = false; }, refresh: () => { refreshLogTypeChips(); updateLogRespot(); } });
 /** Parse comma-separated refs from a specific program's input.
  *  Auto-prepends POTA country prefix for bare numbers based on callsign.
  *  Returns { primary, additional } where additional is the 2nd+ refs.
@@ -17091,9 +17091,8 @@ function openLogPopup(spot) {
 
   refreshLogTypeChips();
   updateLogRespot();
-
+  logParkOwner.own(spot.callsign);
   logComment.value = '';
-
   renderLogWorkedMatrix();
   refreshLogAsOperators(); // Log as: back to the active operator on every open
   sizeLogDialog();
@@ -17293,6 +17292,7 @@ logSaveBtn.addEventListener('click', async () => {
   // Support comma-separated callsigns (multiple activators at same park)
   const callsigns = rawCallsign.split(',').map(c => c.trim()).filter(Boolean);
   if (!callsigns.length) { logCallsign.focus(); return; }
+  if (logParkOwner.stopSave()) return; // the spot's park was another station's (#1431)
   const callsign = callsigns[0]; // primary callsign for legacy references below
 
   const qsoDate = date.replace(/-/g, ''); // YYYYMMDD
@@ -30428,7 +30428,7 @@ function esmAbort(side) {
   updateEsmBadges();
 }
 function esmLog(side) {
-  return side === 'run' ? activatorLogContact({ result: true }).then((ok) => ok === true) : saveBannerQso().then((ok) => ok === true);
+  return side === 'run' ? activatorLogContact({ result: true }).then((ok) => ok === true) : saveBannerQso().then((ok) => ok === true || blParkOwner.notSent()); // a cleared park says why (#1431)
 }
 async function esmEnter(side) {
   const bank = esmBank(side);
@@ -30494,11 +30494,11 @@ function updateEsmBadge(side, badge) {
   if (!show) return;
   const sending = Date.now() < _esmSendingUntil;
   const field = esmCallField(side);
-  const cue = sending ? 'SENDING' : esmSessions[side].cue(field ? field.value : '', esmIsP2p(side));
+  const next = esmSessions[side].cue(field ? field.value : '', esmIsP2p(side)), cue = sending ? 'SENDING' : side === 'sp' ? blParkOwner.cue(next) : next;
   badge.textContent = cue;
   badge.classList.toggle('sending', sending);
   badge.title = sending
-    ? 'Sending CW. Esc stops it.'
+    ? 'Sending CW. Esc stops it.' : cue === 'PARK?' ? 'Enter sends and logs nothing until the park is typed or kept.'
     : `Enter Sends Message is on. Enter in the call field sends ${cue === 'TU+LOG' || cue === 'EXCH+LOG' ? 'nothing until the contact is logged, then ' + (cue === 'TU+LOG' ? 'TU' : 'your exchange') : cue}. F1-F12 send the ${CW_BANK_NAMES[side]} macros. Esc stops.`;
 }
 function updateEsmBadges() {
