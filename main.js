@@ -91,7 +91,6 @@ require('./lib/fetch-policy').installNoBrotliFetch(globalThis);
 const CleanExitMarker = require('./lib/clean-exit-marker');
 const FreqDots = require('./lib/freq-dots'); // display only: 14.074.00 MHz, the VFO way
 const RemoteBridge = require('./lib/remote-bridge');
-const ExternalUrl = require('./lib/external-url'); // open-external allowlist + file reveal roots
 const AprsRemoteShack = require('./lib/aprs-remote-shack'); // #868: APRS listening on the shack from this desktop
 const WinlinkRemoteShack = require('./lib/winlink-remote-shack'); // #299: the Winlink window drives the shack's Winlink
 const WaterfallPalettes = require('./lib/waterfall-palettes');
@@ -687,8 +686,8 @@ const JtcatSpotTarget = require('./lib/jtcat-spot-target'); // which finished QS
 const JtcatChimes = require('./lib/jtcat-chimes'); // the two JTCAT chimes: a station calls me, TX stopped by itself (sound only)
 const CqTarget = require('./renderer/cq-target'); // shared CQ "chase target" tags + decode-match (also a browser global)
 const { RemoteServer } = require('./lib/remote-server');
-const { buildDiagnosticSnapshot, redactLogLines } = require('./lib/diagnostic-snapshot');
-const { BUG_REPORT_MARKER, selectReportLines, maskHomeDir, sessionLogRotationMoves } = require('./lib/bug-report-log');
+const { buildDiagnosticSnapshot } = require('./lib/diagnostic-snapshot');
+const { BUG_REPORT_MARKER, sessionLogRotationMoves } = require('./lib/bug-report-log');
 const SettingsSaveStatus = require('./lib/settings-save-status');
 const MacMicAccess = require('./lib/mac-mic-access'); // #463: macOS microphone permission and the silence it causes
 const { healActiveRig } = require('./lib/active-rig');
@@ -759,9 +758,6 @@ function healRigAudioMirrorNow(where) {
   }
   return a;
 }
-// Lines kept before the "recording started" marker: a report is usually
-// filed AFTER the thing happened (lib/bug-report-log.js, KF0U 2026-10-20).
-const BUG_REPORT_BEFORE_MARKER = 150;
 const { RemoteClient, tsWssUrl } = require('./lib/remote-client');
 const PassWording = require('./lib/pass-wording');
 const { RemoteRigState } = require('./lib/remote-rig');
@@ -41927,6 +41923,17 @@ const counties = require('./main/counties')({
 });
 const { usCounties, activatorCountyState, setParkCounty } = counties;
 
+// --- Bug reports, saving pictures, opening links ---
+const sharePictures = require('./main/share-pictures')({ app, ipcMain, dialog, BrowserWindow, windows });
+const bugReport = require('./main/bug-report')({
+  ipcMain, getStartupLogPath: () => _startupLogPath, getSessionLogPath: () => _sessionLogPath,
+  wasPrevRunUnclean: () => _prevRunUnclean, readSessionLogLines, getRecentSendCatLog, macMicStatus, winlinkModemReport,
+});
+const openLinks = require('./main/open-links')({
+  ipcMain, externalRevealRoots, expeditions, eventUrlAllowed, landmarksFeed, contestsCatalog,
+});
+const { openExternalIfAllowed } = openLinks;
+
 // The windows that files in main/ open: main.js keeps a copy of each, for what it sends them.
 // Here, after every file shareWithMain() tells has started.
 windows.watch('log', (w) => { logPopoutWin = w; shareWithMain(); });
@@ -46939,43 +46946,7 @@ function cloudShackNotice(text, kind) {
     console.log('[JTCAT Popout] QSO cancelled');
   });
 
-  // Capture a specific rect of the main window (for inline activation map)
-  ipcMain.handle('capture-main-window-rect', async (_e, rect) => {
-    if (!win || win.isDestroyed()) return { success: false, error: 'Main window not available' };
-    try {
-      const nativeImage = await win.webContents.capturePage(rect);
-      const dataUrl = nativeImage.toDataURL();
-      return { success: true, dataUrl, width: nativeImage.getSize().width, height: nativeImage.getSize().height };
-    } catch (err) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  // Save share image JPG via save dialog
-  ipcMain.handle('save-share-image', async (event, data) => {
-    const { jpgBase64, parkRef, callsign } = data;
-    if (!jpgBase64) return { success: false, error: 'No image data' };
-    try {
-      const parentWin = BrowserWindow.fromWebContents(event.sender) || win;
-      const now = new Date();
-      const dateStr = now.toISOString().slice(0, 10).replace(/-/g, '');
-      const defaultName = `${callsign || 'POTACAT'}-${parkRef || 'activation'}-${dateStr}.jpg`;
-      const result = await dialog.showSaveDialog(parentWin, {
-        title: 'Save Share Image',
-        defaultPath: path.join(app.getPath('pictures'), defaultName),
-        filters: [
-          { name: 'JPEG Image', extensions: ['jpg', 'jpeg'] },
-          { name: 'All Files', extensions: ['*'] },
-        ],
-      });
-      if (result.canceled) return { success: false };
-      const buf = Buffer.from(jpgBase64, 'base64');
-      fs.writeFileSync(result.filePath, buf);
-      return { success: true, path: result.filePath };
-    } catch (err) {
-      return { success: false, error: err.message };
-    }
-  });
+  sharePictures.register(); // pictures of the main window, and saving one: main/share-pictures.js
 
   // Start spot fetching
   refreshSpots();
@@ -47074,113 +47045,9 @@ function cloudShackNotice(text, kind) {
   const { lotwUpload, lotwDownloadConfirmations, clublogUpload, lotwAutoTimer: autoTimer } = logbookUploads.register();
   lotwAutoTimer = autoTimer;
 
-  ipcMain.handle('get-bug-report-log', () => {
-    try {
-      let startupLines = [];
-      try {
-        if (_startupLogPath) {
-          startupLines = fs.readFileSync(_startupLogPath, 'utf8').split(/\r?\n/).filter(Boolean);
-        }
-      } catch {}
-      let sessionLines = readSessionLogLines();
-      // session.log write failed (disk trouble) — degrade to the in-memory
-      // ring so the report still carries the most recent lines.
-      if (!sessionLines.length) sessionLines = getRecentSendCatLog(400);
-      // A crash makes the CURRENT session useless as evidence: the user
-      // relaunched to file the report, so this session started AFTER the
-      // failure. Carry the tail of the dead run — that is the only place the
-      // crash actually appears.
-      let prevCrash = null;
-      if (_prevRunUnclean) {
-        const prevTail = (file, n) => {
-          try {
-            const all = fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean);
-            return all.slice(-n);
-          } catch { return []; }
-        };
-        const prevSession = _sessionLogPath ? prevTail(_sessionLogPath + '.old', 200) : [];
-        const prevStartup = _startupLogPath ? prevTail(_startupLogPath + '.old', 60) : [];
-        if (prevSession.length || prevStartup.length) {
-          prevCrash = { session: prevSession, startup: prevStartup };
-        }
-      }
-      const sel = selectReportLines(sessionLines, { marker: BUG_REPORT_MARKER, beforeMarker: BUG_REPORT_BEFORE_MARKER });
-      const home = (() => { try { return require('os').homedir(); } catch { return ''; } })();
-      const clean = (lines) => maskHomeDir(redactLogLines(lines), home);
-      return {
-        ok: true,
-        sessionLogPath: _sessionLogPath,
-        startup: clean(startupLines),
-        prevRunUnclean: _prevRunUnclean,
-        prevCrash: prevCrash
-          ? { session: clean(prevCrash.session), startup: clean(prevCrash.startup) }
-          : null,
-        head: clean(sel.head),
-        tail: clean(sel.tail),
-        skipped: sel.skipped,
-        markerFound: sel.markerFound,
-        tailTruncated: sel.tailTruncated,
-        // #463: macOS microphone permission ('' off macOS).
-        micAccess: MacMicAccess.describeMicStatus(process.platform, macMicStatus()),
-        // #295: the modem's own logs (ardopcf / Dire Wolf) and any recordings to attach.
-        winlinkModem: (() => { try { const m = winlinkModemReport(); const c = (x) => x ? { ...x, lines: clean(x.lines), ...(x.key ? { key: clean(x.key) } : {}) } : null; return { ardop: c(m.ardop), ardopSession: c(m.ardopSession), direwolf: c(m.direwolf), recordings: m.recordings, sessions: clean(m.sessions || []) }; } catch { return null; } })(),
-      };
-    } catch (err) {
-      return { ok: false, error: String((err && err.message) || err) };
-    }
-  });
+  bugReport.register(); // the log a bug report carries: main/bug-report.js
 
-  ipcMain.on('open-external', (_e, url) => { openExternalIfAllowed(url); });
-  // The one gate for a link leaving the app: the IPC above, and a link or
-  // window.open in any app window (lib/window-security.js). The allowlist
-  // itself lives in lib/external-url.js.
-  function openExternalIfAllowed(url) {
-    if (typeof url !== 'string') return false;
-    const { shell } = require('electron');
-    // A local file (the QSO log): reveal it in Explorer/Finder, only inside
-    // POTACAT's own folders (lib/external-url.js).
-    if (/^file:/i.test(url)) {
-      const filePath = ExternalUrl.fileRevealPath(url, externalRevealRoots());
-      if (filePath) { shell.showItemInFolder(filePath); return true; }
-      console.log('[open-external] refused to reveal a path outside the app folders');
-      return false;
-    }
-    // Known sites: lib/external-url.js parses the URL and compares host and
-    // path exactly; the OS gets the parsed form it checked.
-    const known = ExternalUrl.checked(url);
-    if (known) { shell.openExternal(known); return true; }
-    // Event sponsor sites (13 Colonies, Route 66, ...) come from the event
-    // definition itself — see eventUrlAllowed — rather than the list.
-    // A DXpedition's own link (DX-World, DXNews, QRZ) is allowed when the
-    // current feed names that exact URL — data-driven, like contest links.
-    const dxpLink = /^https?:\/\//i.test(url)
-      && [...expeditions.meta().values()].some((m) => m && m.link === url);
-    if (eventUrlAllowed(url) || landmarksFeed.urlAllowed(url) || dxpLink) {
-      shell.openExternal(url);
-      return true;
-    }
-    return false;
-  }
-
-  // Open a URL that came from the contests DB. The allow-list above is
-  // intentionally tight; contest sponsor sites are spread across 80+
-  // hostnames and aren't worth enumerating there. Instead we validate
-  // the URL against our own data/contests.json — if it appears as a
-  // website or rulesUrl on any contest, it's an authorized link-out.
-  // Same shell.openExternal under the hood, just with a different
-  // boundary check.
-  ipcMain.on('open-contest-url', (_e, url) => {
-    if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return;
-    try {
-      const all = contestsCatalog();
-      // Event-sourced contest rows (Phase B) carry the event's url — those
-      // must pass the same allowlist gate or their link-outs silently die.
-      const ok = all.some((c) => c.website === url || c.rulesUrl === url)
-        || eventUrlAllowed(url);
-      if (!ok) return;
-      require('electron').shell.openExternal(url);
-    } catch { /* silent — invalid URL or load failure */ }
-  });
+  openLinks.register(); // links that leave the app: main/open-links.js
 
   // Scan engine (renderer) transitions → mirror + broadcast scan-state to the
   // ECHOCAT client. The renderer only fires this on an actual on↔off change,

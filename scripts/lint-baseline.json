@@ -116,7 +116,7 @@
       "createWindow": 308,
       "win.webContents.on('did-finish-load') callback": 175,
       "tuneRadio": 454,
-      "app.whenReady().then() callback": 12164,
+      "app.whenReady().then() callback": 12024,
       "startSstv": 497,
       "SstvSend.guard() callback": 242,
       "ipcMain.on('jtcat-popout-reply') callback": 221,
