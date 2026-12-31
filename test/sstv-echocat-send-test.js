@@ -84,7 +84,7 @@ test('ownCopy: its own buffer; an emptied picture is an error, not a silent blan
 });
 test('the engine copies every time (lib/sstv-engine.js)', () => {
   const src = R('lib/sstv-engine.js');
-  const enc = slice(src, '  encode(imageData, width, height, mode, askedAt = Date.now()) {', '\n  }\n');
+  const enc = slice(src, '  encode(imageData, width, height, mode, ask = null) {', '\n  }\n');
   assert.ok(/const data = new Uint8ClampedArray\(imageData\);/.test(enc), 'always a copy');
   assert.ok(!/imageData instanceof Uint8ClampedArray \? imageData/.test(enc), 'the caller\'s array is never the one transferred');
 });
@@ -124,7 +124,7 @@ test('main: the phone-picture handler fails only through sstvSendFailed, and gua
   assert.ok(/sstvSendFailed\('Picture not sent: the picture could not be read\.'\)/.test(h));
   assert.ok(/\} catch \(err\) \{\n      sstvSendFailed\(SstvSend\.failText\(err\)/.test(h), 'the catch is a status line');
   assert.ok(/const pushTxImage = SstvSend\.guard\(\(\) => \{/.test(h), 'the 1.5 s preview timer cannot throw out of its timeout');
-  assert.ok(/sstvEngine\.encode\(SstvSend\.ownCopy\(rgba\), size\.width, size\.height, mode\)/.test(h), 'the encoder gets its own copy');
+  assert.ok(/sstvEngine\.encode\(SstvSend\.ownCopy\(rgba\), size\.width, size\.height, mode, ask\)/.test(h), 'the encoder gets its own copy');
 });
 test('main: the encode-complete handler and its audio timer are guarded, and release PTT on a throw', () => {
   // #326: the guarded key-and-send body is held by the quiet gate at encode-complete.

@@ -7,6 +7,7 @@ const assert = require('assert');
 const path = require('path');
 const F = require('../lib/sstv-freq');
 const SstvSend = require('../lib/sstv-send');
+const QuietWait = require('../lib/sstv-quiet-wait');
 const { readSrc } = require('./_src');
 const { mock } = require('node:test');
 
@@ -186,56 +187,86 @@ function withClock(fn) {
   try { fn(); } finally { mock.timers.reset(); }
 }
 
-// The phone's HALT as main.js and the server have it: { queued, by } are a pass code, or null for the owner.
-function stopped(queued, by, encoding, button = 'estop') {
-  const Q = require('../lib/sstv-quiet-wait');
-  const sent = [], dropped = [];
-  const gate = new Q.SendGate({ onSend: () => sent.push(1), onCancel: (_p, why) => dropped.push(why) });
+// main.js's own buttons, gate and encode-complete, with a pretend encoder: finish() gives a picture back.
+function shack({ wait = false, clock = () => 1000 } = {}) {
+  const main = R('main.js'), sent = [], dropped = [], refused = [], press = {};
+  const cut = (from, to) => { const i = main.indexOf(from); assert.ok(i >= 0, from); return main.slice(i, main.indexOf(to, i) + to.length); };
+  const gate = new QuietWait.SendGate({ onSend: (p) => p.send(p.data), onCancel: (p, why) => dropped.push([p.data.name, why]) });
+  const hold = new Function('remoteServer', 'sstvQuietGateGet', '_sstvQuietGate', 'Date', 'settings', 'SstvQuietWait',
+    `let _remoteTxState = false, cat = null, _currentFreqHz = 0, _sstvQuietListener = null, _sstvQuietTimer = null;
+     const sstvHaltTxNow = () => {}, sendCatLog = () => {}, sstvQuietStopTimer = () => {}, setInterval = () => 0, console = { log() {} };
+     ${cut("  remoteServer.on('estop', ({ guest", '\n')}${cut("  remoteServer.on('sstv-halt-tx'", '\n  });\n')}${cut('function sstvHoldPicture(', '\n}\n')}
+     return sstvHoldPicture;`)({ on: (ev, fn) => { press[ev] = fn; } }, () => gate, gate, { now: clock }, { sstvWaitQuiet: wait }, QuietWait);
   const who = (code) => (code ? { code } : null);
-  const hold = (askedAt, enabled) => gate.hold({}, { enabled, now: 3000, askedAt, queuedBy: who(queued) });
-  const main = R('main.js'), at = main.indexOf(`  remoteServer.on('${button}', ({ guest`);
-  assert.ok(at > 0, button);
-  const code = main.slice(at, main.indexOf(button === 'estop' ? '\n' : '\n  });\n', at) + (button === 'estop' ? 0 : 6));
-  let press;
-  new Function('remoteServer', 'sstvQuietGateGet', '_sstvQuietGate', 'Date', 'sstvHaltTxNow', 'sendCatLog', '_remoteTxState', 'cat', 'console', code)(
-    { on: (_ev, fn) => { press = fn; } }, () => gate, gate, { now: () => 2000 }, () => {}, () => {}, false, null, { log() {} });
-  if (!encoding) assert.strictEqual(hold(1000, true), 'waiting');
-  press({ guest: who(by) });
-  if (encoding) hold(1000, false);
-  return { gate, hold, sent: sent.length, dropped };
+  return {
+    gate, sent, dropped, refused,
+    ask: (name, code) => ({ name, ask: gate.ask({ queuedBy: who(code) }) }),
+    finish: (data) => hold(data, (d) => sent.push(d.name)),
+    press: (button, code) => press[button]({ guest: who(code), refuse: (t) => refused.push(t) }),
+  };
 }
 
 test('an emergency stop drops a waiting picture; a guest\'s only their own (#974)', () => {
-  assert.deepStrictEqual(stopped(null, null).dropped, ['stopped'], 'owner, own picture');
-  assert.deepStrictEqual(stopped('A', null).dropped, ['stopped'], 'owner, a guest\'s picture');
-  assert.deepStrictEqual(stopped('A', 'A').dropped, ['stopped'], 'guest, own picture');
-  for (const queued of [null, 'B']) {
-    const r = stopped(queued, 'A');
-    assert.deepStrictEqual([r.gate.waiting(), r.dropped], [true, []], 'guest, someone else\'s picture');
-  }
+  const after = (queued, by) => {
+    const s = shack({ wait: true });
+    s.finish(s.ask('p', queued));
+    assert.ok(s.gate.waiting());
+    s.press('estop', by);
+    return s.dropped.length;
+  };
+  assert.deepStrictEqual([after(null, null), after('A', null), after('A', 'A')], [1, 1, 1]);
+  assert.deepStrictEqual([after(null, 'A'), after('B', 'A')], [0, 0], 'someone else\'s picture stays');
   assert.ok(/this\.emit\('estop', \{ guest: this\._sstvGuestOf\(ws\) \}\);/.test(R('lib/remote-server.js')), 'the server says who');
 });
 
-test('an emergency stop or HALT while the picture is still being encoded: same rule, and the next picture goes', () => {
-  for (const button of ['estop', 'sstv-halt-tx']) for (const [queued, by] of [[null, null], ['A', null], ['A', 'A']]) {
-    const r = stopped(queued, by, true, button);
-    assert.deepStrictEqual([r.sent, r.dropped], [0, ['stopped']], `${queued} ${by}`);
-    assert.strictEqual(r.hold(2500, false), 'sent', 'asked for after the stop');
+test('a stop while a picture is being encoded: same rule, the next picture goes, and the clock does not matter', () => {
+  for (const button of ['estop', 'sstv-halt-tx']) for (const clocks of [[9000, 1000], [1000, 9000]]) {
+    let now = clocks[0];
+    for (const [queued, by, goes] of [[null, null, 0], ['A', null, 0], ['A', 'A', 0], [null, 'A', 1], ['B', 'A', 1]]) {
+      now = clocks[0];
+      const s = shack({ clock: () => now }), p = s.ask('p', queued);
+      s.press(button, by);
+      now = clocks[1]; // the clock is set, back or forward
+      s.finish(p);
+      assert.strictEqual(s.sent.length, goes, `${button} ${queued} ${by}`);
+      s.finish(s.ask('next', queued));
+      assert.strictEqual(s.sent.pop(), 'next', 'asked for after the stop');
+      s.finish(((q) => { now = clocks[0]; s.press(button, by); now = clocks[1]; return q; })(s.ask('again', queued)));
+      assert.strictEqual(s.sent.includes('again'), !!goes, 'stopped with the clock set back or forward');
+    }
   }
-  assert.strictEqual(stopped(null, 'A', true).sent, 1, 'a guest does not stop the owner\'s');
-  assert.strictEqual(stopped(null, 'A', true, 'sstv-halt-tx').sent, 1, 'nor with HALT');
-  assert.ok(/askedAt: data\.askedAt/.test(R('main.js')));
 });
 
-waits.push(['the engine says when the picture was asked for, also one that waited for the worker', async () => {
+test('a guest\'s HALT while the owner\'s picture waits: the guest\'s own, still being encoded, does not go', () => {
+  const s = shack({ wait: true });
+  s.finish(s.ask('owner', null));
+  const theirs = s.ask('guest', 'A');
+  s.press('sstv-halt-tx', 'A');
+  assert.ok(s.gate.waiting() && s.refused.length === 1, 'the owner\'s stays, and the guest is told');
+  s.finish(theirs);
+  assert.deepStrictEqual([s.sent, s.dropped, s.gate.held.picture.data.name], [[], [['guest', 'stopped']], 'owner']);
+});
+
+test('two pictures being encoded keep their own owners', () => {
+  const s = shack();
+  const guest = s.ask('guest', 'A'), owner = s.ask('owner', null);
+  s.press('estop', 'A');
+  s.finish(guest); s.finish(owner);
+  assert.deepStrictEqual([s.sent, s.dropped], [['owner'], [['guest', 'stopped']]]);
+  const main = R('main.js');
+  assert.ok(!/_sstvNextPicture/.test(main) && /size\.height, mode, ask\);/.test(main) && /data\.mode, sstvQuietGateGet\(\)\.ask\(\)\);/.test(main), 'both senders give the encoder the record');
+});
+
+waits.push(['the engine gives each picture its own record back, also those asked for before the worker was ready', async () => {
   const { SstvEngine } = require('../lib/sstv-engine');
-  const e = new SstvEngine();
-  const done = new Promise((res, rej) => { e.on('encode-complete', res); e.on('error', (m) => rej(new Error(m.message))); });
-  const t0 = Date.now();
+  const e = new SstvEngine(), got = [];
+  const done = new Promise((res, rej) => { e.on('encode-complete', (d) => { got.push(d.ask); if (got.length === 3) res(); }); e.on('error', (m) => rej(new Error(m.message))); });
+  const send = (ask) => e.encode(new Uint8ClampedArray(320 * 256 * 4), 320, 256, 'robot36', ask);
   e.start();
-  e.encode(new Uint8ClampedArray(320 * 256 * 4), 320, 256, 'robot36'); // the worker is not ready yet
-  const t1 = Date.now();
-  try { const d = await done; assert.ok(d.askedAt >= t0 && d.askedAt <= t1, String(d.askedAt)); } finally { e.stop(); }
+  send({ n: 1, queuedBy: null }); // the worker is not ready yet
+  e.once('encode-complete', () => { send({ n: 2, queuedBy: { code: 'A' } }); send({ n: 3, queuedBy: null }); });
+  try { await done; } finally { e.stop(); }
+  assert.deepStrictEqual(got, [{ n: 1, queuedBy: null }, { n: 2, queuedBy: { code: 'A' } }, { n: 3, queuedBy: null }]);
 }]);
 
 test('the choice waits for a picture that is about to go out, too', () => withClock(() => {

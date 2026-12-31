@@ -33237,8 +33237,8 @@ function connectRemote() {
       // the array it was given empty, and pushTxImage reads rgba later.
       // #326: the picture waits at encode-complete for a quiet frequency when
       // the shack's setting is on, or when this client asked (waitQuiet).
-      _sstvNextPicture = { requested: waitQuiet === true, from: guest ? 'guest ' + (guest.call || '') : 'ECHOCAT', queuedBy: guest ? { code: guest.code, call: guest.call || '' } : null };
-      sstvEngine.encode(SstvSend.ownCopy(rgba), size.width, size.height, mode);
+      const ask = sstvQuietGateGet().ask({ requested: waitQuiet === true, from: guest ? 'guest ' + (guest.call || '') : 'ECHOCAT', queuedBy: guest ? { code: guest.code, call: guest.call || '' } : null });
+      sstvEngine.encode(SstvSend.ownCopy(rgba), size.width, size.height, mode, ask);
     } catch (err) {
       sstvSendFailed(SstvSend.failText(err), { log: 'ECHOCAT picture not sent: ' + err.message });
     }
@@ -33285,8 +33285,9 @@ function connectRemote() {
   // Release PTT FIRST (FCC safety — don't leave the Flex keyed), then tell
   // the popout to stop audio playback, then notify all clients.
   remoteServer.on('sstv-send-now', ({ guest, refuse } = {}) => sstvQuietSendNow('ECHOCAT', guest, refuse)); // #326: the waiting picture goes now
-  remoteServer.on('estop', ({ guest } = {}) => sstvQuietGateGet().stop(Date.now(), guest)); // a picture waiting or being encoded must not key after it; a guest's stop drops only their own (#974)
+  remoteServer.on('estop', ({ guest } = {}) => sstvQuietGateGet().stop(guest)); // a picture waiting or being encoded must not key after it; a guest's stop drops only their own (#974)
   remoteServer.on('sstv-halt-tx', ({ guest, refuse } = {}) => {
+    sstvQuietGateGet().stop(guest); // their own picture, waiting or still being encoded; the owner's stop: any
     // #974: a guest's HALT while someone else's picture waits does not cancel
     // that picture (refused, with the reason); a real transmission still stops.
     if (guest && _sstvQuietGate && _sstvQuietGate.waiting()) {
@@ -33299,7 +33300,6 @@ function connectRemote() {
       }
     }
     console.log('[SSTV] ECHOCAT requested TX halt');
-    sstvQuietGateGet().stop(Date.now(), guest); // also a picture still being encoded
     sstvHaltTxNow();
   });
 
@@ -40119,7 +40119,6 @@ function sstvSendFailed(text, { log } = {}) {
 let _sstvQuietListener = null; // SstvQuietWait.QuietListener for the dial it is hearing
 let _sstvQuietGate = null;     // SstvQuietWait.SendGate: at most one held picture
 let _sstvQuietTimer = null;
-let _sstvNextPicture = null;   // set by a picture from ECHOCAT: { requested, from } for the next encode-complete
 
 /** The SSTV engine's receive audio, before it goes to the decoder (lib/sstv-engine.js setAudioTap). */
 function sstvQuietFeed(samples, rate) {
@@ -40177,11 +40176,10 @@ function sstvQuietGateGet() {
 
 /** encode-complete: send now, or hold until the frequency is quiet (#326). */
 function sstvHoldPicture(data, send) {
-  const want = _sstvNextPicture;
-  _sstvNextPicture = null;
+  const want = data.ask; // SendGate.ask: whose picture this is
   const gate = sstvQuietGateGet();
   const now = Date.now();
-  const opts = { enabled: settings.sstvWaitQuiet === true, requested: !!(want && want.requested), now, askedAt: data.askedAt, queuedBy: want && want.queuedBy ? want.queuedBy : null };
+  const opts = { enabled: settings.sstvWaitQuiet === true, requested: !!(want && want.requested), now, n: want && want.n, queuedBy: want && want.queuedBy ? want.queuedBy : null };
   if (SstvQuietWait.shouldWait(opts)) {
     // Listen from here if nothing was listening (or the dial moved: ECHOCAT tunes first).
     const hz = _currentFreqHz || 0;
@@ -47480,7 +47478,7 @@ function cloudShackNotice(text, kind) {
     autoSstvOpenedPopout = false; // sending from the window takes it over (#525)
     startSstv(); // creates, or restarts a stopped engine; no-op when running
     const imageData = new Uint8ClampedArray(data.imageData);
-    sstvEngine.encode(imageData, data.width, data.height, data.mode);
+    sstvEngine.encode(imageData, data.width, data.height, data.mode, sstvQuietGateGet().ask());
   });
 
   // Manual redecode of the last received transmission (MMSSTV "replay from
