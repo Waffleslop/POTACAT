@@ -1057,6 +1057,7 @@ const TESTS = [
   'test/log-backup-test.js', // #1541: automatic log backups: what is kept, what is removed, a folder that is away, a full drive
   'test/log-backup-writer-test.js', // #1541: a backup never holds up a rewrite of the log, and the log before a change is kept
   'test/log-backup-main-test.js', // #1541: Settings > Logging > Log Backups, over the real worker
+  'test/log-restore-test.js', // #1541: Import Log with one of our own backups: nothing doubled, and a contact deleted from the Cloud comes back for good
   'test/logbook-delete-988-test.js', // #988: Logbook deletes/edits hit the clicked QSO after a delete; a uuid-less delete is written; ECHOCAT reports the real result
   'test/hunt-polish-test.js', // Hunt says who it is working; web Filters with Hunt off and for a guest; the list saved on every change; the review window closes on decline
   'test/jtcat-hunt-try-not-worked-test.js', // #1119: only a completed QSO marks a Hunt station for the session; a give-up gets the timed skip
