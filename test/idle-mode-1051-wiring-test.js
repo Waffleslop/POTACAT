@@ -87,7 +87,7 @@ test('an operator action ends idle without a snap back: spot click, ECHOCAT tune
   const i = main.indexOf("ipcMain.on('tune', (_e, { frequency, mode, bearing, slicePort, origin, pickSideband }) => {");
   assert.ok(i > 0);
   assert.ok(/operatorTook:/.test(main.slice(i, i + 700)), 'the tune IPC');
-  const r = main.indexOf("remoteServer.on('tune', ({ freqKhz, mode, bearing, channelId, pickSideband }) => {");
+  const r = main.indexOf("remoteServer.on('tune', ({ freqKhz, mode, bearing, channelId, pickSideband, sstv }) => {");
   assert.ok((main.slice(r, r + 1400).match(/operatorTook:/g) || []).length >= 2, 'the ECHOCAT tune and channel');
   assert.ok(/idleRxOperatorTook\('a transmit started'\)/.test(fnBody(main, 'function handleRemotePtt(state, opts = {}) {')), 'PTT');
   assert.ok(/idleRxOperatorTook\(/.test(fnBody(main, 'function txNoteRadioPtt(controller, on) {')), 'the radio keyed by hand');
