@@ -33,7 +33,7 @@ function serverWith(ws) {
 function station() {
   const hooks = [], calls = [], saved = [], toWindow = [];
   const s = { settings: { watchlist: '', echoFilters: {} }, hooks, calls, saved, toWindow };
-  s.win = { isDestroyed: () => false, webContents: { send: (...a) => toWindow.push(a) } };
+  s.win = { isDestroyed: () => false, webContents: { send: (...a) => toWindow.push(a), executeJavaScript: async () => { calls.push(['executeJavaScript']); return [{ deviceId: 'a1', label: 'Radio CODEC', kind: 'audioinput' }]; } } };
   const onRemoteServer = (fn) => hooks.push(fn);
   const getSettings = () => s.settings, getWin = () => s.win;
   const saveSettings = (x) => saved.push(x);
@@ -48,17 +48,19 @@ function station() {
   s.sstv = { win: null, open: null, toWindow: [] };
   require('../main/echocat-sstv')({ onRemoteServer, getOpenSstvPopout: () => s.sstv.open, getSstvPopoutWin: () => s.sstv.win, ensureSstvGalleryDirAsync: async () => { calls.push(['ensureSstvGalleryDirAsync']); return ''; }, sstvGalleryDeps: () => ({}), getSstvGalleryDir: call('getSstvGalleryDir', ''), sendCatLog: call('sendCatLog') });
   require('../main/echocat-device-prefs')({ onRemoteServer, getSettings, saveSettings, getWin, updateRemoteSettings: call('updateRemoteSettings'), sendCatLog: call('sendCatLog') });
+  require('../main/echocat-audio')({ onRemoteServer, ipcMain: { emit: (...a) => calls.push(['ipcMain.emit', ...a]) }, getSettings, getWin, sendCatLog: call('sendCatLog'), currentRxLevel: () => 0.5 });
   s.wire = (rs) => { for (const h of hooks) h(rs); };
   return s;
 }
 const MOVED = ['set-echo-filters', 'hide-spot', 'unhide-spot', 'skip-spot', 'set-spot-mute-rules', 'watchlist-edit', 'set-sources', 'set-cluster-node',
   'clock-apply', 'request-diagnostic', 'kiwi-connect', 'kiwi-tune',
-  'sstv-open', 'sstv-get-compose', 'sstv-get-gallery', 'sstv-get-gallery-image', 'save-cw-macros', 'save-echo-pref'];
+  'sstv-open', 'sstv-get-compose', 'sstv-get-gallery', 'sstv-get-gallery-image', 'save-cw-macros', 'save-echo-pref',
+  'get-audio-devices', 'set-rx-level', 'rx-level-refused'];
 
 console.log('ECHOCAT messages in main/echocat-*.js');
 test('each file adds one hook, and a new server gets every handler once', () => {
   const s = station();
-  assert.strictEqual(s.hooks.length, 8);
+  assert.strictEqual(s.hooks.length, 9);
   for (let i = 0; i < 2; i++) { // a server, then the one that replaces it
     const rs = serverWith(fakeWs());
     s.wire(rs);
@@ -179,6 +181,17 @@ test('CW macros and a preference from a device are saved and sent on', () => {
   assert.deepStrictEqual(s.calls.map((c) => c[0]), ['updateRemoteSettings', 'sendCatLog', 'updateRemoteSettings', 'sendCatLog']);
 });
 
+test('the receive level goes to the one writer; a refused change sends the real level back', () => {
+  const s = station(), ws = fakeWs(), rs = serverWith(ws);
+  s.wire(rs);
+  rs._handleMessage(ws, { type: 'set-rx-level', value: 0.4 }, null);
+  assert.deepStrictEqual(s.calls, [['ipcMain.emit', 'rx-level-set', null, 0.4]]);
+  let back = null;
+  rs.broadcastRxLevelState = (v) => { back = v; };
+  rs.emit('rx-level-refused');
+  assert.strictEqual(back, 0.5);
+});
+
 test('a Guest Pass: what the server refuses never reaches a handler', () => {
   const A = require('../lib/guest-pass-authority');
   const s = station(), ws = fakeWs({ guest: true }), rs = serverWith(ws);
@@ -190,6 +203,7 @@ test('a Guest Pass: what the server refuses never reaches a handler', () => {
     'clock-apply': { offsetMs: 500, rttMs: 20, samples: 5 }, 'request-diagnostic': { requestId: 'g1' }, 'kiwi-connect': { host: '127.0.0.1:8073' }, 'kiwi-tune': { freqKhz: 7074 },
     'sstv-open': {}, 'sstv-get-compose': {}, 'sstv-get-gallery': { limit: 5 }, 'sstv-get-gallery-image': { filename: 'a.png' },
     'save-cw-macros': { macros: [{ label: 'X', text: 'X' }] }, 'save-echo-pref': { key: 'k', value: 1 },
+    'get-audio-devices': {}, 'set-rx-level': { value: 0.4 },
   };
   s.kiwi = { client: { tune: (f, m) => s.calls.push(['kiwi.tune', f, m]) }, active: true, mode: 'USB' };
   s.sstv.open = () => s.calls.push(['openSstvPopout']);
@@ -198,20 +212,23 @@ test('a Guest Pass: what the server refuses never reaches a handler', () => {
   const emit = rs.emit.bind(rs);
   rs.emit = (ev, ...args) => { if (MOVED.includes(ev)) emitted.push(ev); return emit(ev, ...args); };
   const handled = [];
-  for (const type of MOVED) {
-    const n = s.calls.length + s.saved.length;
-    rs._handleMessage(ws, { type, ...messages[type] }, null);
-    if (s.calls.length + s.saved.length > n) handled.push(type);
-  }
   // Who may send what is decided in the server before it emits (lib/guest-pass-authority.js and the
-  // server's own cases). A handler runs when the server emits, and only then.
-  assert.deepStrictEqual(handled, emitted, 'a handler ran for exactly what the server let through');
+  // server's own cases). A handler runs when the server emits one of its events, and only then.
+  for (const type of Object.keys(messages)) {
+    const n = s.calls.length + s.saved.length, e = emitted.length;
+    rs._handleMessage(ws, { type, ...messages[type] }, null);
+    const ran = s.calls.length + s.saved.length > n;
+    assert.strictEqual(ran, emitted.length > e, `${type}: a handler ran (${ran}) and the server let it through (${emitted.length > e})`);
+    if (ran) handled.push(type);
+  }
+  assert.deepStrictEqual(Object.keys(messages).filter((t) => !MOVED.includes(t)), [], 'every message here is a moved one');
   for (const type of ['set-spot-mute-rules', 'watchlist-edit', 'set-cluster-node', 'hide-spot', 'unhide-spot', 'skip-spot', 'request-diagnostic', 'save-cw-macros', 'save-echo-pref']) assert.ok(!handled.includes(type), type + ' reached a handler for a guest');
-  for (const type of MOVED) if (!A.isGuestAllowed(type)) assert.ok(!handled.includes(type), type);
+  for (const type of Object.keys(messages)) if (!A.isGuestAllowed(type)) assert.ok(!handled.includes(type), type);
   // The one check that lives in a moved handler: a guest's clock measurement is refused there, as before.
   assert.ok(!s.calls.some((c) => c[0] === 'stationClockApply'), 'a guest set the station clock');
   const clock = ws.sent.find((m) => m.type === 'clock-apply-result');
   assert.ok(clock && clock.ok === false, JSON.stringify(clock));
+  assert.ok(!(emitted.includes('rx-level-refused') && s.calls.some((c) => c[0] === 'ipcMain.emit')), 'a refused receive level was set');
   assert.strictEqual(s.settings.spotMuteRules, undefined);
   assert.strictEqual(s.settings.watchlist, '');
 });
