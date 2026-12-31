@@ -55,6 +55,8 @@ const EX = {
   'FT-991/991A': ['112', '113', '114'], 'FT-891': ['1202', '1203', '1204'],
   'FTX-1 Field': ['030305', '030306', '030301'], 'FTX-1 Optima': ['030305', '030306', '030301'],
 };
+// What each answers to ID;, from the same references.
+const ID = { 'FT-710': '0800', 'FTDX10': '0761', 'FTDX101D': '0681', 'FTDX101MP': '0682', 'FT-991/991A': '0670', 'FT-891': '0650', 'FTX-1 Field': '0840', 'FTX-1 Optima': '0840' };
 const SHIFT = { 'FT-991/991A': ['IS0+1000;', 'IS0-0020;', 'IS0+0000;'], 'FT-891': ['IS01+1000;', 'IS01-0020;', 'IS00+0000;'] };
 for (const name of YAESU) {
   test(name + ': each control is sent, and its answer read, in this radio\'s own form', () => {
@@ -71,6 +73,7 @@ for (const name of YAESU) {
       ['ifShift', 1000, up], ['ifShift', -20, down], ['ifShift', 0, mid],
     ];
     const r = rigOn(name);
+    r.transport.reply(`ID${ID[name]};`);
     for (const [key, value, cmd] of table) {
       r.sent.length = 0;
       assert.strictEqual(r.rig.setRxDsp(key, value), true);
@@ -85,7 +88,7 @@ for (const name of YAESU) {
 }
 test('a minus zero from the radio reads as 0; on the FT-891 a shift that is off is 0', () => {
   const r = rigOn('FT-710');
-  r.transport.reply('EX030205-00;IS00-0000;');
+  r.transport.reply('ID0800;EX030205-00;IS00-0000;');
   assert.ok(Object.is(r.state().contourLevel, 0) && Object.is(r.state().ifShift, 0));
   const f = rigOn('FT-891');
   f.transport.reply('IS00+0500;');
@@ -103,7 +106,7 @@ test('a value outside the range is brought into it; one that is not a value send
 });
 
 // SM0: the S-meter answer that keeps the link counted as alive.
-const RADIO = () => ({ SM0: '100', CO00: '0000', CO01: '0800', EX030205: '-15', EX030206: '10', BP00: '000', BP01: '100', EX030201: '1', IS0: '0+0000', SH0: '013' });
+const RADIO = () => ({ SM0: '100', ID: '0800', CO00: '0000', CO01: '0800', EX030205: '-15', EX030206: '10', BP00: '000', BP01: '100', EX030201: '1', IS0: '0+0000', SH0: '013' });
 test('all of it is read in the first seconds after connect, and the width comes from the radio\'s own chart', () => {
   const r = rigOn('FT-710', { answers: RADIO() });
   advance(8000);
@@ -128,19 +131,22 @@ test('switched on at the radio: seen, and its position is asked for next', () =>
   assert.strictEqual(r.state().notch, true);
   assert.strictEqual(r.state().notchHz, 750);
 });
-test('the width follows the radio: DATA from its own chart; 00, AM and FM say nothing', () => {
+test('the width follows the radio: DATA from its own chart; 00, AM and FM are 0, not known, never the last width', () => {
   const r = rigOn('FT-991/991A', { mode: 'DIGU' });
   r.transport.reply('SH017;');
   assert.deepStrictEqual(r.widths, [3000]);
   r.transport.reply('SH000;');
-  r.codec._lastParsedMode = 'FM';
-  r.transport.reply('SH005;');
-  assert.deepStrictEqual(r.widths, [3000]);
+  assert.deepStrictEqual(r.widths, [3000, 0]);
+  for (const mode of ['FM', 'AM']) { r.codec._lastParsedMode = mode; r.transport.reply('SH005;'); }
+  assert.deepStrictEqual(r.widths, [3000, 0, 0, 0]);
+  r.codec._lastParsedMode = ''; // no mode read yet: nothing is said
+  r.transport.reply('SH017;');
+  assert.strictEqual(r.widths.length, 4);
   const f = rigOn('FT-891');
   f.transport.reply('SH0013;'); // WIDTH off
-  assert.deepStrictEqual(f.widths, []);
+  assert.deepStrictEqual(f.widths, [0]);
   f.transport.reply('SH0113;');
-  assert.deepStrictEqual(f.widths, [2300]);
+  assert.deepStrictEqual(f.widths, [0, 2300]);
 });
 
 test('a moving slider: a few commands a second, the last value always sent, then one question', () => {
@@ -248,7 +254,94 @@ test('every other model: no caps, nothing asked, nothing sent', () => {
   for (const g of Object.values(GENERIC_CAPS)) assert.ok(!g.caps.contour && !g.rxDsp);
 });
 test('no menu number is near the one a Yaesu must never be sent, EX040101', () => {
-  for (const name of YAESU) for (const [k, v] of Object.entries(RIG_MODELS[name].rxDsp)) if (k !== 'shift') assert.ok(!v.startsWith('0401'), name);
+  for (const name of YAESU) for (const menus of Object.values(RIG_MODELS[name].rxDsp.byId)) for (const k of ['contourLevel', 'contourWidth', 'notchWidth']) assert.ok(/^\d{3,6}$/.test(menus[k]) && !menus[k].startsWith('0401'), name);
+});
+
+// ── Which radio is it: the FT-991 and the FT-991A share a row, not a menu list ──
+// The FT-991's 112 is SSB TX BPF, a transmit setting; the FT-991A's is contour level.
+const FT991 = (more) => ({ SM0: '100', CO00: '0001', CO01: '0800', BP00: '001', BP01: '100', IS0: '+0000', SH0: '14', EX112: '3', EX113: '1', EX114: '+05', EX115: '10', EX116: '0', ...more });
+// EX030704 is the FTX-1 Optima's own power read, there before this and no part of it.
+const ex = (r) => r.sent.join('').split(';').filter((c) => c.startsWith('EX') && c !== 'EX030704');
+/** Every control, moved the way a client's rig-control does it. */
+function moveAll(r) {
+  const { control } = require('../main/rx-dsp')({ getCat: () => r.rig, isRemoteMode: () => false, changed: () => {} });
+  for (const value of [0, 1, 3, 11, -15, true, false]) for (const f of RxDsp.FIELDS) { control({ action: f.action, value }); advance(300); }
+}
+test('an FT-991: from connect on, through the raw rig-control too, only its own contour and notch menus 114-116', () => {
+  const r = rigOn('FT-991/991A', { answers: FT991({ ID: '0570' }) });
+  assert.strictEqual(r.rig.connected, true);
+  moveAll(r);
+  advance(20000);
+  moveAll(r);
+  assert.deepStrictEqual([...new Set(ex(r).map((c) => c.slice(0, 5)))].sort(), ['EX114', 'EX115', 'EX116']);
+  assert.ok(ex(r).includes('EX114-15') && ex(r).includes('EX11511') && ex(r).includes('EX1161'));
+  assert.strictEqual(r.state().contourLevel, 0);
+});
+test('an FT-991A: its own menus 112-114', () => {
+  const r = rigOn('FT-991/991A', { answers: FT991({ ID: '0670', EX112: '+05', EX113: '10', EX114: '0' }) });
+  advance(8000);
+  moveAll(r);
+  assert.deepStrictEqual([...new Set(ex(r).map((c) => c.slice(0, 5)))].sort(), ['EX112', 'EX113', 'EX114']);
+});
+for (const [what, more] of [['no answer to ID;', {}], ['the ID of another radio', { ID: '0761' }], ['an ID nobody knows', { ID: '9999' }]]) {
+  for (const name of YAESU) test(`${name}, ${what}: no menu command at all, asked or sent; contour, notch and shift still work`, () => {
+    const r = rigOn(name, { answers: FT991(more.ID === ID[name] ? { ID: '0570' } : more) });
+    advance(15000);
+    moveAll(r);
+    advance(15000);
+    assert.deepStrictEqual(ex(r), []);
+    for (const k of ['contourLevel', 'contourWidth', 'notchWide']) {
+      assert.strictEqual(r.rig.setRxDsp(k, 1), false, k);
+      assert.ok(r.state()[k] == null, k + ' has no value, so no slider');
+    }
+    assert.strictEqual(r.rig.setRxDsp('contour', true), true);
+    assert.ok(r.ours().some((c) => /^CO01\d/.test(c)) && r.ours().some((c) => /^BP01\d/.test(c)));
+  });
+}
+test('ID; is asked until it is answered, then no more', () => {
+  const answers = FT991({ EX112: '+03' });
+  const r = rigOn('FT-991/991A', { answers });
+  advance(15000);
+  const asked = r.sent.filter((c) => c === 'ID;').length;
+  assert.ok(asked >= 2, asked + ' times');
+  answers.ID = '0670';
+  advance(40000);
+  assert.strictEqual(r.state().contourLevel, 3, 'the menus are read once the radio is known');
+  r.sent.length = 0;
+  advance(60000);
+  assert.ok(!r.sent.includes('ID;'));
+});
+test('the link drops: the next radio on it is unknown again until it answers', () => {
+  const answers = FT991({ ID: '0670' });
+  const r = rigOn('FT-991/991A', { answers });
+  advance(8000);
+  assert.strictEqual(r.rig.setRxDsp('contourLevel', 3), true);
+  r.transport.drop();
+  delete answers.ID;
+  advance(1000);
+  r.sent.length = 0;
+  r.transport.open();
+  assert.strictEqual(r.rig.setRxDsp('contourLevel', 3), false);
+  advance(10000);
+  assert.deepStrictEqual(ex(r), []);
+});
+test('another ID on the same link: a change waiting for the first radio is not sent to the second', () => {
+  const r = rigOn('FT-991/991A');
+  r.transport.reply('ID0670;');
+  r.rig.setRxDsp('contour', true);
+  r.rig.setRxDsp('contourLevel', 3); // waits its turn
+  r.transport.reply('ID0570;');
+  advance(1000);
+  assert.ok(!ex(r).some((c) => c.startsWith('EX112')));
+});
+test('IF shift: +/-1000 Hz on an FT-991 and until the radio is known, +/-1200 Hz on an FT-991A', () => {
+  for (const [id, want] of [[null, 'IS0+1000;'], ['0570', 'IS0+1000;'], ['0670', 'IS0+1200;']]) {
+    const r = rigOn('FT-991/991A');
+    if (id) r.transport.reply(`ID${id};`);
+    r.sent.length = 0;
+    r.rig.setRxDsp('ifShift', 1200);
+    assert.strictEqual(r.ours()[0], want, String(id));
+  }
 });
 
 // ── main/rx-dsp.js: what every window and phone is told ───────────────────
@@ -339,6 +432,23 @@ test('a drag: a few sends a second with the last value, and the slider is not pu
   assert.strictEqual(shown()[0], 'Contour 1300 Hz');
   p.update(RxDsp.empty());
   assert.deepStrictEqual(shown(), []);
+  advance(5000);
+  assert.deepStrictEqual(shown(), []);
+});
+test('the radio took less than was asked: the slider shows that when the drag is over', () => {
+  const { p, box, shown } = panel();
+  p.update({ ifShift: 0 });
+  const input = box.children[3].children[0].children[1];
+  input.value = '1200'; input.on.input();
+  p.update({ ifShift: 1000 });
+  assert.strictEqual(shown()[0], 'Shift +1200 Hz | Center');
+  advance(RxDsp.HOLD_MS);
+  assert.strictEqual(shown()[0], 'Shift +1000 Hz | Center');
+  input.value = '400'; input.on.input();
+  p.update({ ifShift: 400 });
+  input.value = '600'; input.on.input(); // moved on: the answer to 400 is old
+  advance(5000);
+  assert.strictEqual(shown()[0], 'Shift +600 Hz | Center');
 });
 
 test('RigController without such a codec: false, and no throw', () => {

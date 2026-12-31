@@ -1284,8 +1284,8 @@ window.api.onRadioState((s) => {
   if (s.filterWidth != null) {
     currentFilterWidth = s.filterWidth;
     filterSlider.value = s.filterWidth || 2400;
-    const hz = s.filterWidth || 2400;
-    filterVal.textContent = hz >= 1000 ? (hz / 1000).toFixed(1) + ' kHz' : hz + ' Hz';
+    const hz = s.filterWidth; // 0 = not known (a radio on its default width, AM, FM)
+    filterVal.textContent = !hz ? '\u2014' : hz >= 1000 ? (hz / 1000).toFixed(1) + ' kHz' : hz + ' Hz';
     updateFilterQuickHighlight();
   }
   if (s.txPower != null) currentTxPower = s.txPower; // so "Save profile" can snapshot it
