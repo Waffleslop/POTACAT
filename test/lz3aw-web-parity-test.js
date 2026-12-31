@@ -128,7 +128,7 @@ test('main: one setter broadcasts the winner to the window, the VFO pop-out and 
   assert.ok(/if \(now === prev\) return;/.test(fn), 'no broadcast when the winner is unchanged');
   assert.ok(/win\.webContents\.send\('log-popout-callsign', now\)/.test(fn) && /vfoPopoutWin\.webContents\.send\('log-popout-callsign', now\)/.test(fn) && /remoteServer\.sendTypedCall\(now\)/.test(fn));
   assert.ok(/ipcMain\.on\('log-popout-callsign', \(_e, call, source\) => \{/.test(main));
-  assert.ok(/logPopoutWin = null;\n\s+setTypedCall\('popout', ''\);/.test(main));
+  assert.ok(/logPopoutWin = null;\n\s+shareWithMain\(\);\n\s+setTypedCall\('popout', ''\);/.test(main));
   assert.ok(/vfoPopoutWin\.webContents\.send\('log-popout-callsign', typedCalls\.current\(\)\);/.test(main), 'VFO pop-out hydrated on open');
   assert.ok(/remoteServer\.on\('typed-call', \(\{ call, source \}\) => setTypedCall\('web:' \+ \(source \|\| 'log'\), call\)\);/.test(main));
 });

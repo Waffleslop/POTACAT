@@ -181,6 +181,7 @@ const TESTS = [
   'test/remote-ptt-test.js',
   'test/tx-at-quit-test.js', // #1446: closing while keyed lets the radio go first (sound-card PTT, the real rigctld)
   'test/cw-closing-test.js', // CW text and a paddle key-down are refused once POTACAT has begun closing, like a voice key-down; key-up always passes
+  'test/sstv-at-quit-test.js', // #1445: SSTV's clean-up runs when POTACAT closes, and never touches transmit
   'test/rig-switch-tx-release-test.js', // a rig switch releases transmit on the old radio first
   'test/vfo-remote-mic-loop-test.js', // #1346: the VFO window PTT opens no local mic chain while driving a remote shack
   'test/voice-ptt-route-test.js', // a voice PTT press while driving a remote shack keys the shack, never the local radio's LAN route (VFO window, ECHOCAT phone)
@@ -468,6 +469,7 @@ const TESTS = [
   'test/jtcat-hound-chip-test.js', // #160: HOUND chip is a two-way toggle on the main screen
   'test/jtcat-waterfall-off-test.js', // #391: Show the audio waterfall (off hides the pane and stops drawing; decoding unaffected)
   'test/qrz-login-message-test.js', // Settings > Logging QRZ line: signed in vs no subscription vs bad password (K0DHW)
+  'test/qrz-recheck-typed-test.js', // #1394: Recheck tests the QRZ details typed in Settings, at once
   'test/voice-tx-check-test.js', // 0 W / no ALC on a voice over: one hint naming the radio's audio-input menu
   'test/rig-test-saved-note-test.js', // a passing rig-editor Test says when its port is not saved yet
   'test/serial-reopen-test.js', // connectCat waits for the old port's release; Access denied on our own handle says so (KK6EZA)
@@ -614,6 +616,7 @@ const TESTS = [
   'test/js8-varicode-test.js',
   'test/js8-qso-test.js',
   'test/js8-rx-assembler-test.js',
+  'test/js8-send-waits-test.js', // #1429: Send during a transmission waits for the message going out; Halt drops both
   'test/js8-engine-test.js',
   'test/js8-remote-test.js',
   'test/js8-activity-entry-test.js',
@@ -1011,6 +1014,7 @@ const TESTS = [
   'test/civ-pacing-test.js', // one CI-V command in flight: an Icom abandons a reply when the next command arrives (NA4DQ IC-7300 Guest Pass)
   'test/guest-pass-no-power-test.js', // Guest Pass with no power report: plain refusal to the guest's windows, owner fix line, power read after the cap (NA4DQ/KF0WWL)
   'test/civ-pacing-adaptive-test.js', // CI-V pacing engages only on an Icom seen dropping replies; Auto / Always / Never per rig
+  'test/log-park-owner-test.js', // #1431: a different call clears the last station's park, with one click to keep it
   'test/log-false-p2p-test.js', // no false park-to-park: a General contact after a POTA spot or contact carries no park (web sheet, desktop banner)
   'test/n3fjp-confirm-keep-test.js', // N3FJP pull never deletes a confirmation; eQSL and ClubLog count as confirmed
   'test/n3fjp-deleted-test.js', // a contact deleted after an N3FJP pull is not brought back by the daily re-read
