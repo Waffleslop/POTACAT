@@ -187,5 +187,14 @@
     "-- stop",
     "+720 wire \"RX;\"",
     "-- end: transmitting=false"
+  ],
+  "Flex SmartSDR paddle: stop while the key is down and CW PTT is held": [
+    "-- key down",
+    "+0 flex \"C#|cw ptt 1 time=# index=0\\n\"",
+    "+0 flex \"C#|cw key 1 time=# index=1\\n\"",
+    "-- stop (cwPttActive=true)",
+    "+60 flex \"C#|cw key 0 time=# index=2\\n\"",
+    "+60 flex \"C#|cw ptt 0 time=# index=3\\n\"",
+    "+60 state cwPttActive=false"
   ]
 }

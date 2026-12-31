@@ -499,5 +499,72 @@
     "+1500 flex \"C#|xmit 0\\n\"",
     "+1500 flex \"C#|xmit 0\\n\"",
     "+1500 state remoteTxState=false limit=off swrTripped=true"
+  ],
+  "rig switch: the next key-down and key-up go to the new radio": [
+    "-- PTT down on the first radio",
+    "+0 wire \"TX1;\"",
+    "-- the operator picks another radio",
+    "+2000 call sstvQuietCancel(\"halt\")",
+    "+2000 call k4SstvTxCancel(\"HALT\")",
+    "+2000 wire \"RX;\"",
+    "+2000 window main window <- stop-voice-macro",
+    "+2000 wire \"RX;\"",
+    "+2000 call cwMacroVars.stopDeviceCwText()",
+    "+2000 call abortCwPersistentText()",
+    "+2000 call dropCwKeyLine()",
+    "+2000 wire \"RX;\"",
+    "+2000 wire \"RX;\"",
+    "+2000 wire(new radio) hex fe fe 94 e0 1c 00 00 fd",
+    "-- PTT down",
+    "+2020 wire(new radio) hex fe fe 94 e0 1c 00 01 fd",
+    "-- PTT up",
+    "+4020 wire(new radio) hex fe fe 94 e0 1c 00 00 fd",
+    "-- the link gate directly (the external tuner carrier's route): down, up",
+    "+4520 wire(new radio) hex fe fe 94 e0 1c 00 01 fd",
+    "+4520 gatedSetTransmit returned true",
+    "+5020 wire(new radio) hex fe fe 94 e0 1c 00 00 fd",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "closing: the link gate refuses a key-down too (the external tuner carrier)": [
+    "+0 wire \"TX1;\"",
+    "-- the operator closes POTACAT",
+    "+1000 call sstvQuietCancel(\"halt\")",
+    "+1000 call k4SstvTxCancel(\"HALT\")",
+    "+1000 wire \"RX;\"",
+    "+1000 window main window <- stop-voice-macro",
+    "+1000 wire \"RX;\"",
+    "+1000 call cwMacroVars.stopDeviceCwText()",
+    "+1000 call abortCwPersistentText()",
+    "+1000 call dropCwKeyLine()",
+    "+1000 wire \"RX;\"",
+    "+1000 wire \"RX;\"",
+    "-- a key-down at the link gate during the close",
+    "+1000 gatedSetTransmit returned false",
+    "+1150 app the close goes on"
+  ],
+  "window PTT (ipc naked-ptt): down and up, Kenwood CAT": [
+    "-- the window sends naked-ptt true",
+    "+0 wire \"TX1;\"",
+    "+0 state remoteTxState=true limit=voice",
+    "-- the window sends naked-ptt false",
+    "+3000 wire \"RX;\"",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "CW stop from a window (ipc cw-cancel): CW text on a Kenwood": [
+    "+0 wire \"RX;\"",
+    "+50 wire \"KY CQ CQ DE N0CALL K       ;\"",
+    "-- the window sends cw-cancel",
+    "+700 call stopCwSidetoneCopy()",
+    "+700 call cwMacroVars.stopDeviceCwText()",
+    "+700 call abortCwPersistentText()",
+    "+700 call dropCwKeyLine()",
+    "+700 wire \"RX;\""
+  ],
+  "voice macro (ipc voice-macro-ptt): down and up; and a refused one is stopped in its window": [
+    "+0 wire \"TX1;\"",
+    "+3000 wire \"RX;\"",
+    "-- the SWR guard has tripped; the macro is started again",
+    "+3000 window the macro's window <- stop-voice-macro",
+    "-- end: remoteTxState=false limit=off"
   ]
 }

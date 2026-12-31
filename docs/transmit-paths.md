@@ -40,6 +40,7 @@ Every key-down in section 3 ends in one of these. Each has a trace
 | No CAT, RTS/DTR on a PTT port | `nocatSerialPtt` in main.js | the pin on the PTT port |
 | No CAT, the radio's VOX | nothing is sent; audio keys the radio | nothing |
 | CW text | `RigController.sendCwText` / `stopCwText`; `SmartSdrClient.sendCwText` / `cwStop`; WinKeyer; the CW key port | per radio; see test/tx-trace-cw-text-test.js |
+| CW on a key port the serial driver cannot set (Linux USB-CDC radios) | a long-running Python (pyserial) helper that main.js starts; it sets DTR/RTS for text and paddle. `abortCwPersistentText` and `dropCwKeyLine` stop it | the pin on the key port; not traced (a child process) |
 | Paddle | `SmartSdrClient.cwPttOn` / `cwKey`; `RigController.setCwKeyDtr` / `setCwKeyTa` / `setCwKeyTxRx`; the CW key port | per radio |
 | Radio's own tuner | `RigController.startTune`; `SmartSdrClient.setAtu(true)` | per radio |
 
@@ -56,8 +57,8 @@ Guest Pass. The limit is armed on every dispatcher key-down.
 
 | # | Path | Starts at | Trace |
 |---|---|---|---|
-| K1 | PTT from the windows on this computer (button, key, mic) | ipc `naked-ptt` | yes: the dispatcher scenarios in test/tx-trace-main-test.js call it the same way |
-| K2 | Voice macro on this computer | ipc `voice-macro-ptt` | the dispatcher, yes; the audio in the window, no |
+| K1 | PTT from the windows on this computer (button, key, mic) | ipc `naked-ptt` | yes: the real `naked-ptt` handler, plain route. Its Icom network, Yaesu LAN and logger branches: no |
+| K2 | Voice macro on this computer | ipc `voice-macro-ptt` | yes: the real handler, and that a refused macro is stopped in its window. The audio in the window: no |
 | K3 | Voice macro over the Yaesu LAN unit | ipc `voice-macro-lan` | no (needs the LAN audio transport) |
 | K4 | PTT from an ECHOCAT phone or browser, and `GET /api/ptt/on` | lib/remote-server.js `_handlePtt`, then `remoteServer.on('ptt')` in main.js | yes: the "phone" scenarios run the real server object and the real handler |
 | K5 | Voice over the Icom network link or the Yaesu LAN unit | `icomNetworkVoiceTx`, `yaesuLanVoicePtt`, then the dispatcher | no (needs those transports) |
@@ -125,8 +126,10 @@ the SWR latch or "closing", and the limit is not armed.
 | K27 | A custom CAT button whose text keys the radio (`TX1;`) | rig control `send-custom-cat`: `cat.sendRaw` or `smartSdr._send` | refused for a guest and for a Yaesu LAN silent carrier. No licence check, no SWR check, limit not armed. The operator typed the command | no |
 | K28 | A WinKeyer's paddle, relayed to a network Flex | `winKeyer.on('echo')`, `smartSdr.sendCwText(char)` | none. The WinKeyer keys a wired radio by itself, outside POTACAT | no |
 | K29 | Driving another shack (remote mode) | `keyRemoteShack`, `sendRemoteCwText`, `remotePaddleEdge` | nothing here; the shack's POTACAT applies K4, K16 and K17 | yes for PTT (it is handed over and nothing local is sent) |
+| K30 | Tuner calibration's own carrier on a Flex | the ATU wizard's `keyTune`: `smartSdr.setTxTune(true)` (`transmit tune 1`) | the wizard's own rules. It is unkeyed by the wizard, by its abort, and at quit | no |
+| K31 | Turning the radio's VOX on from POTACAT (audio then keys the radio by itself) | rig control `set-vox`: `smartSdr.setVox` or `cat.setVox` | none. After this, anything that plays audio into the radio transmits with no PTT asked | no |
 
-That is 29 key-down paths.
+That is 31 key-down paths.
 
 ## 4. Is passTxAllowed "the one gate every transmit path uses"?
 
@@ -137,14 +140,14 @@ that is not a PTT asks this (CW text, the paddle)".
 `passTxAllowed` is called in four places: the paddle (K17), CW text from a device (K16),
 a voice recording from a device (K18), and Idle Mode's check of a key press. So:
 
-- **3 of 29** key-down paths ask `passTxAllowed`: K16, K17, K18.
+- **3 of 31** key-down paths ask `passTxAllowed`: K16, K17, K18.
 - **13** (K1 to K13) ask the same two questions another way: the licence class in the
   dispatcher and the Guest Pass in the link gate.
-- **13** ask neither function as written: K14 and K15 (link gate only: Guest Pass, no
+- **15** ask neither function as written: K14 and K15 (link gate only: Guest Pass, no
   licence check), K19 and K20 (licence only), K21 and K22
-  (their own gate), K23 to K28 (no check in main.js), K29 (checked at the far end).
+  (their own gate), K23 to K28, K30 and K31 (no check in main.js), K29 (checked at the far end).
 
-Whether each of those 13 is right is a product decision, not a refactoring one. They are
+Whether each of those 15 is right is a product decision, not a refactoring one. They are
 listed so that a move does not change them by accident, and so the maintainer can decide.
 
 ## 5. Every way the radio is unkeyed or refused
@@ -167,6 +170,14 @@ listed so that a move does not change them by accident, and so the maintainer ca
 | U14 | SSTV halt | `sstvHaltTxNow` | runs for real inside U2, U6, U7, U8; its window message is not traced |
 | U15 | TCI: deadline, the server stops pacing, the socket closes, a release is never confirmed | lib/tci-tx.js | yes |
 | U16 | The phone was gone for 60 s, and profile switch | the grace teardown in the client-disconnect handler; the profile switch | no |
+| U17 | A logging program disconnects, or its CAT port is stopped, while it holds PTT | the logger CAT server's socket `close` handler; `stopLoggerCat` | no |
+| U18 | A modem session ends or fails while keyed | `winlinkUnkeyNow`, the Winlink transmit failsafe (30 s), the APRS beacon's unkey, `disconnectMercury`, the Mercury failsafe | no |
+| U19 | JTCAT's own failsafe: a transmission that outlives its waveform | `armJtcatTxFailsafe` | no |
+
+Behind these 19 routes there are 48 places in main.js that call `handleRemotePtt(false)`. The
+table groups them by what causes the release; it does not list each call. Every one of the 48
+ends in the same release route, which is traced for each rig family. What is traced per route
+is whether the cause reaches that call.
 
 ## 6. What the trace tests are
 
@@ -174,57 +185,114 @@ listed so that a move does not change them by accident, and so the maintainer ca
   builds the real `RigController` with the real codec for a model, or the real
   `SmartSdrClient`, on a link that records what is written. Nothing opens a port, a socket
   or a sound device.
-- **test/_tx-main.js**: runs main.js's own transmit functions. It finds them by name in
-  main.js or any file under main/ and runs their text against the real lib modules and the
-  fake radio. Anything else they reach for is a named stand-in listed in that file. A name
-  that is not listed stops the scenario, so a function that starts using something new
-  cannot pass unnoticed. Because functions are found by name, a function may move to
-  another file and its traces still run.
+- **test/_tx-main.js**: runs the main process's own transmit code. Anything the code
+  reaches for that is not a real lib module or the fake radio is a named stand-in listed
+  in that file. A name that is not listed fails the scenario, also when the app's own
+  try/catch swallows the error.
 - **test/fixtures/tx-traces/*.json**: the committed traces. One line per command, with the
   time on the fake clock.
-- **The tests**: tx-trace-key-unkey-test.js (24 scenarios), tx-trace-cw-text-test.js (20),
-  tx-trace-main-test.js (52).
+- **The tests**: tx-trace-key-unkey-test.js (24 scenarios), tx-trace-cw-text-test.js (21),
+  tx-trace-main-test.js (57), and tx-trace-harness-test.js, which tests the harness itself.
 
 When a trace differs, the test prints the first line that differs and the whole new trace.
 If the change is intended, record again with `POTACAT_TX_TRACE_WRITE=1 node test/<file>`
 and read the diff of the .json file in review: that diff is the change in what the radio
 is sent. `node test/<file> <words>` runs only the scenarios whose name holds the words.
 
-### Proof that the traces catch a missing or moved key-up
+### What a move must do to stay covered
 
-On 2026-12-30 a scratch copy of the app (outside the repository) was broken 22 ways, one
-at a time, and the tests were run against each. Every one failed with the missing or moved
-line named. The unbroken copy passed.
+The harness treats code in main.js and code under main/ differently, on purpose.
+
+- **A function still in main.js** is found by name and run from its text. All such
+  functions share one scope, as they do in main.js. This says nothing about how the
+  function would behave in another file.
+- **A function that has moved to main/** is never run from text. The harness runs
+  main.js's own top-level line that starts the piece and loads the real file, so the
+  piece gets exactly what main.js hands it. The main process is built as it starts:
+  no radio, no settings, no windows yet. The scenario's radio is put in afterwards.
+
+So a move stays covered when:
+
+1. the function keeps its name;
+2. main.js starts the piece with a top-level line of the form
+   `const { name } = require('./main/<file>')({ ... })` (one more
+   `const { name } = thatResult` is followed);
+3. the traces pass unchanged, including "rig switch: the next key-down and key-up go
+   to the new radio".
+
+The fault a move is most likely to make is to hand the piece `cat` (or `smartSdr`,
+`settings`, a window) by value. The piece then holds what that name was at start
+(nothing), or the old radio after a rig switch, and its key-up goes nowhere.
+test/tx-trace-harness-test.js makes exactly that move with `gatedSetTransmit` in a copy
+of main.js and requires the traces to fail; it makes the same move with the radio handed
+as a getter and requires them to pass. A traced function that is neither in main.js nor
+handed out by such a line stops the test with a message that says the above.
+
+The first version of this harness ran moved functions from text in the shared scope and
+could not see that fault. The second reader of the pull request found it.
+
+### What was broken on purpose, and what was not
+
+On 2026-12-30 a scratch copy of the app (outside the repository) was broken 37 ways, one
+at a time, and the tests were run against each. The breaks are below. Each of these now
+fails a test, with the missing or moved line named, and the unbroken copy passes.
+
+Three of them did **not** fail in the first version and were found by the second reader:
+the paddle CW PTT not let go on a Flex CW stop, the "closing" check removed from the link
+gate, and the window's PTT handler no longer calling the dispatcher. A scenario was added
+for each.
 
 | Broken on purpose | Scenarios that failed |
 |---|---|
-| Kenwood/Yaesu codec does not write the receive command | 6 |
-| Icom codec does not send PTT off | 5 |
-| rigctld codec does not write `T 0` | 3 |
-| flrig codec does not send `rig.set_ptt 0` | 1 |
-| Commander codec does not send `CmdRX` | 1 |
-| Yaesu five-byte codec does not queue PTT off | 1 |
-| RTS/DTR line never dropped | 2 |
-| Flex `xmit 0` not sent | 1 |
-| Receive on reconnect removed | 17 |
-| TCI release command not sent | 4 |
-| CW stop: receive not sent after the stop | 12 |
-| CW stop reordered: receive before the stop command | 3 |
-| Flex CW stop: `cw key 0` not sent | 1 |
-| Dispatcher drops the release for a CAT radio | 26 |
-| Dispatcher, Flex: `xmit 0` moved ahead of the slice choice | 4 |
-| Stuck-transmit limit trips and releases nothing | 8 |
-| Rig switch does not release PTT | 7 |
-| SWR guard trips and does not unkey | 2 |
-| Guest Pass end does not send receive | 1 |
-| Server: phone disconnect does not release | 2 |
-| Server: 180 s safety time does not release | 1 |
-| Closing: the release is not sent | 4 |
+| Kenwood/Yaesu CAT: the codec no longer writes the receive command | 6 |
+| Icom CI-V: PTT off frame not sent | 5 |
+| rigctld: "T 0" not written | 3 |
+| flrig: rig.set_ptt 0 not sent | 1 |
+| DXLab Commander: CmdRX not sent | 1 |
+| Yaesu five-byte (FT-817/818): PTT off not queued | 1 |
+| RTS/DTR on the CAT port: the line is never dropped | 2 |
+| Flex: xmit 0 not sent | 1 |
+| RigController: the safety PTT off on reconnect removed (reorder: nothing before the first poll) | 17 |
+| CW text stop: receive not sent after the stop | 12 |
+| CW text stop, reordered: receive before the stop command | 3 |
+| Flex CW stop: cw key 0 not sent | 2 |
+| main: the dispatcher drops the release for a CAT radio | 30 |
+| main: the stuck-transmit limit trips but releases nothing | 8 |
+| main: a rig switch no longer releases PTT | 9 |
+| main: Flex release reordered (xmit 0 before the slice is chosen) | 4 |
+| main: the SWR guard trips but does not unkey | 2 |
+| main: Guest Pass end no longer sends receive | 1 |
+| ECHOCAT server: phone disconnect no longer releases | 2 |
+| ECHOCAT server: the 180 s safety time no longer releases | 1 |
+| closing: the release is not sent (lib/tx-at-quit.js) | 5 |
+| TCI: the release command is not sent | 4 |
+| Flex CW stop: the paddle CW PTT is not let go | 1 |
+| main: the closing check removed from the link gate | 1 |
+| main: the closing check removed from the dispatcher | 1 |
+| main: the window PTT (naked-ptt) no longer calls the dispatcher | 1 |
+| main: voice macro PTT no longer calls the dispatcher | 1 |
+| main: cw-cancel no longer cancels CW | 1 |
+| main: emergency stop no longer cancels CW | 1 |
+| main: the SWR latch check removed from the dispatcher | 3 |
+| main: the licence check removed from the dispatcher | 1 |
+| main: the Guest Pass check removed from the CAT link gate | 1 |
+| main: the Guest Pass check removed from the Flex link gate | 1 |
+| main: Guest Pass end no longer releases a Flex | 1 |
+| main: the server PTT handler no longer calls the dispatcher for a plain radio | 6 |
+| ECHOCAT server: stop() no longer releases | 1 |
+| closing: key-downs are not refused during the close (lib/tx-at-quit.js closing always false) | 2 |
+
+What was **not** tried, so nothing is claimed for it: any break in the paths marked "no"
+in sections 3 and 5 (what JTCAT, SSTV, Winlink, Mercury, APRS, the logger port and the
+tuner routes do before they ask for PTT, and that they ask for the release); the TCI gate
+in main.js; the paddle's key lines other than Flex; the custom CAT button; the grace
+teardown after a phone has gone; breaks that change timing only (a release sent later but
+in the same order within the same millisecond step is not seen). 37 breaks is a sample,
+not a proof that every break is caught.
 
 The same night a fix for stopping CW on an Icom was merged to master while this work was
 open. Seven committed traces failed on it, showing the new `17 FF` stop command and the
-CW cancel added to the rig switch. They were recorded again. That is the tests doing their
-job on a real change.
+CW cancel added to the rig switch. They were recorded again.
 
 ## 7. What is covered, what is not, and what would make the rest traceable
 
@@ -239,7 +307,7 @@ changes was made.
 | Not traced | Why | The change that would make it traceable |
 |---|---|---|
 | The start of K3, K5 to K13, K18: what each feature does before it asks for PTT | Each lives in an event handler that is an unnamed function inside a large setup function, using dozens of main.js variables | Give each handler a name (`function onJtcatTxStart(data)`, `function sstvSend(...)`, `function winlinkShimSetPtt(on)`), declared at the top level. The harness finds named functions. No behaviour changes |
-| ipc handlers (`naked-ptt`, `voice-macro-ptt`, `send-cw-text`, `cw-stop`) | `ipcMain.on('x', (e) => ...)` with an unnamed function | Same: name the function and register it by name |
+| ipc handlers other than `naked-ptt`, `voice-macro-ptt` and `cw-cancel` (which are traced) | the harness finds an `ipcMain.on` or `remoteServer.on` handler by its channel, but each one needs its stand-ins listed, and the big ones (`send-cw-text` into `sendCwTextToRadio`) use dozens of main.js variables | Move the body to a named function that takes its state as an argument |
 | K14 external tuner carrier, K23 to K26 the radio's tuner | inside the rig control dispatcher (`applyRigControl`), one very long function | Move the `atu-tune` case to a named function `atuTuneRequest(data, source, meta)` |
 | K27 custom CAT button | same dispatcher | Move to `sendCustomCat(data, meta)`; a lib function `rawCatKeysRadio(cmd)` already has a pattern to build on (`RAW_CAT_KEYDOWN_RE`) |
 | K17 paddle key lines other than Flex | `buildPaddleKeyRig` builds one closure over many timers | Split the per-radio "key line down/up" into a lib module that takes the radio as an argument |

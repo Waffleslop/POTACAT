@@ -3,22 +3,34 @@
  * Runs the main process's own transmit functions against a fake radio
  * (refactoring plan phase E; docs/transmit-paths.md).
  *
- * main.js cannot be loaded in a test: it starts Electron. The functions that
- * decide what is keyed and what is let go (handleRemotePtt, gatedSetTransmit,
- * the stuck-transmit limit, the rig-switch release, ...) are found BY NAME in
- * main.js or any main/*.js file with the parser inside Node, and their own
- * text is run here. Everything they reach for is one of three things, all
- * listed in this file:
+ * main.js cannot be loaded in a test: it starts Electron. So there are two
+ * ways code gets here, and the difference matters:
+ *
+ * 1. A function that is still IN main.js (handleRemotePtt, gatedSetTransmit,
+ *    the stuck-transmit limit, ...) is found by name with the parser inside
+ *    Node, and its own text is run. All such functions share one scope, as
+ *    they do in main.js.
+ *
+ * 2. A function that has MOVED to a file under main/ is never run from text.
+ *    The harness runs main.js's own top-level line that starts the piece
+ *    (`const { x } = require('./main/piece')({ ... })`) and loads the real
+ *    file. The piece gets exactly what main.js hands it, and nothing else.
+ *    A piece handed `cat` by value at start holds the radio of that moment
+ *    (none): its key-up then goes nowhere, and the traces fail. That is the
+ *    fault a move is most likely to make (test/tx-trace-harness-test.js
+ *    proves the harness sees it).
+ *
+ * The main process is built the way it starts: every top-level `let` of
+ * main.js (cat, smartSdr, settings, the windows, ...) has no value yet when
+ * the pieces are started. The scenario's radio is put in afterwards.
+ *
+ * Everything the code reaches for is one of three things, all listed here:
  *   - a real lib/ module (found from main.js's own `const X = require('./lib/..')`),
  *   - the real radio objects on a fake link (test/_tx-trace.js),
  *   - a named stand-in: a state value, or a recorder that writes one line to
  *     the trace when main.js calls it.
- * A name on a traced path that is none of these stops the scenario with
- * "not provided": the function changed what it reaches for, and whoever
- * changed it decides what the stand-in is. Nothing is guessed.
- *
- * A function may move to another file and the traces still run, as long as it
- * keeps its name. That is the point: the trace must be identical after a move.
+ * A name that is none of these FAILS the scenario with "not provided", even
+ * when the app's own try/catch swallows the throw. Nothing is guessed.
  *
  * Needs `node --expose-internals` (the parser); trace tests restart themselves
  * with it (respawn below).
@@ -29,6 +41,10 @@ const Module = require('module');
 const { readFileOnly } = require('./_src');
 
 const ROOT = path.join(__dirname, '..');
+// Where main.js and main/ are read from. Only test/tx-trace-harness-test.js sets
+// this, to run the harness against a copy with a function moved out. lib/ is always the real one.
+const SRC = process.env.POTACAT_TX_MAIN_ROOT ? path.resolve(process.env.POTACAT_TX_MAIN_ROOT) : ROOT;
+if (SRC !== ROOT && process.env.POTACAT_TX_TRACE_WRITE === '1') throw new Error('traces are never recorded from a copy of main.js');
 
 /** Restart the test file with --expose-internals when it was started without. */
 function respawn(file) {
@@ -38,19 +54,6 @@ function respawn(file) {
 }
 
 // ── find the code ─────────────────────────────────────────────────────────
-let sources = null;
-function mainSources() {
-  if (sources) return sources;
-  const { parse } = require('../scripts/js-names');
-  const files = ['main.js'];
-  const dir = path.join(ROOT, 'main');
-  if (fs.existsSync(dir)) for (const f of fs.readdirSync(dir).sort()) if (f.endsWith('.js')) files.push('main/' + f);
-  sources = files.map((f) => {
-    const text = readFileOnly(path.join(ROOT, f));
-    return { file: f, text, ast: parse(text) };
-  });
-  return sources;
-}
 function walk(node, visit) {
   if (!node || typeof node.type !== 'string') return;
   visit(node);
@@ -61,61 +64,98 @@ function walk(node, visit) {
     else if (v && typeof v.type === 'string') walk(v, visit);
   }
 }
-// One pass over the main process: every named function, every
-// remoteServer.on('<event>', handler), every `const <name> = ...`.
+function patternNames(p, out = []) {
+  if (!p) return out;
+  if (p.type === 'Identifier') out.push(p.name);
+  else if (p.type === 'ObjectPattern') for (const x of p.properties) patternNames(x.type === 'RestElement' ? x.argument : x.value, out);
+  else if (p.type === 'ArrayPattern') for (const x of p.elements) patternNames(x, out);
+  else if (p.type === 'AssignmentPattern') patternNames(p.left, out);
+  else if (p.type === 'RestElement') patternNames(p.argument, out);
+  return out;
+}
+/**
+ * One pass over main.js (that file alone): every named function, every
+ * remoteServer.on / ipcMain.on handler, every top-level const line, and the
+ * names of the top-level `let`s.
+ */
 let index = null;
 function mainIndex() {
   if (index) return index;
-  index = new Map();
-  const put = (key, file, text, n) => { if (!index.has(key)) index.set(key, []); index.get(key).push({ file, text: text.slice(n.start, n.end) }); };
-  for (const s of mainSources()) {
-    walk(s.ast, (n) => {
-      if (n.type === 'FunctionDeclaration' && n.id) put('function ' + n.id.name, s.file, s.text, n);
-      else if (n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && n.callee.object.type === 'Identifier'
-        && n.callee.object.name === 'remoteServer' && n.callee.property.name === 'on' && n.arguments[0] && typeof n.arguments[0].value === 'string' && n.arguments[1]) {
-        put('on ' + n.arguments[0].value, s.file, s.text, n.arguments[1]);
-      } else if (n.type === 'VariableDeclaration' && n.declarations.length === 1) {
-        const d = n.declarations[0];
-        if (d.id.type === 'Identifier') put('const ' + d.id.name, s.file, s.text, n);
-        else if (d.init && d.init.type === 'Identifier') put('parts of ' + d.init.name, s.file, s.text, n);
+  const { parse } = require('../scripts/js-names');
+  const text = readFileOnly(path.join(SRC, 'main.js'));
+  const ast = parse(text);
+  index = { text, found: new Map(), consts: new Map(), lets: new Set() };
+  const put = (key, n) => { if (!index.found.has(key)) index.found.set(key, []); index.found.get(key).push(text.slice(n.start, n.end)); };
+  const listener = (n, object) => n.callee.type === 'MemberExpression' && n.callee.object.type === 'Identifier' && n.callee.object.name === object
+    && (n.callee.property.name === 'on' || n.callee.property.name === 'handle') && n.arguments[0] && typeof n.arguments[0].value === 'string' && n.arguments[1];
+  walk(ast, (n) => {
+    if (n.type === 'FunctionDeclaration' && n.id) put('function ' + n.id.name, n);
+    else if (n.type === 'CallExpression' && listener(n, 'remoteServer')) put('server ' + n.arguments[0].value, n.arguments[1]);
+    else if (n.type === 'CallExpression' && listener(n, 'ipcMain')) put('ipc ' + n.arguments[0].value, n.arguments[1]);
+  });
+  for (const st of ast.body) {
+    if (st.type !== 'VariableDeclaration') continue;
+    for (const d of st.declarations) {
+      for (const name of patternNames(d.id)) {
+        if (st.kind === 'let' || st.kind === 'var') index.lets.add(name);
+        else index.consts.set(name, { start: st.start, text: text.slice(st.start, st.end), from: d.init && d.init.type === 'Identifier' ? d.init.name : null });
       }
-    });
+    }
   }
   return index;
 }
 function findOne(key, what) {
-  const hits = mainIndex().get(key) || [];
-  if (hits.length !== 1) throw new Error(`${what}: found ${hits.length} times in main.js and main/ (${hits.map((h) => h.file).join(', ') || 'nowhere'}); the trace harness needs it exactly once`);
-  return hits[0].text;
+  const hits = mainIndex().found.get(key) || [];
+  if (hits.length !== 1) throw new Error(`${what}: found ${hits.length} times in main.js; the trace harness needs it exactly once`);
+  return hits[0];
 }
-/** The text of `function name(...) {...}`, wherever it lives. */
-function functionText(name) { return findOne('function ' + name, `function ${name}`); }
 /** The handler in `remoteServer.on('<event>', handler)`. */
-function serverHandlerText(event) { return findOne('on ' + event, `remoteServer.on('${event}')`); }
-/** The statement `const <name> = ...;` (a wiring line). */
-function constText(name) { return findOne('const ' + name, `const ${name}`); }
-/** The line that takes txAtQuit and the sound-card pin out of closeRelease. */
-function closeReleaseParts() { return findOne('parts of closeRelease', 'const { ... } = closeRelease'); }
+function serverHandlerText(event) { return findOne('server ' + event, `remoteServer.on('${event}')`); }
+/** The handler in `ipcMain.on('<channel>', handler)`. */
+function ipcHandlerText(channel) { return findOne('ipc ' + channel, `ipcMain.on('${channel}')`); }
+/**
+ * Where a name comes from. A function in main.js: its text. Otherwise the
+ * top-level line of main.js that starts a main/ piece and takes the name from
+ * what the piece returns (directly, or through one more const).
+ * @returns {{ fn?: string, lines?: {start:number,text:string}[] }}
+ */
+function origin(name) {
+  const ix = mainIndex();
+  const fns = ix.found.get('function ' + name) || [];
+  if (fns.length === 1) return { fn: fns[0] };
+  if (fns.length > 1) throw new Error(`function ${name}: found ${fns.length} times in main.js; the trace harness needs it exactly once`);
+  const lines = [];
+  for (let n = name, hops = 0; n && hops < 4; hops++) {
+    const c = ix.consts.get(n);
+    if (!c) break;
+    lines.push(c);
+    if (/require\('\.\/main\//.test(c.text)) return { lines };
+    n = c.from;
+  }
+  throw new Error(`"${name}" is traced, and it is no longer a function in main.js nor handed out by a piece that a top-level line of main.js starts `
+    + `(\`const { ${name} } = require('./main/<file>')({ ... })\`). A move must keep the name and start the piece that way to stay covered: docs/transmit-paths.md section 6.`);
+}
 /** main.js's own `const Name = require('./lib/x')`: the real module. */
 function realLib(name) {
-  for (const s of mainSources()) {
-    const m = new RegExp(`(?:^|\\n)\\s*const ${name} = require\\('\\.\\.?/(lib/[\\w./-]+)'\\)`).exec(s.text);
-    if (m) return require(path.join(ROOT, m[1]));
-  }
-  return undefined;
+  const m = new RegExp(`(?:^|\\n)\\s*const ${name} = require\\('\\./(lib/[\\w./-]+)'\\)`).exec(mainIndex().text);
+  return m ? require(path.join(ROOT, m[1])) : undefined;
 }
 
 // ── what is run for real, and what stands in ──────────────────────────────
-/** Run from main's own text. */
+/** Run for real: from main.js's own text, or from the main/ file they moved to (see the top of this file). */
 const REAL_FUNCTIONS = [
   'handleRemotePtt', 'gatedSetTransmit', 'gatedSmartSdrTransmit',
   'txLimit', 'txLimitNote', 'txLimitTrip', 'pttRouteLabel',
   'releaseTxBeforeRigSwitch', 'passLeaseStopTransmitters', 'tripSwrGuard', 'swrGuardMax', 'sstvHaltTxNow', 'cancelAllCwSends',
   'passTxAllowed', 'ownTxPrivilegeRefused', 'passTxBlocked', 'passTxJustBlocked',
   '_isEffectivelyTransmitting', 'activeRigAudioJack', 'txAudioInputRefusal',
-  'yaesuLanTxRefusal', 'yaesuLanVoiceRoute', 'pttAudioActive', 'effectiveTxFreqHz', 'passPowerState', 'detectRigType',
+  'stopVoiceMacroIn', 'yaesuLanTxRefusal', 'yaesuLanVoiceRoute', 'pttAudioActive', 'effectiveTxFreqHz', 'passPowerState', 'detectRigType',
 ];
 const REAL_HANDLERS = ['ptt', 'estop'];
+/** ipcMain handlers run from main.js's text: what the windows on this computer send. */
+const REAL_IPC = ['naked-ptt', 'voice-macro-ptt', 'cw-cancel'];
+/** Taken from the piece main/tx-at-quit.js, started by main.js's own line. */
+const FROM_PIECES = ['txAtQuit', 'cm108Ptt', 'cm108PttAnswered'];
 /** Real lib/ modules main.js holds under these names. */
 const REAL_LIBS = ['FreedvPtt', 'ListenSource', 'PttModeSwap', 'RigAudioJack', 'RigFamily', 'VoiceDataMode', 'YaesuLanTx', 'TxLimitLib',
   'RigSwitchTxRelease', 'PassEnforcementLib', 'Privileges', 'ScanRun', 'TxAudioInput', 'SwrGuard'];
@@ -240,6 +280,8 @@ function makeMain(o) {
     passEnforcement: null, freedvEngine: null, ft8Engine: null, mercuryClient: null, keyer: null, winKeyer: null, tciRig: null,
     isRemoteMode: () => false, tciRigTarget: () => null, atuWizardActive: () => false,
     jtcatAnyTxActive: () => false, wsprBeaconArmed: () => false,
+    icomNetworkVoiceRoute: () => false, yaesuLanVoiceOnAir: () => false, isRemoteLinked: () => false,
+    _loggerCatLan: { pending: false, refused() {}, took() {} },
     voicePttRoute: () => 'local', icomNetworkVoiceTx: () => false, yaesuLanVoicePtt: () => false, icomLanVoicePttOpts: () => ({}),
     pttModeReport: () => null,
     cwMacroVars: { stopDeviceCwText() { trace.add('call', 'cwMacroVars.stopDeviceCwText()'); } },
@@ -256,32 +298,48 @@ function makeMain(o) {
       if (typeof k !== 'string') return undefined;
       if (k in t) return t[k];
       if (k in globalThis) return globalThis[k];
-      if (!missing.includes(k)) missing.push(k);
+      if (!missing.includes(k)) { missing.push(k); trace.problems.push(`"${k}" is not provided to the trace harness: main.js now uses it on this path. Add it to test/_tx-main.js as a real module, a state value or a recorded stand-in, then read the trace again.`); }
       throw new ReferenceError(`"${k}" is not provided to the trace harness: main.js now uses it on this path. Add it to test/_tx-main.js as a real module, a state value or a recorded stand-in, then read the trace again.`);
     },
     set(t, k, v) { t[k] = v; return true; },
   });
 
-  // `require` as the wiring line for main/tx-at-quit.js sees it: the real file, with Electron's dialog replaced.
+  // `require` as main.js's own lines see it: a main/ piece is the real file, with Electron's dialog replaced.
   scope.require = (id) => {
-    if (id === './main/tx-at-quit') {
+    const piece = /^\.\/main\/([\w-]+)(?:\.js)?$/.exec(id);
+    if (piece) {
+      const own = path.join(SRC, 'main', piece[1] + '.js');
+      const file = fs.existsSync(own) ? own : path.join(ROOT, 'main', piece[1] + '.js');
       const load = Module._load;
       Module._load = function (rid, ...rest) { return rid === 'electron' ? { dialog: { showMessageBox: async (box) => { if (dialogTrace) dialogTrace.add('dialog', JSON.stringify(box.message)); } } } : load.call(this, rid, ...rest); };
-      try { return require(path.join(ROOT, 'main', 'tx-at-quit.js')); } finally { Module._load = load; }
+      try { return require(file); } finally { Module._load = load; }
     }
+    if (/^\.\/lib\//.test(id)) return require(path.join(ROOT, id));
     throw new Error(`require('${id}') is not provided to the trace harness`);
   };
 
-  const body = bodyText || (bodyText = [
-    ...REAL_FUNCTIONS.map(functionText),
-    constText('closeRelease'),
-    closeReleaseParts(),
-    `return { ${REAL_FUNCTIONS.join(', ')}, txAtQuit, cm108Ptt, cm108PttAnswered, on: { ${REAL_HANDLERS.map((e) => `${JSON.stringify(e)}: (${serverHandlerText(e)})`).join(', ')} } };`,
-  ].join('\n'));
+  if (!bodyText) {
+    const fns = [], lines = new Map();
+    for (const name of [...REAL_FUNCTIONS, ...FROM_PIECES]) {
+      const o2 = origin(name);
+      if (o2.fn) fns.push(o2.fn);
+      else for (const l of o2.lines) lines.set(l.start, l.text);
+    }
+    const handlers = (list, textOf) => list.map((e) => `${JSON.stringify(e)}: (${textOf(e)})`).join(', ');
+    bodyText = [
+      ...fns,
+      ...[...lines.keys()].sort((a, b) => a - b).map((k) => lines.get(k)), // the pieces start in main.js's order
+      `return { ${[...REAL_FUNCTIONS, ...FROM_PIECES].join(', ')}, on: { ${handlers(REAL_HANDLERS, serverHandlerText)} }, ipc: { ${handlers(REAL_IPC, ipcHandlerText)} } };`,
+    ].join('\n');
+  }
+  // As at start: no top-level `let` of main.js has its value while the pieces are started.
+  const later = {};
+  for (const k of Object.keys(scope)) if (mainIndex().lets.has(k)) { later[k] = scope[k]; scope[k] = undefined; }
   // eslint-disable-next-line no-new-func
-  const build = new Function('__scope', `with (__scope) { return (function () { 'use strict';\n${body}\n})(); }`);
+  const build = new Function('__scope', `with (__scope) { return (function () { 'use strict';\n${bodyText}\n})(); }`);
   const api = build(proxy);
+  Object.assign(scope, later);
   return { ...api, scope, missing };
 }
 
-module.exports = { respawn, makeMain, functionText, serverHandlerText, constText, realLib, REAL_FUNCTIONS, REAL_HANDLERS, RECORDED, QUIET };
+module.exports = { respawn, makeMain, origin, serverHandlerText, ipcHandlerText, realLib, mainIndex, REAL_FUNCTIONS, REAL_HANDLERS, REAL_IPC, RECORDED, QUIET, SRC };

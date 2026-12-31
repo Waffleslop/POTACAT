@@ -50,7 +50,7 @@ function show(data) {
   return JSON.stringify(data).replace(/[\u007f-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 }
 class Trace {
-  constructor() { this.lines = []; this.t0 = Date.now(); }
+  constructor() { this.lines = []; this.t0 = Date.now(); this.problems = []; }
   /** A fresh scenario on a fresh clock. */
   begin() { this.lines = []; this.t0 = Date.now(); return this; }
   add(where, what) { this.lines.push(`+${Date.now() - this.t0} ${where} ${what}`); }
@@ -66,9 +66,11 @@ class Trace {
  * cable coming out.
  */
 class FakeTransport extends EventEmitter {
-  constructor(trace, { pins = true, target = { type: 'serial', path: 'FAKE' } } = {}) {
+  constructor(trace, { pins = true, target = { type: 'serial', path: 'FAKE' }, name = '' } = {}) {
     super();
     this.trace = trace;
+    this.wire = name ? `wire(${name})` : 'wire';
+    this.pins = name ? `pins(${name})` : 'pins';
     this._target = target;
     this.connected = false;
     this.pinError = null;
@@ -78,9 +80,9 @@ class FakeTransport extends EventEmitter {
   open() { this.connected = true; this.emit('connect'); }
   drop() { this.connected = false; this.emit('close'); }
   disconnect() { this.connected = false; }
-  write(data) { this.trace.add('wire', show(data)); return true; }
+  write(data) { this.trace.add(this.wire, show(data)); return true; }
   setPin(pins, cb) {
-    this.trace.add('pins', JSON.stringify(pins));
+    this.trace.add(this.pins, JSON.stringify(pins));
     if (cb) cb(this.pinError);
   }
   /** A reply from the radio. */
@@ -102,7 +104,7 @@ const FAMILIES = {
   'yaesu-legacy': () => ({ Codec: require('../lib/codecs/yaesu-legacy-codec').YaesuLegacyCodec }),
   commander: () => ({ Codec: require('../lib/codecs/commander-codec').CommanderCodec }),
 };
-function makeRig(family, modelName, { trace = new Trace(), pins = true, codecOpts, model: givenModel, target } = {}) {
+function makeRig(family, modelName, { trace = new Trace(), pins = true, codecOpts, model: givenModel, target, name } = {}) {
   const { RigController } = require('../lib/rig-controller');
   const { getModel, getTuneQuirks } = require('../lib/rig-models');
   let model = givenModel || (modelName ? getModel(modelName) : null);
@@ -111,7 +113,7 @@ function makeRig(family, modelName, { trace = new Trace(), pins = true, codecOpt
   if (!model) throw new Error(`no rig model "${modelName}" in lib/rig-models.js`);
   model = { ...model };
   model.tune = getTuneQuirks(model);
-  const transport = new FakeTransport(trace, { pins, target });
+  const transport = new FakeTransport(trace, { pins, target, name });
   const { Codec } = FAMILIES[family]();
   const codec = new Codec(model, (data) => transport.write(data), codecOpts);
   const rig = new RigController(model, transport, codec);
@@ -196,11 +198,11 @@ async function settle() { for (let i = 0; i < 20; i++) await Promise.resolve(); 
  * fresh clock with a fresh Trace and compares what it recorded. fn may be
  * async. Scenarios run one after another when end() is called.
  */
-function suite(file, title) {
+function suite(file, title, opts = {}) {
   let pass = 0, fail = 0;
   const queue = [];
   // node test/<file>.js <words>: only the scenarios whose name holds the words.
-  const only = process.argv.slice(2).join(' ').toLowerCase();
+  const only = (opts.only || process.argv.slice(2).join(' ')).toLowerCase();
   function scenario(name, fn) {
     if (only && !name.toLowerCase().includes(only)) return;
     queue.push({ name, fn });
@@ -212,15 +214,24 @@ function suite(file, title) {
       startClock();
       const trace = new Trace();
       let why = '';
+      // The real modules print as they work ("[SmartSDR] Voice PTT on"); a test run is not the place for it.
+      const say = { log: console.log, warn: console.warn, info: console.info };
+      console.log = console.warn = console.info = () => {};
       try {
         if (names.has(name)) throw new Error('two scenarios have this name');
         names.add(name);
         await fn(trace);
         await settle();
+        // Something the scenario reached for was missing, and the app's own try/catch hid the throw.
+        if (trace.problems.length) throw new Error(trace.problems.join('\n'));
         why = compare(file, name, trace.lines);
       } catch (e) {
-        why = (e && e.stack) || String(e);
+        // A scenario that throws FAILS, with its error. Its committed trace stays as it is
+        // (not rewritten in write mode, not reported a second time as "not produced").
+        load(file).seen.add(name);
+        why = 'the scenario threw: ' + ((e && e.stack) || String(e));
       }
+      Object.assign(console, say);
       stopClock();
       if (why) { fail++; console.log('  FAIL ' + name + '\n' + why.split('\n').map((l) => '       ' + l).join('\n')); }
       else { pass++; console.log('  ok  ' + name); }

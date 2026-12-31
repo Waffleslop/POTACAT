@@ -231,6 +231,34 @@ scenario('rig switch while not keyed: nothing is sent to the old radio', (trace)
   trace.add('releaseTxBeforeRigSwitch', `released=${r.released}`);
 });
 
+// The radio is replaced after start (what a rig switch does to `cat`). Code that was handed the
+// radio by value when it started still holds the old one; its key-up would go to a radio that is gone.
+scenario('rig switch: the next key-down and key-up go to the new radio', (trace) => {
+  const { main } = shack(trace, 'kenwood', 'TS-590S/SG');
+  trace.step('PTT down on the first radio');
+  main.handleRemotePtt(true, { audio: false });
+  advance(2000);
+  trace.step('the operator picks another radio');
+  main.releaseTxBeforeRigSwitch('Settings > Radio');
+  const b = makeRig('civ', 'IC-7300', { trace, name: 'new radio' });
+  b.transport.open();
+  advance(20);
+  main.scope.cat = b.rig;
+  main.scope.getActiveRigModel = () => b.model;
+  main.scope.settings.catTarget = { type: 'icom', path: 'FAKE2' };
+  trace.step('PTT down');
+  main.handleRemotePtt(true, { audio: false });
+  advance(2000);
+  trace.step('PTT up');
+  main.handleRemotePtt(false, { audio: false });
+  advance(500);
+  trace.step('the link gate directly (the external tuner carrier\'s route): down, up');
+  trace.add('gatedSetTransmit', 'returned ' + main.gatedSetTransmit(true));
+  advance(500);
+  main.gatedSetTransmit(false);
+  trace.step('end: ' + state(main));
+});
+
 // ── closing while keyed (main/tx-at-quit.js, the real file) ────────────────
 scenario('closing while keyed: Kenwood CAT', (trace) => {
   const { main } = shack(trace, 'kenwood', 'TS-590S/SG');
@@ -245,6 +273,17 @@ scenario('closing while keyed: Kenwood CAT', (trace) => {
   trace.add('handleRemotePtt', 'returned ' + r);
   advance(3000);
   trace.step('end: ' + state(main));
+});
+// The link gate has its own "closing" check: the external tuner carrier keys through it, not through the dispatcher.
+scenario('closing: the link gate refuses a key-down too (the external tuner carrier)', (trace) => {
+  const { main } = shack(trace, 'kenwood', 'TS-590S/SG');
+  main.handleRemotePtt(true, { audio: false });
+  advance(1000);
+  trace.step('the operator closes POTACAT');
+  main.txAtQuit.hold(() => trace.add('app', 'the close goes on'));
+  trace.step('a key-down at the link gate during the close');
+  trace.add('gatedSetTransmit', 'returned ' + main.gatedSetTransmit(true));
+  advance(3000);
 });
 scenario('closing while keyed: no CAT, sound-card pin, the window answers', (trace) => {
   const main = makeMain({ trace, catTarget: { type: 'none', ptt: 'cm108', gpio: 3 } });
@@ -275,6 +314,37 @@ scenario('closing while not keyed: nothing is sent, the close is not held', (tra
   const held = main.txAtQuit.hold(() => trace.add('app', 'the close goes on'));
   trace.add('txAtQuit.hold', 'returned ' + held);
   advance(3000);
+});
+
+// ── what the windows on this computer send (ipcMain handlers, from main.js's text) ──
+scenario('window PTT (ipc naked-ptt): down and up, Kenwood CAT', (trace) => {
+  const { main } = shack(trace, 'kenwood', 'TS-590S/SG');
+  trace.step('the window sends naked-ptt true');
+  main.ipc['naked-ptt']({}, true);
+  trace.add('state', state(main));
+  advance(3000);
+  trace.step('the window sends naked-ptt false');
+  main.ipc['naked-ptt']({}, false);
+  trace.step('end: ' + state(main));
+});
+scenario('voice macro (ipc voice-macro-ptt): down and up; and a refused one is stopped in its window', (trace) => {
+  const { main } = shack(trace, 'kenwood', 'TS-590S/SG');
+  const sender = { isDestroyed: () => false, send: (channel) => trace.add('window', 'the macro\'s window <- ' + channel) };
+  main.ipc['voice-macro-ptt']({ sender }, true);
+  advance(3000);
+  main.ipc['voice-macro-ptt']({ sender }, false);
+  trace.step('the SWR guard has tripped; the macro is started again');
+  main.scope._swrTripped = true;
+  main.ipc['voice-macro-ptt']({ sender }, true);
+  trace.step('end: ' + state(main));
+});
+scenario('CW stop from a window (ipc cw-cancel): CW text on a Kenwood', (trace) => {
+  const { main, rig } = shack(trace, 'kenwood', 'TS-590S/SG');
+  rig.sendCwText('CQ CQ DE N0CALL K');
+  advance(700);
+  trace.step('the window sends cw-cancel');
+  main.ipc['cw-cancel']();
+  advance(2000);
 });
 
 // ── the end of a Guest Pass ────────────────────────────────────────────────

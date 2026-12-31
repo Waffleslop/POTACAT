@@ -93,5 +93,17 @@ scenario('Flex SmartSDR paddle: one dit, then silence', (trace) => {
   advance(5000);
   trace.step('end: cwPttActive=' + flex._cwPttActive);
 });
+// Stop while the paddle's CW PTT is held: the stop must let go of the PTT too, not only the key.
+scenario('Flex SmartSDR paddle: stop while the key is down and CW PTT is held', (trace) => {
+  const { flex } = makeFlex(trace);
+  trace.step('key down');
+  flex.cwPttOn();
+  flex.cwKey(true);
+  advance(60);
+  trace.step('stop (cwPttActive=' + flex._cwPttActive + ')');
+  flex.cwStop();
+  trace.add('state', 'cwPttActive=' + flex._cwPttActive);
+  advance(5000);
+});
 
 end();
