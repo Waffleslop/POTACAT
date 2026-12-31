@@ -95,3 +95,37 @@ test('verified comparison and worker expose a read-only plan limited to missing 
   assert.deepEqual(fs.readFileSync(file), before);
   assert.equal((await store.list()).length, 1);
 });
+
+test('the synthetic desktop profile previews changed fields without giving them recovery authority', async t => {
+  const demo = await require('../scripts/demo-logbook-recovery').createDemo();
+  t.after(() => fs.rmSync(demo.profile, { recursive: true, force: true }));
+  const before = fs.readFileSync(demo.file);
+  const result = await compare({ root: demo.root, file: demo.file, id: demo.id, profile: recoveryProfile(demo.settings) });
+  assert.deepEqual(result.summary.counts, { missing: 1, changed: 2, unchanged: 1, current: 1, merged: 0, review: 0 });
+  const [edited, retimed] = result.page('changed', 0);
+  assert.equal(edited.review.blanks, 2);
+  assert.deepEqual(Object.fromEntries(edited.changes.map((key, i) => [key, edited.review.fields[i]])),
+    { NAME: 'blank', QTH: 'blank', COMMENT: 'conflict', LOTW_QSL_RCVD: 'protected' });
+  assert.equal(edited.live.LOTW_QSL_RCVD, 'Y');
+  assert.equal(retimed.review.blanks, 0);
+  assert.match(retimed.review.reason, /details differ/);
+  assert.deepEqual(result.select('all').indices, [0]);
+  assert.throws(() => result.recoveryRows([edited.index]), /candidates/);
+  assert.throws(() => result.recoveryRows([0, retimed.index]), /candidates/);
+  assert.deepEqual(fs.readFileSync(demo.file), before);
+});
+
+test('changed field guidance respects ownership, aliases, international fields and unknown tags', () => {
+  const { reviewChanges } = require('../lib/logbook-recovery-plan');
+  const old = q(1, { COMMENT: 'Earlier', NAME: 'Name', NOTES: '  ', QTH: 'Old', APP_OTHER: 'custom' });
+  const current = q(1, { COMMENT: '  ', NAME_INTL: 'Name', NOTES: 'New', QTH: 'New' });
+  const changes = ['COMMENT', 'NAME', 'NOTES', 'QTH', 'APP_OTHER'];
+  assert.deepEqual(reviewChanges(old, current, changes, profile, false).fields,
+    ['blank', 'protected', 'keep', 'conflict', 'protected']);
+  for (const patch of [{ APP_POTACAT_GUEST_PASS: '1' }, { OPERATOR: 'K2XYZ' }, { APP_POTACAT_MERGED_UUIDS: uuid(2) }]) {
+    for (const [a, b] of [[{ ...old, ...patch }, current], [old, { ...current, ...patch }]]) {
+      assert.equal(reviewChanges(a, b, changes, profile, false).blanks, 0);
+    }
+  }
+  assert.equal(reviewChanges(old, current, changes, profile, true).blanks, 0);
+});

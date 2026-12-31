@@ -191,11 +191,17 @@
 
   const groups = {
     missing: ['Missing from active log', 'No matching UUID, merged ID or likely duplicate was found.'],
-    changed: ['Changed', 'Expand a contact to compare changed fields. Version numbers alone do not count as edits.'],
+    changed: ['Changed', 'Read-only review. Expand a contact to inspect differences. Blank fields may have been cleared intentionally. Checkboxes export whole backup contacts.'],
     review: ['Needs review', 'Identity is uncertain. Check station details and possible duplicates before using an export.'],
     merged: ['Merged', 'These contacts share a merged ID. They may already be represented in the active log.'],
     current: ['Active only', 'These contacts have no backup match. Only backup contacts can be exported here.'],
     unchanged: ['Unchanged', 'These contacts share an ID and have the same data apart from any version number.'],
+  };
+  const fieldLabels = {
+    blank: 'Blank in active log · Review backup value',
+    conflict: 'Conflicting values · Keep active',
+    keep: 'Blank in backup · Keep active',
+    protected: 'Protected · Keep active',
   };
   const exports = new Set();
   const recovery = new Set();
@@ -255,6 +261,9 @@
     const time = f.TIME_ON?.replace(/^(\d{2})(\d{2})(\d{2})?$/, (_, h, m, s) => h + ':' + m + (s ? ':' + s : ''));
     title.textContent = [f.CALL, date, time && time + ' UTC', f.BAND || f.FREQ, f.SUBMODE || f.MODE,
       f.STATION_CALLSIGN, f.POTA_REF || f.SIG_INFO, row.reason,
+      row.review && (row.review.reason || (row.review.blanks
+        ? row.review.blanks + (row.review.blanks === 1 ? ' blank field to review' : ' blank fields to review')
+        : 'Keep active values')),
       row.recovery && (row.recovery.reason ? 'Export only · ' + row.recovery.reason : 'Local recovery candidate')].filter(Boolean).join(' · ');
     if (row.index !== null && (selected === exports || (row.recovery && !row.recovery.reason))) {
       const box = document.createElement('input');
@@ -282,7 +291,16 @@
       }
       line(['Field', 'Backup', 'Active log'], true);
       const names = row.changes.length ? row.changes : Object.keys(f);
-      for (const name of names) line([name, row.backup?.[name], row.live?.[name]]);
+      const display = value => row.review && value != null && !value.trim() ? '(blank)' : value;
+      for (const [i, name] of names.entries()) {
+        line([name, display(row.backup?.[name]), display(row.live?.[name])]);
+        if (row.review) {
+          const note = table.insertRow().insertCell();
+          note.colSpan = 3;
+          note.className = 'lb-field-note';
+          note.textContent = fieldLabels[row.review.fields[i]];
+        }
+      }
       if (row.candidates) {
         const next = document.createElement('button');
         next.type = 'button';

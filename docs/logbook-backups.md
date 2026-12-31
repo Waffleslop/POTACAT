@@ -33,6 +33,32 @@ Each backup contact appears once. A possible match can involve several active co
 
 Nothing is selected automatically. Check the backup contacts you want across pages and groups, then choose **Export selected ADIF** and an unused filename. This writes a new ADIF header and the selected original backup records in backup order, including custom fields. Use **Clear selection** to uncheck everything. Leaving the preview clears the selection and releases the in-memory snapshot. Comparison and export do not restore, upload, journal or change any contacts.
 
+### Phase 4E · Review changes to existing contacts
+
+Choose **Changed** and expand a contact. The preview compares fields for a shared UUID. The field guidance is read-only. Checkboxes still export complete backup contacts. The recovery command accepts only eligible missing contacts.
+
+| What the preview shows | What to check |
+| --- | --- |
+| Blank in active log | The backup has a name, QTH, comment or notes value. Check whether the operator intentionally cleared it. |
+| Conflicting values | Both values are populated. The backup date and version alone cannot tell which is correct. |
+| Blank in backup | Keep the current value. |
+| Protected | Keep the current value. This covers confirmations, sent flags, station and contact details, award references, custom tags and international text variants. |
+
+A changed call, start time, band, frequency, mode or listed award reference blocks suggestions for the whole contact. So do uncertain ownership, incomplete details, Guest Pass records, merge history and a UUID used as an alias elsewhere in the backup. A dash indicates an absent field. **(blank)** indicates an existing empty or whitespace-only field.
+
+**Design review before editing.** The current recovery writer preserves the original file bytes and only appends contacts. Filling a blank in an existing contact would require a separate, narrowly scoped edit through `mutateLog`. The proposed first edit would require explicit selection of each blank field, a preview of the resulting contact, fresh verification of both snapshots, and a protected copy. It must preserve the contact UUID, apply normal version increments, verify unrelated records and custom fields, and address upload holds and interruption handling for edits. Overwriting a populated value, clearing fields and replacing a whole record remain outside this proposal.
+
+### Hands-on validation still needed
+
+**Phase 4D needs operator testing.** Automated checks used synthetic data. A station operator has yet to exercise selection, cancellation, recovery, receipt verification and restart with a representative local logbook. Phase 4E also needs a usability check of the field guidance.
+
+For a disposable example, run `node scripts/demo-logbook-recovery.js` from the desktop checkout. The script prints a launch command for a fresh temporary profile. Keep this profile offline and separate from real station data. Use the printed command and confirm the temporary log path before testing. Do not upload synthetic contacts.
+
+1. In **Settings → Logging → Backup & Recovery**, compare the **Manual** copy. The automatic copy may already match the active log.
+2. Under **Changed**, W2ABC has blank name and QTH fields, a conflicting comment and a newer LoTW confirmation. W3ABC has a changed start time. Verify its missing notes receive no suggestion.
+3. Under **Missing from active log**, select W1ABC for local recovery. Cancel once and verify four contacts remain. Confirm once and check that the receipt reports five contacts and matches the active log. W4ABC and the newer W5ABC should remain intact.
+4. Reopen with the same launch command and verify the receipt is still available. Retire the disposable profile after testing.
+
 ### Recover missing contacts locally
 
 1. Choose **Missing from active log**. Expand each candidate to review its details. A missing contact might have been deleted intentionally. Excluded contacts show the reason and remain available for export.

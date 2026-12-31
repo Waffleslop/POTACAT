@@ -43,5 +43,6 @@
 #lb-rows article input[type=checkbox] { flex: none; margin: 13px 8px 0 0; }
 #lb-rows article details { flex: 1; min-width: 0; margin: 0; border: none; overflow-wrap: anywhere; }
 #lb-rows table { width: 100%; table-layout: fixed; text-align: left; white-space: pre-wrap; }
-#lb-rows td, #lb-rows th { vertical-align: top; padding: 5px; border-top: 1px solid var(--border-primary); }
+#lb-rows td, #lb-rows th { vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; padding: 5px; border-top: 1px solid var(--border-primary); }
 #lb-compare label, #lb-compare select { max-width: 100%; }
+#lb-rows td.lb-field-note { border: 0; color: var(--text-secondary); padding: 0 5px 9px; }
