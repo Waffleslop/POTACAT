@@ -38,4 +38,43 @@ function isStartFunction(node, parent) {
   return !!l && l.type === 'MemberExpression' && l.object.name === 'module' && (l.property.name || l.property.value) === 'exports';
 }
 
-module.exports = { label, unique, isStartFunction };
+const base = (name) => name.replace(/ #\d+$/, '');
+
+/** A listed long function that was renamed or moved is a new function by name, and
+ *  its old line is gone. This carries the line over, for --lower: when a listed
+ *  entry is gone and exactly one function that has no line of its own could be it,
+ *  that function gets the line, with its own (never longer) length.
+ *  It could be it when it is no longer than the listed length and either has the
+ *  same name (in any file: a move) or is in the same file (a rename). One with the
+ *  same name is taken before the others. `name #2` is the name `name`.
+ *  Both arguments are { scope: { name: lines } }; a scope is a file, or a group of files.
+ *  @returns {{ listed, carried: string[], unclear: string[] }} listed with the carried lines added */
+function carryOver(listed, now) {
+  const out = {}, carried = [], unclear = [];
+  for (const s of Object.keys(listed)) out[s] = { ...listed[s] };
+  const gone = [], free = [];
+  for (const s of Object.keys(listed)) for (const [name, lines] of Object.entries(listed[s])) if ((now[s] || {})[name] == null) gone.push({ scope: s, name, lines });
+  for (const s of Object.keys(now)) for (const [name, lines] of Object.entries(now[s])) {
+    const was = (listed[s] || {})[name];
+    if (was == null) free.push({ scope: s, name, lines, fresh: true });
+    else if (lines > was) free.push({ scope: s, name, lines, fresh: false }); // `name #2` that became `name`
+  }
+  const used = new Set();
+  for (const g of gone) {
+    const fits = free.filter((u) => !used.has(u) && u.lines <= g.lines);
+    const sameName = fits.filter((u) => base(u.name) === base(g.name) && (u.fresh || u.scope === g.scope));
+    const sameScope = fits.filter((u) => u.fresh && u.scope === g.scope);
+    const pick = sameName.length ? sameName : sameScope;
+    if (pick.length === 1) {
+      const u = pick[0];
+      used.add(u);
+      (out[u.scope] ||= {})[u.name] = u.lines;
+      carried.push(`${g.scope}: ${g.name} (${g.lines} lines) is now ${u.scope}: ${u.name} (${u.lines} lines)`);
+    } else if (pick.length > 1) {
+      unclear.push(`${g.scope}: ${g.name} (${g.lines} lines) is gone and ${pick.length} functions without a line could be it (${pick.map((u) => `${u.scope}: ${u.name}, ${u.lines}`).join('; ')}). Add the right one to the list by hand`);
+    }
+  }
+  return { listed: out, carried, unclear };
+}
+
+module.exports = { label, unique, isStartFunction, carryOver };

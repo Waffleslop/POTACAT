@@ -68,13 +68,48 @@ test('a number well under its limit must come down, and --lower only ever lowers
   assert.deepStrictEqual(M.check(L, now({ textTests: 300 - M.SLACK.textTests })), [], 'a little under is let be: two pull requests may each lower it');
   assert.ok(/--lower/.test(M.check(L, now({ textTests: 200 }))[0]));
   const R = { ...L, raised: [{ measure: 'textTests', by: 5, why: 'x' }, { measure: 'handed', file: 'main/a.js', by: 3, why: 'y' }, { measure: 'handed', file: 'main/new.js', by: 2, why: 'z' }] };
-  const today = now({ textTests: 200, handed: { 'main/a.js': 22, 'main/new.js': 10 }, topLevelVars: { 'main.js': 120 }, longFunctions: { 'main.js': { big: 4000, added: 400 } } });
+  const today = now({ textTests: 200, handed: { 'main/a.js': 22, 'main/new.js': 10 }, topLevelVars: { 'main.js': 120 }, longFunctions: { 'main.js': { big: 4000, added: 950 } } });
   const low = M.lower(R, today);
   assert.deepStrictEqual([low.textTests, low.handed, low.topLevelVars['main.js'], low.longFunctions], [200, { 'main/a.js': 20 }, 100, { 'main.js': { big: 4000 } }], 'down to today, never up, nothing new added, what is gone dropped');
   assert.deepStrictEqual(low.raised, [{ measure: 'handed', file: 'main/a.js', by: 2, why: 'y' }, { measure: 'handed', file: 'main/new.js', by: 2, why: 'z' }], 'the part of a raise still in use stays, with its reason');
   assert.deepStrictEqual(M.check(low, today).map((x) => x.split(' is ')[0]), ['topLevelVars of main.js', 'longFunctions: added (main.js)'], 'what is over today still fails after --lower');
   assert.ok(/the file is gone/.test(M.check(L, now({ handed: {} }))[0]));
   assert.deepStrictEqual(M.lower(L, now({ handed: {} })).handed, {});
+});
+test('--lower carries a line over to a renamed or moved function, and never to a longer one', () => {
+  const carry = (listed, today) => { const c = F.carryOver(listed, today); return [c.listed, c.carried.length, c.unclear.length]; };
+  // A rename in the same file, shorter or the same length.
+  assert.deepStrictEqual(carry({ 'a.js': { old: 500, keep: 400 } }, { 'a.js': { renamed: 480, keep: 400 } }), [{ 'a.js': { old: 500, keep: 400, renamed: 480 } }, 1, 0]);
+  // A move to another file under the same name (main.js to a main/ or lib/ file).
+  assert.deepStrictEqual(carry({ 'main.js': { connectCat: 800 } }, { 'main.js': {}, 'main/cat.js': { connectCat: 800 } })[0]['main/cat.js'], { connectCat: 800 });
+  assert.strictEqual(F.carryOver({ 'main.js': { connectCat: 800 } }, { 'lib/cat.js': { connectCat: 790 } }).carried[0], 'main.js: connectCat (800 lines) is now lib/cat.js: connectCat (790 lines)');
+  // Two that could be it: nothing is carried, and it says which hand edit is needed.
+  const two = F.carryOver({ 'a.js': { old: 500 } }, { 'a.js': { one: 300, other: 400 } });
+  assert.deepStrictEqual([two.listed, two.carried], [{ 'a.js': { old: 500 } }, []]);
+  assert.ok(/a\.js: old \(500 lines\) is gone and 2 functions without a line could be it \(a\.js: one, 300; a\.js: other, 400\)\. Add the right one to the list by hand/.test(two.unclear[0]), two.unclear[0]);
+  // ...unless one of them has the old name.
+  assert.deepStrictEqual(carry({ 'a.js': { old: 500 } }, { 'a.js': { other: 400 }, 'b.js': { old: 450 } })[0]['b.js'], { old: 450 });
+  // Smuggling: a longer function never takes a line, by rename or by move.
+  assert.deepStrictEqual(carry({ 'a.js': { old: 500 } }, { 'a.js': { bigger: 501 } }), [{ 'a.js': { old: 500 } }, 0, 0]);
+  assert.deepStrictEqual(carry({ 'a.js': { old: 500 } }, { 'b.js': { old: 501 } }), [{ 'a.js': { old: 500 } }, 0, 0]);
+  // A line is used once: one deleted function cannot cover two new ones.
+  assert.strictEqual(carry({ 'a.js': { old: 500, old2: 300 } }, { 'a.js': { new1: 200 } })[1], 1);
+  // Nothing gone, nothing carried: a new function beside the listed ones stays new.
+  assert.deepStrictEqual(carry({ 'a.js': { keep: 400 } }, { 'a.js': { keep: 400, fresh: 350 } }), [{ 'a.js': { keep: 400 } }, 0, 0]);
+  // `x #2` becomes `x` when the first x is deleted: its line follows it, and the shorter line is dropped.
+  const second = F.carryOver({ 'a.js': { x: 200, 'x #2': 500 } }, { 'a.js': { x: 500 } });
+  assert.deepStrictEqual([second.listed['a.js'].x, second.carried.length], [500, 1]);
+  assert.strictEqual(F.carryOver({ 'a.js': { x: 200, 'x #2': 500 } }, { 'a.js': { x: 501 } }).carried.length, 0, 'not when it also grew');
+
+  // Through --lower, end to end: the whole list never holds a larger number than before.
+  const notes = { carried: [], unclear: [] };
+  const before = { ...L, longFunctions: { 'main.js': { big: 5000, second: 900, third: 700 } } };
+  const today = now({ longFunctions: { 'main.js': { big: 5000, secondRenamed: 850, smuggled: 950, 'third': 650 } } });
+  const low = M.lower(before, today, notes);
+  assert.deepStrictEqual(low.longFunctions, { 'main.js': { big: 5000, third: 650, secondRenamed: 850 } });
+  assert.deepStrictEqual(notes.carried, ['main.js: second (900 lines) is now main.js: secondRenamed (850 lines)']);
+  const left = M.check(low, today);
+  assert.ok(left.length === 1 && /smuggled \(main\.js\) is 950, 650 over its limit of 300/.test(left[0]), 'the longer new function still fails: ' + left);
 });
 test('--baseline makes the first numbers file and refuses when there is one', () => {
   const script = path.join(__dirname, '..', 'scripts', 'refactor-measures.js');
@@ -95,11 +130,19 @@ test('counting names: every name in a pattern is one', () => {
 });
 test('counting what a file is handed: one object, or a nested pattern, hides nothing', () => {
   const h = (params, body = '') => M.handed(`module.exports = function startX(${params}) {\n${body}\nreturn {};\n};`);
-  assert.deepStrictEqual(h('{ a, b: c, d = 1 }', 'let w, s;\nfunction share(now) { ({ w, s } = now); }'), { atStart: 3, shared: 2, total: 5 });
+  assert.deepStrictEqual(h('{ a, b: c, d = 1 }', 'let w, s;\nfunction share(now) { ({ w, s } = now); }'), { atStart: 3, shared: 2, total: 5, rest: false });
   assert.strictEqual(h('a, b').atStart, 2);
   assert.strictEqual(h('{ a, radio: { freq, mode, ptt }, ...rest }').atStart, 5, 'nested names are each one');
   assert.strictEqual(h('deps', "deps.a(); deps.b = 1; deps['c']; deps.a(); const { d, e: f } = deps; function g() { return deps.h; }").atStart, 6, 'one object handed whole counts by the properties used');
   assert.strictEqual(h('deps = {}', 'run(deps);').atStart, 1, 'passed on whole: at least one');
+  assert.strictEqual(h('deps', 'const d = deps; const e = d; d.a(); e.b(); deps.a();').atStart, 2, 'another name for the same object');
+  assert.strictEqual(h('{ ctx, log }', 'ctx.a(); ctx.b; const { c } = ctx; log(1);').atStart, 4, 'a holder among the names: its properties, not the one name');
+  assert.strictEqual(h('{ store }', "store.get('a'); store.get('b'); store.get('c');").atStart, 1, 'an owner with one way in is one thing');
+  assert.strictEqual(h('{ a, ...others }', 'others.b();').rest, true);
+  assert.strictEqual(h('a, ...more').rest, true);
+  assert.strictEqual(h('{ a }', 'let w;\nfunction share({ w: x, ...more }) { w = x; }').rest, true);
+  assert.strictEqual(h('{ a, b }').rest, false);
+  assert.ok(/main\/a\.js: its start function or share\(\) takes a rest/.test(M.check(L, now({ handedRest: ['main/a.js'] }))[0]), 'a rest parameter fails, with what to do');
   assert.strictEqual(h('{ a }', 'let w;\nfunction share(now) { w = now.w; other(now.x, now.y); }').shared, 3);
   assert.strictEqual(M.handed('exports.x = 1;'), null);
 });
