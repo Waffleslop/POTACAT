@@ -1,5 +1,6 @@
 // The shacks this computer can dial: their list, finding one on this network and asking it to pair. Going over to a
 // shack, taking the radio there, Guest Passes and pairing through the Cloud stay in main.js.
+const { shackRowsForWindow } = require('../lib/settings-secrets');
 
 module.exports = function startShackList({
   ipcMain, windows, getSettings, saveSettings, sendCatLog, getRemoteServer,
@@ -7,33 +8,16 @@ module.exports = function startShackList({
 let win = null;
 windows.watch('main', (w) => { win = w; });
 
+// The list changed: the main window gets it as connection-targets-list gives it.
+function sendList() {
+  if (win && !win.isDestroyed()) win.webContents.send('connection-targets-updated', shackRowsForWindow(getSettings().connectionTargets));
+}
+
 // Each is called by main.js at start, where its handlers have always been registered.
 function registerList() {
   ipcMain.handle('connection-targets-list', () => {
-    // Strip deviceToken before handing to the renderer — same hygiene
-    // pattern remoteServer.listPairedDevices uses for the shack side.
-    const list = Array.isArray(getSettings().connectionTargets) ? getSettings().connectionTargets : [];
-    return list.map(t => ({
-      id: t.id,
-      kind: t.kind || 'paired',
-      name: t.name,
-      serviceName: t.serviceName || t.name,
-      rigModel: t.rigModel || '',
-      fingerprint: t.fingerprint || '',
-      lanHost: t.lanHost || '',
-      tsHost: t.tsHost || '',
-      cloudHost: t.cloudHost || '',
-      pairedAt: t.pairedAt || null,
-      expiresAt: t.expiresAt || null,
-      trust: t.trust || 'guest',
-      trusted: !!t.trusted,
-      accountLinked: !!t.accountLinked,
-      ownerCallsign: t.ownerCallsign || '',
-      maxPowerW: t.maxPowerW || null,
-      privilegeClass: t.privilegeClass || null,
-      lastConnectedAt: t.lastConnectedAt || null,
-      lastReachableLeg: t.lastReachableLeg || null,
-    }));
+    // Without the shacks' keys, as every window gets them (lib/settings-secrets.js).
+    return shackRowsForWindow(getSettings().connectionTargets);
   });
 }
 
@@ -186,9 +170,7 @@ function registerAsking() {
     getSettings().connectionTargets = getSettings().connectionTargets.filter(t => t.id !== row.id);
     getSettings().connectionTargets.push(row);
     saveSettings(getSettings());
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('connection-targets-updated', getSettings().connectionTargets);
-    }
+    sendList();
     sendCatLog(`[Pair-Request] OK — ${row.name} stored as ${row.id}`);
     return { ok: true, targetId: row.id, name: row.name };
   });
@@ -203,5 +185,5 @@ function registerAsking() {
   });
 }
 
-return { registerList, registerFinding, registerAsking };
+return { sendList, registerList, registerFinding, registerAsking };
 };

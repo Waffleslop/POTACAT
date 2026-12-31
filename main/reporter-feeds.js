@@ -1,7 +1,13 @@
 // PSK Reporter (FreeDV spots and the Propagation map) and the FreeDV Reporter feed.
+const { PskrClient } = require('../lib/pskreporter');
+const { FreedvReporterClient } = require('../lib/freedv-reporter');
+const FreedvSpotMerge = require('../lib/freedv-spot-merge');
+const { freqToBand } = require('../lib/bands');
+const { gridToLatLon, haversineDistanceMiles, bearing } = require('../lib/grid');
+
 module.exports = function startReporterFeeds({
-  PskrClient, FreedvReporterClient, FreedvSpotMerge, freqToBand, gridToLatLon, haversineDistanceMiles, bearing, resolveCallsign,
-  parseWatchlist, watchlistMatch, notifyWatchlistSpot, panadapterWantsSource, onAirCall, sendMergedSpots, sendPropStatus, sendCatLog,
+  resolveCallsign, parseWatchlist, watchlistMatch, notifyWatchlistSpot, panadapterWantsSource, onAirCall, sendMergedSpots,
+  sendPropStatus, sendCatLog,
 }) {
 let win = null;
 let settings = null;

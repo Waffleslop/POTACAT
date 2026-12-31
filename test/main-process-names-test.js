@@ -11,7 +11,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const { readFileOnly, readMainProcess } = require('./_src');
-const { parse, undeclared, staleHandovers, staleReturns, starts, unshared, ownerFaults, busyWatchers, edges, interfaceGaps, shareGaps, earlyHandovers } = require('../scripts/js-names');
+const { parse, undeclared, staleHandovers, staleReturns, starts, unshared, ownerFaults, busyWatchers, edges, interfaceGaps, shareGaps, earlyHandovers, handedModules } = require('../scripts/js-names');
 const ROOT = path.join(__dirname, '..');
 
 const GLOBALS = new Set([...Object.getOwnPropertyNames(globalThis).filter((n) => !require('module').builtinModules.includes(n) || n === 'console' || n === 'process'), 'require', 'module', 'exports', 'undefined']);
@@ -22,6 +22,13 @@ const MAIN_ONLY = new Set([...GLOBALS, '__dirname', '__filename']);
 // that hides the error. Found by this test on 2026-12-30; each is a fault to fix
 // on its own, not in a move. Take a name out when it is fixed.
 const KNOWN = { 'main.js': ['getPastActivations', 'loadActivatedParks'] };
+
+// A main/ file loads its own lib/ and Node modules. These older ones are still handed
+// some by main.js: take a name out when its file loads its own; none is added.
+const STILL_HANDED = ['aprs-internet', 'contact-details', 'cw-macro-vars', 'dxcc', 'events', 'expeditions', 'js8-send', 'launcher',
+  'log-import', 'logbook-forwarding', 'logbook-uploads', 'qrz', 'rig-migration', 'rotor', 'setup-sharing', 'sstv-sideband', 'updates',
+  'winlink-catalog', 'winlink-diagnostics', 'winlink-files', 'winlink-folders', 'winlink-gateways', 'winlink-position', 'winlink-vara',
+  'worked-parks', 'worked-roster'];
 
 let pass = 0, fail = 0;
 function test(name, fn) {
@@ -99,6 +106,16 @@ test('main.js hands over every name a main/ file asks for, and takes back only w
   assert.strictEqual(gaps("const x = require('./main/x')({ a }); const { go } = x;"), 1);
   assert.strictEqual(gaps("const x = require('./main/x')({ a, b }); const { go, stop } = x;"), 1);
   assert.strictEqual(gaps("const { go, stop } = require('./main/x')({ a, b });"), 1);
+});
+test('main.js hands no lib/ or Node module to a main/ file, but for the older ones listed', () => {
+  const got = handedModules(readFileOnly(path.join(ROOT, 'main.js'))).map((h) => ({ ...h, file: h.file.replace('./main/', '') }));
+  assert.deepStrictEqual(got.filter((h) => !STILL_HANDED.includes(h.file)), []);
+  assert.deepStrictEqual(STILL_HANDED.filter((n) => !got.some((h) => h.file === n)), [], 'loads its own now: take it off the list');
+  const handed = (decl, args) => handedModules(`${decl}; const x = require('./main/x')({ ${args} });`).map((h) => h.name).join();
+  assert.strictEqual(handed("const A = require('./lib/a'), fs = require('fs'), net = require('node:net')", 'A, fs, net'), 'A,fs,net');
+  assert.strictEqual(handed("const { b: c, d } = require('./lib/b'), e = require('./lib/e').E", 'c, d, was: e'), 'c,d,was');
+  assert.strictEqual(handed('', "f: require('./lib/f')"), 'f');
+  assert.strictEqual(handed("const { app } = require('electron'), g = new (require('./lib/g').G)(); function h() {}", 'app, g, h, i: () => g'), '');
 });
 test('what main.js shares with a main/ file is what that file reads', () => {
   const main = readFileOnly(path.join(ROOT, 'main.js'));
