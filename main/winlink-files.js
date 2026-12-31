@@ -7,10 +7,10 @@ const DirewolfProcess = require('../lib/direwolf-process');
 const ArdopProcess = require('../lib/ardop-process');
 
 module.exports = function startWinlinkFiles({
-  app, appRoot, profileDir,
+  settingsOwner, app, appRoot, profileDir,
 }) {
 let settings = null;
-function share(now) { ({ settings } = now); }
+settingsOwner.watch((s) => { settings = s; });
 
 function winlinkDir() {
   const call = String(settings.activeProfile || settings.myCallsign || '').trim();
@@ -83,6 +83,6 @@ function winlinkFreePort([lo, hi]) {
 }
 
 return {
-  share, winlinkDir, winlinkPaths, _findBinary, findPat, findDirewolf, _winlinkAgwPort, findArdop, winlinkFreePort,
+  winlinkDir, winlinkPaths, _findBinary, findPat, findDirewolf, _winlinkAgwPort, findArdop, winlinkFreePort,
 };
 };

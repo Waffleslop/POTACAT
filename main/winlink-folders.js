@@ -3,12 +3,12 @@ const WinlinkMailActions = require('../lib/winlink-mail-actions'); // Archive, D
 const WinlinkStateLib = require('../lib/winlink-state');
 
 module.exports = function startWinlinkFolders({
-  patOwner, winlinkPaths, winlinkLog, winlinkState, winlinkPushMailbox, winlinkRefreshMailboxes, winlinkPush,
+  patOwner, settingsOwner, winlinkPaths, winlinkLog, winlinkState, winlinkPushMailbox, winlinkRefreshMailboxes, winlinkPush,
 }) {
 let settings = null;
 let patClient = null;
 patOwner.watch((p) => { patClient = p; });
-function share(now) { ({ settings } = now); }
+settingsOwner.watch((s) => { settings = s; });
 
 // ── Folders (#462, #475): Archive, the Deleted folder, Restore ───────────
 // Which moves exist is lib/winlink-mail-actions.js; the Deleted folder's
@@ -148,7 +148,7 @@ async function winlinkAttachment(box, mid, name) {
 }
 
 return {
-  share, winlinkRefreshDeleted, winlinkArmDeletedPurge, winlinkMailboxDir, winlinkAttachment, winlinkDelete,
+  winlinkRefreshDeleted, winlinkArmDeletedPurge, winlinkMailboxDir, winlinkAttachment, winlinkDelete,
   winlinkMove, winlinkPurgeDeleted,
 };
 };

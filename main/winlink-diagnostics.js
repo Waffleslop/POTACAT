@@ -5,11 +5,11 @@ const WinlinkDiag = require('../lib/winlink-diag');
 const WinlinkOutcome = require('../lib/winlink-outcome');
 
 module.exports = function startWinlinkDiagnostics({
-  winlinkPaths, winlinkLog, saveSettings, winlinkIpAudioRoute, winlinkAudioRouteName, winlinkSummariesLoad, _winlinkSummaries,
+  settingsOwner, winlinkPaths, winlinkLog, saveSettings, winlinkIpAudioRoute, winlinkAudioRouteName, winlinkSummariesLoad, _winlinkSummaries,
   modemBridge, currentWinlinkAudio, currentLinkStory, keepAudioSummary,
 }) {
 let settings = null;
-function share(now) { ({ settings } = now); }
+settingsOwner.watch((s) => { settings = s; });
 
 // ── Winlink diagnostics (#295; docs/ardop-macos-plan.md layer L5) ─────────────
 // The modem's own story in the session log (ardopcf writes it only to its
@@ -147,6 +147,6 @@ function winlinkModemReport() {
 }
 
 return {
-  share, startArdopTail, stopArdopTail, winlinkAudioDiagStart, winlinkAudioDiagEnd, direwolfRingPush, winlinkModemReport,
+  startArdopTail, stopArdopTail, winlinkAudioDiagStart, winlinkAudioDiagEnd, direwolfRingPush, winlinkModemReport,
 };
 };

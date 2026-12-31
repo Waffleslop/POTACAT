@@ -66,7 +66,7 @@ const told = /^function shareWithMain\(\) \{\n[^\n]*(patOwner\.set\(patClient\);
 
 /** The two files, started with real owners, and main.js's lines that stop and start Pat. */
 function setup() {
-  const calls = [], patOwner = ownedValue(), patCodesOwner = ownedValue();
+  const calls = [], patOwner = ownedValue(), patCodesOwner = ownedValue(), settingsOwner = ownedValue();
   let made1 = 0;
   /** @constructor */
   function WinlinkClient() {
@@ -90,14 +90,14 @@ function setup() {
   const nothing = () => {};
   const settings = { myCallsign: 'W1AW', winlinkPrediction: false, winlinkListCodes: 'PUBLIC', winlinkListFetchedAt: Date.now() };
   const folders = require('../main/winlink-folders')({
-    patOwner, winlinkPaths: () => ({ mbox: '' }), winlinkLog: nothing, winlinkState, winlinkPushMailbox: nothing,
+    patOwner, settingsOwner, winlinkPaths: () => ({ mbox: '' }), winlinkLog: nothing, winlinkState, winlinkPushMailbox: nothing,
     winlinkRefreshMailboxes: async () => {}, winlinkPush: nothing,
   });
   const gateways = require('../main/winlink-gateways')({
-    patOwner, patCodesOwner, winlinkLog: nothing, saveSettings: nothing, winlinkReachOpts: () => ({}), winlinkState,
+    patOwner, patCodesOwner, settingsOwner, winlinkLog: nothing, saveSettings: nothing, winlinkReachOpts: () => ({}), winlinkState,
     _voacapService: {}, winlinkPaths: () => ({ mbox: '', dir: '' }),
   });
-  folders.share({ settings }); gateways.share({ settings });
+  settingsOwner.set(settings);
   /** What each reader reached: the move, the attachment, the gateway list. */
   const use = async () => {
     calls.length = 0;

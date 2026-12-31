@@ -4,10 +4,10 @@ const RigFamily = require('../lib/rig-family');
 const { getModel } = require('../lib/rig-models');
 
 module.exports = function startSetupSharing({
-  stationSetupRigById, stationSetupPayload, saveSettings, getAppDisplayVersion, stationSetupLive, sendCatLog, sleepMs,
+  settingsOwner, stationSetupRigById, stationSetupPayload, saveSettings, getAppDisplayVersion, stationSetupLive, sendCatLog, sleepMs,
 }) {
 let settings = null;
-function share(now) { ({ settings } = now); }
+settingsOwner.watch((s) => { settings = s; });
 
 // --- "Share my working setup" (lib/setup-share.js holds the policy) -------
 // The operator sees the exact report before it is sent (preview), and a
@@ -117,6 +117,6 @@ async function flushPendingSetupShares() {
 }
 
 return {
-  share, flushPendingSetupShares, stationSetupShareBuild, stationSetupShareSend,
+  flushPendingSetupShares, stationSetupShareBuild, stationSetupShareSend,
 };
 };

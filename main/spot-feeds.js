@@ -7,7 +7,7 @@ const { RbnClient } = require('../lib/rbn');
 const InstallDefaults = require('../lib/install-defaults');
 
 module.exports = function startSpotFeeds({
-  windows, ctyOwner, serverOwner, currentEvents, resolveCallsign, qrz, cwSpeeds, _SPOT_HISTORY_CAP, onAirCall, panadapterWantsSource, parseWatchlist,
+  windows, ctyOwner, serverOwner, settingsOwner, currentEvents, resolveCallsign, qrz, cwSpeeds, _SPOT_HISTORY_CAP, onAirCall, panadapterWantsSource, parseWatchlist,
   watchlistMatch, notifyWatchlistSpot, sendMergedSpots, sendPropStatus, updateRemoteSettings, saveSettings, sendCatLog,
 }) {
 let win = null;
@@ -23,7 +23,7 @@ windows.watch('log', (w) => { logPopoutWin = w; });
 windows.watch('cluster', (w) => { clusterPopoutWin = w; });
 windows.watch('prop', (w) => { propPopoutWin = w; });
 serverOwner.watch((rs) => { remoteServer = rs; });
-function share(now) { ({ settings } = now); }
+settingsOwner.watch((s) => { settings = s; });
 
 let clusterSpots = []; // streaming DX cluster spots (FIFO, max 500)
 let _dxcSpotHistory = [];
@@ -832,7 +832,6 @@ function rbnSpotHistory() { return _rbnSpotHistory; }
 function clearRbnSpots() { rbnSpots = []; }
 
 return {
-  share,
   CLUSTER_PRESETS, clusterClients, cwSpotsClients, sendClusterStatus, getClusterNodeList, clusterNodeConnected, pushClusterNodeChoices,
   applyClusterNodeChoice, connectCluster, disconnectCluster, connectCwSpots, disconnectCwSpots, migrateClusterNodes, getCallAreaCoords,
   sendRbnStatus, sendRbnSpots, connectRbn, disconnectRbn, clearRbnSpots,
