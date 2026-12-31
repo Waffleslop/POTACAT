@@ -1819,7 +1819,7 @@ function applyCwWpm(wpm, origin) {
   if (origin !== 'remote' && remoteServer) remoteServer.broadcastCwConfig({ wpm: v });
 }
 // The owner of the open windows (lib/owned-value.js), by name: null when it is closed. A main/ file is handed this.
-const windows = require('./lib/owned-value').ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop', 'map', 'spots', 'actmap', 'conditions']);
+const windows = require('./lib/owned-value').ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop', 'map', 'spots', 'actmap', 'conditions', 'logbook']);
 // How a window opens: theme, frame, icon and its place (main/window-look.js).
 const windowLook = require('./main/window-look')({ appRoot: __dirname, screen, nativeTheme, getSettings: () => settings, saveSettings });
 const { isOnScreen, clampToWorkArea, rememberWindowPlace, placeWindow, getIconPath, resolveTheme, windowFrame, themeQuery, getThemeWindowBg } = windowLook;
@@ -21697,6 +21697,19 @@ function logReviewCloseSoon() {
   return true;
 }
 
+// The Log QSO window has closed (main/log-window.js).
+function logWindowClosed() {
+  setTypedCall('popout', ''); // a closed window is not holding a call
+  _logPopoutForReview = false;
+  if (win && !win.isDestroyed()) win.webContents.send('log-popout-status', false);
+  // Closing on a contact under review declines it; one the form never
+  // showed, or the next in line, comes straight back.
+  if (_appWindowsClosing) return;
+  const review = jtcatLogReviews.current;
+  if (review && review.shown) jtcatCancelLogReview(review.id);
+  jtcatShowLogReview();
+}
+
 function jtcatCancelLogReview(id) {
   const item = jtcatLogReviews.take(id);
   if (!item) return;
@@ -38715,6 +38728,12 @@ const spotWindows = require('./main/spot-windows')({
 });
 const activationMapWindow = require('./main/activation-map-window')({ appRoot: __dirname, ipcMain, BrowserWindow, nativeImage, windows, windowLook });
 const { renderActivationShareImage } = activationMapWindow;
+const logbookWindow = require('./main/logbook-window')({
+  appRoot: __dirname, ipcMain, BrowserWindow, windows, windowLook, getFreqHz: () => _currentFreqHz, sendCatLog,
+});
+const logWindow = require('./main/log-window')({
+  appRoot: __dirname, ipcMain, BrowserWindow, windows, windowLook, clusterClients, isQuiet: () => _logPopoutQuiet, onClosed: logWindowClosed,
+});
 const conditionsWindow = require('./main/conditions-window')({
   appRoot: __dirname, ipcMain, BrowserWindow, windows, windowLook, getSettings: () => settings, saveSettings, showSolarConditions,
 });
@@ -38722,7 +38741,7 @@ const conditionsWindow = require('./main/conditions-window')({
 /** Tells the files in main/ the new value of a variable they read. Called right
  *  after each assignment (test/main-process-names-test.js checks that). */
 function shareWithMain() {
-  windows.set('main', win); windows.set('jtcat', jtcatPopoutWin); windows.set('log', logPopoutWin);
+  windows.set('main', win); windows.set('jtcat', jtcatPopoutWin);
   sstvSideband.share({ settings });
   cwMacroVars.share({ win });
   aprsInternet.share({ win, settings });
@@ -41940,6 +41959,8 @@ const qrzHandlers = require('./main/qrz')({
 
 // The windows that files in main/ open: main.js keeps a copy of each, for what it sends them.
 // Here, after every file shareWithMain() tells has started.
+windows.watch('log', (w) => { logPopoutWin = w; shareWithMain(); });
+windows.watch('logbook', (w) => { qsoPopoutWin = w; });
 windows.watch('cluster', (w) => { clusterPopoutWin = w; shareWithMain(); });
 windows.watch('prop', (w) => { propPopoutWin = w; shareWithMain(); });
 windows.watch('map', (w) => { popoutWin = w; });
@@ -43435,219 +43456,9 @@ function cloudShackNotice(text, kind) {
 
   mapWindows.registerMapControls();
 
-  // --- QSO Pop-out window ---
-  ipcMain.on('qso-popout-open', () => {
-    if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) {
-      // Self-heal a zombie window: if ready-to-show never fired (K4PEZ
-      // v1.9.4 — Logbook button dead after a JTCAT session until app
-      // relaunch), the window exists but was never shown, and focus()
-      // alone won't surface it.
-      if (qsoPopoutWin.isMinimized()) qsoPopoutWin.restore();
-      if (!qsoPopoutWin.isVisible()) {
-        sendCatLog('[Logbook] pop-out existed but was not visible — forcing show (ready-to-show was missed)');
-        qsoPopoutWin.show();
-      }
-      qsoPopoutWin.focus();
-      return;
-    }
+  logbookWindow.register(); // the Logbook window: main/logbook-window.js
+  logWindow.register(); // the Log QSO window: main/log-window.js
 
-    const isMac = process.platform === 'darwin';
-    qsoPopoutWin = new BrowserWindow({
-      minWidth: 560, minHeight: 360, // never smaller than its own controls (N0KAH 2026-10-24)
-      width: 900,
-      height: 600,
-      title: 'POTACAT Logbook',
-      show: false,
-      backgroundColor: getThemeWindowBg(),
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-qso-popout.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-
-    rememberWindowPlace(qsoPopoutWin, 'qsoPopoutBounds', { minWidth: 560, minHeight: 360 });
-
-    qsoPopoutWin.setMenuBarVisibility(false);
-    qsoPopoutWin.loadFile(path.join(__dirname, 'renderer', 'qso-popout.html'), { query: themeQuery() });
-    // Show only once the page has painted, so the user never sees the empty
-    // (white) window surface flash before the dark theme loads. Pair with the
-    // backgroundColor above as a belt-and-suspenders guard. (N3VD)
-    //
-    // ready-to-show is NOT guaranteed on Windows — after a GPU-heavy
-    // session (JTCAT waterfall/audio) the hidden window's first paint can
-    // be skipped and the event never fires, leaving an invisible zombie
-    // that eats every later Logbook click (K4PEZ v1.9.4). Fall back to a
-    // timer; backgroundColor already prevents the white flash in that path.
-    const showQsoPopout = () => {
-      if (qsoPopoutWin && !qsoPopoutWin.isDestroyed() && !qsoPopoutWin.isVisible()) qsoPopoutWin.show();
-    };
-    qsoPopoutWin.once('ready-to-show', showQsoPopout);
-    const qsoShowFallback = setTimeout(() => {
-      if (qsoPopoutWin && !qsoPopoutWin.isDestroyed() && !qsoPopoutWin.isVisible()) {
-        sendCatLog('[Logbook] ready-to-show never fired — showing pop-out via fallback timer');
-        showQsoPopout();
-      }
-    }, 1500);
-    qsoPopoutWin.on('closed', () => clearTimeout(qsoShowFallback));
-
-
-    qsoPopoutWin.on('closed', () => {
-      qsoPopoutWin = null;
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('qso-popout-status', false);
-      }
-    });
-
-    qsoPopoutWin.webContents.on('did-finish-load', () => {
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('qso-popout-status', true);
-      }
-      // Push current rig frequency immediately so "+ New QSO" can
-      // auto-fill the Freq field on the very first click — otherwise
-      // the user has to wait for the next cat-frequency tick (~1s) to
-      // populate the cache.
-      if (typeof _currentFreqHz === 'number' && _currentFreqHz > 0) {
-        qsoPopoutWin.webContents.send('cat-frequency', _currentFreqHz);
-      }
-    });
-
-    // F12 opens DevTools in pop-out
-    qsoPopoutWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') {
-        qsoPopoutWin.webContents.toggleDevTools();
-      }
-    });
-  });
-
-  // QSO pop-out window controls
-  ipcMain.on('qso-popout-minimize', () => { if (qsoPopoutWin) qsoPopoutWin.minimize(); });
-  ipcMain.on('qso-popout-maximize', () => {
-    if (!qsoPopoutWin) return;
-    if (qsoPopoutWin.isMaximized()) qsoPopoutWin.unmaximize();
-    else qsoPopoutWin.maximize();
-  });
-  ipcMain.on('qso-popout-close', () => { if (qsoPopoutWin) qsoPopoutWin.close(); });
-
-  // Open the QSO pop-out (logbook) and set its search input to a callsign.
-  // Used by "View all in Logbook →" link in the ragchew log pop-out.
-  ipcMain.on('qso-popout-search-call', (_e, call) => {
-    const search = String(call || '').trim();
-    if (!search) return;
-    const fire = () => {
-      if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) {
-        qsoPopoutWin.webContents.send('qso-popout-set-search', search);
-      }
-    };
-    if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) {
-      qsoPopoutWin.focus();
-      fire();
-    } else {
-      ipcMain.emit('qso-popout-open');
-      // Window's renderer needs to load before it can accept the search msg.
-      setTimeout(fire, 600);
-    }
-  });
-
-  // Open the Logbook filtered to a date range (#1239: "Open today in the
-  // Logbook" from the QSOs-today panel). from/to are the date inputs' YYYY-MM-DD.
-  ipcMain.on('qso-popout-open-dates', (_e, range) => {
-    const from = String((range && range.from) || '');
-    const to = String((range && range.to) || '');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return;
-    const fire = () => {
-      if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) qsoPopoutWin.webContents.send('qso-popout-set-dates', { from, to });
-    };
-    if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) {
-      ipcMain.emit('qso-popout-open'); // restores and shows it if it was hidden
-      fire();
-    } else {
-      ipcMain.emit('qso-popout-open');
-      if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) qsoPopoutWin.webContents.once('did-finish-load', fire);
-    }
-  });
-
-  // ── Ragchew log pop-out (Ctrl+L) ──────────────────────────────────────
-  ipcMain.on('log-popout-open', (_e, prefill) => {
-    const quiet = _logPopoutQuiet;
-    if (logPopoutWin && !logPopoutWin.isDestroyed()) {
-      if (quiet) { logPopoutWin.showInactive(); logPopoutWin.moveTop(); } else logPopoutWin.focus();
-      // Re-send prefill so the open form picks up the latest CAT freq/mode
-      // even if the user is reopening from a different state.
-      if (prefill) logPopoutWin.webContents.send('log-popout-prefill', prefill);
-      return;
-    }
-    const isMac = process.platform === 'darwin';
-    logPopoutWin = new BrowserWindow({
-      width: 540,
-      height: 740,
-      // Loosened min size (W9TEF 2026-05-07): the form now flex-wraps so a
-      // 360-wide column is usable. minHeight still has to clear the title bar
-      // + callsign row + a couple form rows so the user can see what they're
-      // typing.
-      minWidth: 360,
-      minHeight: 420,
-      title: 'Log QSO',
-      backgroundColor: getThemeWindowBg(),
-      show: false,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-log-popout.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-    shareWithMain();
-    rememberWindowPlace(logPopoutWin, 'logPopoutBounds', { minWidth: 360, minHeight: 420 });
-    if (quiet) logPopoutWin.showInactive(); else logPopoutWin.show();
-    logPopoutWin.setMenuBarVisibility(false);
-    logPopoutWin.loadFile(path.join(__dirname, 'renderer', 'log-popout.html'), { query: themeQuery() });
-
-    logPopoutWin.on('closed', () => {
-      logPopoutWin = null;
-      shareWithMain();
-      setTypedCall('popout', ''); // a closed window is not holding a call
-      _logPopoutForReview = false;
-      if (win && !win.isDestroyed()) win.webContents.send('log-popout-status', false);
-      // Closing on a contact under review declines it; one the form never
-      // showed, or the next in line, comes straight back.
-      if (_appWindowsClosing) return;
-      const review = jtcatLogReviews.current;
-      if (review && review.shown) jtcatCancelLogReview(review.id);
-      jtcatShowLogReview();
-    });
-
-    logPopoutWin.webContents.on('did-finish-load', () => {
-      if (!logPopoutWin || logPopoutWin.isDestroyed()) return;
-      // Tell the main window this surface exists: a spot's Log button routes
-      // here instead of opening the in-window overlay when it does (W9TEF —
-      // he keeps this window on a second screen and clicking Log gave him a
-      // second, redundant form).
-      if (win && !win.isDestroyed()) win.webContents.send('log-popout-status', true);
-      // Send theme + prefill once the renderer is ready.
-      logPopoutWin.webContents.send('log-popout-theme', themeQuery());
-      if (prefill) logPopoutWin.webContents.send('log-popout-prefill', prefill);
-      // Replay current cluster status so the DX-spot toggle hydrates on
-      // open without waiting for the next status broadcast.
-      const nodes = [];
-      for (const [id, entry] of clusterClients) {
-        nodes.push({ id, name: entry.nodeConfig.name, host: entry.nodeConfig.host, connected: entry.client.connected });
-      }
-      logPopoutWin.webContents.send('cluster-status', { nodes });
-    });
-
-    // F12 toggles DevTools, mirroring other pop-outs.
-    logPopoutWin.webContents.on('before-input-event', (_e2, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') {
-        logPopoutWin.webContents.toggleDevTools();
-      }
-    });
-  });
-
-  // Frameless window controls for the log pop-out.
   // The pop-out's typed callsign, relayed to the main window so CW macros
   // can expand {call} while the operator logs in the pop-out (see
   // preload-log-popout.js reportCallsign).
@@ -43671,8 +43482,7 @@ function cloudShackNotice(text, kind) {
     const from = source || ((win && !win.isDestroyed() && _e.sender === win.webContents) ? 'main:log' : 'popout');
     setTypedCall(from, call);
   });
-  ipcMain.on('log-popout-minimize', () => { if (logPopoutWin) logPopoutWin.minimize(); });
-  ipcMain.on('log-popout-close', () => { if (logPopoutWin) logPopoutWin.close(); });
+  logWindow.registerControls();
 
   // A JTCAT contact under review (lib/log-review.js).
   ipcMain.on('log-review-shown', (_e, id) => {
@@ -43701,19 +43511,8 @@ function cloudShackNotice(text, kind) {
     if (_logReviewCloseTimer) { clearTimeout(_logReviewCloseTimer); _logReviewCloseTimer = null; }
   });
 
-  // Theme relay — fired by app.js whenever the user toggles light mode.
-  ipcMain.on('log-popout-theme', (_e, theme) => {
-    if (logPopoutWin && !logPopoutWin.isDestroyed()) {
-      logPopoutWin.webContents.send('log-popout-theme', theme);
-    }
-  });
-
-  // Relay theme to QSO pop-out
-  ipcMain.on('qso-popout-theme', (_e, theme) => {
-    if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) {
-      qsoPopoutWin.webContents.send('qso-popout-theme', theme);
-    }
-  });
+  logWindow.registerTheme();
+  logbookWindow.registerTheme();
 
   spotWindows.register(); // the Spots and DX Cluster windows: main/spot-windows.js
 
