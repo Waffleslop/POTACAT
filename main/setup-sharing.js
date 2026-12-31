@@ -1,6 +1,10 @@
+const SetupShare = require('../lib/setup-share');
+const { radioTypeFromCatTarget } = require('../lib/rig-setup-notes');
+const RigFamily = require('../lib/rig-family');
+const { getModel } = require('../lib/rig-models');
+
 module.exports = function startSetupSharing({
-  stationSetupRigById, stationSetupPayload, SetupShare, saveSettings, getAppDisplayVersion,
-  radioTypeFromCatTarget, RigFamily, getModel, stationSetupLive, sendCatLog, sleepMs,
+  stationSetupRigById, stationSetupPayload, saveSettings, getAppDisplayVersion, stationSetupLive, sendCatLog, sleepMs,
 }) {
 let settings = null;
 function share(now) { ({ settings } = now); }

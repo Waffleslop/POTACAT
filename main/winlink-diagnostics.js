@@ -1,7 +1,12 @@
 // Winlink diagnostics: the modem's own logs, the session's audio meters and the optional recording. It listens; it never keys or sends.
+const fs = require('fs');
+const path = require('path');
+const WinlinkDiag = require('../lib/winlink-diag');
+const WinlinkOutcome = require('../lib/winlink-outcome');
+
 module.exports = function startWinlinkDiagnostics({
-  fs, path, WinlinkDiag, WinlinkOutcome, winlinkPaths, winlinkLog, saveSettings, winlinkIpAudioRoute, winlinkAudioRouteName,
-  winlinkSummariesLoad, _winlinkSummaries, modemBridge, currentWinlinkAudio, currentLinkStory, keepAudioSummary,
+  winlinkPaths, winlinkLog, saveSettings, winlinkIpAudioRoute, winlinkAudioRouteName, winlinkSummariesLoad, _winlinkSummaries,
+  modemBridge, currentWinlinkAudio, currentLinkStory, keepAudioSummary,
 }) {
 let settings = null;
 function share(now) { ({ settings } = now); }

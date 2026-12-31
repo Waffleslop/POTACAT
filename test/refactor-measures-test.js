@@ -180,6 +180,19 @@ test('reach: an object from another main/ file counts by what is used from it', 
   }
   assert.strictEqual(r(main('getTwo: () => two, log'), 'log(getTwo);', '{ getTwo, log }').total, 6);
   assert.strictEqual(r(main('log') + '\nfunction shareWithMain() { one.share({ two }); }', 'let two;\nfunction share(now) { ({ two } = now); }\ntwo.a(); two.b(); two.c();', '{ log }').total, 4);
+  // Taken by one parameter, and `|| null` or a condition on the way, in main.js or in the file.
+  for (const body of ['deps.two.a(); deps.two.b(); deps.log(1);', "const { two, log } = deps; two.a(); two['b'](); log(1);", 'const d = deps; const t = d.two || {}; t.a(); t.b(); d.log(1);', 'const { a, b } = deps.two; deps.log(1);']) assert.deepStrictEqual(r(main(), body, 'deps'), { total: 3, of: { two: 2 } }, body);
+  assert.strictEqual(r(main(), 'deps.log(1);', 'deps').total, 1, 'a holder it does not open');
+  assert.deepStrictEqual(r(main(), 'run(deps);', 'deps').of, { two: 5 });
+  assert.strictEqual(r(main('getTwo: () => two, log'), 'deps.getTwo().a(); const t = deps.getTwo(); t.b(); deps.log(1);', 'deps').total, 3);
+  for (const share of ['function share(now) { two = now.two; }', 'function share(now) { const n = now; two = n.two || null; }', 'function share({ two: t }) { two = t; }']) {
+    assert.strictEqual(r(main('log') + '\nfunction shareWithMain() { one.share({ two }); }', `let two;\n${share}\ntwo.a(); two.b(); two.c();`, '{ log }').total, 4, share);
+  }
+  for (const g of ['() => two || null', '() => (on ? two : null)', '() => { if (!on) return null; return two; }', '() => { if (on) { return two; } return null; }']) assert.strictEqual(r(main(`getTwo: ${g}, log`), 'getTwo().a(); getTwo().b();', '{ getTwo, log }').total, 3, g);
+  assert.strictEqual(r(main('two: on ? two : null, log'), 'two.a(); two.b();').total, 3);
+  assert.strictEqual(r(main('two: other, log', 'const other = two || null;'), 'two.a(); two.b();').total, 3);
+  assert.strictEqual(r(main('getTwo: () => two, log'), 'const g = getTwo || null; g().a(); (g() || {}).b(); const c = on ? g() : null; c.c();', '{ getTwo, log }').total, 4);
+  assert.strictEqual(r(main(), 'const x = two ? 1 : 2; if (!two) log(1); const y = two && two.a();').total, 2, 'asking takes nothing');
   // One function of it, something from lib/ and an owner count one, whatever is used of them.
   assert.strictEqual(r(main('a, log', 'const { a } = two;'), 'a.b(); a.c();', '{ a, log }').total, 2);
   assert.strictEqual(r(main('windows, fs, log', "const windows = require('./lib/owned-value').ownedValues(['m']), fs = require('fs');"), "windows.get('m'); windows.watch('m', log); windows.set('m', 1); fs.a(); fs.b();", '{ windows, fs, log }').total, 3);

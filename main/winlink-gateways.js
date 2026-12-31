@@ -1,6 +1,13 @@
+const fs = require('fs');
+const WinlinkPat = require('../lib/winlink-pat');
+const WinlinkModes = require('../lib/winlink-modes');
+const WinlinkReach = require('../lib/winlink-reach');
+const WinlinkMailView = require('../lib/winlink-mail-view');
+const WinlinkFav = require('../lib/winlink-favourites');
+const WinlinkHistory = require('../lib/winlink-history');
+
 module.exports = function startWinlinkGateways({
-  WinlinkPat, winlinkLog, WinlinkModes, saveSettings, WinlinkReach, winlinkReachOpts, winlinkState,
-  WinlinkMailView, _voacapService, fs, winlinkPaths, WinlinkFav, WinlinkHistory,
+  winlinkLog, saveSettings, winlinkReachOpts, winlinkState, _voacapService, winlinkPaths,
 }) {
 let settings = null;
 let patClient = null;
