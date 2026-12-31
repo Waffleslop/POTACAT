@@ -151,6 +151,7 @@ const TESTS = [
   'test/guest-settings-secrets-test.js', // a guest never receives the station's SDR passwords or other settings secrets; refusals in plain words
   'test/guest-pass-authority-test.js', // a Guest Pass is default-deny: the allowlist wall in the demux + the rig-control action wall
   'test/guest-pass-tx-gate-test.js', // the TX gate judges the effective TX frequency (split) and the radio's reported power against the cap
+  'test/ptt-pass-all-links-test.js', // PTT is checked against the Guest Pass on every kind of radio connection (CAT, Flex, no CAT); a refused key-down leaves the state "not transmitting"
   'test/revoke-device-test.js', // revoking a device closes EVERY socket of that device; a socket whose pairing is gone is closed on its next message
   'test/remote-access-test.js', // ECHOCAT access off | cloud | lan: migration, the loopback bind for Cloud only, Off starts no listener
   'test/pass-qso-outbox-test.js', // a guest's contacts reach the GUEST's cloud logbook, sent by the shack
@@ -889,6 +890,7 @@ const TESTS = [
   'test/pota-spotter-column-test.js', // #1418: POTA and WWFF rows carry who posted the spot
   'test/pota-email-spot-test.js',
   'test/kf0u-stuck-ptt-test.js',
+  'test/tx-state-link-drop-test.js', // the link drops while keyed and comes back: the controller stops saying "transmitting", the release stays owed until receive is sent
   'test/active-rig-heal-test.js',
   'test/cw-popover-clamp-test.js',
   'test/atu-keep-on-test.js',
@@ -956,6 +958,7 @@ const TESTS = [
   'test/voice-data-mode-test.js',
   'test/n3fjp-pull-test.js',
   'test/tx-limit-test.js', // one stuck-TX limit over every key-down POTACAT starts; a radio keyed without us is logged
+  'test/custom-cat-keying-test.js', // a custom CAT button that sends the radio's own transmit command is checked like a PTT and arms the stuck-transmit limit; the list follows the codecs
   'test/msk144-dials-test.js', // #685: MSK144 dials per IARU region, T/R defaults by band, Sh on 2 m and up
   'test/msk144-codec-test.js', // #685: MSK144 tones match WSJT-X 3.0.2, the sample recordings decode, round trip (native and WASM)
   'test/msk144-engine-test.js', // #685: MSK144 streaming blocks, phase-continuous TX audio, pings and the period batch on a WSJT-X recording
