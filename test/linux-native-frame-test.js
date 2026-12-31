@@ -68,7 +68,7 @@ test('every visible window takes its frame from windowFrame(); none hand-builds 
 });
 
 test('windowFrame() and the page query both come from lib/window-frame.js, read once per run (applies on restart)', () => {
-  assert.ok(/require\('\.\/lib\/window-frame'\)/.test(main));
+  assert.ok(/require\('\.\.?\/lib\/window-frame'\)/.test(main));
   const fn = main.slice(main.indexOf('let _windowFrameSettings'), main.indexOf('function themeQuery()'));
   assert.ok(/WindowFrame\.windowFrameFor\(process\.platform/.test(fn), 'windowFrame() calls WindowFrame.windowFrameFor(process.platform, ...)');
   assert.ok(/_windowFrameSettings/.test(fn), 'the setting is latched at the first window, so a change waits for a restart');

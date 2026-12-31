@@ -153,7 +153,7 @@ console.log('=== maskHomeDir: usernames never reach the paste ===');
 
   // The report must carry the dead run, and must REDACT it like everything
   // else — a crash tail is still the user's log, pasted in public.
-  check(/prevRunUnclean: _prevRunUnclean/.test(MAIN),
+  check(/prevRunUnclean: wasPrevRunUnclean\(\)/.test(MAIN),
     'bug report reports whether the last run crashed');
   check(/_sessionLogPath \+ '\.old'/.test(MAIN),
     'bug report reads the crashed session log');
