@@ -16,12 +16,13 @@
 | CW | `cw-macro-vars.js` | Ask the main window what a macro's variables mean, for the VFO window and for text from ECHOCAT devices |
 | Listings | `directory.js`, `events.js`, `expeditions.js` | Maintain directory data, event boards, supporter lists and DXpedition activity |
 | SSTV | `sstv-sideband.js` | Hold the sideband chosen for each band and answer every SSTV tune with it |
+| Windows | `window-look.js` | Open every window in the theme, with its frame and icon, where it was the last time |
 | Application | `launcher.js`, `updates.js`, `tx-at-quit.js` | Manage the remote launcher, check for updates and coordinate transmitter release at shutdown |
 
 ### Moving another feature
 
 1. Check the names crossing the proposed boundary with `node --expose-internals scripts/js-names.js main.js START-END`. Replace `START-END` with the line range. A nonempty `cut` means the range splits a top-level statement.
-2. Pass stable dependencies into a top-level factory. For replaceable objects such as settings or windows, use a getter or update the module through `shareWithMain()` after each assignment. Paths to bundled assets use the application root supplied by `main.js`.
+2. Pass stable dependencies into a top-level factory. For replaceable objects such as settings or windows, use a getter, or for a window the owner `windows` (`lib/owned-value.js`): the file keeps a copy with `windows.watch('main', (w) => { win = w; })`. No new file joins `shareWithMain()`. Paths to bundled assets use the application root supplied by `main.js`.
 3. Preserve the original registration order. For example, `main/logbook-uploads.js` creates its timer and installs its handlers when `app.whenReady()` calls `register()`. The Logbook and Settings use the same upload functions and lock.
 4. Run `node scripts/file-size.js --lower`, `node scripts/refactor-measures.js --lower`, `node scripts/run-tests.js main-process-names main-modules refactor-measures message-names` and the feature tests. `docs/refactoring-measures.md` says what the measures are; a move changes no message name. Run `node scripts/check-packaged-start.js` against the checkout and pass the executable path to check a packaged build.
 
