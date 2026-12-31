@@ -26432,9 +26432,11 @@ const k4VoiceTx = K4VoiceTx.createK4VoiceTx({
   waiting: () => !!_pttKeyPending,
   busy: () => k4JtcatOver.active() || k4SstvOver.active(),
   // Until the audio link of the device that asked last is up, its audio may still be the device's before.
-  blocked: () => (_audioStartRequestedAt ? 'the ECHOCAT audio link is still being set up' : voiceHolder.mismatch()),
-  guardMs: () => _buildAudioBridgeConfig().txGuardMs,
+  blocked: (source) => (source === 'vfo' ? null : _audioStartRequestedAt ? 'the ECHOCAT audio link is still being set up' : voiceHolder.mismatch()),
+  guardMs: (source) => (source === 'vfo' ? 0 : _buildAudioBridgeConfig().txGuardMs),
   onFault: (source, why) => {
+    // The VFO window's PTT stays: the operator may be speaking into a microphone at the radio.
+    if (source === 'vfo') { sayYaesuLanTxRefused(`Your microphone is not reaching the K4: ${why}. ${K4VoiceTx.PICK_DEVICE_TEXT}`, ['vfo']); return; }
     k4PhoneVoiceStop(K4Over.stoppedText(why));
     handleRemotePtt(false);
   },
@@ -51790,7 +51792,7 @@ const CloudShacks = require('./lib/cloud-shacks');
     }
     // SCU-LAN10: the window's mic over the LAN (#227).
     if (yaesuLanVoicePtt(!!state, 'VFO window PTT', 'vfo')) return;
-    handleRemotePtt(!!state, { audio: false });
+    k4VoiceTx.press('vfo', !!state, () => handleRemotePtt(!!state, { audio: false }));
   });
   // #770: the VFO window refused a Logger CAT key-down before pressing (the
   // operator holds its PTT, or the SWR guard blocked it). Its PTT may be the

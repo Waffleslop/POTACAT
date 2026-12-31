@@ -3829,6 +3829,8 @@ async function pttStart() {
       // voice into their headset. So no mic, no graph: only the key-down.
       if (s.remoteShack) {
         txPath = 'remote';
+      } else if (window.VfoPttMic.radioMicOnly(s, pttMicDeviceId)) {
+        txPath = 'radio-mic'; // a K4 on the network, no microphone picked here: only the key-down
       } else {
         stage = 'mic';
         const micConstraints = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
@@ -3842,7 +3844,8 @@ async function pttStart() {
         // because the VFO popout doesn't get the bridge's config object.
         const isDaxTxDirect =
           (s.audioSource === 'smartsdr') ||
-          (s.catTarget && s.catTarget.type === 'k4-network') ||
+          // A K4 on its network link, unless a sound device was chosen for it.
+          (s.catTarget && s.catTarget.type === 'k4-network' && !s.remoteAudioOutput) ||
           // Icom Network: the mic goes to the radio over RS-BA1. The legacy
           // branch played it on this computer's speakers (KG5EIU IC-9700 feedback).
           (s.audioSource === 'icom-network') ||

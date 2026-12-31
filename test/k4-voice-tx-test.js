@@ -190,6 +190,49 @@ test('the encoder fails during the over: released, and said', () => {
   assert.ok(k.said.some((m) => /Transmission stopped: boom/.test(m.reason || '')));
 });
 
+// ── the VFO window's PTT ──
+function vfoShack(o = {}) {
+  const k = shack(o);
+  const page = { tune: [] };
+  k.s.vfoPopoutWin = { isDestroyed: () => false, webContents: { send: (ch, m) => { if (ch === 'tune-blocked') page.tune.push(m); } } };
+  k.s.sayYaesuLanTxRefused = (why, where) => { if (where.includes('vfo')) page.tune.push(why); };
+  return { ...k, page, vfoPtt: (state) => k.main.ipc['naked-ptt']({}, state), vfoSpeak: (l) => k.speak(l, k.s.vfoPopoutWin.webContents) };
+}
+
+test('the VFO window\'s microphone goes over the link while its PTT is held, and the phone\'s does not mix in', () => {
+  const k = vfoShack();
+  k.vfoPtt(true);
+  k.vfoSpeak(0.5);
+  k.speak(0.9); // the audio bridge
+  k.ptt(true); // the phone presses during the VFO window's over
+  k.speak(0.9);
+  k.vfoSpeak(0.25);
+  k.vfoPtt(false);
+  k.vfoSpeak(0.5);
+  assert.deepStrictEqual(k.levels.map((v) => v.toFixed(2)), ['0.50', '0.25']);
+});
+
+test('the phone\'s over: the VFO window\'s microphone does not mix in', () => {
+  const k = vfoShack();
+  k.ptt(true);
+  k.vfoPtt(true);
+  k.vfoSpeak(0.9);
+  k.speak(0.5);
+  assert.deepStrictEqual(k.levels.map((v) => v.toFixed(2)), ['0.50']);
+});
+
+test('the VFO window\'s PTT is never refused or let go for its audio: a microphone at the radio may carry the voice', () => {
+  for (const encoder of [null, { fail: true }]) {
+    const k = vfoShack({ encoder });
+    k.vfoPtt(true);
+    k.vfoSpeak(0.5);
+    k.vfoSpeak(0.5);
+    assert.deepStrictEqual(k.wire, ['TX;']);
+    assert.strictEqual(k.page.tune.length, 1, 'said once');
+    assert.match(k.page.tune[0], /not reaching the K4.*TX audio out/);
+  }
+});
+
 test('the audio bridge: over the link by route, into the chosen sound device otherwise', () => {
   const cfg = origin('_buildAudioBridgeConfig').fn;
   const build = (output) => {
