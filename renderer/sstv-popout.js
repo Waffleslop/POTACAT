@@ -3490,6 +3490,10 @@ function showSwr(ratio) {
 }
 if (window.api.onCatSwr) window.api.onCatSwr((v) => { if (v > 0) showSwr(1 + v / 60); });
 if (window.api.onCatSwrRatio) window.api.onCatSwrRatio((r) => showSwr(r));
+const alcGroup = document.getElementById('m-alc');
+const alcBar = document.getElementById('alc-bar');
+const alcValue = alcGroup.querySelector('b');
+window.api.onCatAlc(value => AlcMeter.draw(alcBar, alcValue, value));
 let _pwrMax = 100;
 if (window.api.onCatFwdPower) window.api.onCatFwdPower((w) => {
   const v = Number(w) || 0;
@@ -3508,6 +3512,7 @@ atuBtn.addEventListener('click', () => runAtu(atuBtn));
 document.getElementById('trip-atu').addEventListener('click', (e) => runAtu(e.currentTarget));
 document.getElementById('trip-override').addEventListener('click', () => { if (window.api.swrGuardOverride) window.api.swrGuardOverride(); });
 if (window.api.onSstvRigState) window.api.onSstvRigState((st) => {
+  AlcMeter.show(alcGroup, alcBar, alcValue, !!st?.alc, st?.rigId);
   rigHasAtu = !!(st && st.atu);
   if (st && st.power) { showSstvTxPowerState(st.power); showSstvTxPower(st.power.watts); }
   atuBtn.hidden = !rigHasAtu;

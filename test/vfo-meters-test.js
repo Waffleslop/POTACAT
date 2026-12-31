@@ -32,7 +32,7 @@ function load(settings) {
   assert.ok(a > 0 && b > a, 'meter block found');
   const saves = []; const pushes = [];
   const factory = new Function('settings', 'saveSettings', 'sendVfoState', 'setTimeout', 'clearTimeout',
-    'const pushJtcatPopoutRigPower = () => {};\n' + main.slice(a, b) + '\nreturn { noteMeterSeen, vfoMetersAvailable, _metersSeenSession };');
+    'const pushJtcatPopoutRigPower = () => {}, pushSstvRigState = () => {};\n' + main.slice(a, b) + '\nreturn { noteMeterSeen, vfoMetersAvailable, _metersSeenSession };');
   const api = factory(settings, () => saves.push(1), () => pushes.push(1), (fn) => { fn(); return 1; }, () => {});
   return { ...api, saves, pushes };
 }
