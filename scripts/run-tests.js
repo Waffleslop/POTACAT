@@ -758,6 +758,7 @@ const TESTS = [
   'test/removed-features-test.js',
   'test/dxpedition-contests-test.js',
   'test/vfo-meters-test.js',
+  'test/supply-voltage-test.js', // #763: volts only on the maker's own scale; other radios are asked nothing; the question never moves another command, nor goes out during CW
   'test/dxe-remote-test.js',
   'test/oh7dsq-rx-after-tx-test.js',
   'test/trusdx-poll-test.js',

@@ -2606,7 +2606,7 @@
         break;
 
       case 'status':
-        updateStatus(msg);
+        updateStatus(msg); SupplyVoltage.draw(document.getElementById('echo-supply-group'), document.getElementById('echo-supply-text'), msg.supplyVolts, msg.supplyBound);
         break;
 
       case 'pong':

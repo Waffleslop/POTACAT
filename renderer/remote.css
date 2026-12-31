@@ -940,6 +940,7 @@ html, body {
 .em-group { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .em-label { color: #888; font-weight: 600; }
 .em-val { color: #ccc; font-weight: 700; min-width: 36px; }
+#echo-supply-text { color: var(--text); }
 
 /* Bottom bar: connect audio prompt */
 .bb-connect-btn {
