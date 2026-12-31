@@ -18,6 +18,7 @@
 | SSTV | `sstv-sideband.js` | Hold the sideband chosen for each band and answer every SSTV tune with it |
 | Contests and events | `event-messages.js` | Answer the windows about contests, event boards and progress, and save an event's contacts to a file. Marking past contacts with an event writes the log and stays in `main.js` |
 | POTACAT Cloud | `cloud-tray.js`, `cloud-tunnel-messages.js`, `alt-hosts.js` | The tray icon and the question when two shacks want one address, the Cloud card's tunnel buttons, and the Tailscale and Cloud addresses told to phones. Starting the tunnel, sync, sign-in and uploads stay in `main.js` |
+| Shacks | `shack-list.js` | List the shacks this computer can dial, find one on this network and ask it to pair. Going over to a shack, Guest Passes and pairing through the Cloud stay in `main.js` |
 | Channels, parks, counties | `channel-files.js`, `park-lists.js`, `counties.js` | CHIRP files, the POTA park lists, the county list. Choosing a park's county, and what a contact is filled with, stay in `main.js` |
 | Bug reports, pictures, links | `bug-report.js`, `share-pictures.js`, `open-links.js` | The log a bug report carries (masked), saving a share picture, which links may leave the app |
 | Pairing | `pair-windows.js`, `pairing-codes.js` | The pairing and Approve / Deny windows, the QR code and the links. The "Pair my device" screen and the Cloud's pairing stay in `main.js` |
