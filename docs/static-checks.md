@@ -55,7 +55,8 @@ Two shapes are a whole file, not a long function, and are not counted; the funct
 - **A listed function was renamed or moved** (within a file, or to a file in `main/` or `lib/`). By name it is a new
   function. `--lower` carries its line over when exactly one function without a line could be the old one: it is
   no longer than the listed length, and it has the same name (in any linted file) or is in the same file. Each
-  carried line is printed, so a reviewer sees it. When two could be it, nothing is carried and the output says
+  carried line is printed, and the reviewer checks each one: it cannot tell a rename from one long function
+  deleted and another, shorter one added. When two could be it, nothing is carried and the output says
   which line to add by hand. A function that is longer than the old line never gets it. So after a move: run
   `--lower`, read what it carried, commit.
 
