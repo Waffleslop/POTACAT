@@ -34746,7 +34746,7 @@ function logAsLogSink(ops, call) {
 
 const { mutateQsoLog, importQsoRecords } = require('./main/logbook-records')({
   qsoLogPath, qsoLogSink, scheduleEventBoardRescan: (changes) => scheduleEventBoardRescan(changes),
-  wasDeleted: (id) => !!cloudIpc && cloudIpc.wasDeleted(id),
+  wasDeleted: (id) => !!cloudIpc && cloudIpc.journal.deletedIds.has(id),
 });
 const logBackups = require('./main/log-backups')({
   app, ipcMain, getSettings: () => settings, saveSettings, getLogPath: qsoLogPath, sendCatLog, getWin: () => win, headless: HEADLESS,

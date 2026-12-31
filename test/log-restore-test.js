@@ -33,7 +33,7 @@ function station({ signedIn = true, dir = path.join(root, 's' + (++n)) } = {}) {
     loadWorkedQsos() {}, sendToRenderer() {}, log() {},
   });
   const { mutateQsoLog, importQsoRecords } = require('../main/logbook-records')({
-    qsoLogPath: () => logPath, qsoLogSink: cloud.recordLogChanges, scheduleEventBoardRescan() {}, wasDeleted: cloud.wasDeleted,
+    qsoLogPath: () => logPath, qsoLogSink: cloud.recordLogChanges, scheduleEventBoardRescan() {}, wasDeleted: (id) => cloud.journal.deletedIds.has(id),
   });
   return { dir, logPath, cloud, mutateQsoLog, importQsoRecords, read: () => QsoLog.readLog(logPath) };
 }
@@ -172,6 +172,14 @@ test('the list of deleted ids: kept over a start, taken back when the Cloud has 
   const again = new CloudDeletedIds(dir);
   assert.deepEqual([again.has(a.toUpperCase()), again.has(b)], [true, false]);
   assert.equal(fs.readFileSync(path.join(dir, 'cloud-deleted-ids.txt'), 'utf8').match(/^[-+] /gm).length, 3);
+  // The operator's answer "Keep in Cloud" to a delete that was held.
+  const s = station();
+  s.importQsoRecords([contact('W1AW', '1210')]);
+  const id = s.read()[0].APP_POTACAT_UUID;
+  s.mutateQsoLog(() => []);
+  assert.ok(s.cloud.journal.deletedIds.has(id));
+  s.cloud.journal.markDeleteGuard(s.cloud.journal.getAll(), 'declined');
+  assert.ok(!s.cloud.journal.deletedIds.has(id));
   let said = 0;
   const broken = new CloudDeletedIds(path.join(dir, 'no', 'such'), { log: () => { said++; } });
   broken.note({ deleted: [a] });
