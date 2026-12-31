@@ -396,7 +396,6 @@ const RotorBands = require('./lib/rotor-bands'); // rotor only on chosen bands (
 const SplitUp = require('./lib/split-up'); // #689: split up N from the VFO window
 const SpotBandFilter = require('./lib/spot-band-filter');
 const SstvStartBand = require('./lib/sstv-start-band');
-const AwardTables = require('./lib/award-tables');
 const { activationStationFill } = require('./lib/activation-station'); // N7VBN: station side of activation records
 const { freqToBand, BANDS } = require('./lib/bands');
 const BandLastFreq = require('./lib/band-last-freq'); // a band button returns to the rig's last frequency there (#680)
@@ -412,7 +411,6 @@ const QsoSounds = require('./lib/qso-sounds'); // #1041: contact sounds and dail
 const LogQsoReplay = require('./lib/log-qso-replay'); // #733: log-qso is idempotent by uuid
 const QsoLogSource = require('./lib/qso-log-source'); // APP_POTACAT_LOG_SOURCE: ECHOCAT or blank (#634)
 const { dxccCodeForEntity } = require('./lib/dxcc-codes'); // cty.dat entity -> ADIF DXCC number (#554)
-const WatchlistEdit = require('./lib/watchlist-edit'); // watchlist add/remove by operation (ECHOCAT sync)
 const wsprnet = require('./lib/wspr/wsprnet');
 const PskrReportTime = require('./lib/pskr-report-time');
 const wsprBands = require('./lib/wspr/bands');
@@ -2046,50 +2044,9 @@ function externalRevealRoots() {
   if (settings && settings.lastAdifExportDir) add(settings.lastAdifExportDir);
   return roots;
 }
-function defaultSstvGalleryDir() {
-  return path.join(app.getPath('pictures'), 'POTACAT', 'SSTV-RX');
-}
-function legacySstvGalleryDir() {
-  return path.join(app.getPath('userData'), 'sstv-gallery');
-}
-function getSstvGalleryDir() {
-  return (settings && settings.sstvDecodedImagesPath) || defaultSstvGalleryDir();
-}
-// #123: opening the SSTV window ran existsSync + mkdirSync (and a sync legacy
-// copy) on the Pictures folder on the MAIN process; a slow or unreachable
-// Pictures folder froze every window. The window-open, ECHOCAT and decode-save
-// paths now prepare it asynchronously with a time limit (null = skipped,
-// logged); the sync helper skips the disk for a folder already prepared.
-let _sstvGalleryDirReady = null;
-let _sstvLegacyGalleryMigrated = false;
-async function ensureSstvGalleryDirAsync() {
-  const dir = getSstvGalleryDir();
-  if (_sstvGalleryDirReady === dir) return dir;
-  const legacyDir = (!_sstvLegacyGalleryMigrated && !(settings && settings.sstvDecodedImagesPath)) ? legacySstvGalleryDir() : null;
-  const r = await SstvGallery.prepareGalleryDir(dir, { fsp: fs.promises, legacyDir, timeoutMs: 3000, log: sendCatLog });
-  if (!r.ok) return null;
-  _sstvGalleryDirReady = dir;
-  if (legacyDir) _sstvLegacyGalleryMigrated = true;
-  return dir;
-}
-// The gallery's order, pages and records live in lib/sstv-gallery.js, and
-// every caller reaches them from HERE, at module scope. The record builder
-// used to be declared inside app.whenReady(), where the ECHOCAT handler in
-// connectRemote() could not see it: every app gallery request threw a
-// ReferenceError that was swallowed into an empty list, from ed309212
-// (2026-08-16) until 2026-09-30.
-const SstvGallery = require('./lib/sstv-gallery');
-const sstvGalleryDeps = () => ({ fsp: fs.promises, nativeImage });
-// ASYNC on purpose (#75): the folder is usually under OneDrive, where a
-// synchronous read can block on hydration and freeze the whole app.
-async function sstvGalleryRecordFromFile(filePath, opts) {
-  try {
-    return await SstvGallery.galleryRecord(filePath, sstvGalleryDeps(), opts);
-  } catch (err) {
-    sendCatLog('[SSTV] Gallery picture ' + path.basename(filePath) + ' unreadable: ' + err.message);
-    return null;
-  }
-}
+// The SSTV picture folder, its gallery and the template export: main/sstv-gallery.js
+const sstvGallery = require('./main/sstv-gallery')({ app, ipcMain, nativeImage, windows, getSettings: () => settings, getSstvPopoutWin: () => sstvPopoutWin, sendCatLog, openFolderLogged });
+const { defaultSstvGalleryDir, getSstvGalleryDir, ensureSstvGalleryDirAsync, sstvGalleryDeps, sstvGalleryRecordFromFile } = sstvGallery;
 let jtcatMapPopoutWin = null; // pop-out JTCAT map window
 let popoutJtcatQso = null;   // QSO state for popout (like remoteJtcatQso for ECHOCAT)
 let cat = null;
@@ -2537,11 +2494,8 @@ let remoteAudioWin = null; // hidden BrowserWindow for WebRTC audio bridge
 // the WebSocket; the foreground-reconnect on unlock brings it back
 // fast enough that we shouldn't restart everything every time.
 let _clientDisconnectGraceTimer = null;
-// Audio-bridge silence tracker, fed by remote-audio-health IPC from
-// the hidden audio bridge window. Used to populate audio-health
-// pushes and the audioOk flag on the periodic status snapshot.
-let _audioBridgeSilent = false;
-let _audioBridgeSilentSince = 0;
+// Whether the audio bridge hears the radio, as its window reports it: main/remote-audio-health.js
+const remoteAudioHealth = require('./main/remote-audio-health')({ ipcMain, getRemoteServer: () => remoteServer, sendCatLog, audioSilenceIsSquelch, broadcastRemoteRadioStatus });
 let _currentFreqHz = 0;    // tracked for remote radio status
 
 // Flex Direct: the dial POTACAT's own slice was last on, remembered across
@@ -29434,80 +29388,7 @@ function connectRemote() {
   try { remoteServer.setAdvertState(_pairScreenAdvertState()); } catch {}
   // More than one of the owner's devices at a time (default off for one release).
   try { remoteServer.setMultiClient(settings.echocatMultiClient === true); } catch {}
-  // When the server adds or revokes a device, persist the new list.
-  remoteServer.on('paired-devices-changed', () => {
-    try {
-      const allDevices = remoteServer.exportPairedDevices();
-      // Fall back to myCallsign when the activeProfile pointer is empty/lost
-      // (ad65f71 drift class) so new pairings land in a profile file the
-      // loader reads, instead of being stranded under '' in root settings
-      // (the W7RTA "revoked after updates" mechanism).
-      const activeCall = String((settings && settings.activeProfile) || (settings && settings.myCallsign) || '').toUpperCase();
 
-      // Group by profileCallsign; unstamped legacy devices fall back to active profile
-      const byProfile = {};
-      for (const dev of allDevices) {
-        const p = String(dev.profileCallsign || activeCall || '').toUpperCase();
-        if (!byProfile[p]) byProfile[p] = [];
-        byProfile[p].push(dev);
-      }
-
-      // Save current profile's devices through the normal settings path
-      settings.pairedDevices = byProfile[activeCall] || [];
-      saveSettings(settings);
-      // Pointer-lost hardening: with activeProfile empty, `settings` IS the
-      // root file — also mirror the fallback profile's rows into its own
-      // profile file so the next healthy boot loads them from the normal path.
-      if (!(settings && settings.activeProfile) && activeCall && fs.existsSync(profileDir(activeCall))) {
-        try {
-          const pPath = profileSettingsPath(activeCall);
-          const pSettings = _readJsonSafe(pPath, fs.existsSync(pPath) ? null : {});
-          if (!pSettings) throw new Error('its settings file could not be read; not replaced'); // #1413
-          pSettings.pairedDevices = byProfile[activeCall] || [];
-          _writeJsonAtomic(pPath, pSettings);
-        } catch (err) {
-          console.error('[multi-op] pointer-lost paired-devices mirror failed:', err.message);
-        }
-      }
-
-      // Save other profiles' devices directly to their profile settings files
-      for (const [call, devices] of Object.entries(byProfile)) {
-        if (call && call !== activeCall && fs.existsSync(profileDir(call))) {
-          try {
-            const pPath = profileSettingsPath(call);
-            const pSettings = _readJsonSafe(pPath, fs.existsSync(pPath) ? null : {});
-            if (!pSettings) throw new Error('its settings file could not be read; not replaced'); // #1413
-            pSettings.pairedDevices = devices;
-            _writeJsonAtomic(pPath, pSettings);
-          } catch (err) {
-            console.error('[multi-op] paired-devices save failed for', call, err.message);
-          }
-        }
-      }
-
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('echocat-paired-devices', remoteServer.listPairedDevices());
-      }
-    } catch (err) {
-      console.error('[Echo CAT] paired-devices persist failed:', err.message);
-    }
-  });
-
-  // Mirror the same pattern for share-link state. Persisting on every
-  // change keeps the Share Access UI honest (revokes stick across crash;
-  // a redeemed link's "used" state survives a restart so the operator
-  // can audit who consumed which link).
-  remoteServer.on('pending-pair-links-changed', () => {
-    try {
-      settings.pendingPairLinks = remoteServer.exportPendingPairLinks();
-      saveSettings(settings);
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('pair-links-updated', remoteServer.listPendingPairLinks());
-      }
-    } catch (err) {
-      console.error('[Echo CAT] pending-pair-links persist failed:', err.message);
-    }
-  });
   if (settings.colorblindMode) remoteServer.setColorblindMode(true);
 
   // Cloud-attested pair verification — fires when a laptop POSTs
@@ -30389,60 +30270,8 @@ function connectRemote() {
   // moment the operator is already intentionally keying, where it
   // merges into their first dit instead of being a surprise.
 
-  remoteServer.on('set-sources', (sources) => {
-    if (!sources) return;
-    const map = { pota: 'enablePota', sota: 'enableSota', wwff: 'enableWwff', llota: 'enableLlota', wwbota: 'enableWwbota', tiles: 'enableTiles', cluster: 'enableCluster' };
-    const newSettings = {};
-    for (const [key, settingKey] of Object.entries(map)) {
-      if (key in sources) newSettings[settingKey] = !!sources[key];
-    }
-    // Save and apply — same as settings dialog save
-    Object.assign(settings, newSettings);
-    saveSettings(settings);
-    // Sync desktop UI — reload prefs so spots dropdown matches
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('reload-prefs');
-    }
-    // Reconnect cluster if toggled
-    if ('enableCluster' in newSettings) {
-      if (newSettings.enableCluster) connectCluster(); else disconnectCluster();
-    }
-    // Refresh spots with new sources
-    refreshSpots();
-    console.log('[Echo CAT] Sources updated:', newSettings);
-  });
-
-  remoteServer.on('set-echo-filters', (filters) => {
-    if (!filters) return;
-    // The client's ticked bands become the operator's off list, read against
-    // this rig, so a rig switch can re-tick them (#291, lib/spot-band-filter.js).
-    settings.echoFilters = SpotBandFilter.fromClient(filters, settings.echoFilters, activeRigBands());
-    saveSettings(settings);
-  });
-
-  // Per-band region mutes edited from a client (mobile parity for the
-  // desktop right-click flow). Sanitized, persisted, and echoed back inside
-  // echo-filters so every surface converges on the accepted set.
-  remoteServer.on('hide-spot', ({ call, key, expiresAt }) => {
-    changeSpotHides((h) => SpotHides.applyHide(h, call, key, expiresAt === undefined ? null : expiresAt));
-  });
-  remoteServer.on('unhide-spot', ({ call, key }) => {
-    changeSpotHides((h) => SpotHides.applyUnhide(h, call, key));
-  });
-  remoteServer.on('skip-spot', ({ call, frequency, skipped }) => changeSpotSkips(call, frequency, skipped));
   remoteServer.sendSpotHides(spotHidesNow(), spotSkipsNow()); // this server's hydrate copy
   remoteServer.sendOperators(operatorsPayload()); // the web client's Log-as chooser (KD9WI)
-
-  remoteServer.on('set-spot-mute-rules', (rules) => {
-    settings.spotMuteRules = normalizeMuteRules(rules);
-    saveSettings(settings);
-    // Desktop table/map/scan pick up a client-originated change live.
-    if (win && !win.isDestroyed()) win.webContents.send('spot-mute-rules', settings.spotMuteRules);
-    remoteServer.sendFiltersToClient({
-      ...(settings.echoFilters || {}),
-      muteRules: settings.spotMuteRules,
-    });
-  });
 
   remoteServer.on('rig-reconnect', () => {
     // Phone-initiated "my radio is back on, retry now" — same blessed pair
@@ -30648,25 +30477,6 @@ function connectRemote() {
     });
   });
 
-  // Audio device enumeration and selection from ECHOCAT
-  remoteServer.on('get-audio-devices', async () => {
-    try {
-      const devices = await win.webContents.executeJavaScript(`
-        navigator.mediaDevices.enumerateDevices().then(d =>
-          d.filter(x => x.kind === 'audioinput' || x.kind === 'audiooutput')
-           .map(x => ({ deviceId: x.deviceId, label: x.label || x.deviceId.slice(0, 20), kind: x.kind }))
-        )
-      `);
-      const current = {
-        input: settings.remoteAudioInput || '',
-        output: settings.remoteAudioOutput || '',
-      };
-      remoteServer.sendToClient({ type: 'audio-devices', devices, current });
-    } catch (err) {
-      console.error('[Echo CAT] Failed to enumerate audio devices:', err.message);
-    }
-  });
-
   remoteServer.on('set-audio-device', ({ kind, deviceId }) => {
     // remoteAudioInput/Output are SHARED with JTCAT's FT8 TX sink (the phone
     // op's audio and FT8 tones both go to the rig CODEC). Windows virtual
@@ -30697,22 +30507,6 @@ function connectRemote() {
     if (win && !win.isDestroyed()) win.webContents.send('reload-prefs');
   });
 
-  // QRZ lookup from ECHOCAT (for CW macro {op_firstname})
-  remoteServer.on('qrz-lookup', async ({ callsign }) => {
-    if (!callsign || !qrz.configured || !settings.enableQrz) {
-      remoteServer.sendToClient({ type: 'qrz-result', callsign, fname: '', state: '' });
-      return;
-    }
-    try {
-      const data = await qrz.lookup(callsign);
-      const fname = data ? (data.nickname || data.fname || '') : '';
-      const state = data ? (data.state || '') : '';
-      remoteServer.sendToClient({ type: 'qrz-result', callsign, fname, state });
-    } catch {
-      remoteServer.sendToClient({ type: 'qrz-result', callsign, fname: '', state: '' });
-    }
-  });
-
   // The external RF-sense tuner routine (runExternalAtuTune) lives at module
   // scope: here it existed only once ECHOCAT had started (GitHub #111).
 
@@ -30741,36 +30535,6 @@ function connectRemote() {
   remoteServer.on('tx-drive-refused', () => {
     sendCatLog('[Audio] TX drive change refused — a guest without a verified callsign cannot change the TX level.');
     try { remoteServer.broadcastTxDriveState(currentTxDrive()); } catch { /* ignore */ }
-  });
-  // The receive level, same shape: one choke point, guests snapped back.
-  remoteServer.on('set-rx-level', ({ value }) => {
-    ipcMain.emit('rx-level-set', null, value);
-  });
-  remoteServer.on('rx-level-refused', () => {
-    sendCatLog('[Audio] Receive level change refused — a guest without a verified callsign cannot change it.');
-    try { remoteServer.broadcastRxLevelState(currentRxLevel()); } catch { /* ignore */ }
-  });
-  // A device moved the tuning step: the same writer as the desktop windows.
-  remoteServer.on('set-tune-step', ({ hz }) => { applyTuneStep(hz, 'remote'); });
-  remoteServer.on('set-tune-snap', ({ on }) => { applyTuneSnap(on); });
-  // A guest's step is not the owner's: send the real one back.
-  remoteServer.on('tune-step-refused', () => {
-    try { remoteServer.broadcastTuneStep(currentTuneStepHz()); } catch { /* ignore */ }
-    try { remoteServer.broadcastTuneSnap(settings.tuneSnap === true); } catch { /* ignore */ }
-  });
-
-  // A device's measurement of the shack clock. The reply goes to the asker,
-  // synchronously, while its message is being handled.
-  remoteServer.on('clock-apply', (m) => {
-    const d = StationClock.decideClockApply(m, { guest: m.guest, ntpLevel: stationClockNtpRawLevel() });
-    if (!d.ok) {
-      const message = StationClock.describeApplyError(d.error);
-      sendCatLog(`[Clock] Time from ${m.device || 'an ECHOCAT device'} not used: ${message}`);
-      remoteServer.sendToAsker({ type: 'clock-apply-result', ok: false, error: d.error, message, correctionMs: StationClock.aheadMs() });
-      return;
-    }
-    stationClockApply(d.aheadMs, { source: 'device', device: m.device || 'an ECHOCAT device', rttMs: Math.round(Number(m.rttMs)), samples: Number(m.samples) || 0 });
-    remoteServer.sendToAsker({ type: 'clock-apply-result', ok: true, correctionMs: StationClock.aheadMs() });
   });
 
   remoteServer.on('tx-eq-set', (eqConfig) => {
@@ -30937,79 +30701,12 @@ function connectRemote() {
     tuneRadio(_currentFreqHz / 1000, mode);
   });
 
-  remoteServer.on('toggle-rotor', ({ enabled }) => {
-    settings.rotorActive = enabled;
-    // ON means auto-rotate on QSY; Manual mode would silently ignore it.
-    if (enabled) settings.rotorMode = 'auto';
-    saveSettings(settings);
-    updateRemoteSettings(); // push updated state back to phone
-    console.log('[Echo CAT] Rotor ->', enabled ? 'ON' : 'OFF');
-  });
-
-  remoteServer.on('set-scan-dwell', ({ value }) => {
-    const val = Math.max(1, parseInt(value, 10) || 7);
-    settings.scanDwell = val;
-    saveSettings(settings);
-    updateRemoteSettings();
-    console.log('[Echo CAT] Scan dwell ->', val, 's');
-  });
-
-  remoteServer.on('set-max-age', ({ value }) => {
-    const val = Math.max(1, parseInt(value, 10) || 5);
-    settings.maxAgeMin = val;
-    saveSettings(settings);
-    updateRemoteSettings();
-    // The desktop table reads settings.maxAgeMin too — tell it.
-    if (win && !win.isDestroyed()) win.webContents.send('reload-prefs');
-    console.log('[Echo CAT] Max spot age ->', val, 'm');
-  });
-
-  remoteServer.on('set-dist-unit', ({ value }) => {
-    if (value === 'mi' || value === 'km') {
-      settings.distUnit = value;
-      saveSettings(settings);
-      updateRemoteSettings();
-      console.log('[Echo CAT] Distance unit ->', value);
-    }
-  });
-
   remoteServer.on('set-cw-xit', ({ value }) => {
     const val = Math.max(-999, Math.min(999, parseInt(value, 10) || 0));
     settings.cwXit = val;
     saveSettings(settings);
     updateRemoteSettings();
     console.log('[Echo CAT] CW XIT ->', val, 'Hz');
-  });
-
-  remoteServer.on('set-cw-filter', ({ value }) => {
-    const val = Math.max(0, Math.min(3000, parseInt(value, 10) || 0));
-    settings.cwFilterWidth = val;
-    saveSettings(settings);
-    updateRemoteSettings();
-    console.log('[Echo CAT] CW Filter ->', val, 'Hz');
-  });
-
-  remoteServer.on('set-ssb-filter', ({ value }) => {
-    const val = Math.max(0, Math.min(4000, parseInt(value, 10) || 0));
-    settings.ssbFilterWidth = val;
-    saveSettings(settings);
-    updateRemoteSettings();
-    console.log('[Echo CAT] SSB Filter ->', val, 'Hz');
-  });
-
-  remoteServer.on('set-digital-filter', ({ value }) => {
-    const val = Math.max(0, Math.min(5000, parseInt(value, 10) || 0));
-    settings.digitalFilterWidth = val;
-    saveSettings(settings);
-    updateRemoteSettings();
-    console.log('[Echo CAT] Digital Filter ->', val, 'Hz');
-  });
-
-  remoteServer.on('set-enable-split', ({ value }) => {
-    settings.enableSplit = !!value;
-    saveSettings(settings);
-    updateRemoteSettings();
-    console.log('[Echo CAT] Split ->', value ? 'ON' : 'OFF');
   });
 
   remoteServer.on('set-enable-atu', ({ value }) => {
@@ -31019,58 +30716,6 @@ function connectRemote() {
     console.log('[Echo CAT] ATU Auto ->', value ? 'ON' : 'OFF');
   });
 
-  remoteServer.on('set-tune-click', ({ value }) => {
-    settings.tuneClick = !!value;
-    saveSettings(settings);
-    updateRemoteSettings();
-    console.log('[Echo CAT] Tune Click ->', value ? 'ON' : 'OFF');
-  });
-
-  // QSO detail view on the phone (Casey 2026-11-27): the same model the
-  // Contact details window draws, built the same way, for one device. The
-  // phone asks Open-Meteo itself, so no weather here. Never writes the log.
-  remoteServer.on('get-contact-card', async ({ call, idx, identity, reply }) => {
-    const req = ContactCard.openRequest({ call, idx, identity });
-    if (!req) { reply({ ok: false, error: 'bad-request' }); return; }
-    try {
-      const vm = await contactCardData(req);
-      vm.weatherPending = false;
-      reply({ ok: true, vm });
-    } catch (err) {
-      sendCatLog('[Contact details] ECHOCAT: ' + ((err && err.message) || err));
-      reply({ ok: false, error: 'failed' });
-    }
-  });
-
-  remoteServer.on('lookup-call', async ({ callsign }) => {
-    const call = (callsign || '').toUpperCase().trim();
-    if (!call) return;
-    let name = '';
-    let location = '';
-    // Try QRZ first (has operator name)
-    if (qrz.configured && settings.enableQrz) {
-      try {
-        const r = await qrz.lookup(call);
-        if (r) {
-          name = r.nickname || r.fname || '';
-          if (r.name && name) name += ' ' + r.name;
-          else if (r.name) name = r.name;
-          const parts = [];
-          if (r.addr2) parts.push(r.addr2);
-          if (r.state) parts.push(r.state);
-          if (r.country && r.country !== 'United States') parts.push(r.country);
-          location = parts.join(', ');
-        }
-      } catch {}
-    }
-    // Fallback to cty.dat for country
-    if (!name && !location && ctyDb) {
-      const entity = resolveCallsign(call, ctyDb);
-      if (entity) location = entity.name || '';
-    }
-    remoteServer.sendCallLookup({ callsign: call, name, location });
-  });
-
   remoteServer.on('get-past-activations', () => {
     try {
       const activations = getPastActivations();
@@ -31078,113 +30723,6 @@ function connectRemote() {
     } catch (err) {
       console.error('[Echo CAT] Past activations error:', err.message);
       remoteServer.sendPastActivations([]);
-    }
-  });
-
-  // Unified Bug Report: the mobile app requests a desktop snapshot to fill
-  // the DESKTOP section of a shared report (see work/.../desktop-request-
-  // diagnostic-responder.md). Guest gating already happened in the server;
-  // here we gather live state and reply. ALWAYS reply (even on error) so the
-  // phone doesn't strand on its 5s timeout.
-  remoteServer.on('request-diagnostic', ({ requestId, redact }) => {
-    try {
-      remoteServer.sendDiagnosticSnapshot(gatherDesktopDiagnostic(requestId, redact));
-    } catch (err) {
-      try { appendDiagnosticLog('diagnostic.log', `[diag] gather failed: ${err.message || err}`); } catch {}
-      remoteServer.sendDiagnosticSnapshot({
-        type: 'diagnostic-snapshot', requestId: requestId || '', source: 'desktop',
-        error: String((err && err.message) || err),
-      });
-    }
-  });
-
-  // WAS / DXCC tables for a device (lib/award-tables.js): the same rows the
-  // desktop's Worked All States and DXCC views draw.
-  remoteServer.on('award-table-get', async ({ ws, table, mode, band, count, reqId }) => {
-    try {
-      let payload;
-      if (table === 'dxcc') {
-        payload = AwardTables.buildDxccTable(await buildDxccData(), AwardTables.DXCC_BANDS, { mode, band });
-        payload.enabled = settings.enableDxcc === true;
-      } else {
-        payload = AwardTables.buildWasTable(currentWorkedRoster(), { mode, count });
-        payload.enabled = true;
-      }
-      remoteServer.sendAwardTable(ws, { ...payload, reqId });
-    } catch (err) {
-      sendCatLog(`[Echo CAT] Award table (${table}) failed: ${err.message}`);
-      remoteServer.sendAwardTable(ws, { table, mode, bands: [], rows: [], summary: { error: err.message }, reqId });
-    }
-  });
-
-  remoteServer.on('get-activation-map-data', ({ parkRef, date, contacts }) => {
-    try {
-      // Look up park coordinates
-      let park = null;
-      let parkLocationDesc = '';
-      if (parkRef) {
-        const p = getParkDb(parksMap, parkRef);
-        if (p) park = { ref: parkRef, name: p.name || '', lat: parseFloat(p.latitude) || null, lon: parseFloat(p.longitude) || null };
-        if (p) parkLocationDesc = p.locationDesc || '';
-      }
-      // What the LOG holds for each contact (state, grid, band — NA4DQ
-      // 2026-10-24: a recap read off the phone's thin copies said "0 States").
-      // Taken only from saved records, never from the call area.
-      let fromLog = new Map();
-      try {
-        const logPath = settings.adifLogPath || path.join(app.getPath('userData'), 'potacat_qso_log.adi');
-        fromLog = ActivationMapData.logDetailsFor(parseAllRawQsos(logPath), (contacts || []).map((c) => c && c.callsign), parkRef);
-      } catch (err) { sendCatLog('[Echo CAT] Activation recap: log not read (' + err.message + ') — call-area placement only'); }
-      const resolvedContacts = [];
-      for (const c of (contacts || [])) {
-        let loc = null;
-        const logged = fromLog.get(String((c && c.callsign) || '').toUpperCase()) || {};
-        // A logged grid square places the contact precisely; else the call area.
-        const grid = logged.gridsquare || c.gridsquare || '';
-        if (grid) {
-          const ll = gridToLatLon(grid);
-          if (ll && Number.isFinite(ll.lat) && Number.isFinite(ll.lon)) loc = { lat: ll.lat, lon: ll.lon, name: logged.country || '', source: 'grid' };
-        }
-        // Resolve via cty.dat
-        if (!loc && ctyDb && c.callsign) {
-          const entity = resolveCallsign(c.callsign, ctyDb);
-          if (entity && entity.lat != null && entity.lon != null) {
-            const area = getCallAreaCoords(c.callsign, entity.name);
-            if (area) {
-              loc = { lat: area.lat, lon: area.lon, name: entity.name };
-            } else {
-              loc = { lat: entity.lat, lon: entity.lon, name: entity.name };
-            }
-          }
-        }
-        resolvedContacts.push({
-          callsign: c.callsign || '',
-          freq: c.freq || logged.freq || '',
-          mode: c.mode || '',
-          lat: loc ? loc.lat : null,
-          lon: loc ? loc.lon : null,
-          entityName: loc ? loc.name : '',
-          // From the saved record only (absent when the log has none):
-          ...(logged.state ? { state: logged.state } : {}),
-          ...(logged.gridsquare ? { gridsquare: logged.gridsquare } : {}),
-          ...(logged.band ? { band: logged.band } : {}),
-          ...(logged.county ? { county: logged.county } : {}),
-          // 'grid' = placed from a logged/sent grid square, 'call-area' = cty.dat guess
-          placedBy: loc ? (loc.source === 'grid' ? 'grid' : 'call-area') : '',
-        });
-      }
-      // The recap's States / Countries tile, by the share image's rule (#1220).
-      const places = ActivationMapData.placesTile({
-        locationDesc: parkLocationDesc, parkRefs: parkRef ? [parkRef] : [],
-        contacts: resolvedContacts.map((c) => {
-          const e = ctyDb && c.callsign ? resolveCallsign(c.callsign, ctyDb) : null;
-          return { state: c.state, country: (e && e.name) || c.entityName };
-        }),
-      });
-      remoteServer.sendActivationMapData({ parkRef, park, resolvedContacts, places });
-    } catch (err) {
-      console.error('[Echo CAT] Activation map data error:', err.message);
-      remoteServer.sendActivationMapData({ parkRef, park: null, resolvedContacts: [] });
     }
   });
 
@@ -32032,35 +31570,6 @@ function connectRemote() {
     sendCatLog('[JS8] heartbeat auto-reply (HB ACK) ' + (js8HbAck ? 'ON' : 'off') + ' (remote)');
     js8PushStatus();
   });
-  // Cluster node on/off from the ECHOCAT Spots Source menu (owner only —
-  // remote-server refuses a Guest Pass). Same writer as the desktop menu.
-  // Watchlist sync (capability 'watchlist-sync'): a device edits the general
-  // watchlist by operations, applied to the list as it is NOW, so the desktop
-  // and the device editing at once never overwrite each other
-  // (lib/watchlist-edit.js). Owner only — remote-server refuses a Guest Pass.
-  remoteServer.on('watchlist-edit', ({ add, remove, reqId } = {}) => {
-    markUserActive();
-    const r = WatchlistEdit.applyWatchlistEdit(settings.watchlist, { add, remove });
-    if (r.changed) {
-      settings.watchlist = r.next;
-      saveSettings(settings);
-      if (win && !win.isDestroyed()) win.webContents.send('watchlist-updated', settings.watchlist);
-      sendCatLog(`[watchlist] from ECHOCAT: ${r.added.length ? 'added ' + r.added.join(', ') : ''}${r.added.length && r.removed.length ? '; ' : ''}${r.removed.length ? 'removed ' + r.removed.join(', ') : ''}`);
-    }
-    remoteServer.sendToClient({
-      type: 'watchlist-result', ok: r.rejected.length === 0, reqId,
-      error: r.rejected.length ? `Not a watchlist entry: ${r.rejected.join(', ')}` : undefined,
-      added: r.added, removed: r.removed,
-    });
-    updateRemoteSettings(); // every client, the sender included, gets the list as it is now
-  });
-
-  remoteServer.on('set-cluster-node', ({ id, enabled, reqId } = {}) => {
-    const r = applyClusterNodeChoice(id, enabled, 'ECHOCAT');
-    // Answered every time, with the request's reqId, so two quick taps can
-    // each be matched to their own result (the blob echoes the truth too).
-    if (remoteServer.hasClient()) remoteServer.sendToClient({ type: 'cluster-node-result', ok: !!r.ok, error: r.ok ? undefined : r.error, reqId });
-  });
 
   // The whole of Idle Mode from a mobile device. Every field is optional and
   // validated on its own: a bad one is dropped (and named in the reply), the
@@ -32254,25 +31763,6 @@ function connectRemote() {
     applyJtcatTxGain(value, 'remote');
   });
 
-  // SSTV from ECHOCAT phone — open desktop SSTV popout
-  remoteServer.on('sstv-open', () => {
-    console.log('[SSTV] ECHOCAT sstv-open received, openSstvPopout=' + (typeof openSstvPopout));
-    if (openSstvPopout) openSstvPopout({ openedBy: 'app' });
-    else console.warn('[SSTV] openSstvPopout not yet assigned — second whenReady block not run?');
-    // Ask the popout to push its current compose to the phone. Popout may not
-    // exist yet on first open; the ipc handler tolerates that.
-    if (sstvPopoutWin && !sstvPopoutWin.isDestroyed()) {
-      sstvPopoutWin.webContents.send('sstv-send-compose-state');
-    }
-  });
-
-  // Phone asked for the current compose explicitly (on tab open etc.)
-  remoteServer.on('sstv-get-compose', () => {
-    if (sstvPopoutWin && !sstvPopoutWin.isDestroyed()) {
-      sstvPopoutWin.webContents.send('sstv-send-compose-state');
-    }
-  });
-
   // SSTV from ECHOCAT phone — receive photo, tune, encode, transmit. #357
   // (lib/sstv-send.js): the radio goes to the SSTV frequency before the
   // picture keys, the encoder gets its own copy of the pixels, and a failure
@@ -32425,64 +31915,6 @@ function connectRemote() {
     }
     console.log('[SSTV] ECHOCAT requested TX halt');
     sstvHaltTxNow();
-  });
-
-  // Newest first, one page at a time. A client that says thumbs:true gets
-  // 160 px JPEGs (thumb:true on each record) and fetches the full picture on
-  // tap; an older client gets full PNGs, at most 10 per page (30 were ~9 MB).
-  remoteServer.on('sstv-get-gallery', async ({ limit, offset, requestId, thumbs }) => {
-    let dir = '';
-    try {
-      dir = await ensureSstvGalleryDirAsync();
-      if (!dir) throw new Error('it did not answer');
-      const page = await SstvGallery.galleryPage(dir, { limit: thumbs ? limit : Math.min(limit || 10, 10), offset, thumbs }, sstvGalleryDeps());
-      for (const e of page.errors) sendCatLog('[SSTV] Gallery picture unreadable: ' + e);
-      remoteServer.sendSstvGallery(page.images, requestId, page.total);
-    } catch (err) {
-      // Say so, in the log a bug report carries and to the client, instead of
-      // pretending the folder is empty (the ReferenceError hid for six weeks).
-      sendCatLog('[SSTV] Gallery for ECHOCAT failed' + (dir ? ' (' + dir + ')' : '') + ': ' + err.message);
-      remoteServer.sendSstvGallery([], requestId, undefined, 'The pictures folder could not be read: ' + err.message);
-    }
-  });
-
-  remoteServer.on('sstv-get-gallery-image', async ({ filename, requestId }) => {
-    const name = SstvGallery.safeGalleryName(filename);
-    if (!name) { remoteServer.sendSstvGalleryImage({ filename, requestId, error: 'Not a gallery picture.' }); return; }
-    try {
-      const rec = await SstvGallery.galleryRecord(path.join(getSstvGalleryDir(), name), sstvGalleryDeps());
-      remoteServer.sendSstvGalleryImage({ filename: name, requestId, dataUrl: rec.dataUrl, width: rec.width, height: rec.height });
-    } catch (err) {
-      sendCatLog('[SSTV] Gallery picture ' + name + ' for ECHOCAT failed: ' + err.message);
-      remoteServer.sendSstvGalleryImage({ filename: name, requestId, error: 'That picture could not be read.' });
-    }
-  });
-
-  // CW macros pushed from ECHOCAT phone — phone localStorage gets wiped
-  // periodically by Safari ITP and similar; the desktop is the durable home.
-  // Write the CANONICAL set the desktop editor + macro bar read
-  // (settings.cwMacros) so phone edits actually SHOW on the desktop — they used
-  // to land in a separate settings.remoteCwMacros that the desktop never
-  // displayed. Drop that legacy override so cwMacros is the single source of
-  // truth and macros stay in sync both ways. Re-push to all clients and refresh
-  // the desktop macro bar (same pattern as voice-macros-updated).
-  remoteServer.on('save-cw-macros', ({ macros }) => {
-    settings.cwMacros = macros;
-    delete settings.remoteCwMacros;
-    saveSettings(settings);
-    updateRemoteSettings();
-    if (win && !win.isDestroyed()) win.webContents.send('cw-macros-updated');
-    sendCatLog(`[Echo CAT] Synced ${macros.length} CW macros from phone`);
-  });
-
-  // ECHOCAT prefs from phone (welcome-banner dismissed, etc.) — same
-  // localStorage-survivability story as the CW macros.
-  remoteServer.on('save-echo-pref', ({ key, value }) => {
-    if (!settings.echocatPrefs) settings.echocatPrefs = {};
-    settings.echocatPrefs[key] = value;
-    saveSettings(settings);
-    updateRemoteSettings();
-    sendCatLog(`[Echo CAT] Saved phone pref ${key}=${JSON.stringify(value)}`);
   });
 
   // Voice macro sync from ECHOCAT phone
@@ -32814,39 +32246,10 @@ function connectRemote() {
   scheduleCloudDeviceReRegister('echocat-start', 6000);
 
   // KiwiSDR bridge — must be inside connectRemote() so listeners survive reconnect
-  remoteServer.on('kiwi-connect', (msg) => {
-    // Fallback chain ends at the full list's first entry — belt-and-braces
-    // for any pre-reconcile settings.json where the phone-synced kiwiSdrList
-    // exists but the legacy slot keys were never mirrored.
-    const listFirst = (Array.isArray(settings.kiwiSdrList) && settings.kiwiSdrList[0]
-      && settings.kiwiSdrList[0].host) || '';
-    const raw = msg.host || settings.kiwiSdrHost1 || settings.kiwiSdrHost || listFirst;
-    const clean = raw.replace(/^https?:\/\//, '').replace(/\/+$/, '');
-    // An inline station password ("pw@host" or "user:pw@host") is split off
-    // before the host:port split, and never written to the log.
-    const inlinePw = sdrUserinfo(clean);
-    const hostPort = stripSdrUserinfo(clean);
-    sendCatLog(`[WebSDR] ECHOCAT connect: "${hostPort}"`);
-    const parts = hostPort.split(':');
-    if (parts[0]) {
-      require('electron').ipcMain.emit('kiwi-connect', { sender: { send: () => {} } }, { host: parts[0], port: parseInt(parts[1], 10) || 8073, password: msg.password || inlinePw || undefined });
-    }
-  });
   remoteServer.on('kiwi-disconnect', () => {
     kiwiAttempt = null; // closed by choice, not a failure
     if (kiwiClient) { kiwiClient.disconnect(); kiwiClient = null; }
     kiwiActive = false;
-  });
-  // QSY the SDR receiver mid-session. (Gap 20b.)
-  remoteServer.on('kiwi-tune', ({ freqKhz, mode }) => {
-    if (!kiwiClient || !kiwiActive) return;
-    const fKhz = parseFloat(freqKhz);
-    if (!isFinite(fKhz) || fKhz <= 0) return;
-    const m = (mode || _currentMode || 'usb').toLowerCase()
-      .replace('digu', 'usb').replace('digl', 'lsb')
-      .replace('pktusb', 'usb').replace('pktlsb', 'lsb');
-    kiwiClient.tune(fKhz, m);
-    sendCatLog(`[WebSDR] ECHOCAT QSY: ${fKhz} kHz ${m.toUpperCase()}`);
   });
   remoteServer.on('save-settings', (partial) => {
     // SDR list sync (desktop-ask sdr-list-full-sync): sanitize + reconcile
@@ -34347,7 +33750,7 @@ function broadcastRemoteRadioStatus() {
     // not TX, not FreeDV-muted, ECHOCAT enabled). iOS uses both: it
     // only auto-restarts when audioExpected && !audioOk, suppressing
     // false positives during legitimate silence (TX, codec mute, etc.).
-    audioOk: !_audioBridgeSilent,
+    audioOk: !remoteAudioHealth.isSilent(),
     audioExpected: !!(
       settings.enableRemote &&
       ((cat && cat.connected) || (smartSdr && smartSdr.connected)) &&
@@ -34738,7 +34141,6 @@ ipcMain.handle('remote-shack-switch-rig', (_e, rigId) => {
 // Silence from the radio is expected, not a dead audio link, on FM (the squelch
 // mutes the receiver completely) and on a radio with no CAT control, whose mode
 // POTACAT cannot see (handhelds and FM mobiles on a Digirig).
-let _audioSquelchNoted = false;
 function audioSilenceIsSquelch() {
   const t = settings.catTarget || {};
   if (t.type === 'none') return true;
@@ -35093,8 +34495,7 @@ function destroyRemoteAudioWindow() {
   // Reset health tracker so the rebuilt bridge starts fresh — otherwise
   // a stale "silent" from before the teardown would suppress the
   // recovered transition until the next zero-peak sample.
-  _audioBridgeSilent = false;
-  _audioBridgeSilentSince = 0;
+  remoteAudioHealth.reset();
   // After ECHOCAT releases the audio device, tell renderer to restart JTCAT
   // audio capture if it was running — the shared device may need re-acquisition
   setTimeout(() => {
@@ -35434,6 +34835,18 @@ const spotFetch = require('./main/spot-fetch')({
 });
 const { refreshSpots, currentPotaSotaSpots } = spotFetch;
 
+// --- ECHOCAT messages, one file per subject: main/echocat-*.js ---
+const echocatSpotFilters = require('./main/echocat-spot-filters')({ onRemoteServer, getSettings: () => settings, saveSettings, getWin: () => win, activeRigBands, changeSpotHides, changeSpotSkips });
+const echocatWatchlist = require('./main/echocat-watchlist')({ onRemoteServer, getSettings: () => settings, saveSettings, getWin: () => win, markUserActive, sendCatLog, updateRemoteSettings });
+const echocatSpotSources = require('./main/echocat-spot-sources')({ onRemoteServer, getSettings: () => settings, saveSettings, getWin: () => win, connectCluster, disconnectCluster, refreshSpots, applyClusterNodeChoice });
+const echocatClock = require('./main/echocat-clock')({ onRemoteServer, stationClockNtpRawLevel, stationClockApply, sendCatLog });
+const echocatDiagnostics = require('./main/echocat-diagnostics')({ onRemoteServer, gatherDesktopDiagnostic, appendDiagnosticLog });
+const echocatKiwi = require('./main/echocat-kiwi')({ onRemoteServer, getSettings: () => settings, sendCatLog, getKiwiClient: () => kiwiClient, isKiwiActive: () => kiwiActive, dialMode: () => _currentMode });
+const echocatSstv = require('./main/echocat-sstv')({ onRemoteServer, getOpenSstvPopout: () => openSstvPopout, getSstvPopoutWin: () => sstvPopoutWin, ensureSstvGalleryDirAsync, sstvGalleryDeps, getSstvGalleryDir, sendCatLog });
+const echocatDevicePrefs = require('./main/echocat-device-prefs')({ onRemoteServer, getSettings: () => settings, saveSettings, getWin: () => win, updateRemoteSettings, sendCatLog });
+const echocatAudio = require('./main/echocat-audio')({ onRemoteServer, ipcMain, getSettings: () => settings, getWin: () => win, sendCatLog, currentRxLevel });
+const echocatPreferences = require('./main/echocat-preferences')({ onRemoteServer, getSettings: () => settings, saveSettings, updateRemoteSettings, getWin: () => win, applyTuneStep, applyTuneSnap, currentTuneStepHz });
+
 const dxcc = require('./main/dxcc')({
   windows, path, app, fs, isSqliteFile, parseSqliteConfirmed, parseAdifFile, resolveCallsign,
 });
@@ -35680,6 +35093,12 @@ const {
   buildQsoDetailsIndex, appendToQsoDetailsIndex, lookupPastQsos, contactPrefixInfo, contactCardData, contactCardRefresh,
   openContactCard, contactCardWindow,
 } = contactDetails;
+
+// --- ECHOCAT messages that need the pieces started above: main/echocat-*.js ---
+const echocatLookups = require('./main/echocat-lookups')({ onRemoteServer, getSettings: () => settings, getCtyDb: () => ctyDb, qrz, resolveCallsign, contactCardData, sendCatLog });
+const echocatAwards = require('./main/echocat-awards')({ onRemoteServer, getSettings: () => settings, buildDxccData, currentWorkedRoster, sendCatLog });
+const echocatActivationMap = require('./main/echocat-activation-map')({ onRemoteServer, app, getSettings: () => settings, getParksMap: () => parksMap, getCtyDb: () => ctyDb, resolveCallsign, getCallAreaCoords, sendCatLog });
+const echocatPairing = require('./main/echocat-pairing')({ onRemoteServer, getSettings: () => settings, saveSettings, getWin: () => win, profileDir, profileSettingsPath, _readJsonSafe, _writeJsonAtomic });
 
 // --- Call Roster "needed" sets ---
 function buildRosterSets() {
@@ -45360,20 +44779,7 @@ const CloudShacks = require('./lib/cloud-shacks');
     };
   });
 
-  // Remember whose picture a gallery image is, so a later reply to it is
-  // already filled in.
-  ipcMain.handle('sstv-gallery-set-call', async (_e, { filename, call } = {}) => {
-    try {
-      if (!filename) return false;
-      // The folder the gallery was read from; no synchronous filesystem call here (#123).
-      const metaPath = path.join(getSstvGalleryDir(), path.basename(String(filename))).replace(/\.png$/i, '.json');
-      let meta = {};
-      try { meta = JSON.parse(await fs.promises.readFile(metaPath, 'utf-8')); } catch { meta = {}; }
-      meta.theirCall = String(call || '').toUpperCase().replace(/[^A-Z0-9/]/g, '').slice(0, 12);
-      await fs.promises.writeFile(metaPath, JSON.stringify(meta, null, 2));
-      return true;
-    } catch { return false; }
-  });
+  sstvGallery.registerSetCall(); // whose picture a gallery image is: main/sstv-gallery.js
 
   // Log a contact from the reply bar: the log pop-out opens with SSTV, their
   // call and the RSV sent filled in.
@@ -45401,25 +44807,7 @@ const CloudShacks = require('./lib/cloud-shacks');
   ipcMain.handle('sstv-templates-sync-state', () => (sstvTemplateSync ? sstvTemplateSync.state : { status: 'signed-out' }));
   ipcMain.handle('sstv-templates-sync-now', () => (sstvTemplateSync ? sstvTemplateSync.sync('button') : { status: 'signed-out' }));
 
-  ipcMain.handle('sstv-templates-export', async () => {
-    const { dialog } = require('electron');
-    const res = await dialog.showSaveDialog(sstvPopoutWin || win, {
-      title: 'Export SSTV templates', defaultPath: 'potacat-sstv-templates.json',
-      filters: [{ name: 'POTACAT SSTV templates', extensions: ['json'] }],
-    });
-    if (res.canceled || !res.filePath) return { ok: false, canceled: true };
-    const data = {
-      potacatSstvTemplates: 1, exportedAt: new Date().toISOString(),
-      templates: settings.sstvTemplates || [],
-      lookShuffle: settings.sstvLookShuffle | 0,
-      claimedPacks: settings.sstvPacksClaimed || [],
-      activePack: settings.sstvActivePack || null,
-      defaultReply: settings.sstvDefaultReply || null,
-    };
-    await fs.promises.writeFile(res.filePath, JSON.stringify(data, null, 1));
-    sendCatLog(`[SSTV] Exported ${data.templates.length} template(s) to ${path.basename(res.filePath)}`);
-    return { ok: true, count: data.templates.length };
-  });
+  sstvGallery.registerExport(); // main/sstv-gallery.js
   ipcMain.handle('sstv-templates-import', async () => {
     const { dialog } = require('electron');
     const res = await dialog.showOpenDialog(sstvPopoutWin || win, {
@@ -45456,45 +44844,7 @@ const CloudShacks = require('./lib/cloud-shacks');
     }
   });
 
-  ipcMain.handle('sstv-get-gallery', async () => {
-    try {
-      // The 50 most recently RECEIVED (not the alphabetically last).
-      const dir = await ensureSstvGalleryDirAsync();
-      if (!dir) return []; // logged: the folder did not answer; the window opens without it (#123)
-      const page = await SstvGallery.galleryPage(dir, { limit: 50, offset: 0 }, sstvGalleryDeps());
-      for (const e of page.errors) sendCatLog('[SSTV] Gallery picture unreadable: ' + e);
-      return page.images;
-    } catch (err) {
-      sendCatLog('[SSTV] Gallery read failed: ' + err.message);
-      return [];
-    }
-  });
-
-  ipcMain.handle('sstv-delete-image', async (_e, filename) => {
-    try {
-      const galleryDir = getSstvGalleryDir();   // no synchronous filesystem call (#123)
-      const filePath = path.join(galleryDir, path.basename(filename));
-      await fs.promises.unlink(filePath).catch(() => {});
-      await fs.promises.unlink(filePath.replace(/\.png$/i, '.json')).catch(() => {});
-      return true;
-    } catch { return false; }
-  });
-
-  ipcMain.handle('sstv-load-file', async () => {
-    const { dialog } = require('electron');
-    const result = await dialog.showOpenDialog(sstvPopoutWin || win, {
-      title: 'Select Image for SSTV',
-      filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'bmp', 'gif', 'webp'] }],
-      properties: ['openFile'],
-    });
-    if (result.canceled || !result.filePaths.length) return null;
-    const filePath = result.filePaths[0];
-    const data = await fs.promises.readFile(filePath);
-    const ext = path.extname(filePath).toLowerCase().replace('.', '');
-    const mime = ext === 'jpg' ? 'jpeg' : ext;
-    const dataUrl = `data:image/${mime};base64,${data.toString('base64')}`;
-    return { dataUrl, filePath };
-  });
+  sstvGallery.registerGallery(); // read, delete, pick a picture: main/sstv-gallery.js
 
   // Keep: the operator saves a weak decode that looks right to them. It is
   // their judgement, so it is saved as a normal picture, not "partial".
@@ -45504,13 +44854,7 @@ const CloudShacks = require('./lib/cloud-shacks');
     if (saved) sendCatLog(`[SSTV] Kept a weak decode at the operator's request: ${saved.filename || ''}`);
     return saved;
   });
-  ipcMain.handle('sstv-open-gallery-folder', async () => {
-    // Made off the main process with a time limit, like the gallery itself: a
-    // Pictures folder that does not answer is logged, never a frozen app (#123).
-    // Made every time, not only once: a folder deleted after the window opened
-    // made the button do nothing (#546). The window shows a failure.
-    return openFolderLogged(getSstvGalleryDir(), 'SSTV pictures folder', 'SSTV');
-  });
+  sstvGallery.registerOpenFolder(); // main/sstv-gallery.js
 
   // SSTV pop-out window
   // opts.freqKhz/mode: a frequency the window should select and tune instead
@@ -49019,37 +48363,7 @@ const CloudShacks = require('./lib/cloud-shacks');
     }
   });
 
-  // Audio-health state from the bridge. _audioBridgeSilent reflects what
-  // the bridge's peak monitor is reporting; broadcastRemoteRadioStatus
-  // also picks this up to populate audioOk on the periodic status push.
-  ipcMain.on('remote-audio-health', (_e, state) => {
-    let newSilent = !!(state && state.silent);
-    const reason = (state && state.reason) || '';
-    // Exact digital silence is what an FM radio with its squelch closed sends
-    // a sound card (a handheld on a Digirig: no hiss at all until a signal
-    // opens it). Reported as a dead bridge, the phone rebuilt the audio every
-    // 90 s, so a reset could land on the transmission it was waiting for
-    // (KS9B, 2 m handheld on a Digirig Lite, 2026-10-24). Not a fault there.
-    if (newSilent && audioSilenceIsSquelch()) {
-      if (!_audioSquelchNoted) {
-        _audioSquelchNoted = true;
-        sendCatLog('[Echo CAT] Radio audio is silent between signals — normal for FM with the squelch closed (or a radio with no CAT control); the audio link is left running');
-      }
-      newSilent = false;
-    }
-    if (_audioBridgeSilent === newSilent) return;
-    _audioBridgeSilent = newSilent;
-    _audioBridgeSilentSince = newSilent ? Date.now() : 0;
-    sendCatLog(`[Echo CAT] Audio-bridge health: ${newSilent ? 'SILENT (' + reason + ')' : 'OK (recovered)'}`);
-    if (remoteServer && remoteServer.running) {
-      const payload = newSilent
-        ? { type: 'audio-health', ok: false, reason: reason || 'peak-zero', since: _audioBridgeSilentSince }
-        : { type: 'audio-health', ok: true };
-      remoteServer.sendToClient(payload);
-    }
-    // Refresh status so audioOk reflects the new state immediately.
-    broadcastRemoteRadioStatus();
-  });
+  remoteAudioHealth.register(); // main/remote-audio-health.js
 
   // --- Directory IPC ---
   ipcMain.on('fetch-directory', () => { fetchDirectory(); });

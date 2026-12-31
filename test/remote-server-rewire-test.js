@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-const { readSrc } = require('./_src');
+const { readSrc, readFileOnly } = require('./_src');
 // connectRemote() removes every listener from the old RemoteServer and builds
 // a new one. Anything main.js wires onto the server must therefore live
 // inside connectRemote() or go through onRemoteServer(), which re-runs on
@@ -32,14 +32,48 @@ test('connectRemote runs every onRemoteServer hook on the new server', () => {
 
 test('no listener or one-time setter is attached to remoteServer outside connectRemote', () => {
   const offenders = [];
+  // A main/echocat-*.js file attaches its listeners in one onRemoteServer block whose parameter is
+  // named remoteServer, so a handler reads the same there, indentation included, as it did inside connectRemote().
+  let inHook = false;
   lines.forEach((l, i) => {
     if (i >= start && i < end) return;
+    if (/^onRemoteServer\(\(\/\*\* @type \{RemoteServer\} \*\/ remoteServer\) => \{$/.test(l)) { inHook = true; return; }
+    if (inHook) { if (l === '});') inHook = false; return; }
     if (/^\s*\/\//.test(l)) return;
     if (/\bremoteServer\.on\(/.test(l) || /\bremoteServer\.set(PassValidator|PassAuthCallback)\(/.test(l)) {
       offenders.push(`main.js:${i + 1}: ${l.trim()}`);
     }
   });
   assert.deepStrictEqual(offenders, [], 'use onRemoteServer((rs) => rs.on(...)):\n' + offenders.join('\n'));
+});
+
+// main/echocat-*.js: handlers moved out of connectRemote(). A hook runs when the server is made, which is
+// earlier than the place the handler had in connectRemote(). That changes nothing only while the hook does
+// nothing but attach listeners, and no other listener waits for the same event (listeners for one event
+// run in the order they were attached).
+test('a main/echocat file only attaches listeners, each for an event nobody else listens for', () => {
+  const dir = path.join(__dirname, '..', 'main');
+  const files = fs.readdirSync(dir).filter((f) => /^echocat-.*\.js$/.test(f));
+  assert.ok(files.length >= 14, 'main/echocat-*.js not found');
+  for (const f of files) {
+    const ls = readFileOnly(path.join(dir, f)).split('\n');
+    const a = ls.indexOf('onRemoteServer((/** @type {RemoteServer} */ remoteServer) => {');
+    const z = ls.indexOf('});', a);
+    assert.ok(a > 0 && z > a, f + ': one onRemoteServer((/** @type {RemoteServer} */ remoteServer) => { ... }); block');
+    assert.strictEqual(ls.filter((l) => /\bonRemoteServer\(/.test(l) && !/^\s*\/\//.test(l)).length, 1, f + ': one block');
+    const names = [];
+    for (const l of ls.slice(a + 1, z)) {
+      if (l === '' || /^ {3}/.test(l) || /^ {2}(\/\/|\}\);$)/.test(l)) continue; // inside a handler, its last line, or a comment
+      const m = /^ {2}remoteServer\.on\('([^']+)', /.exec(l);
+      assert.ok(m, `${f}: the block holds handlers only, found: ${l}`);
+      names.push(m[1]);
+    }
+    assert.ok(names.length, f + ': no handler');
+    for (const n of names) {
+      const hits = src.split('\n').filter((l) => new RegExp(`\\b(remoteServer|rs)\\.on\\('${n}'`).test(l) && !/^\s*\/\//.test(l));
+      assert.strictEqual(hits.length, 1, `${f}: '${n}' has ${hits.length} listeners in the main process`);
+    }
+  }
 });
 
 test('pairing, Guest Pass and VFO lock are wired through onRemoteServer', () => {
