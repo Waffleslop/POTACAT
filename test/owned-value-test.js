@@ -54,6 +54,29 @@ test('a watcher that sets the same value again (main.js, through shareWithMain) 
   o.set('w');
   assert.strictEqual(n, 2);
 });
+test('a watcher that throws: the ones after it are told too, then the error is thrown on', () => {
+  const o = ownedValue();
+  let last = null, bad = false;
+  o.watch(() => { if (bad) throw new Error('first'); });
+  o.watch(() => { if (bad) throw new Error('second'); });
+  o.watch((v) => { last = v; });
+  bad = true;
+  assert.throws(() => o.set('new'), /^Error: first$/);
+  assert.strictEqual(last, 'new');
+  assert.strictEqual(o.get(), 'new');
+  bad = false;
+  o.set('next');
+  assert.strictEqual(last, 'next');
+});
+test('a watcher that replaces the value: everyone ends with the value the owner has, that watcher too', () => {
+  const o = ownedValue();
+  let before = null, itself = null, after = null;
+  o.watch((v) => { before = v; });
+  o.watch((v) => { if (v === 'a') o.set('b'); itself = v; });
+  o.watch((v) => { after = v; });
+  o.set('a');
+  assert.deepStrictEqual([o.get(), before, itself, after], ['b', 'b', 'b', 'b']);
+});
 test('by name: one window opening or closing does not reach the watcher of another', () => {
   const w = ownedValues(['map', 'spots']), map = [], spots = [];
   w.watch('map', (v) => { map.push(v); });

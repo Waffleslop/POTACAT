@@ -246,6 +246,51 @@ function unshared(src) {
   return found.filter((u) => u.write && u.scope && want.some((w) => w.scope === u.scope && w.name === u.name && after.get(u.node) !== w.next)).map((u) => `${u.name} (line ${u.node.loc.start.line})`);
 }
 
+/** Owned values that do not reach their readers, over main.js and main/ together
+ *  ({ file: source }; main.js under 'main.js'):
+ *  - a name on the owner's list that no file sets, or two files set;
+ *  - a name a main/ file sets and main.js neither watches nor asks for: it never sees that window;
+ *  - a copy (what a watcher assigns) that is written anywhere but in its watcher. */
+function ownerFaults(sources) {
+  const out = [], names = [], setBy = new Map(), seenByMain = new Set();
+  for (const [file, src] of Object.entries(sources)) {
+    const ast = parse(src), { found } = uses(ast);
+    const useOf = new Map(found.map((u) => [u.node, u]));
+    const copies = new Map(); // scope + name of a copy -> { name, inside: the nodes its watchers assign }
+    (function each(n) {
+      if (!n || typeof n !== 'object') return;
+      if (Array.isArray(n)) { n.forEach(each); return; }
+      const c = n.type === 'CallExpression' ? n : null, a = c && c.arguments;
+      if (c && file === 'main.js' && /^(require\('\.\/lib\/owned-value'\)\.)?ownedValues$/.test(src.slice(c.callee.start, c.callee.end))) names.push(...a[0].elements.map((e) => e.value));
+      if (c && c.callee.type === 'MemberExpression' && c.callee.object.name === 'windows' && a[0] && typeof a[0].value === 'string') {
+        const name = a[0].value, what = c.callee.property.name;
+        if (what === 'set') setBy.set(name, (setBy.get(name) || new Set()).add(file));
+        if (what === 'get' && file === 'main.js') seenByMain.add(name);
+        const f = what === 'watch' && a[1] && a[1].params && a[1].params[0] && a[1].body.type === 'BlockStatement' ? a[1] : null;
+        for (const s of f ? f.body.body : []) {
+          const e = s.type === 'ExpressionStatement' && s.expression, u = e && e.type === 'AssignmentExpression' && e.right.name === f.params[0].name && useOf.get(e.left);
+          if (!u || !u.scope) continue;
+          if (file === 'main.js') seenByMain.add(name);
+          if (!copies.has(u.scope)) copies.set(u.scope, new Map());
+          const m = copies.get(u.scope);
+          m.set(u.name, (m.get(u.name) || new Set()).add(u.node));
+        }
+      }
+      for (const k of Object.keys(n)) if (k !== 'loc') each(n[k]);
+    })(ast);
+    for (const u of found) {
+      const inside = u.write && copies.has(u.scope) && copies.get(u.scope).get(u.name);
+      if (inside && !inside.has(u.node)) out.push(`${file} line ${u.node.loc.start.line}: ${u.name} is a copy; only its watcher may assign it`);
+    }
+  }
+  for (const n of names) if (!setBy.has(n)) out.push(`${n}: no file sets it`);
+  for (const [n, by] of setBy) {
+    if (by.size > 1) out.push(`${n}: set by ${[...by].join(' and ')}`);
+    if (!by.has('main.js') && !seenByMain.has(n)) out.push(`${n}: main.js neither watches it nor asks for it`);
+  }
+  return out;
+}
+
 /** Watchers in a main/ file (windows.watch('map', (w) => { mapWin = w; })) that do
  *  anything but keep their copy: more could throw while the value is being replaced. */
 function busyWatchers(src) {
@@ -325,7 +370,7 @@ function earlyHandovers(src) {
   return out;
 }
 
-module.exports = { parse, uses, undeclared, edges, staleHandovers, staleReturns, starts, unshared, busyWatchers, interfaceGaps, shareGaps, earlyHandovers };
+module.exports = { parse, uses, undeclared, edges, staleHandovers, staleReturns, starts, unshared, ownerFaults, busyWatchers, interfaceGaps, shareGaps, earlyHandovers };
 
 if (require.main === module) {
   const [file, ...rest] = process.argv.slice(2);
