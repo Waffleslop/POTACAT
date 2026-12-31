@@ -692,3 +692,117 @@ test('frequency conflicts cannot reach the recovery prompt or ride along with el
   assert.equal(fs.readFileSync(file, 'utf8'), raw);
   assert.deepEqual((await call('status')).receipts, []);
 });
+
+async function pausedHistory(t, external = false) {
+  const env = fixture(t);
+  const { file, dir, prefs, launch } = env;
+  let now = Date.UTC(2026, 11, 1, 12);
+  t.mock.method(Date, 'now', () => now);
+  const drive = path.join(dir, 'drive');
+  if (external) fs.mkdirSync(drive);
+  prefs.save(file, { ...defaults, enabled: false }, external ? drive : undefined);
+  const store = prefs.store(file);
+  const { version } = await store.finishRecovery(store.stageRecovery('pre-import'));
+  const advance = ms => { now += ms; };
+  advance(8 * 86400000);
+  const manager = launch();
+  await manager.idle();
+  const save = () => env.call('save', { policy: defaults });
+  return { ...env, store, version, advance, manager, save, drive };
+}
+
+test('resume with only expired recovery history waits for confirmation and a verified first automatic copy', async t => {
+  const { call, file, root, dialog, save, store, version, manager, advance } = await pausedHistory(t);
+  appendRecords(file, [{ CALL: 'W3AW' }]);
+  const original = fs.readFileSync(file);
+  assert.ok((await save()).canceled);
+  assert.equal(backupSettings(root).get(file).enabled, false);
+  assert.deepEqual(await store.list(), [version]);
+  dialog.showMessageBox = async (_, options) => {
+    assert.equal(options.defaultId, 0);
+    assert.match(options.detail, /0 automatic and 1 recovery/);
+    return { response: 1 };
+  };
+  assert.match((await call('cleanup')).error, /No automatic backup/);
+  assert.deepEqual(await store.list(), [version]);
+  const result = await save();
+  assert.ifError(result.error);
+  assert.equal(backupSettings(root).get(file).enabled, true);
+  assert.deepEqual(result.versions.map(v => v.kind), ['automatic']);
+  const fresh = await store.verify(result.versions[0].id);
+  assert.equal(fresh.contacts, 2);
+  assert.equal(fresh.sha256, require('node:crypto').createHash('sha256').update(original).digest('hex'));
+  assert.deepEqual(fs.readFileSync(file), original);
+  appendRecords(file, [{ CALL: 'W2AW' }]);
+  advance(3600000);
+  await manager.tick();
+  assert.equal((await store.list())[0].contacts, 3);
+});
+
+test('resume on an empty log keeps expired copies until a later scheduled backup can protect cleanup', async t => {
+  const { file, root, dialog, save, store, version, manager, advance } = await pausedHistory(t);
+  fs.writeFileSync(file, require('../lib/adif-writer').ADIF_HEADER);
+  dialog.showMessageBox = async () => ({ response: 1 });
+  const result = await save();
+  assert.ifError(result.error);
+  assert.equal(backupSettings(root).get(file).enabled, true);
+  assert.match(result.message, /cleanup deferred/i);
+  advance(86400000);
+  await manager.tick();
+  assert.equal(manager.failure(file), undefined);
+  assert.deepEqual(await store.list(), [version]);
+  appendRecords(file, [{ CALL: 'W2AW' }]);
+  advance(86400000);
+  await manager.tick();
+  assert.deepEqual((await store.list()).map(v => v.kind), ['automatic']);
+});
+
+test('resume rejects a changed cleanup set after confirmation without changing the paused policy', async t => {
+  const { file, root, dialog, store, version, save, advance } = await pausedHistory(t);
+  const pending = store.stageRecovery('pre-delete');
+  advance(8 * 86400000);
+  dialog.showMessageBox = async () => {
+    await store.finishRecovery(pending);
+    return { response: 1 };
+  };
+  const result = await save();
+  assert.match(result.error, /history changed/);
+  assert.equal(backupSettings(root).get(file).enabled, false);
+  await store.verify(version.id);
+  assert.equal((await store.list()).filter(v => v.kind === 'recovery').length, 2);
+});
+
+test('a failed first capture leaves settings paused and permits a clean retry', async t => {
+  const { file, root, dialog, store, version, save } = await pausedHistory(t);
+  const original = fs.readFileSync(file);
+  dialog.showMessageBox = async () => ({ response: 1 });
+  fs.writeFileSync(file, '<CALL:4>W1AW');
+  assert.match((await save()).error, /incomplete ADIF/);
+  fs.writeFileSync(file, '<CALL:4>W1AW <COMMENT:80>short<EOR>');
+  assert.match((await save()).error, /ADIF record 1/);
+  assert.equal(backupSettings(root).get(file).enabled, false);
+  assert.deepEqual(await store.list(), [version]);
+  fs.writeFileSync(file, original);
+  const manifest = t.mock.method(fs.promises, 'writeFile', async () => {
+    throw Object.assign(new Error('Disk full'), { code: 'ENOSPC' });
+  });
+  assert.match((await save()).error, /Disk full/);
+  manifest.mock.restore();
+  assert.equal(backupSettings(root).get(file).enabled, false);
+  assert.deepEqual(fs.readdirSync(store.dir), [version.id]);
+  assert.ifError((await save()).error);
+  assert.equal(backupSettings(root).get(file).enabled, true);
+});
+
+test('disconnecting the backup drive during resume leaves the original folder and history intact', async t => {
+  const { file, root, drive, store, version, dialog, save } = await pausedHistory(t, true);
+  dialog.showMessageBox = async () => {
+    fs.renameSync(drive, drive + '-offline');
+    return { response: 1 };
+  };
+  assert.match((await save()).error, /drive|folder/i);
+  assert.equal(fs.existsSync(drive), false);
+  assert.equal(backupSettings(root).get(file).enabled, false);
+  fs.renameSync(drive + '-offline', drive);
+  assert.deepEqual(await store.list(), [version]);
+});

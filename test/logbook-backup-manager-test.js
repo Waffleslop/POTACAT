@@ -133,9 +133,9 @@ test('a backup failure protects a bulk rewrite without blocking new contacts', a
 });
 
 test('missing logs stay absent, a stalled drive cannot prevent exit', async t => {
-  const { args, warnings, file } = station(t);
+  const { args, warnings, file, store } = station(t);
   const manager = startBackups({ ...args, quitMs: 25, storeFor: () => ({
-    pending: async () => [], rotate: async () => {}, create: () => new Promise(() => {}),
+    ...store, create: () => new Promise(() => {}),
   }) });
   await manager.idle();
   assert.ok(!fs.existsSync(file));

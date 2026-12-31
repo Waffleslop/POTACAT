@@ -10,7 +10,11 @@ Phase 5A.1 addresses finding 1. Verify, Compare and cleanup now share [ADIF pars
 
 Regression cases cover startup, daily maintenance, operator confirmation and policy changes, including the case where a valid new day would otherwise mask a damaged previous day.
 
-Phase 5A.2 addresses findings 2 and 3 in [local recovery](../lib/logbook-review.js). When a legacy value fits both 3 cm in MHz and 30 m in kHz, the recorded 30 m band supports checking the kHz interpretation. The comparison uses whole hertz and includes the 5,000 Hz boundary. Tests cover both directions, competing records within the backup, desktop selection and unchanged ADIF export. Shared import, sync and Find Duplicates behavior remains unchanged. Finding 4 remains open.
+Phase 5A.2 addresses findings 2 and 3 in [local recovery](../lib/logbook-review.js). When a legacy value fits both 3 cm in MHz and 30 m in kHz, the recorded 30 m band supports checking the kHz interpretation. The comparison uses whole hertz and includes the 5,000 Hz boundary. Tests cover both directions, competing records within the backup, desktop selection and unchanged ADIF export. Shared import, sync and Find Duplicates behavior remains unchanged.
+
+Phase 5A.3 addresses finding 4. When enabling backups without automatic history, the [backup manager](../lib/logbook-backup-manager.js) checks the first snapshot before publication. After confirmation, rotation checks the removal list again and verifies the retained copy before saving settings or removing anything. An empty log can resume scheduling with cleanup deferred. Regression cases cover cancellation, changed history, an empty log, drive disconnection, a full disk during manifest creation, an incomplete or malformed first capture, and a successful retry.
+
+All four findings have fixes and regression tests. The follow-up review in Phase 5A.4 is pending.
 
 ## Findings reproduced with synthetic records
 
@@ -46,9 +50,9 @@ Repeat finding 2 with both bands set to 20m and frequencies `14.030` and `14.035
 
 Start with a nonempty log, automatic backups disabled and no automatic history. Stage and finish an ordinary pre-import recovery copy. Advance eight days, restart the manager and save the enabled default seven-day policy through the desktop handler. Confirm the cleanup prompt.
 
-The handler returned “No automatic backup to retain” and the saved policy remained disabled. The [settings handler](../main/logbook-backups.js#L292) waits for [rotation](../lib/logbook-backup.js#L280) before persisting the setting that would allow the manager to create its first automatic copy.
+The handler returned “No automatic backup to retain” and the saved policy remained disabled. At the reviewed revision, the [settings handler](../main/logbook-backups.js#L292) waited for [rotation](../lib/logbook-backup.js) before persisting the setting that would allow the manager to create its first automatic copy.
 
-**Acceptance check.** Allow protection to resume without deleting anything until a verified automatic survivor exists. Recheck the cleanup plan before deleting any copies. Test cancellation, an empty log, an unavailable drive and failed first capture. A temporary workaround with a readable nonempty log is to enable backups with a retention period longer than the oldest recovery copy, verify the new automatic version, then restore the desired retention period.
+**Acceptance check.** Allow protection to resume without deleting anything until a verified automatic survivor exists. Recheck the cleanup plan before deleting any copies. Test cancellation, an empty log, an unavailable drive and failed first capture.
 
 ## Risks to exercise in Phase 5B
 
