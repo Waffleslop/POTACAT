@@ -630,6 +630,7 @@ const TESTS = [
   'test/mercury-audio-bridge-test.js',
   'test/mercury-app-protocol-test.js',
   'test/echocat-web-gate-test.js',
+  'test/cloud-tunnel-address-gone-test.js', // #1386: Cloud removed the address: the card says why, and access coming back gets a new one
   'test/tunnel-webui-gate-test.js',
   'test/cloud-session-change-test.js',
   'test/cloud-device-revoked-test.js', // a computer removed from the Cloud account is signed out: tokens cleared, loops and tunnel stopped
