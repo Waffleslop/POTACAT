@@ -72,6 +72,8 @@ function loadNote() {
     idleRxOperatorTook: (why) => idle.push(why),
     TxLimitLib: require('../lib/tx-limit'),
     StrayTxLib: S,
+    // A report of receive clears a custom CAT button's limit (lib/custom-cat-keying.js); none is armed here.
+    CustomCatKeying: require('../lib/custom-cat-keying'), txLimit: () => ({ armed: null }),
   };
   vm.createContext(ctx);
   vm.runInContext(slice('let _txUnsolicitedSince = 0;', '// --- SSB-over-DATA: key only once') + '\nthis.note = txNoteRadioPtt; this.ownRelease = (typeof txNoteOwnRelease === "function") ? txNoteOwnRelease : () => {};', ctx);
