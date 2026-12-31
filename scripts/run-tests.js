@@ -27,6 +27,7 @@ const TESTS = [
   'test/renderer-app-files-test.js', // renderer/app.js and renderer/app/*.js: files only declare, no name twice, loaded before app.js, text tests see moved code
   'test/main-modules-test.js', // main process factories, IPC registration and live station changes
   'test/ipc-messages-test.js', // every message a window sends is handled in the main process, exactly once
+  'test/owned-value-test.js', // lib/owned-value.js: a value with one owner, every reader told when it is replaced; a main/ file started with a real one
   'test/file-size-limit-test.js', // main.js and the other big files may not grow past scripts/file-size-limits.json; a new file has 1,500 lines at most
   'test/refactor-measures-test.js', // top-level variables, every function over 300 lines by name, what each main/ file is handed and the count of text tests may only go down (scripts/refactor-limits.json); no main/ file loads another
   'test/message-names-test.js', // the window and ECHOCAT message names in the code are the committed list (scripts/message-names.json)

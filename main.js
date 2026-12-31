@@ -1819,6 +1819,8 @@ function applyCwWpm(wpm, origin) {
   // unicast ack in remote-server) so we don't hand it back a "desktop change".
   if (origin !== 'remote' && remoteServer) remoteServer.broadcastCwConfig({ wpm: v });
 }
+// The owner of the open windows (lib/owned-value.js), by name: null when it is closed. A main/ file is handed this.
+const windows = require('./lib/owned-value').ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop']);
 let popoutWin = null; // pop-out map window
 let qsoPopoutWin = null; // pop-out QSO log window
 let actmapPopoutWin = null; // pop-out activation map window
@@ -35239,6 +35241,7 @@ function disconnectKeyer() {
 }
 
 const solar = require('./main/solar')({
+  windows,
   getWindows: () => ({ vfoPopoutWin, conditionsPopoutWin }),
   sendCatLog,
 });
@@ -35454,7 +35457,7 @@ const spotFetch = require('./main/spot-fetch')({
 const { refreshSpots, currentPotaSotaSpots } = spotFetch;
 
 const dxcc = require('./main/dxcc')({
-  path, app, fs, isSqliteFile, parseSqliteConfirmed, parseAdifFile, resolveCallsign,
+  windows, path, app, fs, isSqliteFile, parseSqliteConfirmed, parseAdifFile, resolveCallsign,
 });
 const {
   buildDxccData, sendDxccData,
@@ -35784,7 +35787,7 @@ function notifyVfoVoiceMacros() {
 
 // --- Worked parks: main/worked-parks.js ---
 const parksWorked = require('./main/worked-parks')({
-  app, path, fs, parseAllRawQsos, ParksDb, parsePotaParksCSV, sendCatLog,
+  windows, app, path, fs, parseAllRawQsos, ParksDb, parsePotaParksCSV, sendCatLog,
 });
 const {
   saveLocalWorkedPark, loadWorkedParks, currentWorkedParks,
@@ -38807,7 +38810,7 @@ const {
 
 // --- Events: main/events.js ---
 const eventBoards = require('./main/events')({
-  app, fs, path, sendCatLog, saveSettings, isRemoteMode, updateRemoteSettings, jtcatEventHuntSync, qsoLogPath,
+  windows, app, fs, path, sendCatLog, saveSettings, isRemoteMode, updateRemoteSettings, jtcatEventHuntSync, qsoLogPath,
   parseAllRawQsos, contestsCatalog, buildContestHistory, adifAppMode, EventsFeedSource, CloudAnnounce, EventAnnounce,
   EventChecklistScore, EventMeter, EventRegistry, mergeEvents, boardTouched, qsoDayInScheduleEntry, matchChecklistItem,
   matchingRegionEntry, unplacedCall, activeScheduleEntry, coveringScheduleEntries,
@@ -38828,6 +38831,8 @@ const { checkForUpdates } = updates;
 /** Tells the files in main/ the new value of a variable they read. Called right
  *  after each assignment (test/main-process-names-test.js checks that). */
 function shareWithMain() {
+  windows.set('main', win); windows.set('jtcat', jtcatPopoutWin); windows.set('log', logPopoutWin);
+  windows.set('cluster', clusterPopoutWin); windows.set('prop', propPopoutWin);
   sstvSideband.share({ settings });
   cwMacroVars.share({ win });
   aprsInternet.share({ win, settings });
@@ -38839,7 +38844,7 @@ function shareWithMain() {
   winlinkFiles.share({ settings });
   winlinkDiagnostics.share({ settings });
   spotFeeds.share({ win, settings, ctyDb, remoteServer, logPopoutWin, clusterPopoutWin, propPopoutWin });
-  parksWorked.share({ settings, win, remoteServer });
+  parksWorked.share({ settings, remoteServer });
   reporterFeeds.share({ win, settings, ctyDb, remoteServer, propPopoutWin });
   workedRosterMap.share({ settings, ctyDb, remoteServer });
   contactDetails.share({ settings, ctyDb });
@@ -38848,8 +38853,8 @@ function shareWithMain() {
   launcher.share({ settings, cloudTunnel });
   watchlist.share({ win, settings, jtcatPopoutWin });
   spotProcessing.share({ settings, ctyDb });
-  dxcc.share({ settings, win, ctyDb });
-  solar.share({ win, remoteServer });
+  dxcc.share({ settings, ctyDb });
+  solar.share({ remoteServer });
   winlinkFolders.share({ settings, patClient });
   gatewayLists.share({ settings, patClient, _patServiceCodes });
   winlinkCatalog.share({ settings, patClient });
@@ -38860,7 +38865,7 @@ function shareWithMain() {
   updates.share({ win, cloudTunnel });
   expeditions.share({ win, settings, remoteServer, jtcatPopoutWin });
   directory.share({ win, settings, remoteServer });
-  eventBoards.share({ win, settings, remoteServer, jtcatPopoutWin });
+  eventBoards.share({ settings, remoteServer });
 }
 
 // --- Anonymous telemetry ---
