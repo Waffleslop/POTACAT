@@ -11,9 +11,12 @@ const WebSocket = require('ws');
 const { RemoteServer } = require('../lib/remote-server');
 
 let passed = 0, failed = 0;
+const waiting = [];
 function test(name, fn) {
-  try { fn(); passed++; console.log('  ok  ' + name); }
-  catch (e) { failed++; console.log('  FAIL ' + name + '\n       ' + (e && e.stack || e)); }
+  const ok = () => { passed++; console.log('  ok  ' + name); };
+  const bad = (e) => { failed++; console.log('  FAIL ' + name + '\n       ' + (e && e.stack || e)); };
+  try { const r = fn(); if (r && typeof r.then === 'function') waiting.push(r.then(ok, bad)); else ok(); }
+  catch (e) { bad(e); }
 }
 function fakeWs({ guest } = {}) {
   const ws = { readyState: WebSocket.OPEN, _authenticated: true, sent: [], _socket: { remoteAddress: '127.0.0.1' } };
@@ -50,6 +53,11 @@ function station() {
   require('../main/echocat-device-prefs')({ onRemoteServer, getSettings, saveSettings, getWin, updateRemoteSettings: call('updateRemoteSettings'), sendCatLog: call('sendCatLog') });
   require('../main/echocat-audio')({ onRemoteServer, ipcMain: { emit: (...a) => calls.push(['ipcMain.emit', ...a]) }, getSettings, getWin, sendCatLog: call('sendCatLog'), currentRxLevel: () => 0.5 });
   require('../main/echocat-preferences')({ onRemoteServer, getSettings, saveSettings, updateRemoteSettings: call('updateRemoteSettings'), getWin, applyTuneStep: call('applyTuneStep'), applyTuneSnap: call('applyTuneSnap'), currentTuneStepHz: call('currentTuneStepHz', 100) });
+  s.cty = null; s.parks = new Map(); s.qrz = { configured: false, lookup: async () => null };
+  const resolveCallsign = (c, db) => { calls.push(['resolveCallsign', c]); return db ? db[c] || null : null; };
+  require('../main/echocat-lookups')({ onRemoteServer, getSettings, getCtyDb: () => s.cty, qrz: s.qrz, resolveCallsign, contactCardData: async (req) => { calls.push(['contactCardData', req]); return { call: req.call }; }, sendCatLog: call('sendCatLog') });
+  require('../main/echocat-awards')({ onRemoteServer, getSettings, buildDxccData: async () => { calls.push(['buildDxccData']); return { entities: [] }; }, currentWorkedRoster: () => { calls.push(['currentWorkedRoster']); return null; }, sendCatLog: call('sendCatLog') });
+  require('../main/echocat-activation-map')({ onRemoteServer, app: { getPath: () => require('os').tmpdir() }, getSettings, getParksMap: () => { calls.push(['getParksMap']); return s.parks; }, getCtyDb: () => s.cty, resolveCallsign, getCallAreaCoords: () => null, sendCatLog: call('sendCatLog') });
   s.wire = (rs) => { for (const h of hooks) h(rs); };
   return s;
 }
@@ -58,12 +66,13 @@ const MOVED = ['set-echo-filters', 'hide-spot', 'unhide-spot', 'skip-spot', 'set
   'sstv-open', 'sstv-get-compose', 'sstv-get-gallery', 'sstv-get-gallery-image', 'save-cw-macros', 'save-echo-pref',
   'get-audio-devices', 'set-rx-level', 'rx-level-refused',
   'toggle-rotor', 'set-scan-dwell', 'set-max-age', 'set-dist-unit', 'set-cw-filter', 'set-ssb-filter', 'set-digital-filter', 'set-enable-split', 'set-tune-click',
-  'set-tune-step', 'set-tune-snap', 'tune-step-refused'];
+  'set-tune-step', 'set-tune-snap', 'tune-step-refused',
+  'qrz-lookup', 'get-contact-card', 'lookup-call', 'award-table-get', 'get-activation-map-data'];
 
 console.log('ECHOCAT messages in main/echocat-*.js');
 test('each file adds one hook, and a new server gets every handler once', () => {
   const s = station();
-  assert.strictEqual(s.hooks.length, 10);
+  assert.strictEqual(s.hooks.length, 13);
   for (let i = 0; i < 2; i++) { // a server, then the one that replaces it
     const rs = serverWith(fakeWs());
     s.wire(rs);
@@ -223,6 +232,31 @@ test('preferences from a device are limited, saved and sent on', () => {
   assert.deepStrictEqual(back, [100, false]);
 });
 
+test('the activation map places a contact from the country list of that moment, and reads the log only', () => {
+  const s = station(), ws = fakeWs(), rs = serverWith(ws);
+  s.wire(rs);
+  s.settings.adifLogPath = require('path').join(require('os').tmpdir(), 'potacat-no-such-log-' + process.pid + '.adi');
+  s.cty = { W1AW: { name: 'United States', lat: 41.7, lon: -72.7 } }; // main.js loaded it after the files started
+  let sent = null;
+  rs.sendActivationMapData = (d) => { sent = d; };
+  rs._handleMessage(ws, { type: 'get-activation-map-data', parkRef: 'US-0001', contacts: [{ callsign: 'W1AW', mode: 'CW' }] }, null);
+  assert.ok(sent && sent.resolvedContacts.length === 1, JSON.stringify(sent));
+  assert.deepStrictEqual([sent.resolvedContacts[0].lat, sent.resolvedContacts[0].entityName, sent.resolvedContacts[0].placedBy], [41.7, 'United States', 'call-area']);
+  assert.ok(!require('fs').existsSync(s.settings.adifLogPath), 'the log file was not made');
+  assert.deepStrictEqual(s.saved, []);
+});
+
+test('a guest call lookup answers with the country when QRZ is not set up', async () => {
+  const s = station(), ws = fakeWs(), rs = serverWith(ws);
+  s.wire(rs);
+  s.cty = { K1ABC: { name: 'United States' } };
+  let sent = null;
+  rs.sendCallLookup = (d) => { sent = d; };
+  rs.emit('lookup-call', { callsign: ' k1abc ' });
+  await new Promise((r) => setImmediate(r));
+  assert.deepStrictEqual(sent, { callsign: 'K1ABC', name: '', location: 'United States' });
+});
+
 test('a Guest Pass: what the server refuses never reaches a handler', () => {
   const A = require('../lib/guest-pass-authority');
   const s = station(), ws = fakeWs({ guest: true }), rs = serverWith(ws);
@@ -238,9 +272,12 @@ test('a Guest Pass: what the server refuses never reaches a handler', () => {
     'toggle-rotor': { enabled: true }, 'set-scan-dwell': { value: 9 }, 'set-max-age': { value: 9 }, 'set-dist-unit': { value: 'km' }, 'set-cw-filter': { value: 400 },
     'set-ssb-filter': { value: 2400 }, 'set-digital-filter': { value: 3000 }, 'set-enable-split': { value: true }, 'set-tune-click': { value: true },
     'set-tune-step': { hz: 10 }, 'set-tune-snap': { on: true },
+    'qrz-lookup': { callsign: 'W1AW' }, 'get-contact-card': { call: 'W1AW' }, 'lookup-call': { callsign: 'W1AW' }, 'award-table-get': { table: 'was' },
+    'get-activation-map-data': { parkRef: 'US-0001', contacts: [{ callsign: 'W1AW' }] },
   };
   s.kiwi = { client: { tune: (f, m) => s.calls.push(['kiwi.tune', f, m]) }, active: true, mode: 'USB' };
   s.sstv.open = () => s.calls.push(['openSstvPopout']);
+  s.qrz.configured = true; s.qrz.lookup = async () => { s.calls.push(['qrz.lookup']); return null; }; s.settings.enableQrz = true;
   s.sstv.win = { isDestroyed: () => false, webContents: { send: () => s.calls.push(['sstv window']) } };
   const emitted = [];
   const emit = rs.emit.bind(rs);
@@ -267,5 +304,7 @@ test('a Guest Pass: what the server refuses never reaches a handler', () => {
   assert.strictEqual(s.settings.watchlist, '');
 });
 
-console.log(`\n${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+Promise.all(waiting).then(() => {
+  console.log(`\n${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+});

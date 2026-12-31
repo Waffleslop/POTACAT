@@ -54,7 +54,7 @@ test('no listener or one-time setter is attached to remoteServer outside connect
 test('a main/echocat file only attaches listeners, each for an event nobody else listens for', () => {
   const dir = path.join(__dirname, '..', 'main');
   const files = fs.readdirSync(dir).filter((f) => /^echocat-.*\.js$/.test(f));
-  assert.ok(files.length >= 10, 'main/echocat-*.js not found');
+  assert.ok(files.length >= 13, 'main/echocat-*.js not found');
   for (const f of files) {
     const ls = readFileOnly(path.join(dir, f)).split('\n');
     const a = ls.indexOf('onRemoteServer((/** @type {RemoteServer} */ remoteServer) => {');

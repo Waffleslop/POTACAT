@@ -397,7 +397,6 @@ const RotorBands = require('./lib/rotor-bands'); // rotor only on chosen bands (
 const SplitUp = require('./lib/split-up'); // #689: split up N from the VFO window
 const SpotBandFilter = require('./lib/spot-band-filter');
 const SstvStartBand = require('./lib/sstv-start-band');
-const AwardTables = require('./lib/award-tables');
 const { activationStationFill } = require('./lib/activation-station'); // N7VBN: station side of activation records
 const { freqToBand, BANDS } = require('./lib/bands');
 const BandLastFreq = require('./lib/band-last-freq'); // a band button returns to the rig's last frequency there (#680)
@@ -30645,22 +30644,6 @@ function connectRemote() {
     if (win && !win.isDestroyed()) win.webContents.send('reload-prefs');
   });
 
-  // QRZ lookup from ECHOCAT (for CW macro {op_firstname})
-  remoteServer.on('qrz-lookup', async ({ callsign }) => {
-    if (!callsign || !qrz.configured || !settings.enableQrz) {
-      remoteServer.sendToClient({ type: 'qrz-result', callsign, fname: '', state: '' });
-      return;
-    }
-    try {
-      const data = await qrz.lookup(callsign);
-      const fname = data ? (data.nickname || data.fname || '') : '';
-      const state = data ? (data.state || '') : '';
-      remoteServer.sendToClient({ type: 'qrz-result', callsign, fname, state });
-    } catch {
-      remoteServer.sendToClient({ type: 'qrz-result', callsign, fname: '', state: '' });
-    }
-  });
-
   // The external RF-sense tuner routine (runExternalAtuTune) lives at module
   // scope: here it existed only once ECHOCAT had started (GitHub #111).
 
@@ -30870,51 +30853,6 @@ function connectRemote() {
     console.log('[Echo CAT] ATU Auto ->', value ? 'ON' : 'OFF');
   });
 
-  // QSO detail view on the phone (Casey 2026-11-27): the same model the
-  // Contact details window draws, built the same way, for one device. The
-  // phone asks Open-Meteo itself, so no weather here. Never writes the log.
-  remoteServer.on('get-contact-card', async ({ call, idx, identity, reply }) => {
-    const req = ContactCard.openRequest({ call, idx, identity });
-    if (!req) { reply({ ok: false, error: 'bad-request' }); return; }
-    try {
-      const vm = await contactCardData(req);
-      vm.weatherPending = false;
-      reply({ ok: true, vm });
-    } catch (err) {
-      sendCatLog('[Contact details] ECHOCAT: ' + ((err && err.message) || err));
-      reply({ ok: false, error: 'failed' });
-    }
-  });
-
-  remoteServer.on('lookup-call', async ({ callsign }) => {
-    const call = (callsign || '').toUpperCase().trim();
-    if (!call) return;
-    let name = '';
-    let location = '';
-    // Try QRZ first (has operator name)
-    if (qrz.configured && settings.enableQrz) {
-      try {
-        const r = await qrz.lookup(call);
-        if (r) {
-          name = r.nickname || r.fname || '';
-          if (r.name && name) name += ' ' + r.name;
-          else if (r.name) name = r.name;
-          const parts = [];
-          if (r.addr2) parts.push(r.addr2);
-          if (r.state) parts.push(r.state);
-          if (r.country && r.country !== 'United States') parts.push(r.country);
-          location = parts.join(', ');
-        }
-      } catch {}
-    }
-    // Fallback to cty.dat for country
-    if (!name && !location && ctyDb) {
-      const entity = resolveCallsign(call, ctyDb);
-      if (entity) location = entity.name || '';
-    }
-    remoteServer.sendCallLookup({ callsign: call, name, location });
-  });
-
   remoteServer.on('get-past-activations', () => {
     try {
       const activations = getPastActivations();
@@ -30922,96 +30860,6 @@ function connectRemote() {
     } catch (err) {
       console.error('[Echo CAT] Past activations error:', err.message);
       remoteServer.sendPastActivations([]);
-    }
-  });
-
-  // WAS / DXCC tables for a device (lib/award-tables.js): the same rows the
-  // desktop's Worked All States and DXCC views draw.
-  remoteServer.on('award-table-get', async ({ ws, table, mode, band, count, reqId }) => {
-    try {
-      let payload;
-      if (table === 'dxcc') {
-        payload = AwardTables.buildDxccTable(await buildDxccData(), AwardTables.DXCC_BANDS, { mode, band });
-        payload.enabled = settings.enableDxcc === true;
-      } else {
-        payload = AwardTables.buildWasTable(currentWorkedRoster(), { mode, count });
-        payload.enabled = true;
-      }
-      remoteServer.sendAwardTable(ws, { ...payload, reqId });
-    } catch (err) {
-      sendCatLog(`[Echo CAT] Award table (${table}) failed: ${err.message}`);
-      remoteServer.sendAwardTable(ws, { table, mode, bands: [], rows: [], summary: { error: err.message }, reqId });
-    }
-  });
-
-  remoteServer.on('get-activation-map-data', ({ parkRef, date, contacts }) => {
-    try {
-      // Look up park coordinates
-      let park = null;
-      let parkLocationDesc = '';
-      if (parkRef) {
-        const p = getParkDb(parksMap, parkRef);
-        if (p) park = { ref: parkRef, name: p.name || '', lat: parseFloat(p.latitude) || null, lon: parseFloat(p.longitude) || null };
-        if (p) parkLocationDesc = p.locationDesc || '';
-      }
-      // What the LOG holds for each contact (state, grid, band — NA4DQ
-      // 2026-10-24: a recap read off the phone's thin copies said "0 States").
-      // Taken only from saved records, never from the call area.
-      let fromLog = new Map();
-      try {
-        const logPath = settings.adifLogPath || path.join(app.getPath('userData'), 'potacat_qso_log.adi');
-        fromLog = ActivationMapData.logDetailsFor(parseAllRawQsos(logPath), (contacts || []).map((c) => c && c.callsign), parkRef);
-      } catch (err) { sendCatLog('[Echo CAT] Activation recap: log not read (' + err.message + ') — call-area placement only'); }
-      const resolvedContacts = [];
-      for (const c of (contacts || [])) {
-        let loc = null;
-        const logged = fromLog.get(String((c && c.callsign) || '').toUpperCase()) || {};
-        // A logged grid square places the contact precisely; else the call area.
-        const grid = logged.gridsquare || c.gridsquare || '';
-        if (grid) {
-          const ll = gridToLatLon(grid);
-          if (ll && Number.isFinite(ll.lat) && Number.isFinite(ll.lon)) loc = { lat: ll.lat, lon: ll.lon, name: logged.country || '', source: 'grid' };
-        }
-        // Resolve via cty.dat
-        if (!loc && ctyDb && c.callsign) {
-          const entity = resolveCallsign(c.callsign, ctyDb);
-          if (entity && entity.lat != null && entity.lon != null) {
-            const area = getCallAreaCoords(c.callsign, entity.name);
-            if (area) {
-              loc = { lat: area.lat, lon: area.lon, name: entity.name };
-            } else {
-              loc = { lat: entity.lat, lon: entity.lon, name: entity.name };
-            }
-          }
-        }
-        resolvedContacts.push({
-          callsign: c.callsign || '',
-          freq: c.freq || logged.freq || '',
-          mode: c.mode || '',
-          lat: loc ? loc.lat : null,
-          lon: loc ? loc.lon : null,
-          entityName: loc ? loc.name : '',
-          // From the saved record only (absent when the log has none):
-          ...(logged.state ? { state: logged.state } : {}),
-          ...(logged.gridsquare ? { gridsquare: logged.gridsquare } : {}),
-          ...(logged.band ? { band: logged.band } : {}),
-          ...(logged.county ? { county: logged.county } : {}),
-          // 'grid' = placed from a logged/sent grid square, 'call-area' = cty.dat guess
-          placedBy: loc ? (loc.source === 'grid' ? 'grid' : 'call-area') : '',
-        });
-      }
-      // The recap's States / Countries tile, by the share image's rule (#1220).
-      const places = ActivationMapData.placesTile({
-        locationDesc: parkLocationDesc, parkRefs: parkRef ? [parkRef] : [],
-        contacts: resolvedContacts.map((c) => {
-          const e = ctyDb && c.callsign ? resolveCallsign(c.callsign, ctyDb) : null;
-          return { state: c.state, country: (e && e.name) || c.entityName };
-        }),
-      });
-      remoteServer.sendActivationMapData({ parkRef, park, resolvedContacts, places });
-    } catch (err) {
-      console.error('[Echo CAT] Activation map data error:', err.message);
-      remoteServer.sendActivationMapData({ parkRef, park: null, resolvedContacts: [] });
     }
   });
 
@@ -35383,6 +35231,11 @@ const {
   buildQsoDetailsIndex, appendToQsoDetailsIndex, lookupPastQsos, contactPrefixInfo, contactCardData, contactCardRefresh,
   openContactCard, contactCardWindow,
 } = contactDetails;
+
+// --- ECHOCAT messages that need the pieces started above: main/echocat-*.js ---
+const echocatLookups = require('./main/echocat-lookups')({ onRemoteServer, getSettings: () => settings, getCtyDb: () => ctyDb, qrz, resolveCallsign, contactCardData, sendCatLog });
+const echocatAwards = require('./main/echocat-awards')({ onRemoteServer, getSettings: () => settings, buildDxccData, currentWorkedRoster, sendCatLog });
+const echocatActivationMap = require('./main/echocat-activation-map')({ onRemoteServer, app, getSettings: () => settings, getParksMap: () => parksMap, getCtyDb: () => ctyDb, resolveCallsign, getCallAreaCoords, sendCatLog });
 
 // --- Call Roster "needed" sets ---
 function buildRosterSets() {
