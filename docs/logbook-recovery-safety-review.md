@@ -16,13 +16,17 @@ Phase 5A.3 addresses finding 4. When enabling backups without automatic history,
 
 All four original reproductions passed at `f07bbcca`. The follow-up review uncovered additional cases when an automatic copy already exists and when a selected record cannot survive serialization. Keep the recovery feature on hold for the findings below.
 
-## Phase 5A.4 · Follow-up safety review
+Phase 5A.5 addresses findings 5 and 6. [Resuming backups](../lib/logbook-backup-settings.js) verifies the current log even with prior automatic history. A new removal list requires fresh confirmation. [Rotation](../lib/logbook-backup.js) checks the approved IDs, the retained automatic copies and the active file before saving and deleting. An invalid older copy needed for cleanup allows an explicit choice to resume without deleting anything. Automatic cleanup waits while the log is empty or missing.
+
+[Regression tests](../test/logbook-backup-settings-test.js) cover a full disk, malformed input, disconnected storage, an empty log across a daily check, new removals after capture, changes during confirmation, cancellation, reuse on retry and resumed scheduling with cleanup deferred. Findings 7 and 8 remain open.
+
+## Phase 5A.4 · Follow-up safety review at `f07bbcca`
 
 **Recommendation.** Address finding 5 first, together with finding 6. Both concern the order of operations when resuming backups with existing history. Preserve the Phase 5A.1 checks on every copy that would justify a deletion. Require a fresh preview if a new capture changes which copies would be removed.
 
 ### 5. High · Resuming can remove newer history before a current backup succeeds
 
-The [settings handler](../main/logbook-backups.js#L295) takes a first snapshot before cleanup only when the retention plan has no automatic survivor. With an older survivor, [rotation precedes reconfiguration](../main/logbook-backups.js#L326). The old automatic copy passes verification even if it predates the recovery copy and the current log has changed substantially.
+The settings handler at the reviewed revision takes a first snapshot before cleanup only when the retention plan has no automatic survivor. With an older survivor, rotation precedes reconfiguration. The old automatic copy passes verification even if it predates the recovery copy and the current log has changed substantially.
 
 1. Create an automatic backup with one contact. Pause automatic backups.
 2. A day later, stage and finish a pre-import recovery copy with two contacts. Advance eight days. Use a healthy active log with three contacts.

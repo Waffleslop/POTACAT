@@ -693,7 +693,7 @@ test('frequency conflicts cannot reach the recovery prompt or ride along with el
   assert.deepEqual((await call('status')).receipts, []);
 });
 
-async function pausedHistory(t, external = false) {
+async function pausedHistory(t, external = false, prior = false) {
   const env = fixture(t);
   const { file, dir, prefs, launch } = env;
   let now = Date.UTC(2026, 11, 1, 12);
@@ -702,7 +702,16 @@ async function pausedHistory(t, external = false) {
   if (external) fs.mkdirSync(drive);
   prefs.save(file, { ...defaults, enabled: false }, external ? drive : undefined);
   const store = prefs.store(file);
+  if (prior) {
+    const original = fs.readFileSync(file);
+    if (prior === 'invalid') fs.writeFileSync(file, '<CALL:5>W3ABC <COMMENT:80>partial<EOR>');
+    await store.create();
+    fs.writeFileSync(file, original);
+    now += 86400000;
+    appendRecords(file, [{ CALL: 'W2AW' }]);
+  }
   const { version } = await store.finishRecovery(store.stageRecovery('pre-import'));
+  if (prior) appendRecords(file, [{ CALL: 'W3AW' }]);
   const advance = ms => { now += ms; };
   advance(8 * 86400000);
   const manager = launch();
@@ -805,4 +814,143 @@ test('disconnecting the backup drive during resume leaves the original folder an
   assert.equal(backupSettings(root).get(file).enabled, false);
   fs.renameSync(drive + '-offline', drive);
   assert.deepEqual(await store.list(), [version]);
+});
+
+test('an older automatic never authorizes resume after source, drive or publication failure', async t => {
+  const { file, root, dialog, store, drive, save } = await pausedHistory(t, true, true);
+  const history = await store.list();
+  const original = fs.readFileSync(file);
+  assert.ok((await save()).canceled);
+  dialog.showMessageBox = async () => ({ response: 1 });
+  fs.writeFileSync(file, '<CALL:4>W1AW <COMMENT:80>partial<EOR>');
+  assert.match((await save()).error, /ADIF record 1/);
+  fs.writeFileSync(file, original);
+  const manifest = t.mock.method(fs.promises, 'writeFile', async () => {
+    throw Object.assign(new Error('Disk full'), { code: 'ENOSPC' });
+  });
+  assert.match((await save()).error, /paused.*Disk full/i);
+  manifest.mock.restore();
+  assert.deepEqual(await store.list(), history);
+  dialog.showMessageBox = async () => {
+    fs.renameSync(drive, drive + '-offline');
+    return { response: 1 };
+  };
+  assert.match((await save()).error, /drive|folder/i);
+  fs.renameSync(drive + '-offline', drive);
+  assert.deepEqual(await store.list(), history);
+  assert.equal(backupSettings(root).get(file).enabled, false);
+  dialog.showMessageBox = async () => ({ response: 1 });
+  assert.deepEqual((await save()).versions.map(v => v.contacts), [3]);
+});
+
+for (const prior of [true, 'invalid']) {
+  test('resume previews displaced history and reuses the verified copy on retry, prior = ' + prior, async t => {
+    const { file, root, dialog, store, save, version } = await pausedHistory(t, false, prior);
+    const prompts = [];
+    dialog.showMessageBox = async (_, options) => {
+      prompts.push(options.detail);
+      assert.equal(options.defaultId, 0);
+      return { response: prompts.length === 2 ? 0 : 1 };
+    };
+    assert.ok((await save()).canceled);
+    assert.match(prompts[0], /0 automatic and 1 recovery/);
+    assert.match(prompts[1], /1 automatic and 1 recovery/);
+    assert.equal(backupSettings(root).get(file).enabled, false);
+    const history = await store.list();
+    assert.equal(history.length, 3);
+    assert.equal((await store.verify(history[0].id)).contacts, 3);
+    await store.verify(version.id);
+    assert.deepEqual((await save()).versions.map(v => v.id), [history[0].id]);
+    assert.equal(prompts.length, 3);
+    assert.equal(backupSettings(root).get(file).enabled, true);
+  });
+}
+
+test('empty log defers automatic cleanup even with a stale survivor', async t => {
+  const { file, dialog, store, save, advance, manager } = await pausedHistory(t, false, true);
+  const history = await store.list();
+  fs.writeFileSync(file, '');
+  dialog.showMessageBox = async () => ({ response: 1 });
+  assert.match((await save()).message, /deferred/);
+  advance(86400000);
+  await manager.tick();
+  assert.deepEqual(await store.list(), history);
+});
+
+test('a log change during the revised confirmation invalidates the current snapshot', async t => {
+  const { file, root, dialog, store, save, version } = await pausedHistory(t, false, true);
+  let prompts = 0;
+  dialog.showMessageBox = async () => {
+    if (++prompts === 2) appendRecords(file, [{ CALL: 'W4AW' }]);
+    return { response: 1 };
+  };
+  assert.match((await save()).error, /changed/);
+  assert.equal(backupSettings(root).get(file).enabled, false);
+  await store.verify(version.id);
+});
+
+test('a malformed daily survivor allows explicit resume without removing any history', async t => {
+  const { file, root, dialog, store, save, version, advance, manager } = await pausedHistory(t);
+  const live = fs.readFileSync(file);
+  await store.create();
+  advance(1000);
+  fs.writeFileSync(file, '<CALL:5>W3ABC <COMMENT:80>partial<EOR>');
+  await store.create();
+  fs.writeFileSync(file, live);
+  advance(2 * 86400000);
+  let defer = false;
+  dialog.showMessageBox = async (_, options) => {
+    if (!options.buttons.includes('Enable without cleanup')) return { response: 1 };
+    assert.equal(options.defaultId, 0);
+    return { response: Number(defer) };
+  };
+  assert.ok((await save()).canceled);
+  assert.equal(backupSettings(root).get(file).enabled, false);
+  defer = true;
+  const result = await save();
+  assert.match(result.message, /cleanup deferred/i);
+  assert.equal(result.versions.length, 4);
+  assert.equal(backupSettings(root).get(file).enabled, true);
+  await store.verify(version.id);
+  appendRecords(file, [{ CALL: 'W4AW' }]);
+  advance(3600000);
+  await manager.tick();
+  assert.equal((await store.list())[0].contacts, 2);
+});
+
+test('resume obtains approval even when only the new snapshot makes a removal due', async t => {
+  const { file, prefs, root, store, launch, dialog, call } = fixture(t);
+  prefs.save(file, { ...defaults, enabled: false });
+  let now = Date.UTC(2026, 11, 1, 12);
+  t.mock.method(Date, 'now', () => now);
+  const old = await store.create();
+  now += 8 * 86400000;
+  appendRecords(file, [{ CALL: 'W4AW' }]);
+  await launch().idle();
+  dialog.showMessageBox = async (_, options) => {
+    assert.match(options.detail, /1 automatic and 0 recovery/);
+    return { response: 0 };
+  };
+  assert.ok((await call('save', { policy: defaults })).canceled);
+  assert.equal(backupSettings(root).get(file).enabled, false);
+  await store.verify(old.version.id);
+  assert.equal((await store.list()).length, 2);
+});
+
+test('a recovery point arriving during the revised prompt needs its own approval', async t => {
+  const { file, root, dialog, store, save, version, advance } = await pausedHistory(t, false, true);
+  const pending = store.stageRecovery('pre-delete');
+  advance(8 * 86400000);
+  let prompts = 0;
+  dialog.showMessageBox = async (_, options) => {
+    if (++prompts === 2) await store.finishRecovery(pending);
+    if (prompts === 3) assert.match(options.detail, /1 automatic and 2 recovery/);
+    return { response: 1 };
+  };
+  assert.match((await save()).error, /history changed/);
+  assert.equal(backupSettings(root).get(file).enabled, false);
+  await store.verify(version.id);
+  assert.equal((await store.list()).length, 4);
+  assert.deepEqual((await save()).versions.map(v => v.contacts), [3]);
+  assert.equal(prompts, 3);
 });

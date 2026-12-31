@@ -7,7 +7,7 @@ const Receipts = require('../lib/logbook-receipts');
 const Recovery = require('../lib/logbook-recovery');
 const { startComparison } = require('../lib/logbook-compare-session');
 const { startBackups } = require('../lib/logbook-backup-manager');
-const { backupSettings, validatePolicy } = require('../lib/logbook-backup-settings');
+const { backupSettings, applyBackupPolicy } = require('../lib/logbook-backup-settings');
 const { openFolder } = require('../lib/open-folder');
 const { isSqliteFile } = require('../lib/adif');
 
@@ -290,45 +290,9 @@ module.exports = function startLogbookBackups({ app, Notification, getLogPath, s
         await manager.reconfigure(active);
         message = 'Backup folder changed.';
       } else if (action === 'save' || action === 'cleanup') {
-        const next = action === 'save' ? validatePolicy(policy) : prefs.get(active);
-        const plan = await run(() => store.preview(next));
-        const first = action === 'save' && next.enabled && !plan.survivors.length &&
-          (!prefs.get(active).enabled || plan.remove.length > 0);
-        const remove = next.enabled || action === 'cleanup' ? plan.remove : [];
-        if (remove.length) {
-          const count = remove.filter(v => v.kind === 'recovery').length;
-          const size = remove.reduce((sum, v) => sum + v.compressedBytes, 0);
-          const detail = `${remove.length - count} automatic and ${count} recovery copies · ${size.toLocaleString()} bytes.\n` +
-            (first ? 'POTACAT will first create and verify an automatic backup. An empty log defers cleanup.\n' : '') +
-            'Manual backups and the active logbook will stay unchanged. This cannot be undone.';
-          if (!await confirm(`Remove ${remove.length} backup(s)?`, detail,
-            action === 'save' ? 'Save and clean up' : 'Clean up')) return { canceled: true };
-        }
-        // Persist only after verifying the survivor and candidate set. A
-        // failed settings write must not remove any versions.
-        let saved = false, captured = false;
-        const persist = () => {
-          check();
-          if (action !== 'save') return;
-          prefs.save(active, next);
-          saved = true;
-        };
-        try {
-          await run(async () => {
-            if (first) {
-              captured = await manager.firstAutomatic(active, store);
-              if (!captured) {
-                message = 'Backup schedule enabled. Cleanup deferred until an automatic copy can be verified.';
-                return persist();
-              }
-            }
-            if (!remove.length) return persist();
-            await store.rotate(next, new Set(remove.map(v => v.id)), persist);
-          });
-        } finally {
-          if (saved) await manager.reconfigure(active, captured);
-        }
-        message ||= action === 'save' ? 'Backup settings saved.' : remove.length ? 'Cleanup complete.' : 'No backups are due for cleanup.';
+        const result = await applyBackupPolicy({ action, policy, file: active, store, prefs, manager, run, check, confirm });
+        if (result.canceled) return result;
+        message = result.message;
       } else if (action !== 'status') throw new Error('Unknown backup operation.');
       return await run(async () => ({ ...(await status(active, prefs.store(active))), message }));
     } catch (err) {
