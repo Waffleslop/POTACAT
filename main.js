@@ -34778,39 +34778,39 @@ const {
   buildDxccData, sendDxccData,
 } = dxcc;
 
-// --- QSO log writes ---
-// lib/qso-log.js journals every change to the active log.
+// --- QSO log writes through lib/qso-log.js ---
 const backupService = require('./main/logbook-backups')({
   ipcMain, dialog, getWin: () => win, shell: require('electron').shell, getSettings: () => settings,
   app, Notification, getLogPath: qsoLogPath, sendCatLog, canNotify: () => !HEADLESS && settings.notifyPopup !== false,
+  getRecoveryState: () => ({ tx: soundTxActive(), pending: _pttKeyPending || _nocatPttPending || _pttReleasePending,
+    ptt: _flexTxRf || cat?._pttCommanded || remoteServer?._pttActive, repeat: _jtcatRr73Watch,
+    cw: _cwOwnKeyingNow() || winKeyer?.busy || _wkEchoIdleTimer || _cwDtrEndTimer || cat?._cwHoldTimer,
+    tuning: jtcatTuneState.active || _externalAtuActive || _stationSetupTxBusy || _stationSetupTxTest,
+    modem: winlinkAnyTx() || _aprsRfSending || aprsRfInFlight() || _remoteSstvTx || _k4SstvTxPump,
+    radioOwner, engine: ft8Engine, manager: jtcatManager, run: jtcatFullAutoCq, hunt: jtcatAutoCqMode,
+    fallback: jtcatHuntFallbackMode, beacon: wsprBeaconArmed() || jtcatWsprBeaconTimer, spot: jtcatSpotTarget,
+    qso: popoutJtcatQso || remoteJtcatQso, remote: HEADLESS || isRemoteMode(), closing: txAtQuit.closing,
+    maintenance: logbookUploads.busy() || logImport.busy() }),
 });
 let logBackups;
 function qsoLogPath() {
   return settings.adifLogPath || path.join(app.getPath('userData'), 'potacat_qso_log.adi');
 }
-
 function qsoLogSink(changes) {
-  // A target event's count is taken from the log, so any add, edit or delete recounts it.
-  scheduleEventMeterRecount();
+  scheduleEventMeterRecount(); // Counts come from the log, including edits and deletions.
   scheduleEventBoardRescan(changes);
   if (cloudIpc) cloudIpc.recordLogChanges(changes);
-  // A contact the N3FJP pull brought in and the operator deleted stays
-  // deleted: the daily re-read skips it (lib/n3fjp-deleted.js).
+  // Keep the daily N3FJP pull from bringing deleted contacts back.
   try {
     const next = N3fjpDeleted.noteDeleted(settings.n3fjpDeletedKeys, changes);
     if (next) { settings.n3fjpDeletedKeys = next; saveSettings(settings); }
   } catch (e) { console.error('[N3FJP] deleted list:', e.message); }
 }
-// "Log as" another operator: journal the change under THEIR cloud account. It
-// parks until they sign in on this machine; if they never have (owner null)
-// nothing is journaled and the sign-in catch-up (/v1/sync/missing) finds the
-// record in their logbook then.
-// The entry is also stamped with THEIR profile (#245): it is pushed when that
-// profile is active, even when both profiles share one account.
+// "Log as" journals for THEIR account and profile (#245), even on a shared
+// account. Without an owner, /v1/sync/missing finds the QSO at sign-in.
 function logAsLogSink(ops, call) {
   return (changes) => { if (cloudIpc) cloudIpc.recordLogChangesFor(cloudIpc.ownerIdFor(ops), changes, call); };
 }
-
 function mutateQsoLog(mutate, reason) {
   const result = QsoLog.mutateLog(qsoLogPath(), mutate, { sink: qsoLogSink, beforeWrite(file, removed) {
     if (reason || removed > 1) logBackups?.checkpoint(file, reason || 'pre-delete');

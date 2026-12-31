@@ -5,11 +5,17 @@ module.exports = function startLogImport({
   workedParkCount, getQsoWindow,
 }) {
 let win = null;
+let imports = 0;
+function busy() { return imports > 0; }
 function share(now) { ({ win } = now); }
 
 function register() {
   // --- Log Import IPC ---
   ipcMain.handle('import-adif', async (event) => {
+    imports++;
+    try { return await importFiles(event); } finally { imports--; }
+  });
+  async function importFiles(event) {
     const parentWin = BrowserWindow.fromWebContents(event.sender) || win;
     const result = await dialog.showOpenDialog(parentWin, {
       title: 'Import Log File(s)',
@@ -107,8 +113,8 @@ function register() {
       parksTotal: parksAfter,
       parksAdded,
     };
-  });
+  }
 }
 
-return { share, register };
+return { share, register, busy };
 };

@@ -36,7 +36,7 @@ async function fixture(t, empty) {
   await manager.idle();
   const recover = options => manager.recover({
     comparison: { baseline: () => baseline }, eligible: () => true,
-    mutate(rows) { rows.push({ CALL: 'W2AW' }); }, sink: rows => changes.push(...rows), ...options,
+    mutate(rows) { rows.push({ CALL: 'W2AW', APP_POTACAT_UUID: require('node:crypto').randomUUID() }); }, sink: rows => changes.push(...rows), ...options,
   });
   return { file, original, root, external, input, args, store, recover, baseline, manager, changes, reports,
     notice: () => Recovery.interruption(root, file) };
@@ -170,7 +170,7 @@ test('process exit with a flushed stage leaves a local intent and restart never 
       return original(from, to);
     };
     require('./lib/logbook-recovery').transact({ root, store, baseline,
-      guard: () => true, mutate: rows => rows.concat({ CALL: 'K8ABC' }), sink() {} });
+      guard: () => true, mutate: rows => rows.concat({ CALL: 'K8ABC', APP_POTACAT_UUID: require('node:crypto').randomUUID() }), sink() {} });
   `, JSON.stringify({ root: f.root, external: f.external, file: f.file, baseline: f.baseline })],
   { cwd: path.resolve(__dirname, '..'), encoding: 'utf8', timeout: 15000 });
   assert.equal(child.status, 71, child.stderr);
@@ -227,4 +227,61 @@ test('waiting for interruption review still prunes ordinary backups and keeps th
   assert.equal((await f.store.list()).filter(v => v.kind === 'automatic').length, 1);
   assert.equal((await f.store.verify(notice.safety)).kind, 'safety');
   assert.equal((await f.notice()).state, 'after');
+});
+
+test('local recovery preserves all original ADIF bytes and persists holds before the change sink', async t => {
+  const f = await fixture(t);
+  const { automaticRecords } = require('../lib/logbook-upload-holds');
+  const original = Buffer.from('Vendor log\r\n<USERDEF1:5:S>FIELD<EOH>\r\n<call:4>W1AW <APP_OTHER:4:S>café <EMPTY:0> <QSL_RCVD:1>Y <eor>');
+  fs.writeFileSync(f.file, original);
+  const { baseline } = await compare(f.input);
+  const added = { CALL: 'K8ABC', APP_POTACAT_UUID: require('node:crypto').randomUUID(),
+    APP_POTACAT_VERSION: '17', LOTW_QSL_SENT: 'N', APP_OTHER: 'preserve me' };
+  await f.recover({ comparison: { baseline: () => baseline }, mutate: rows => rows.concat(added),
+    sink(changes) {
+      assert.deepEqual(changes, [{ action: 'create', fields: added }]);
+      assert.equal(automaticRecords(f.root, f.file, readLog(f.file)).length, 1);
+    } });
+  assert.deepEqual(fs.readFileSync(f.file).subarray(0, original.length), original);
+  assert.deepEqual(readLog(f.file)[1], added);
+  await f.manager.shutdown();
+  await startBackups(f.args).shutdown();
+  assert.deepEqual(automaticRecords(f.root, f.file, readLog(f.file)), [readLog(f.file)[0]]);
+});
+
+test('a rewrite, a replacement, a deletion or a recycled identity is rejected before staging', async t => {
+  const f = await fixture(t);
+  for (const mutate of [
+    rows => { rows[0].COMMENT = 'overwritten'; }, rows => [{ ...rows[0] }], () => [],
+    rows => rows.concat({ CALL: 'K2ABC' }),
+    rows => rows.concat({ CALL: 'K2ABC', APP_POTACAT_UUID: rows[0].APP_POTACAT_UUID.toUpperCase() }),
+  ]) {
+    await assert.rejects(f.recover({ mutate }), /existing contact|distinct/);
+    assert.deepEqual(fs.readFileSync(f.file), f.original);
+    assert.equal(await f.notice(), null);
+  }
+  assert.deepEqual(f.changes, []);
+});
+
+test('lost fields in a staged addition fail the readback and leave the live file intact', async t => {
+  const f = await fixture(t);
+  await assert.rejects(f.recover({ mutate: rows => rows.concat({
+    CALL: 'K2ABC', APP_POTACAT_UUID: require('node:crypto').randomUUID(), EMPTY: '',
+  }) }), /preserve/);
+  assert.deepEqual(fs.readFileSync(f.file), f.original);
+  assert.equal((await f.notice()).state, 'before');
+  assert.deepEqual(f.changes, []);
+});
+
+test('failure to publish the upload hold refuses the log rename', async t => {
+  const f = await fixture(t);
+  const rename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to.endsWith('.upload-holds.json')) throw new Error('hold disk full');
+    return rename(from, to);
+  });
+  await assert.rejects(f.recover(), /hold disk full/);
+  assert.deepEqual(fs.readFileSync(f.file), f.original);
+  assert.equal((await f.notice()).state, 'before');
+  assert.deepEqual(f.changes, []);
 });

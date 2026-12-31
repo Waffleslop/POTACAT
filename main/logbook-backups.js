@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { recoveryProfile } = require('../lib/logbook-recovery-plan');
+const { recoveryBlock } = require('../lib/logbook-recovery-guard');
 const Recovery = require('../lib/logbook-recovery');
 const { startComparison } = require('../lib/logbook-compare-session');
 const { startBackups } = require('../lib/logbook-backup-manager');
@@ -10,7 +11,7 @@ const { openFolder } = require('../lib/open-folder');
 const { isSqliteFile } = require('../lib/adif');
 
 module.exports = function startLogbookBackups({ app, Notification, getLogPath, sendCatLog, canNotify,
-  ipcMain, dialog, getWin, shell, getSettings }) {
+  ipcMain, dialog, getWin, shell, getSettings, getRecoveryState }) {
   let nextNotice = 0;
   const root = path.join(app.getPath('userData'), 'backups', 'logbooks');
   const prefs = backupSettings(root);
@@ -19,6 +20,7 @@ module.exports = function startLogbookBackups({ app, Notification, getLogPath, s
   function start() {
     manager = startBackups({
       root, getLogPath, getPolicy: prefs.get, storeFor: (_, file) => prefs.store(file),
+      recoveryBlock: session => recoveryBlock(getSettings?.(), getRecoveryState?.(), session.profile),
       report(action, err) {
         sendCatLog(`[Logbook backup] WARNING (${action}): ${err.message}`);
         if (Date.now() < nextNotice || !canNotify() || !Notification.isSupported()) return;

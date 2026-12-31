@@ -5,6 +5,12 @@ module.exports = function startLogbookUploads({
   getClublogApiKey, postToClublog, parkByRef, getClublogOutbox, getQsoWindow,
 }) {
 let settings = null;
+let operations = 0;
+function busy() { return operations > 0; }
+async function track(work, opts) {
+  operations++;
+  try { return await work(opts); } finally { operations--; }
+}
 function share(now) { ({ settings } = now); }
 
 function register() {
@@ -31,7 +37,7 @@ function register() {
   async function lotwUpload(opts) {
     if (_lotwUploading) return { ok: false, busy: true, message: 'A LoTW upload is already running. Try again in a minute.' };
     _lotwUploading = true;
-    try { return await lotwUploadNow(opts || {}); }
+    try { return await track(lotwUploadNow, opts || {}); }
     finally { _lotwUploading = false; }
   }
   // Automatic upload after logging (#155, opt-in): saveQsoRecord notes each
@@ -42,6 +48,7 @@ function register() {
       if (!LotwAuto.autoUploadOn(settings)) return null;
       const activeRefs = activationParkRefList();
       const r = await lotwUpload({
+        automatic: true,
         pick: (all) => all.filter((q) => LotwAuto.readyForAutoUpload(q, { activeRefs })),
         nothingMessage: 'nothing new to upload.',
       });
@@ -68,6 +75,15 @@ function register() {
     // append mid-upload can't tear what TQSL reads.
     let allQsos;
     try { allQsos = parseAllRawQsos(logPath); } catch (e) { return { ok: false, message: 'Could not read the QSO log: ' + e.message }; }
+    if (opts.automatic) {
+      try {
+        const { automaticRecords } = require('../lib/logbook-upload-holds');
+        const root = path.join(app.getPath('userData'), 'backups', 'logbooks');
+        allQsos = automaticRecords(root, logPath, allQsos);
+      } catch (err) {
+        return { ok: false, message: 'Cannot check recovery upload holds: ' + err.message };
+      }
+    }
     if (typeof opts.pick === 'function') {
       allQsos = opts.pick(allQsos);
       if (!allQsos.length) return { ok: true, nothing: true, message: opts.nothingMessage || 'Nothing to upload: LoTW already has these QSOs.' };
@@ -264,7 +280,8 @@ function register() {
 
   // ── LoTW Phase 3: confirmation download (lotwreport.adi) ────────────
   // Different auth than upload: the LoTW WEBSITE login, not the TQSL cert.
-  async function lotwDownloadConfirmations(opts) {
+  async function lotwDownloadConfirmations(opts) { return track(downloadNow, opts); }
+  async function downloadNow(opts) {
     const { buildLotwReportQuery, parseLotwAdif, looksLikeLotwAuthFailure, stampLotwConfirmations, nextLotwQslWindow } = require('../lib/lotw-report');
     const { lotwKey } = require('../lib/lotw-flags');
     const login = (opts && opts.login) || settings.lotwLogin;
@@ -341,7 +358,8 @@ function register() {
   }));
   // opts.records (main only, #155): the Logbook's chosen QSOs, sent as one
   // ADIF batch the same way. Absent = the whole log file, as before.
-  async function clublogUpload(opts) {
+  async function clublogUpload(opts) { return track(clublogUploadNow, opts); }
+  async function clublogUploadNow(opts) {
     opts = opts || {};
     const { CLUBLOG_PUTLOGS_URL, buildPutlogsMultipart, mapClublogResponse } = require('../lib/clublog');
     // Live dialog values win over saved settings (same as lotw-upload).
@@ -376,5 +394,5 @@ function register() {
   return { lotwAutoTimer, lotwUpload, lotwDownloadConfirmations, clublogUpload };
 }
 
-return { share, register };
+return { share, register, busy };
 };

@@ -53,6 +53,17 @@ Phase 4C adds the internal transaction and interruption checks. The desktop stil
 
 A **Protected · Before recovery** copy preserves the exact active file before a recovery write, even if automatic backups are off. It has its own lifetime. Rotation never removes it. After review, **Delete protected copy** requires separate confirmation. Export a copy first if you want to keep it elsewhere.
 
+### Local protections before enabling restoration
+
+Phase 4D.2 adds safeguards to the internal missing-contact transaction. Comparison and export remain available while the radio is in use. No restore command is exposed.
+
+- The desktop checks the active operator against the original comparison and refuses recovery in remote or headless operation, during shutdown, or when Cloud credentials or a cached Cloud account are present. It makes no Cloud request. A signed-out profile alone cannot establish that a log has never been synchronized. Later sign-in reconciliation remains a separate issue for [Cloud review](handoffs/DESKTOP_TO_CLOUD_LOGBOOK_RECOVERY.md).
+- Known transmit activity, keying, tuning, an occupied radio, armed or queued digital transmissions on any slice, automatic calling and beacon activity block recovery. The checks read the station state without stopping a transmission or changing the radio. The desktop also checks for active file imports, LoTW uploads or confirmation downloads and Club Log bulk uploads. It rechecks during preparation and immediately before replacement. Software can only see activity already reported to POTACAT.
+- Missing-contact recovery can only append new contacts with distinct, valid UUIDs. A UUID that matches a live record or merge alias is refused. The writer copies the original ADIF bytes into the stage, preserving custom headers, field types, empty fields, whitespace and line endings. It reads back the staged file and checks the original contacts and every added field before publication. If a field cannot round-trip, the active file stays unchanged.
+- A recovered contact keeps its real confirmation and sent flags. Automatic LoTW uploads skip held IDs and their merged aliases, including when a later contact starts the quiet timer. The Logbook's manual **Send** and the whole-log Settings upload remain deliberate ways to submit contacts. Sent flags use the uploaded UUID as well as callsign, date and minute so a different contact in the same minute cannot mark a held contact sent.
+
+The local hold list lives under the default backup root in a per-logbook `.upload-holds.json` file. It stores UUIDs, a schema version and a checksum. It is independent of backup rotation and external backup drive changes. It is published before replacing the log. A failed replacement can leave a conservative hold on an absent ID. An unreadable or invalid list stops the automatic LoTW batch and reports the problem in the CAT log. Holds remain in force across restarts on this machine for the same absolute log path. They do not travel in exported ADIF files or follow a renamed logbook. They do not control POTACAT Cloud.
+
 ### If POTACAT reports an interrupted recovery
 
 1. Open **Settings → Logging → Backup & Recovery**. The notice reports whether the live file matches the protected copy, matches the intended result, differs from both, or is unavailable. A matching result alone cannot prove that all later steps completed.
@@ -63,7 +74,7 @@ POTACAT never retries or reverses the interrupted change automatically. An unres
 
 ### Internal transaction contract
 
-- A comparison worker keeps hashes of both files and the parsed active records in the main process. The renderer receives no write authority. A future command must use the current comparison session and provide a synchronous eligibility check, mutation and change sink. It must enforce station ownership, transmit state and Cloud eligibility before allowing any recovery.
+- A comparison worker keeps hashes of both files and the parsed active records in the main process. The renderer receives no write authority. A future command must use the current comparison session and provide a synchronous eligibility check, mutation and change sink. It must revalidate the selected contacts and enforce local-only eligibility in addition to the desktop safeguards.
 - The backup manager serializes recovery with backup actions and rechecks the active path, folder, session, eligibility and shutdown state. It verifies the chosen version and creates and verifies a fresh protected copy. An empty or header-only active file is permitted for this copy only. A missing live file, symlink or multiply linked file cannot be replaced.
 - All contact mutations go through `mutateLog`. Before writing, the transaction flushes a local `.recovery.json` intent under the default backup root. It holds hashes, a protected version ID, a staging suffix and a transaction ID. No contact fields are stored there.
 - The writer flushes a private file beside the active log and checks both files before a single rename. A locked destination stops recovery. The existing in-place fallback remains available for ordinary edits. The transaction verifies the replacement and requires the synchronous change sink to finish before removing the intent. An exception after intent creation leaves a notice for review.
@@ -111,4 +122,4 @@ The defaults in `lib/logbook-retention.js` apply separately to each logbook.
 
 Partial UTC days can add a version. Manual backups never expire. Recovery points are exempt from thinning and the storage budget. The last automatic copy survives even when over age or budget. If the newest retained automatic copy fails verification, or none is available, deletion stops. Existing repair files and live logs are outside this store.
 
-Run `node scripts/run-tests.js logbook-backup logbook-retention logbook-compare logbook-recovery cloud-pull-refresh` for the isolated tests.
+Run `node scripts/run-tests.js logbook-backup logbook-retention logbook-compare logbook-recovery logbook-upload-holds lotw-flags cloud-pull-refresh` for the isolated tests.

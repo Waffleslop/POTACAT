@@ -23,9 +23,10 @@ function fixture(t) {
   const getLogPath = () => file;
   const prefs = backupSettings(root);
   const ipcMain = { handle(channel, fn) { assert.equal(channel, 'logbook-backups'); handler = fn; } };
-  function launch(getSettings) {
+  function launch(getSettings = () => ({ activeProfile: 'K1ABC', myCallsign: 'K1ABC' }),
+    getRecoveryState = () => ({ radioOwner: 'none', hunt: 'off', tx: false })) {
     manager = start({ app: { getPath: () => dir }, getLogPath, sendCatLog() {}, canNotify: () => false,
-      getWin: () => win, ipcMain, dialog, shell, getSettings }).start();
+      getWin: () => win, ipcMain, dialog, shell, getSettings, getRecoveryState }).start();
     return manager;
   }
   function call(action, args = {}, from = event) { return handler(from, { action, file, ...args }); }
@@ -236,8 +237,8 @@ test('interruption UI requires review and separate confirmation to delete a prot
   const { id } = (await call('manual')).versions.find(v => v.kind === 'manual');
   const { baseline } = await require('../lib/logbook-compare').compare({ root, file, id });
   await assert.rejects(manager.recover({
-    comparison: { baseline: () => baseline }, eligible: () => true,
-    mutate: rows => rows.concat({ CALL: 'K9XYZ' }), sink() { throw new Error('interrupted'); },
+    comparison: { baseline: () => baseline, profile: { active: 'K1ABC', operator: 'K1ABC', owner: '', onAir: '' } }, eligible: () => true,
+    mutate: rows => rows.concat({ CALL: 'K9XYZ', APP_POTACAT_UUID: require('node:crypto').randomUUID() }), sink() { throw new Error('interrupted'); },
   }), /interrupted/);
   const live = fs.readFileSync(file);
   const { interruption } = await call('status');
@@ -280,4 +281,32 @@ test('profile comes from local settings and a change on the same file expires th
   assert.equal(status.profile, undefined);
   settings.activeProfile = 'N1ABC';
   assert.match((await call('compare-page', { ...session, group: 'missing', offset: 0 })).error, /Operator settings changed/);
+});
+
+test('the desktop refuses recovery on TX even if it begins during preparation', async t => {
+  const { root, file, launch, store } = fixture(t);
+  const settings = { activeProfile: 'K1ABC', myCallsign: 'K1ABC' };
+  const state = { tx: true, hunt: 'off', radioOwner: 'none' };
+  const manager = launch(() => settings, () => state);
+  await manager.idle();
+  const original = fs.readFileSync(file);
+  const { id } = (await store.list())[0];
+  const { baseline } = await require('../lib/logbook-compare').compare({ root, file, id });
+  const comparison = { baseline: () => baseline, profile: require('../lib/logbook-recovery-plan').recoveryProfile(settings) };
+  const run = () => manager.recover({
+    comparison, eligible: () => true, sink: () => assert.fail('must not journal'),
+    mutate(rows) {
+      state.tx = true;
+      return rows.concat({ CALL: 'K9ABC', APP_POTACAT_UUID: require('node:crypto').randomUUID() });
+    },
+  });
+  await assert.rejects(run(), /transmission/);
+  assert.equal((await store.list()).length, 1);
+  state.tx = false;
+  await assert.rejects(run(), /transmission/);
+  assert.equal((await store.list()).length, 2);
+  assert.deepEqual(fs.readFileSync(file), original);
+  settings.cloudUser = { id: 'test' };
+  state.tx = false;
+  await assert.rejects(run(), /Cloud/);
 });
