@@ -278,7 +278,24 @@ function earlyHandovers(src) {
   return out;
 }
 
-module.exports = { parse, uses, undeclared, edges, staleHandovers, staleReturns, starts, unshared, interfaceGaps, shareGaps, earlyHandovers };
+/** What main.js hands to a main/ file that is a lib/ or Node module, or a part of one:
+ *  the file can load that itself. Electron is not counted: outside the app it is not there. */
+function handedModules(src) {
+  const ast = parse(src), { calls } = starts(ast), own = new Set(), out = [];
+  const { builtinModules } = require('module');
+  const isModule = (n) => {
+    while (n && n.type === 'MemberExpression') n = n.object;
+    const p = n && n.type === 'CallExpression' && n.callee.name === 'require' && (n.arguments[0] || {}).value;
+    return !!p && (/^\.\/lib\//.test(p) || builtinModules.includes(p.replace(/^node:/, '')));
+  };
+  for (const s of ast.body) if (s.type === 'VariableDeclaration') for (const d of s.declarations) if (isModule(d.init)) patternNames(d.id).forEach((n) => own.add(n));
+  for (const { file, call } of calls) for (const p of call.arguments[0].properties) {
+    if (isModule(p.value) || (p.value.type === 'Identifier' && own.has(p.value.name))) out.push({ file, name: p.key.name || p.key.value });
+  }
+  return out;
+}
+
+module.exports = { parse, uses, undeclared, edges, staleHandovers, staleReturns, starts, unshared, interfaceGaps, shareGaps, earlyHandovers, handedModules };
 
 if (require.main === module) {
   const [file, ...rest] = process.argv.slice(2);

@@ -1,5 +1,8 @@
+const WatchlistGroups = require('../lib/watchlist-groups'); // state tokens in the watchlist
+const FreqDots = require('../lib/freq-dots');
+
 module.exports = function startWatchlist({
-  WatchlistGroups, FreqDots, Notification, updateRemoteSettings, saveSettings, sendCatLog,
+  Notification, updateRemoteSettings, saveSettings, sendCatLog,
 }) {
 let win = null;
 let settings = null;

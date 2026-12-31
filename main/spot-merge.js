@@ -1,6 +1,8 @@
 // The merged spot list: one row per station and frequency across the sources, and the DX flag and park entity on each.
+const DxRule = require('../lib/dx-rule'); // what counts as DX: another entity, or the operator's distance
+
 module.exports = function startSpotMerge({
-  resolveCallsign, DxRule,
+  resolveCallsign,
 }) {
 let settings = null;
 let ctyDb = null;

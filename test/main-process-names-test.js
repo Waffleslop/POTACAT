@@ -11,7 +11,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const { readFileOnly, readMainProcess } = require('./_src');
-const { parse, undeclared, staleHandovers, staleReturns, starts, unshared, edges, interfaceGaps, shareGaps, earlyHandovers } = require('../scripts/js-names');
+const { parse, undeclared, staleHandovers, staleReturns, starts, unshared, edges, interfaceGaps, shareGaps, earlyHandovers, handedModules } = require('../scripts/js-names');
 const ROOT = path.join(__dirname, '..');
 
 const GLOBALS = new Set([...Object.getOwnPropertyNames(globalThis).filter((n) => !require('module').builtinModules.includes(n) || n === 'console' || n === 'process'), 'require', 'module', 'exports', 'undefined']);
@@ -22,6 +22,9 @@ const MAIN_ONLY = new Set([...GLOBALS, '__dirname', '__filename']);
 // that hides the error. Found by this test on 2026-12-30; each is a fault to fix
 // on its own, not in a move. Take a name out when it is fixed.
 const KNOWN = { 'main.js': ['getPastActivations', 'loadActivatedParks'] };
+
+// The main/ files that load their own lib/ and Node modules. Add a file here when it does.
+const LOADS_ITS_OWN = ['directory', 'reporter-feeds', 'spot-feeds', 'spot-fetch', 'spot-hides', 'spot-merge', 'spot-processing', 'watchlist'];
 
 let pass = 0, fail = 0;
 function test(name, fn) {
@@ -67,6 +70,16 @@ test('main.js hands over every name a main/ file asks for, and takes back only w
   assert.strictEqual(gaps("const x = require('./main/x')({ a }); const { go } = x;"), 1);
   assert.strictEqual(gaps("const x = require('./main/x')({ a, b }); const { go, stop } = x;"), 1);
   assert.strictEqual(gaps("const { go, stop } = require('./main/x')({ a, b });"), 1);
+});
+test('main.js hands no lib/ or Node module to a file that loads its own', () => {
+  const main = readFileOnly(path.join(ROOT, 'main.js'));
+  for (const n of LOADS_ITS_OWN) assert.ok(files.includes(`main/${n}.js`), `main/${n}.js is not there`);
+  assert.deepStrictEqual(handedModules(main).filter((h) => LOADS_ITS_OWN.includes(h.file.replace('./main/', ''))), []);
+  const handed = (decl, args) => handedModules(`${decl}; const x = require('./main/x')({ ${args} });`).map((h) => h.name).join();
+  assert.strictEqual(handed("const A = require('./lib/a'), fs = require('fs'), net = require('node:net')", 'A, fs, net'), 'A,fs,net');
+  assert.strictEqual(handed("const { b: c, d } = require('./lib/b'), e = require('./lib/e').E", 'c, d, was: e'), 'c,d,was');
+  assert.strictEqual(handed('', "f: require('./lib/f')"), 'f');
+  assert.strictEqual(handed("const { app } = require('electron'), g = new (require('./lib/g').G)(); function h() {}", 'app, g, h, i: () => g'), '');
 });
 test('what main.js shares with a main/ file is what that file reads', () => {
   const main = readFileOnly(path.join(ROOT, 'main.js'));

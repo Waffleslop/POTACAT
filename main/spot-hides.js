@@ -1,6 +1,8 @@
 // Hidden and skipped spots: the one list that the desktop window, ECHOCAT Web and the mobile app all show.
+const SpotHides = require('../lib/spot-hides');
+
 module.exports = function startSpotHides({
-  SpotHides, saveSettings,
+  saveSettings,
 }) {
 let win = null;
 let settings = null;

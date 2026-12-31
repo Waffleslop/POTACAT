@@ -21,7 +21,7 @@
 ### Moving another feature
 
 1. Check the names crossing the proposed boundary with `node --expose-internals scripts/js-names.js main.js START-END`. Replace `START-END` with the line range. A nonempty `cut` means the range splits a top-level statement.
-2. Pass stable dependencies into a top-level factory. For replaceable objects such as settings or windows, use a getter or update the module through `shareWithMain()` after each assignment. Paths to bundled assets use the application root supplied by `main.js`.
+2. The file loads the `lib/` and Node modules it uses itself, above its top-level factory. Pass into the factory the Electron parts, the functions of `main.js`, and anything a test replaces. For replaceable objects such as settings or windows, use a getter or update the module through `shareWithMain()` after each assignment. Paths to bundled assets use the application root supplied by `main.js`.
 3. Preserve the original registration order. For example, `main/logbook-uploads.js` creates its timer and installs its handlers when `app.whenReady()` calls `register()`. The Logbook and Settings use the same upload functions and lock.
 4. Run `node scripts/file-size.js --lower`, `node scripts/refactor-measures.js --lower`, `node scripts/run-tests.js main-process-names main-modules refactor-measures message-names` and the feature tests. `docs/refactoring-measures.md` says what the measures are; a move changes no message name. Run `node scripts/check-packaged-start.js` against the checkout and pass the executable path to check a packaged build.
 
