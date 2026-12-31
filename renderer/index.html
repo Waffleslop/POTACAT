@@ -763,6 +763,10 @@
             <canvas id="pwr-bar" width="120" height="14"></canvas>
             <span id="pwr-text" class="meter-val">—</span>
           </div>
+          <div id="supply-row" class="meter-row hidden" title="DC supply voltage as the radio measures it. It dips while transmitting.">
+            <span class="meter-label">DC</span>
+            <span id="supply-text" class="meter-val meter-supply"></span>
+          </div>
         </div>
         <!-- Floating CW Macro box — draggable -->
         <div id="cw-macro-bar" class="cw-macro-box hidden">
@@ -5774,6 +5778,7 @@
   <script src="../node_modules/leaflet/dist/leaflet.js"></script>
   <script src="../lib/freq-dots.js"></script>
   <script src="../lib/swr-display.js"></script>
+  <script src="../lib/supply-voltage.js"></script>
   <script src="../lib/pass-wording.js"></script>
   <script src="../lib/net-reminder-row.js"></script>
   <script src="../lib/rig-family.js"></script>

@@ -277,6 +277,7 @@ const TESTS = [
   'test/k4-jtcat-tx-test.js', // #1283: JTCAT over a K4 network link: Opus frames (lead/tail, clip), real-time pace, PTT release and send failure stop it, dispatcher branch
   'test/k4-network-sstv-meter-test.js', // K4 over the network: S-meter from SMH (dBm), SSTV over the K4 link
   'test/k4-opus-pcm-test.js', // #1279: K4 network RX audio: Opus decode() bytes are viewed as Int16 samples (aligned and odd offsets, real round trip)
+  'test/check-mac-minimum-test.js', // #1515: the macOS a compiled addon asks for is read from the file; newer than 12, the wrong processor or a build-machine library fails
   'test/opus-loader-test.js', // #1281: @discordjs/opus under Electron falls back to its N-API v3 prebuild for this platform/arch; the normal require still wins
   'test/freedv-mac-mic-test.js', // #718: FreeDV capture runs the macOS microphone check and a 10 s silence watch, the shared rule
   'test/freedv-stop-during-open-test.js', // #905: a FreeDV stop during the capture open wins: the late stream is stopped and nothing is kept
@@ -758,6 +759,9 @@ const TESTS = [
   'test/removed-features-test.js',
   'test/dxpedition-contests-test.js',
   'test/vfo-meters-test.js',
+  'test/supply-voltage-test.js', // #763: volts only on the maker's own scale; other radios are asked nothing; the question never moves another command, nor goes out during CW
+  'test/yaesu-rx-dsp-test.js', // #570: contour, manual notch, IF shift and width readback; other radios are sent nothing new, nothing goes out while transmitting
+  'test/filter-step-test.js', // #570: filter wider/narrower, also when the radio's width is not known
   'test/dxe-remote-test.js',
   'test/oh7dsq-rx-after-tx-test.js',
   'test/trusdx-poll-test.js',

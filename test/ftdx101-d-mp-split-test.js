@@ -156,6 +156,13 @@ console.log('\n=== the radio names itself ===');
 test('ID; 0681 is the FTDX101D and 0682 the FTDX101MP; both are rows', () => {
   assert.strictEqual(RigModels.modelFromYaesuId('0681'), 'FTDX101D');
   assert.strictEqual(RigModels.modelFromYaesuId('ID0682;'), 'FTDX101MP');
+  assert.strictEqual(RigModels.modelFromYaesuId('0761'), 'FTDX10');
+  for (const id of ['0570', '0670']) assert.strictEqual(RigModels.modelFromYaesuId(id), 'FT-991/991A');
+  // The two tables of IDs agree: a row's own IDs (rxDsp.byId) name that row.
+  for (const [name, m] of Object.entries(RigModels.RIG_MODELS)) for (const id of Object.keys((m.rxDsp && m.rxDsp.byId) || {})) {
+    const named = RigModels.modelFromYaesuId(id);
+    assert.ok(named === null || RigModels.RIG_MODELS[named].rxDsp.byId[id], id + ' ' + name);
+  }
   assert.strictEqual(RigModels.modelFromYaesuId('9999'), null);
   assert.strictEqual(RigModels.modelFromYaesuId(null), null);
   for (const name of Object.values(RigModels.YAESU_RADIO_IDS)) assert.ok(RIG_MODELS[name], name + ' is a row');
