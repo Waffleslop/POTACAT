@@ -2265,7 +2265,7 @@
       case 'tune-blocked':
         showToast(msg.reason || 'Tune blocked by license restrictions', 4000);
         break;
-
+      case 'swr-guard-state': if (msg.tripped && msg.message) showToast(msg.message, 12000, true); break;
       // The shack will not act on that message for this client — on a Guest
       // Pass, anything outside the pass (lib/guest-pass-authority.js). Said
       // out loud, never a silent dead control.
@@ -7989,9 +7989,7 @@
         try {
           var freqEl = document.getElementById('sstv-freq-phone');
           if (freqEl && freqEl.value) {
-            var fOpt = freqEl.options[freqEl.selectedIndex];
-            var fMode = (fOpt && fOpt.dataset.mode) || 'SSB'; // the shack picks the band's sideband
-            ws.send(JSON.stringify({ type: 'tune', freqKhz: freqEl.value, mode: fMode }));
+            ws.send(JSON.stringify({ type: 'tune', freqKhz: freqEl.value, mode: 'SSB', sstv: true })); // the shack picks the sideband
           }
         } catch (e) {}
       }
@@ -11994,7 +11992,7 @@
     var expanded = CwRemoteExpand.expandForCall(text, call, qrzOpByCall, JtcatParser.baseCall).text;
     if (/\{(op_firstname|state)\}/i.test(text)) requestQrzOp(call);
     ws.send(JSON.stringify({ type: 'cw-text', text: expanded }));
-    playCwTextSidetone(expanded);
+    playCwTextSidetone(expanded.replace(/\{(?!mycall\})[^{}]*\}/gi, ' ')); // the shack fills the rest (#1483)
   }
 
   // --- Macro buttons ---
@@ -14904,11 +14902,8 @@ var _paddleHoldTimer = { dit: null, dah: null };
   // Frequency dropdown — QSY on change + save
   if (sstvFreqPhone) {
     sstvFreqPhone.addEventListener('change', function() {
-      var opt = sstvFreqPhone.options[sstvFreqPhone.selectedIndex];
-      // SSTV is USB on all HF bands by convention — never default to LSB here
-      // even if the option somehow lacks an explicit data-mode attribute.
-      var mode = (opt && opt.dataset.mode) || 'USB';
-      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'tune', freqKhz: sstvFreqPhone.value, mode: mode }));
+      // 'SSB': the shack picks the sideband, the band's own or the one chosen in its SSTV window.
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'tune', freqKhz: sstvFreqPhone.value, mode: 'SSB', sstv: true }));
       try { localStorage.setItem('sstv-phone-freq', sstvFreqPhone.value); } catch (e) {}
     });
   }

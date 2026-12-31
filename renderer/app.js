@@ -1080,6 +1080,7 @@ const rigEditorTitle = document.getElementById('rig-editor-title');
 const setRigName = document.getElementById('set-rig-name');
 const rigModelSelect = document.getElementById('set-rig-model-select');
 const setRadioNr = document.getElementById('set-radio-nr');
+const catSwrEditor = window.CatSwrGuard.editor(document);
 const rigSaveBtn = document.getElementById('rig-save-btn');
 const rigCancelBtn = document.getElementById('rig-cancel-btn');
 const setRigModel = document.getElementById('set-rig-model');
@@ -2736,6 +2737,7 @@ function updateRadioSubPanels() {
   const nocatConfig = document.getElementById('nocat-config');
   if (nocatConfig) nocatConfig.classList.toggle('hidden', type !== 'nocat');
   // Voice in DATA mode runs in the rig controller: serial, Icom, Hamlib and flrig links.
+  catSwrEditor.show(type, rigModelSelect?.value, rigModelData);
   const voiceAsDataRow = document.getElementById('rig-voice-as-data');
   if (voiceAsDataRow) voiceAsDataRow.classList.toggle('hidden', !['serialcat', 'icom', 'civ-tcp', 'icom-network', 'hamlib', 'rigctldnet', 'flrig', 'dxlab-commander', 'yaesu-lan'].includes(type));
   // Where the sound card interface plugs in (#153, lib/rig-audio-jack.js): radios that take one.
@@ -4112,6 +4114,7 @@ let _keyPortBeforeRigEditor = null;
 async function openRigEditor(mode, rigId) {
   rigEditorMode = mode;
   editingRigId = rigId || null;
+  catSwrEditor.load(mode === 'edit' ? currentRigs.find(r => r.id === rigId) : null);
   if (setCwKeyPort && _keyPortBeforeRigEditor === null) _keyPortBeforeRigEditor = setCwKeyPort.value || '';
   setRigRxLevelField(0); // a new rig starts at unity; edit mode restores the rig's own below
   hamlibFieldsLoaded = false;
@@ -4331,6 +4334,8 @@ async function saveRigEditor() {
   const name = setRigName.value.trim() || 'Unnamed Rig';
   const rigCatLabelVal = (document.getElementById('set-rig-cat-label')?.value || '').trim().toUpperCase().slice(0, 4);
   const catTarget = buildCatTargetFromForm();
+  const catSwrGuard = catSwrEditor.read();
+  if (catSwrGuard === null) return false;
   if (catTarget && catTarget.type === 'tci') {
     const bad = window.TciTarget.validate(catTarget);
     if (bad) { rigTciFields.result.textContent = bad; return false; }
@@ -4429,6 +4434,7 @@ async function saveRigEditor() {
       rig.name = name;
       rig.model = model;
       rig.catTarget = catTarget;
+      rig.catSwrGuard = catSwrGuard;
       rig.remoteAudioInput = rigAudioIn;
       rig.remoteAudioOutput = rigAudioOut;
       rig.rxLevelDb = rigRxLevelDb;
@@ -4489,6 +4495,7 @@ async function saveRigEditor() {
       voiceDataSwitch: rigVoiceDataSwitch,
       allowPowerOffNoWake: rigPowerOffStored,
       ampDriveLimitW: rigAmpDriveW,
+      catSwrGuard,
       txAudioInput: rigTxAudioInput,
       txLeftOnly: rigTxLeftOnly,
       icomUsbDataModOff: rigIcomUsbDataModOff,
@@ -12859,37 +12866,7 @@ let propShowPskr = true;  // source toggle: show PSKReporter spots on propagatio
 
 // RBN_BAND_COLORS is now managed by RBN_BAND_COLORS_ACTIVE (see colorblind palettes above)
 
-// Compute intermediate points along a great circle arc (geodesic)
-function greatCircleArc(lat1, lon1, lat2, lon2, numPoints) {
-  const toRad = Math.PI / 180;
-  const toDeg = 180 / Math.PI;
-  const p1 = lat1 * toRad, l1 = lon1 * toRad;
-  const p2 = lat2 * toRad, l2 = lon2 * toRad;
-
-  const d = Math.acos(
-    Math.min(1, Math.max(-1,
-      Math.sin(p1) * Math.sin(p2) + Math.cos(p1) * Math.cos(p2) * Math.cos(l2 - l1)
-    ))
-  );
-
-  if (d < 1e-10) return [[lat1, lon1], [lat2, lon2]];
-
-  const points = [];
-  for (let i = 0; i <= numPoints; i++) {
-    const f = i / numPoints;
-    const a = Math.sin((1 - f) * d) / Math.sin(d);
-    const b = Math.sin(f * d) / Math.sin(d);
-    const x = a * Math.cos(p1) * Math.cos(l1) + b * Math.cos(p2) * Math.cos(l2);
-    const y = a * Math.cos(p1) * Math.sin(l1) + b * Math.cos(p2) * Math.sin(l2);
-    const z = a * Math.sin(p1) + b * Math.sin(p2);
-    points.push([
-      Math.atan2(z, Math.sqrt(x * x + y * y)) * toDeg,
-      Math.atan2(y, x) * toDeg,
-    ]);
-  }
-  return points;
-}
-
+// moved: renderer/app/great-circle.js
 // Pick the copy of lon (lon, lon-360, lon+360) closest to refLon
 // Used to keep activation map bounds tight across the antimeridian
 function wrapLon(refLon, lon) {
@@ -24520,13 +24497,10 @@ if (window.api && window.api.onLogPopoutCallsign) {
 }
 
 function expandDesktopCwMacros(text) {
-  // {call} — the callsign being worked: whatever is typed in the in-window
-  // log dialog, else the Log POP-OUT's field (a spot's Log button routes
-  // there whenever it's open, so relying on this document alone left {call}
-  // empty for anyone using it — LZ3AW 2026-08-29), else the last tuned spot.
-  // Main's merged view first (lib/typed-call.js: the most recently changed
-  // non-empty field on ANY surface — this window's fields report there too),
-  // then this window's own fields read live, then the tuned spot.
+  // {call} is the callsign being worked: main's merged view first
+  // (lib/typed-call.js: the most recently changed non-empty field on ANY
+  // surface, the Log pop-out's too, LZ3AW 2026-08-29), then this window's own
+  // fields read live, then the last tuned spot.
   const live = ['log-callsign', 'activator-callsign', 'bl-callsign']
     .map((id) => { const el = document.getElementById(id); return el && el.value ? el.value.trim().toUpperCase() : ''; })
     .find(Boolean) || '';
@@ -24535,7 +24509,7 @@ function expandDesktopCwMacros(text) {
   // {op_firstname} and {state} from QRZ for that call; {PARK} {MYSTATE}
   // {RST} {NR} {MYGRID} from this activation (#741). An unknown {word} is
   // dropped and named, never keyed as braces (lib/cw-banks.js).
-  const ex = CwBanks.expandVars(text, cwVarContext(appMode === 'activator' ? 'run' : 'sp', call));
+  const ex = CwBanks.expandVars(text, cwMacroVars(call));
   if (ex.missing && ex.missing.length) { cwReportNoGrid(); return ''; } // {MYGRID} with no grid: nothing keyed
   if (ex.unknown.length) cwReportUnknown(ex.unknown);
   return ex.text;
@@ -30429,6 +30403,9 @@ function cwVarContext(side, call) {
     state: (qrzOp && qrzOp.state) || '',
   };
 }
+// A macro button's variables, here and (asked through main) for the VFO window and ECHOCAT (#1483).
+function cwMacroVars(call) { return cwVarContext(appMode === 'activator' ? 'run' : 'sp', call); }
+if (window.api.onCwMacroVarsAsk) window.api.onCwMacroVarsAsk(cwMacroVars);
 // {MYGRID} in a CW macro with no grid set: the macro is refused (lib/cw-banks.js).
 function cwReportNoGrid() {
   showLogToast(GridMacros.NO_GRID_TEXT, { warn: true, duration: 5000 });

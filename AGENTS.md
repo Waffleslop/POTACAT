@@ -8,6 +8,7 @@ specific to this repo. This repo is public; nothing private goes in here.
 - main.js: the Electron main process, one large file (about 2.5 MB). Glue only; every rule lives in lib/.
   It may not grow: scripts/file-size-limits.json holds a line count for each big code file (.js, .html) and test/file-size-limit-test.js
   fails over it. New code goes in lib/. A raise is one line there, with its reason; `node scripts/file-size.js` shows all.
+  A raise for main.js or renderer/app.js needs Casey's yes in his own words first; without it, move code out to make room.
 - main/: pieces of main.js, one file per area, being moved out step by step. A piece is started once from main.js and handed
   what it needs. Tests read main.js and main/ as one text through test/_src.js; reading main.js with fs stops the test.
   After a move: `node scripts/check-packaged-start.js` (with a built program as its argument, the packaged app).
