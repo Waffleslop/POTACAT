@@ -191,7 +191,7 @@ test('main reads the rig: its mode, its DATA flag, voice-as-DATA, a running sess
 test('the desktop tune IPC and the ECHOCAT tune both pass the band sideband to tuneRadio, mode-less only', () => {
   assert.ok(/ipcMain\.on\('tune', \(_e, \{ frequency, mode, bearing, slicePort, origin, pickSideband \}\) =>/.test(MAIN));
   assert.ok(/tuneRadio\(frequency, mode \|\| \(pickSideband && bandJumpMode\(frequency\)\) \|\| mode, bearing, \{ origin \}\);/.test(MAIN));
-  assert.ok(/remoteServer\.on\('tune', \(\{ freqKhz, mode, bearing, channelId, pickSideband \}\) =>/.test(MAIN));
+  assert.ok(/remoteServer\.on\('tune', \(\{ freqKhz, mode, bearing, channelId, pickSideband, sstv \}\) =>/.test(MAIN));
   assert.ok(/tuneRadio\(freqKhz, mode \|\| \(pickSideband && bandJumpMode\(freqKhz\)\) \|\| mode, bearing, \{ clearXit: !mode \}\);/.test(MAIN));
   assert.ok(/remoteClient\.sendTune\(\{ frequency: Math\.round\(parseFloat\(frequency\) \* 1000\), mode, bearing, pickSideband: !mode && !!pickSideband \}\);/.test(MAIN), 'a paired laptop forwards it to the shack');
 });
