@@ -1,0 +1,615 @@
+{
+  "lib/afsk-demod.js": {
+    "potacat/max-function-lines": {
+      "count": 2
+    }
+  },
+  "lib/app-theme.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/aprs-beacon.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/aprs-echocat.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/aprs-listen.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/aprs-messenger.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/aprs-parser.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/aprs-rf-beacon.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/aprs-rf-frequency.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/aprs-rf-gate.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/aprs-stations.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/aprs-window-state.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/cat.js": {
+    "potacat/max-function-lines": {
+      "count": 2
+    }
+  },
+  "lib/channels.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/cloud-billing-ui.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/cloud-ipc.js": {
+    "potacat/max-function-lines": {
+      "count": 2
+    }
+  },
+  "lib/cloud-shacks.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/codecs/civ-codec.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/codecs/kenwood-codec.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/codecs/rigctld-codec.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/custom-cat-follow.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/cw-banks.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/cw-keyer-timing-diag.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/decode-row.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/diagnostic-snapshot.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/dxpedition-contests.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/first-run.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/ft8-engine.js": {
+    "potacat/max-function-lines": {
+      "count": 3
+    }
+  },
+  "lib/ft8-worker.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/idle-radio-return.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/js8-varicode.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/jtcat-session-limit.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/jtcat-state-machine.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/jtcat-stations.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/jtty-chats.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/jtty-macros.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/landmarks.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/listen-source.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/logbook-filter.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/look-picker.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/msk144-pings.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/packet-rig-mode.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/pairing-screen.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/park-ref-current.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/pass-wording.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/pota-sync.js": {
+    "potacat/max-function-lines": {
+      "count": 3
+    }
+  },
+  "lib/privileges.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/qso-sounds.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/qsos-today.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/remote-client.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/remote-server.js": {
+    "potacat/max-function-lines": {
+      "count": 6
+    }
+  },
+  "lib/rig-audio-jack.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/rig-bands.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/rig-controller.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/rig-dispatcher.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/rig-gain-steps.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/rig-presets.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/rig-quick-setup.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/scope-axis.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/scope-view.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/sound-guard.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/spot-filter-presets.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/spot-row.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/sstv-quiet-wait.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/sstv-templates.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/sstv-tx-power.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/sstv-worker.js": {
+    "potacat/max-function-lines": {
+      "count": 2
+    }
+  },
+  "lib/station-setup.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/tci-rig.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/tx-audio-context.js": {
+    "potacat/max-function-lines": {
+      "count": 2
+    }
+  },
+  "lib/tx-power-control.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/vfo-layout.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/watchlist-groups.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/waterfall-palettes.js": {
+    "no-undef": {
+      "count": 3
+    }
+  },
+  "lib/winlink-auto-control.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/winlink-catalog.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/winlink-contacts.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/winlink-forms.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/winlink-mail-actions.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/winlink-mail-view.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/winlink-modes.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/winlink-my-gateways.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/winlink-spectrum.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/worked-overlay.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/worked-roster.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/wspr/dbm.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "lib/yaesu-tx-audio-input.js": {
+    "potacat/max-function-lines": {
+      "count": 2
+    }
+  },
+  "main.js": {
+    "no-undef": {
+      "count": 4
+    },
+    "potacat/max-function-lines": {
+      "count": 42
+    }
+  },
+  "main/logbook-uploads.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "main/spot-fetch.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "renderer/app.js": {
+    "potacat/max-function-lines": {
+      "count": 20
+    }
+  },
+  "renderer/app/settings-open.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "renderer/app/settings-save.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "renderer/aprs-icons.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "renderer/aprs-messages.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "renderer/aprs-popout.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "renderer/aprs-window.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "renderer/bandspread-popout.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "renderer/channels-view.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "renderer/cloud-ui.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "renderer/cluster-popout.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "renderer/conditions-popout.js": {
+    "potacat/max-function-lines": {
+      "count": 2
+    }
+  },
+  "renderer/contact-popout.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "renderer/cq-target.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "renderer/first-run-cloud.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "renderer/first-run-radio.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "renderer/js8call-popout.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "renderer/jtcat-map-popout.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "renderer/jtcat-parser.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "renderer/jtcat-popout.js": {
+    "potacat/max-function-lines": {
+      "count": 2
+    }
+  },
+  "renderer/log-popout.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "renderer/mercury-popout.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "renderer/pair-popout.js": {
+    "potacat/max-function-lines": {
+      "count": 2
+    }
+  },
+  "renderer/pota-sync-ui.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "renderer/prop-popout.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "renderer/remote-audio-answerer.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "renderer/remote.js": {
+    "potacat/max-function-lines": {
+      "count": 8
+    }
+  },
+  "renderer/sounds.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "renderer/sstv-popout.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "renderer/station-setup.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "renderer/waterfall.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  },
+  "renderer/winlink-popout.js": {
+    "potacat/max-function-lines": {
+      "count": 1
+    }
+  }
+}

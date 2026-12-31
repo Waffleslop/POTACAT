@@ -28,6 +28,8 @@
     "release": "node scripts/release.js",
     "launcher": "node scripts/launcher.js",
     "test": "node scripts/run-tests.js",
+    "lint": "node scripts/lint.js",
+    "typecheck": "node scripts/typecheck.js",
     "test:websdr-live": "node test/websdr-test.js",
     "launcher:install": "node scripts/launcher-install.js",
     "launcher:uninstall": "node scripts/launcher-install.js --uninstall",
@@ -234,11 +236,15 @@
     }
   },
   "devDependencies": {
+    "@types/node": "^22.19.15",
     "cmake-js": "^8.0.0",
     "electron": "^39.0.0",
     "electron-builder": "^26.7.0",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
     "png-to-ico": "^3.0.1",
-    "sharp": "^0.34.5"
+    "sharp": "^0.34.5",
+    "typescript": "^7.1.2"
   },
   "dependencies": {
     "@discordjs/opus": "^0.10.0",

@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": false,
+    "module": "commonjs",
+    "target": "es2023",
+    "types": ["node"],
+    "skipLibCheck": true,
+    "resolveJsonModule": true
+  },
+  "include": ["main/**/*.js", "lib/**/*.js"],
+  "exclude": ["node_modules", "lib/*_native", "lib/**/wasm", "**/*-test.js", "**/*.test.js"]
+}
