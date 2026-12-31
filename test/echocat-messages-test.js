@@ -49,18 +49,21 @@ function station() {
   require('../main/echocat-sstv')({ onRemoteServer, getOpenSstvPopout: () => s.sstv.open, getSstvPopoutWin: () => s.sstv.win, ensureSstvGalleryDirAsync: async () => { calls.push(['ensureSstvGalleryDirAsync']); return ''; }, sstvGalleryDeps: () => ({}), getSstvGalleryDir: call('getSstvGalleryDir', ''), sendCatLog: call('sendCatLog') });
   require('../main/echocat-device-prefs')({ onRemoteServer, getSettings, saveSettings, getWin, updateRemoteSettings: call('updateRemoteSettings'), sendCatLog: call('sendCatLog') });
   require('../main/echocat-audio')({ onRemoteServer, ipcMain: { emit: (...a) => calls.push(['ipcMain.emit', ...a]) }, getSettings, getWin, sendCatLog: call('sendCatLog'), currentRxLevel: () => 0.5 });
+  require('../main/echocat-preferences')({ onRemoteServer, getSettings, saveSettings, updateRemoteSettings: call('updateRemoteSettings'), getWin, applyTuneStep: call('applyTuneStep'), applyTuneSnap: call('applyTuneSnap'), currentTuneStepHz: call('currentTuneStepHz', 100) });
   s.wire = (rs) => { for (const h of hooks) h(rs); };
   return s;
 }
 const MOVED = ['set-echo-filters', 'hide-spot', 'unhide-spot', 'skip-spot', 'set-spot-mute-rules', 'watchlist-edit', 'set-sources', 'set-cluster-node',
   'clock-apply', 'request-diagnostic', 'kiwi-connect', 'kiwi-tune',
   'sstv-open', 'sstv-get-compose', 'sstv-get-gallery', 'sstv-get-gallery-image', 'save-cw-macros', 'save-echo-pref',
-  'get-audio-devices', 'set-rx-level', 'rx-level-refused'];
+  'get-audio-devices', 'set-rx-level', 'rx-level-refused',
+  'toggle-rotor', 'set-scan-dwell', 'set-max-age', 'set-dist-unit', 'set-cw-filter', 'set-ssb-filter', 'set-digital-filter', 'set-enable-split', 'set-tune-click',
+  'set-tune-step', 'set-tune-snap', 'tune-step-refused'];
 
 console.log('ECHOCAT messages in main/echocat-*.js');
 test('each file adds one hook, and a new server gets every handler once', () => {
   const s = station();
-  assert.strictEqual(s.hooks.length, 9);
+  assert.strictEqual(s.hooks.length, 10);
   for (let i = 0; i < 2; i++) { // a server, then the one that replaces it
     const rs = serverWith(fakeWs());
     s.wire(rs);
@@ -192,6 +195,34 @@ test('the receive level goes to the one writer; a refused change sends the real 
   assert.strictEqual(back, 0.5);
 });
 
+test('preferences from a device are limited, saved and sent on', () => {
+  const s = station(), ws = fakeWs(), rs = serverWith(ws);
+  s.wire(rs);
+  const send = (type, m) => rs._handleMessage(ws, { type, ...m }, null);
+  send('toggle-rotor', { enabled: true });
+  send('set-scan-dwell', { value: 0 });
+  send('set-max-age', { value: '12' });
+  send('set-dist-unit', { value: 'furlongs' });
+  send('set-dist-unit', { value: 'km' });
+  send('set-cw-filter', { value: 99999 });
+  send('set-ssb-filter', { value: 2400 });
+  send('set-digital-filter', { value: -5 });
+  send('set-enable-split', { value: 1 });
+  send('set-tune-click', { value: 0 });
+  const got = {}; for (const k of ['rotorActive', 'rotorMode', 'scanDwell', 'maxAgeMin', 'distUnit', 'cwFilterWidth', 'ssbFilterWidth', 'digitalFilterWidth', 'enableSplit', 'tuneClick']) got[k] = s.settings[k];
+  assert.deepStrictEqual(got, { rotorActive: true, rotorMode: 'auto', scanDwell: 7, maxAgeMin: 12, distUnit: 'km', cwFilterWidth: 3000, ssbFilterWidth: 2400, digitalFilterWidth: 0, enableSplit: true, tuneClick: false });
+  assert.strictEqual(s.saved.length, 9, 'the unit that is not one saved nothing');
+  assert.deepStrictEqual(s.toWindow, [['reload-prefs']], 'the spot age reaches the desktop table');
+  s.calls.length = 0;
+  send('set-tune-step', { hz: 10 });
+  send('set-tune-snap', { on: true });
+  assert.deepStrictEqual(s.calls.filter((c) => /^applyTune/.test(c[0])).map((c) => c[0]), ['applyTuneStep', 'applyTuneSnap']);
+  const back = [];
+  rs.broadcastTuneStep = (v) => back.push(v); rs.broadcastTuneSnap = (v) => back.push(v);
+  rs.emit('tune-step-refused');
+  assert.deepStrictEqual(back, [100, false]);
+});
+
 test('a Guest Pass: what the server refuses never reaches a handler', () => {
   const A = require('../lib/guest-pass-authority');
   const s = station(), ws = fakeWs({ guest: true }), rs = serverWith(ws);
@@ -204,6 +235,9 @@ test('a Guest Pass: what the server refuses never reaches a handler', () => {
     'sstv-open': {}, 'sstv-get-compose': {}, 'sstv-get-gallery': { limit: 5 }, 'sstv-get-gallery-image': { filename: 'a.png' },
     'save-cw-macros': { macros: [{ label: 'X', text: 'X' }] }, 'save-echo-pref': { key: 'k', value: 1 },
     'get-audio-devices': {}, 'set-rx-level': { value: 0.4 },
+    'toggle-rotor': { enabled: true }, 'set-scan-dwell': { value: 9 }, 'set-max-age': { value: 9 }, 'set-dist-unit': { value: 'km' }, 'set-cw-filter': { value: 400 },
+    'set-ssb-filter': { value: 2400 }, 'set-digital-filter': { value: 3000 }, 'set-enable-split': { value: true }, 'set-tune-click': { value: true },
+    'set-tune-step': { hz: 10 }, 'set-tune-snap': { on: true },
   };
   s.kiwi = { client: { tune: (f, m) => s.calls.push(['kiwi.tune', f, m]) }, active: true, mode: 'USB' };
   s.sstv.open = () => s.calls.push(['openSstvPopout']);
