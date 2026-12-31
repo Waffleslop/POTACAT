@@ -1708,6 +1708,8 @@
       label = 'Live · another shack too'; pillClass = 'status connecting';
     } else if (state.status === 'live') {
       label = 'Live'; pillClass = 'status connected';
+    } else if (state.addressGone && state.status === 'error') {
+      label = 'No Cloud address'; pillClass = 'status disconnected'; // #1386
     } else if (state.status === 'error') {
       label = 'Error'; pillClass = 'status disconnected';
     } else {
@@ -1734,7 +1736,7 @@
     }
     if (ctBannerPill) { ctBannerPill.textContent = label; ctBannerPill.className = pillClass; }
     if (ctBannerHost) ctBannerHost.textContent = hostText ? 'https://' + hostText : '';
-    if (ctEnableBtn) ctEnableBtn.classList.toggle('hidden', !!state.enabled);
+    if (ctEnableBtn) ctEnableBtn.classList.toggle('hidden', !!state.enabled && !state.addressGone);
     if (ctDisableBtn) ctDisableBtn.classList.toggle('hidden', !state.enabled);
     if (ctRemoveBtn) ctRemoveBtn.classList.toggle('hidden', !state.enabled);
     if (ctOrigin) {

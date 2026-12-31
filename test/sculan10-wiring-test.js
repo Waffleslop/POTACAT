@@ -251,7 +251,7 @@ test('#227: the mic reaches the LAN: dax-tx-chunk routes it, both windows stream
   const cfg = bodyOf(main, 'function _buildAudioBridgeConfig() {', 'return {');
   assert.ok(/\n\s*yaesuLanVoiceRoute\(\);/.test(cfg), 'ECHOCAT bridge: daxTxDirect by route, not readiness');
   assert.ok(/\(s\.audioSource === 'yaesu-lan' && s\.catTarget && s\.catTarget\.type === 'yaesu-lan'\)/.test(vfo), 'VFO window: direct mic path');
-  assert.ok(/if \(settings\.audioSource === 'yaesu-lan'\) releaseAllYaesuLanTx\('stuck-TX limit'\);/.test(main));
+  assert.ok(/if \(settings\.audioSource === 'yaesu-lan'\) releaseAllYaesuLanTx\(reason\);/.test(main));
 });
 
 test('#227: JTCAT sends its buffer over the LAN: no session or a busy LAN, no key-down; every end path gives the LAN back', () => {

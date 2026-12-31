@@ -1080,6 +1080,7 @@ const rigEditorTitle = document.getElementById('rig-editor-title');
 const setRigName = document.getElementById('set-rig-name');
 const rigModelSelect = document.getElementById('set-rig-model-select');
 const setRadioNr = document.getElementById('set-radio-nr');
+const catSwrEditor = window.CatSwrGuard.editor(document);
 const rigSaveBtn = document.getElementById('rig-save-btn');
 const rigCancelBtn = document.getElementById('rig-cancel-btn');
 const setRigModel = document.getElementById('set-rig-model');
@@ -2736,6 +2737,7 @@ function updateRadioSubPanels() {
   const nocatConfig = document.getElementById('nocat-config');
   if (nocatConfig) nocatConfig.classList.toggle('hidden', type !== 'nocat');
   // Voice in DATA mode runs in the rig controller: serial, Icom, Hamlib and flrig links.
+  catSwrEditor.show(type, rigModelSelect?.value, rigModelData);
   const voiceAsDataRow = document.getElementById('rig-voice-as-data');
   if (voiceAsDataRow) voiceAsDataRow.classList.toggle('hidden', !['serialcat', 'icom', 'civ-tcp', 'icom-network', 'hamlib', 'rigctldnet', 'flrig', 'dxlab-commander', 'yaesu-lan'].includes(type));
   // Where the sound card interface plugs in (#153, lib/rig-audio-jack.js): radios that take one.
@@ -4112,6 +4114,7 @@ let _keyPortBeforeRigEditor = null;
 async function openRigEditor(mode, rigId) {
   rigEditorMode = mode;
   editingRigId = rigId || null;
+  catSwrEditor.load(mode === 'edit' ? currentRigs.find(r => r.id === rigId) : null);
   if (setCwKeyPort && _keyPortBeforeRigEditor === null) _keyPortBeforeRigEditor = setCwKeyPort.value || '';
   setRigRxLevelField(0); // a new rig starts at unity; edit mode restores the rig's own below
   hamlibFieldsLoaded = false;
@@ -4331,6 +4334,8 @@ async function saveRigEditor() {
   const name = setRigName.value.trim() || 'Unnamed Rig';
   const rigCatLabelVal = (document.getElementById('set-rig-cat-label')?.value || '').trim().toUpperCase().slice(0, 4);
   const catTarget = buildCatTargetFromForm();
+  const catSwrGuard = catSwrEditor.read();
+  if (catSwrGuard === null) return false;
   if (catTarget && catTarget.type === 'tci') {
     const bad = window.TciTarget.validate(catTarget);
     if (bad) { rigTciFields.result.textContent = bad; return false; }
@@ -4429,6 +4434,7 @@ async function saveRigEditor() {
       rig.name = name;
       rig.model = model;
       rig.catTarget = catTarget;
+      rig.catSwrGuard = catSwrGuard;
       rig.remoteAudioInput = rigAudioIn;
       rig.remoteAudioOutput = rigAudioOut;
       rig.rxLevelDb = rigRxLevelDb;
@@ -4489,6 +4495,7 @@ async function saveRigEditor() {
       voiceDataSwitch: rigVoiceDataSwitch,
       allowPowerOffNoWake: rigPowerOffStored,
       ampDriveLimitW: rigAmpDriveW,
+      catSwrGuard,
       txAudioInput: rigTxAudioInput,
       txLeftOnly: rigTxLeftOnly,
       icomUsbDataModOff: rigIcomUsbDataModOff,
@@ -4948,8 +4955,11 @@ blType.addEventListener('change', () => {
   if (!needsRef) blRef.value = '';
   blRef.placeholder = type === 'pota' ? '1234 or 1234, 5678' : type === 'sota' ? 'W4C/CM-001' : type === 'wwff' ? 'KFF-1234' : type === 'llota' ? 'LLCL-0001' : type === 'wwbota' ? 'B/G-2392' : 'Ref';
   if (needsRef) blRef.focus();
-  updateBlRespotVisibility();
+  updateBlRespotVisibility(); blParkOwner.end();
 });
+// The bar keeps the park after a save; a different call clears it (lib/log-park-owner.js, #1431).
+const parkNote = (id) => { const note = document.getElementById(id); return { note, noteText: note.querySelector('span'), keep: note.querySelector('button'), baseCall: JtcatParser.baseCall }; };
+const blParkOwner = window.LogParkOwner.attach({ call: blCallsign, refs: [blRef], ...parkNote('bl-park-note'), onNote: () => updateEsmBadges() });
 
 // Banner resize: drag the top-edge handle up to enlarge / down to shrink.
 // 1px of vertical drag = 0.01 change in scale. Scale clamped 0.8x-3.0x.
@@ -4989,8 +4999,7 @@ blType.addEventListener('change', () => {
 blFreq.addEventListener('input', () => { blFreqEdited = true; });
 blMode.addEventListener('change', () => {
   blModeEdited = true;
-  // User is actively picking a mode — that's an explicit intent, so allow the
-  // RST default to refresh even if they'd typed a value earlier.
+  // Picking a mode is explicit: the RST default refreshes even over a typed value.
   blRstSentEdited = false;
   blRstRcvdEdited = false;
   updateBlRstDefaults(blMode.value);
@@ -5209,7 +5218,7 @@ function parseBannerFreq(s) {
 async function saveBannerQso() {
   const rawCallsign = blCallsign.value.trim().toUpperCase();
   if (!rawCallsign) { blCallsign.focus(); return; }
-  const frequency = LogFreqField.value(blFreq);
+  blParkOwner.check(); const frequency = LogFreqField.value(blFreq); // another station's park goes; no park stops the save below
   if (!frequency) { blFreq.focus(); return; }
   const type = blType.value;
   const rawRef = blRef.value.trim().toUpperCase();
@@ -5324,20 +5333,18 @@ async function saveBannerQso() {
     const result = lastResult;
     if (result && result.success) {
       saved = true;
-      // Keep type and ref sticky across QSOs (user is likely logging same park)
-      blCallsign.value = ''; try { window.api.reportLogCallsign('', 'main:banner'); } catch {}
+      // Type and ref stay for the next QSO with this station, or its park-mates.
+      blParkOwner.own(rawCallsign); blCallsign.value = ''; try { window.api.reportLogCallsign('', 'main:banner'); } catch {}
       blNotes.value = '';
       _blRenderStationInfo(null); // clears both name and geo spans
       blFreqEdited = false;
       blModeEdited = false;
       blTimeEdited = false;
-      // Clear RST edit flags so the next QSO gets fresh defaults from the current mode.
       blRstSentEdited = false;
       blRstRcvdEdited = false;
       updateBlFreqFromRadio();
       updateBlModeFromRadio();
       updateBlClock();
-      // Re-apply RST defaults now that the per-QSO edit flags are cleared.
       updateBlRstDefaults(blMode.value);
       blCallsign.focus();
       // If an activation is running (even from hunter-mode banner), append
@@ -5374,9 +5381,7 @@ async function saveBannerQso() {
         // contact we just logged — if the user is still sitting on the
         // same spot, the op-card needs to flip from "no dupe" to "DUPE".
         if (lastTunedSpot) notifyVfoTunedSpot(lastTunedSpot);
-        // And re-evaluate the banner DUPE chip itself for the same reason
-        // (next call entered will pick this up via its own input handler,
-        // but if the user re-enters a recent call, the chip should react).
+        // And the banner DUPE chip, for the same reason.
         updateBlDupeChip();
         window.api.qrzLookup(callsign).then(info => {
           if (info) {
@@ -5734,7 +5739,7 @@ qrzRecheckBtn.addEventListener('click', async () => {
   qrzSubStatus.style.color = '';
   qrzRecheckBtn.disabled = true;
   try {
-    showQrzLoginStatus(await window.api.qrzCheckSub(true));
+    showQrzLoginStatus(await window.api.qrzCheckSub(true, { username: setQrzUsername.value, password: setQrzPassword.value }));
   } catch {
     qrzSubStatus.textContent = 'Check failed';
     qrzSubStatus.style.color = '#e94560';
@@ -12859,37 +12864,7 @@ let propShowPskr = true;  // source toggle: show PSKReporter spots on propagatio
 
 // RBN_BAND_COLORS is now managed by RBN_BAND_COLORS_ACTIVE (see colorblind palettes above)
 
-// Compute intermediate points along a great circle arc (geodesic)
-function greatCircleArc(lat1, lon1, lat2, lon2, numPoints) {
-  const toRad = Math.PI / 180;
-  const toDeg = 180 / Math.PI;
-  const p1 = lat1 * toRad, l1 = lon1 * toRad;
-  const p2 = lat2 * toRad, l2 = lon2 * toRad;
-
-  const d = Math.acos(
-    Math.min(1, Math.max(-1,
-      Math.sin(p1) * Math.sin(p2) + Math.cos(p1) * Math.cos(p2) * Math.cos(l2 - l1)
-    ))
-  );
-
-  if (d < 1e-10) return [[lat1, lon1], [lat2, lon2]];
-
-  const points = [];
-  for (let i = 0; i <= numPoints; i++) {
-    const f = i / numPoints;
-    const a = Math.sin((1 - f) * d) / Math.sin(d);
-    const b = Math.sin(f * d) / Math.sin(d);
-    const x = a * Math.cos(p1) * Math.cos(l1) + b * Math.cos(p2) * Math.cos(l2);
-    const y = a * Math.cos(p1) * Math.sin(l1) + b * Math.cos(p2) * Math.sin(l2);
-    const z = a * Math.sin(p1) + b * Math.sin(p2);
-    points.push([
-      Math.atan2(z, Math.sqrt(x * x + y * y)) * toDeg,
-      Math.atan2(y, x) * toDeg,
-    ]);
-  }
-  return points;
-}
-
+// moved: renderer/app/great-circle.js
 // Pick the copy of lon (lon, lon-360, lon+360) closest to refLon
 // Used to keep activation map bounds tight across the antimeridian
 function wrapLon(refLon, lon) {
@@ -16914,7 +16889,9 @@ function freqKhzToBand(khz) {
 }
 
 let currentLogSpot = null;
-
+const logParkOwner = window.LogParkOwner.attachLogDialog({ call: logCallsign, inputs: logRefInputs, names: logRefNames, types: LOG_OTA_TYPES, activeTypes: logActiveTypes, ...parkNote('log-park-note'),
+  respot: { section: document.getElementById('log-respot-section'), box: document.getElementById('log-respot'), text: document.getElementById('log-respot-comment') },
+  leaveDx: () => { logDxActive = false; }, refresh: () => { refreshLogTypeChips(); updateLogRespot(); } });
 /** Parse comma-separated refs from a specific program's input.
  *  Auto-prepends POTA country prefix for bare numbers based on callsign.
  *  Returns { primary, additional } where additional is the 2nd+ refs.
@@ -17114,9 +17091,8 @@ function openLogPopup(spot) {
 
   refreshLogTypeChips();
   updateLogRespot();
-
+  logParkOwner.own(spot.callsign);
   logComment.value = '';
-
   renderLogWorkedMatrix();
   refreshLogAsOperators(); // Log as: back to the active operator on every open
   sizeLogDialog();
@@ -17316,6 +17292,7 @@ logSaveBtn.addEventListener('click', async () => {
   // Support comma-separated callsigns (multiple activators at same park)
   const callsigns = rawCallsign.split(',').map(c => c.trim()).filter(Boolean);
   if (!callsigns.length) { logCallsign.focus(); return; }
+  if (logParkOwner.stopSave()) return; // the spot's park was another station's (#1431)
   const callsign = callsigns[0]; // primary callsign for legacy references below
 
   const qsoDate = date.replace(/-/g, ''); // YYYYMMDD
@@ -24520,13 +24497,10 @@ if (window.api && window.api.onLogPopoutCallsign) {
 }
 
 function expandDesktopCwMacros(text) {
-  // {call} — the callsign being worked: whatever is typed in the in-window
-  // log dialog, else the Log POP-OUT's field (a spot's Log button routes
-  // there whenever it's open, so relying on this document alone left {call}
-  // empty for anyone using it — LZ3AW 2026-08-29), else the last tuned spot.
-  // Main's merged view first (lib/typed-call.js: the most recently changed
-  // non-empty field on ANY surface — this window's fields report there too),
-  // then this window's own fields read live, then the tuned spot.
+  // {call} is the callsign being worked: main's merged view first
+  // (lib/typed-call.js: the most recently changed non-empty field on ANY
+  // surface, the Log pop-out's too, LZ3AW 2026-08-29), then this window's own
+  // fields read live, then the last tuned spot.
   const live = ['log-callsign', 'activator-callsign', 'bl-callsign']
     .map((id) => { const el = document.getElementById(id); return el && el.value ? el.value.trim().toUpperCase() : ''; })
     .find(Boolean) || '';
@@ -24535,7 +24509,7 @@ function expandDesktopCwMacros(text) {
   // {op_firstname} and {state} from QRZ for that call; {PARK} {MYSTATE}
   // {RST} {NR} {MYGRID} from this activation (#741). An unknown {word} is
   // dropped and named, never keyed as braces (lib/cw-banks.js).
-  const ex = CwBanks.expandVars(text, cwVarContext(appMode === 'activator' ? 'run' : 'sp', call));
+  const ex = CwBanks.expandVars(text, cwMacroVars(call));
   if (ex.missing && ex.missing.length) { cwReportNoGrid(); return ''; } // {MYGRID} with no grid: nothing keyed
   if (ex.unknown.length) cwReportUnknown(ex.unknown);
   return ex.text;
@@ -30429,6 +30403,9 @@ function cwVarContext(side, call) {
     state: (qrzOp && qrzOp.state) || '',
   };
 }
+// A macro button's variables, here and (asked through main) for the VFO window and ECHOCAT (#1483).
+function cwMacroVars(call) { return cwVarContext(appMode === 'activator' ? 'run' : 'sp', call); }
+if (window.api.onCwMacroVarsAsk) window.api.onCwMacroVarsAsk(cwMacroVars);
 // {MYGRID} in a CW macro with no grid set: the macro is refused (lib/cw-banks.js).
 function cwReportNoGrid() {
   showLogToast(GridMacros.NO_GRID_TEXT, { warn: true, duration: 5000 });
@@ -30451,7 +30428,7 @@ function esmAbort(side) {
   updateEsmBadges();
 }
 function esmLog(side) {
-  return side === 'run' ? activatorLogContact({ result: true }).then((ok) => ok === true) : saveBannerQso().then((ok) => ok === true);
+  return side === 'run' ? activatorLogContact({ result: true }).then((ok) => ok === true) : saveBannerQso().then((ok) => ok === true || blParkOwner.notSent()); // a cleared park says why (#1431)
 }
 async function esmEnter(side) {
   const bank = esmBank(side);
@@ -30517,11 +30494,11 @@ function updateEsmBadge(side, badge) {
   if (!show) return;
   const sending = Date.now() < _esmSendingUntil;
   const field = esmCallField(side);
-  const cue = sending ? 'SENDING' : esmSessions[side].cue(field ? field.value : '', esmIsP2p(side));
+  const next = esmSessions[side].cue(field ? field.value : '', esmIsP2p(side)), cue = sending ? 'SENDING' : side === 'sp' ? blParkOwner.cue(next) : next;
   badge.textContent = cue;
   badge.classList.toggle('sending', sending);
   badge.title = sending
-    ? 'Sending CW. Esc stops it.'
+    ? 'Sending CW. Esc stops it.' : cue === 'PARK?' ? 'Enter sends and logs nothing until the park is typed or kept.'
     : `Enter Sends Message is on. Enter in the call field sends ${cue === 'TU+LOG' || cue === 'EXCH+LOG' ? 'nothing until the contact is logged, then ' + (cue === 'TU+LOG' ? 'TU' : 'your exchange') : cue}. F1-F12 send the ${CW_BANK_NAMES[side]} macros. Esc stops.`;
 }
 function updateEsmBadges() {

@@ -21,7 +21,7 @@ const MAIN_ONLY = new Set([...GLOBALS, '__dirname', '__filename']);
 // Used in main.js outside the block that declares them, inside a try or a catch
 // that hides the error. Found by this test on 2026-12-30; each is a fault to fix
 // on its own, not in a move. Take a name out when it is fixed.
-const KNOWN = { 'main.js': ['execSync', 'getPastActivations', 'loadActivatedParks', 'stopSstv', 'stopSstvMulti'] };
+const KNOWN = { 'main.js': ['getPastActivations', 'loadActivatedParks'] };
 
 let pass = 0, fail = 0;
 function test(name, fn) {
