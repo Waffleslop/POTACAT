@@ -1,6 +1,13 @@
 // Winlink's folders, where its helper programs are (Pat, ardopcf, Dire Wolf), and a free local port.
+const fs = require('fs');
+const path = require('path');
+const _wlNet = require('net');
+const WinlinkPat = require('../lib/winlink-pat');
+const DirewolfProcess = require('../lib/direwolf-process');
+const ArdopProcess = require('../lib/ardop-process');
+
 module.exports = function startWinlinkFiles({
-  app, fs, path, appRoot, profileDir, WinlinkPat, DirewolfProcess, ArdopProcess, _wlNet,
+  app, appRoot, profileDir,
 }) {
 let settings = null;
 function share(now) { ({ settings } = now); }

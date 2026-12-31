@@ -504,7 +504,6 @@ const WinlinkAutoControl = require('./lib/winlink-auto-control'); // answering c
 const WinlinkIdleListen = require('./lib/winlink-idle-listen');   // answering calls when idle: start/stop, the operator's limits, the transmit guards
 const WinlinkMailView = require('./lib/winlink-mail-view'); // first-run words shared with every surface (#435)
 const WinlinkDiag = require('./lib/winlink-diag');
-const WinlinkHistory = require('./lib/winlink-history');
 const WinlinkOutcome = require('./lib/winlink-outcome'); // how a session ended, in the words every surface shows (#425)
 const WinlinkAutoRetry = require('./lib/winlink-auto-retry'); // one automatic retry after a dropped link (#425)
 const WinlinkPatRecover = require('./lib/winlink-pat-recover'); // Pat still on a call nobody owns: restart it, never refuse for ever (#430)
@@ -521,7 +520,6 @@ const WinlinkStateLib = require('./lib/winlink-state');
 const WinlinkMailActions = require('./lib/winlink-mail-actions'); // Archive, Deleted, Reply all: which moves and buttons (#462, #475)
 const WinlinkDeleted = require('./lib/winlink-deleted'); // POTACAT's Deleted folder inside Pat's mailbox, and its purge (#475)
 const WinlinkSentRoutes = require('./lib/winlink-sent-routes'); // how each sent message went out: gateway, dial, mode or internet, when (#442)
-const WinlinkGpsd = require('./lib/winlink-gpsd'); // #346: the Settings grid's centre for Pat's forms, as a GPSd on 127.0.0.1
 const WinlinkForms = require('./lib/winlink-forms'); // #346: Winlink forms through Pat (1.0.1 or newer), its catalog, and what the form window may load
 const { createRigctldServer } = require('./lib/rigctld-server');
 const { RIGCTLD_HOST, rigctldListenArgs } = require('./lib/rigctld-bind'); // POTACAT's own rigctld: loopback only (Casey 2026-11-22)
@@ -818,7 +816,7 @@ function parkInfoFor(ref) {
 // the community feed served by worker/dxpeditions — aggregated DX-World +
 // DXNews + NG3K, refreshed server-side every 6h. See README in that
 // worker for the schema served at /feeds/dxpeditions.json.
-const { getModel, getModelList, hamlibTwinQuirks, RIG_MODELS, migrateRigModelNames, modelFromYaesuId } = require('./lib/rig-models');
+const { getModel, getModelList, hamlibTwinQuirks, RIG_MODELS, modelFromYaesuId } = require('./lib/rig-models');
 const { resolveSetupNotes, radioTypeFromCatTarget, icomScopeBaudAction } = require('./lib/rig-setup-notes');
 const StationSetup = require('./lib/station-setup');
 const ReviewAsk = require('./lib/review-ask'); // one-time "Rate ECHOCAT" card
@@ -1204,7 +1202,6 @@ function _noteSettingsMtime(p) {
 // GitHub #344: once an operator switch has moved the profile pointer, no
 // settings file is written until the restart (lib/profile-switch-guard.js).
 const ProfileSwitchGuard = require('./lib/profile-switch-guard');
-const RigMigration = require('./lib/rig-migration'); // #314: when a catTarget becomes a rig
 const QsosToday = require('./lib/qsos-today'); // #1239: QSOs today in the main toolbar (the phone's count rules)
 const _settingsWriteGate = ProfileSwitchGuard.createSettingsWriteGate({
   log: (line) => { console.log(line); try { sendCatLog(line); } catch { /* log not up */ } },
@@ -6881,8 +6878,7 @@ function stationSetupReconcilePower(watts) {
 }
 
 const setupSharing = require('./main/setup-sharing')({
-  stationSetupRigById, stationSetupPayload, SetupShare, saveSettings, getAppDisplayVersion,
-  radioTypeFromCatTarget, RigFamily, getModel, stationSetupLive, sendCatLog, sleepMs,
+  stationSetupRigById, stationSetupPayload, saveSettings, getAppDisplayVersion, stationSetupLive, sendCatLog, sleepMs,
 });
 const {
   flushPendingSetupShares, stationSetupShareBuild, stationSetupShareSend,
@@ -7386,7 +7382,7 @@ async function restoreIcomNetworkDataMod(reason = 'disconnect') {
 const dgram = require('dgram');
 const { parseRotorList } = require('./lib/rotctld-client');
 const rotor = require('./main/rotor')({
-  appRoot: __dirname, app, path, fs, sendCatLog, calloutTwin, spawn, dgram,
+  appRoot: __dirname, app, sendCatLog, dgram,
 });
 const {
   syncRotorEz, syncRotctld, sendRotorBearing, findRotctld, rotctldInstallHint, stopRotctld,
@@ -10711,7 +10707,7 @@ function winlinkLog(msg) { sendCatLog(`[Winlink] ${msg}`); }
 
 // --- Winlink's folders and helper programs: main/winlink-files.js ---
 const winlinkFiles = require('./main/winlink-files')({
-  app, fs, path, appRoot: __dirname, profileDir, WinlinkPat, DirewolfProcess, ArdopProcess, _wlNet,
+  app, appRoot: __dirname, profileDir,
 });
 const {
   winlinkDir, winlinkPaths, _findBinary, findPat, findDirewolf, _winlinkAgwPort, findArdop, winlinkFreePort,
@@ -11123,7 +11119,7 @@ async function winlinkRefreshMailboxes(boxes = WinlinkStateLib.FOLDERS) {
 
 // --- Winlink propagation and position: main/winlink-position.js ---
 const winlinkPosition = require('./main/winlink-position')({
-  fs, path, WinlinkPat, WinlinkGpsd, winlinkLog,
+  winlinkLog,
 });
 const {
   winlinkPredictionConfig, _voacapService, winlinkCheckVoacapService, currentWinlinkGpsd, startWinlinkGpsd, stopWinlinkGpsd,
@@ -11842,9 +11838,9 @@ const modemBridge = {
 
 // --- Winlink diagnostics: main/winlink-diagnostics.js ---
 const winlinkDiagnostics = require('./main/winlink-diagnostics')({
-  fs, path, WinlinkDiag, WinlinkOutcome, winlinkPaths, winlinkLog, saveSettings, winlinkIpAudioRoute, winlinkAudioRouteName,
-  winlinkSummariesLoad, _winlinkSummaries, modemBridge, currentWinlinkAudio: () => winlinkAudio,
-  currentLinkStory: () => _winlinkLinkStory, keepAudioSummary: (s) => { _winlinkAudioSummary = s; },
+  winlinkPaths, winlinkLog, saveSettings, winlinkIpAudioRoute, winlinkAudioRouteName, winlinkSummariesLoad, _winlinkSummaries,
+  modemBridge, currentWinlinkAudio: () => winlinkAudio, currentLinkStory: () => _winlinkLinkStory,
+  keepAudioSummary: (s) => { _winlinkAudioSummary = s; },
 });
 const {
   startArdopTail, stopArdopTail, winlinkAudioDiagStart, winlinkAudioDiagEnd, direwolfRingPush, winlinkModemReport,
@@ -15999,8 +15995,7 @@ async function openWinlinkFormWindow({ url, origin, id, title, submit, fixAction
 }
 
 const winlinkFolders = require('./main/winlink-folders')({
-  WinlinkDeleted, winlinkPaths, winlinkLog, winlinkState, winlinkPushMailbox, WinlinkMailActions,
-  winlinkRefreshMailboxes, WinlinkStateLib, winlinkPush,
+  winlinkPaths, winlinkLog, winlinkState, winlinkPushMailbox, winlinkRefreshMailboxes, winlinkPush,
 });
 const {
   winlinkRefreshDeleted, winlinkArmDeletedPurge, winlinkMailboxDir, winlinkAttachment, winlinkDelete,
@@ -16008,8 +16003,7 @@ const {
 } = winlinkFolders;
 
 const gatewayLists = require('./main/winlink-gateways')({
-  WinlinkPat, winlinkLog, WinlinkModes, saveSettings, WinlinkReach, winlinkReachOpts, winlinkState,
-  WinlinkMailView, _voacapService, fs, winlinkPaths, WinlinkFav, WinlinkHistory,
+  winlinkLog, saveSettings, winlinkReachOpts, winlinkState, _voacapService, winlinkPaths,
 });
 const {
   winlinkGateways, winlinkHistoryGet,
@@ -39316,7 +39310,7 @@ function trackQso(source) { trackTelemetryEvent('/qso', source); }
 function trackRespot(source) { trackTelemetryEvent('/respot', source); }
 
 const rigMigration = require('./main/rig-migration')({
-  CommanderSequences, RigMigration, sendCatLog, saveSettings, migrateRigModelNames, RigFamily,
+  sendCatLog, saveSettings,
 });
 const {
   migrateRigSettings,

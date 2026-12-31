@@ -1,6 +1,11 @@
 // What Pat is told about propagation and position: which VOACAP it ranks gateways with, and the grid's centre for its forms.
+const fs = require('fs');
+const path = require('path');
+const WinlinkPat = require('../lib/winlink-pat');
+const WinlinkGpsd = require('../lib/winlink-gpsd'); // #346: the Settings grid's centre for Pat's forms, as a GPSd on 127.0.0.1
+
 module.exports = function startWinlinkPosition({
-  fs, path, WinlinkPat, WinlinkGpsd, winlinkLog,
+  winlinkLog,
 }) {
 let settings = null;
 function share(now) { ({ settings } = now); }
