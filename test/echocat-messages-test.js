@@ -60,6 +60,9 @@ function station() {
   require('../main/echocat-activation-map')({ onRemoteServer, app: { getPath: () => require('os').tmpdir() }, getSettings, getParksMap: () => { calls.push(['getParksMap']); return s.parks; }, getCtyDb: () => s.cty, resolveCallsign, getCallAreaCoords: () => null, sendCatLog: call('sendCatLog') });
   s.files = [];
   require('../main/echocat-pairing')({ onRemoteServer, getSettings, saveSettings, getWin, profileDir: (c) => require('path').join(require('os').tmpdir(), 'potacat-no-such-profile-' + process.pid, c), profileSettingsPath: (c) => c + '.json', _readJsonSafe: () => ({}), _writeJsonAtomic: (p, o) => s.files.push([p, o]) });
+  s.parksArray = [];
+  require('../main/echocat-events')({ onRemoteServer, fetchActiveEvents: call('fetchActiveEvents'), setEventSubscription: call('setEventSubscription'), setEventItemManual: call('setEventItemManual'), sendCatLog: call('sendCatLog') });
+  require('../main/echocat-parks')({ onRemoteServer, getParksArray: () => { calls.push(['getParksArray']); return s.parksArray; }, setParkCounty: call('setParkCounty', { ok: true }), sendCatLog: call('sendCatLog') });
   s.wire = (rs) => { for (const h of hooks) h(rs); };
   return s;
 }
@@ -70,12 +73,13 @@ const MOVED = ['set-echo-filters', 'hide-spot', 'unhide-spot', 'skip-spot', 'set
   'toggle-rotor', 'set-scan-dwell', 'set-max-age', 'set-dist-unit', 'set-cw-filter', 'set-ssb-filter', 'set-digital-filter', 'set-enable-split', 'set-tune-click',
   'set-tune-step', 'set-tune-snap', 'tune-step-refused',
   'qrz-lookup', 'get-contact-card', 'lookup-call', 'award-table-get', 'get-activation-map-data',
-  'paired-devices-changed', 'pending-pair-links-changed'];
+  'paired-devices-changed', 'pending-pair-links-changed',
+  'refresh-events', 'set-event-subscription', 'set-event-progress', 'set-park-county', 'search-parks', 'nearby-parks'];
 
 console.log('ECHOCAT messages in main/echocat-*.js');
 test('each file adds one hook, and a new server gets every handler once', () => {
   const s = station();
-  assert.strictEqual(s.hooks.length, 14);
+  assert.strictEqual(s.hooks.length, 16);
   for (let i = 0; i < 2; i++) { // a server, then the one that replaces it
     const rs = serverWith(fakeWs());
     s.wire(rs);
@@ -293,6 +297,29 @@ test('giving a new server its lists does not announce a change', () => {
   assert.deepStrictEqual(heard, []);
 });
 
+test('events and parks: each message reaches the one function that does the work, with what the device sent', () => {
+  const s = station(), ws = fakeWs(), rs = serverWith(ws);
+  s.wire(rs);
+  s.parksArray = [{ reference: 'US-0001', name: 'Valley Forge', latitude: '40.1', longitude: '-75.4' }]; // loaded after the files started
+  const answers = [];
+  rs.sendParkResults = (r) => answers.push(['search', r.length]); rs.sendNearbyParkResults = (r) => answers.push(['near', r.length]);
+  const send = (type, m) => rs._handleMessage(ws, { type, ...m }, null);
+  send('set-event-subscription', { eventId: 'e1', tracking: true, mutedPhone: false });
+  send('set-event-progress', { eventId: 'e1', itemId: 'K2A', worked: 1 });
+  send('set-event-progress', { eventId: 'e1' }); // no station named: nothing
+  send('set-park-county', { ref: 'US-0001', state: 'PA', county: 'Bucks' });
+  send('search-parks', { query: 'valley' });
+  send('nearby-parks', { lat: 40.1, lon: -75.4 });
+  const did = s.calls.filter((c) => !['sendCatLog', 'getParksArray'].includes(c[0]));
+  assert.deepStrictEqual(did, [
+    ['setEventSubscription', 'e1', { tracking: true, mutedPhone: false, mutedDesktop: undefined }],
+    ['setEventItemManual', 'e1', 'K2A', true],
+    ['setParkCounty', 'US-0001', 'PA', 'Bucks', 'ECHOCAT device'],
+  ]);
+  assert.deepStrictEqual(answers, [['search', 1], ['near', 1]], 'the parks list of that moment is searched');
+  assert.deepStrictEqual(s.saved, [], 'these handlers save nothing themselves');
+});
+
 test('a Guest Pass: what the server refuses never reaches a handler', () => {
   const A = require('../lib/guest-pass-authority');
   const s = station(), ws = fakeWs({ guest: true }), rs = serverWith(ws);
@@ -310,6 +337,8 @@ test('a Guest Pass: what the server refuses never reaches a handler', () => {
     'set-tune-step': { hz: 10 }, 'set-tune-snap': { on: true },
     'qrz-lookup': { callsign: 'W1AW' }, 'get-contact-card': { call: 'W1AW' }, 'lookup-call': { callsign: 'W1AW' }, 'award-table-get': { table: 'was' },
     'get-activation-map-data': { parkRef: 'US-0001', contacts: [{ callsign: 'W1AW' }] },
+    'refresh-events': {}, 'set-event-subscription': { eventId: 'e1', tracking: true }, 'set-event-progress': { eventId: 'e1', itemId: 'K2A', worked: true },
+    'set-park-county': { ref: 'US-0001', state: 'PA', county: 'Bucks' }, 'search-parks': { query: 'valley' }, 'nearby-parks': { lat: 40, lon: -75 },
   };
   s.kiwi = { client: { tune: (f, m) => s.calls.push(['kiwi.tune', f, m]) }, active: true, mode: 'USB' };
   s.sstv.open = () => s.calls.push(['openSstvPopout']);
