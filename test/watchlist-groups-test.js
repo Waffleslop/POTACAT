@@ -158,13 +158,28 @@ console.log('\nstates:');
   const fs2 = require('fs'), path2 = require('path');
   const R = (f) => require('./_src').readSrc(path2.join(__dirname, '..', f));
   const app = R('renderer/app.js'), main = R('main.js');
-  for (const [name, src] of [['app.js', app], ['main.js', main]]) {
+  for (const [name, src] of [['app.js', app], ['watchlist-rules.js', R('lib/watchlist-rules.js')]]) {
     check(/const state = (window\.)?WatchlistGroups\.stateTokenOf\(parts\[0\]\);\n\s*const rule = state \? \{ callsign: null, state, band: null, mode: null \}/.test(src), name + ': parseWatchlist makes a state rule');
     check(/function watchlistMatch\(rules, callsign, band, mode, locationDesc\)/.test(src) && /if \(r\.state\) \{/.test(src), name + ': watchlistMatch takes the spot location');
   }
   check((app.match(/watchlistMatch\(watchlist, s\.callsign, s\.band, s\.mode, s\.locationDesc\)/g) || []).length === 4, 'every renderer caller passes the spot location');
   check(/lookupWatchlistGroup\(s\.callsign, s\.locationDesc\)/.test(app) && /WatchlistGroups\.matchSpot\(watchlistGroupLookup, callsign, locationDesc\)/.test(app), 'the row colour resolves through matchSpot');
   check(/watchlistMatch\(potaSotaWatchRules, spot\.callsign, spot\.band, spot\.mode, spot\.locationDesc\)/.test(main), 'desktop notifications see the state too');
+}
+
+// The watchlist as rules (lib/watchlist-rules.js): what the desktop's notifications and live feeds match.
+{
+  const { parseWatchlist, watchlistMatch } = require('../lib/watchlist-rules');
+  const rules = parseWatchlist(' k3sbp, K4SWL:20m ,KI6NAZ:CW,W1AW:40m:SSB,US-NJ,,WY:20m');
+  check(JSON.stringify(rules[0]) === '{"callsign":"K3SBP","band":null,"mode":null}' && rules.length === 6, 'one rule for each entry, empty ones left out');
+  const on = (...a) => watchlistMatch(rules, ...a);
+  check(on('K3SBP', '20m', 'FT8') && on('k3sbp') && !on('K3SB', '20m', 'CW'), 'a bare call: any band and mode, the whole call only');
+  check(on('K4SWL', '20M', 'CW') && !on('K4SWL', '40m', 'CW'), 'with a band');
+  check(on('KI6NAZ', '10m', 'cw') && !on('KI6NAZ', '10m', 'SSB'), 'with a mode');
+  check(on('W1AW', '40m', 'SSB') && !on('W1AW', '40m', 'CW') && !on('W1AW', '20m', 'SSB'), 'with both');
+  check(on('N0ONE', '40m', 'CW', 'US-PA,US-NJ') && !on('N0ONE', '40m', 'CW', 'US-PA'), 'a state, by the spot location');
+  check(on('N0ONE', '20m', 'CW', 'US-WY') && !on('N0ONE', '40m', 'CW', 'US-WY'), 'a state with a band');
+  check(parseWatchlist('').length === 0 && parseWatchlist(null).length === 0 && !watchlistMatch([], 'K3SBP'), 'nothing typed');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

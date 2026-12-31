@@ -120,7 +120,7 @@ const owning = (value) => { const o = ownedValue(); o.set(value); return o; };
 const handedNothing = (more) => ({
   settingsOwner: owning(feedSettings),
   cwSpeeds: new Map(), currentEvents: () => [], qrz: {}, _SPOT_HISTORY_CAP: 5, onAirCall: () => 'W1AW', panadapterWantsSource: () => false,
-  parseWatchlist: () => [], watchlistMatch: () => false, notifyWatchlistSpot() {}, sendMergedSpots() {}, sendPropStatus() {}, updateRemoteSettings() {},
+  notifyWatchlistSpot() {}, sendMergedSpots() {}, sendPropStatus() {}, updateRemoteSettings() {},
   saveSettings() {}, sendCatLog() {}, windows: ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop']), ctyOwner: ownedValue(), serverOwner: ownedValue(), ...more,
 });
 const pota = [{ activator: 'K1ABC', frequency: '14285', mode: 'SSB', reference: 'US-0001', spotTime: '2026-01-01T00:00:00' }];

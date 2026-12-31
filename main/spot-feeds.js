@@ -5,10 +5,11 @@ const ClusterNodeChoice = require('../lib/cluster-node-choice');
 const { looksLikeCallsign: clusterCallsignOk, DxClusterClient } = require('../lib/dxcluster');
 const { RbnClient } = require('../lib/rbn');
 const InstallDefaults = require('../lib/install-defaults');
+const { parseWatchlist, watchlistMatch } = require('../lib/watchlist-rules');
 
 module.exports = function startSpotFeeds({
-  windows, ctyOwner, serverOwner, settingsOwner, currentEvents, resolveCallsign, qrz, cwSpeeds, _SPOT_HISTORY_CAP, onAirCall, panadapterWantsSource, parseWatchlist,
-  watchlistMatch, notifyWatchlistSpot, sendMergedSpots, sendPropStatus, updateRemoteSettings, saveSettings, sendCatLog,
+  windows, ctyOwner, serverOwner, settingsOwner, currentEvents, resolveCallsign, qrz, cwSpeeds, _SPOT_HISTORY_CAP, onAirCall, panadapterWantsSource,
+  notifyWatchlistSpot, sendMergedSpots, sendPropStatus, updateRemoteSettings, saveSettings, sendCatLog,
 }) {
 let win = null;
 let settings = null;

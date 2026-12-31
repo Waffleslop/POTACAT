@@ -4239,7 +4239,7 @@ const watchlist = require('./main/watchlist')({
   windows, settingsOwner, Notification, updateRemoteSettings, saveSettings, sendCatLog,
 });
 const {
-  parseWatchlist, watchlistMatch, notifyWatchlistSpot, fetchAllWatchlistGroupsRemote, fetchWatchlistGroupUrl,
+  notifyWatchlistSpot, fetchAllWatchlistGroupsRemote, fetchWatchlistGroupUrl,
   _broadcastWatchlistGroups,
 } = watchlist;
 
@@ -10164,7 +10164,7 @@ async function connectCat() {
 // --- DX cluster, CW club spots, Reverse Beacon Network: main/spot-feeds.js ---
 const spotFeeds = require('./main/spot-feeds')({
   windows, ctyOwner, serverOwner, settingsOwner, currentEvents: () => currentEvents(), resolveCallsign, qrz, cwSpeeds, _SPOT_HISTORY_CAP, onAirCall, panadapterWantsSource,
-  parseWatchlist, watchlistMatch, notifyWatchlistSpot, sendMergedSpots, sendPropStatus, updateRemoteSettings, saveSettings,
+  notifyWatchlistSpot, sendMergedSpots, sendPropStatus, updateRemoteSettings, saveSettings,
   sendCatLog,
 });
 const {
@@ -17133,7 +17133,7 @@ function pushJs8Tail(entry) {
 
 // --- PSK Reporter and FreeDV Reporter: main/reporter-feeds.js ---
 const reporterFeeds = require('./main/reporter-feeds')({
-  windows, ctyOwner, serverOwner, settingsOwner, resolveCallsign, parseWatchlist, watchlistMatch, notifyWatchlistSpot, panadapterWantsSource, onAirCall, sendMergedSpots,
+  windows, ctyOwner, serverOwner, settingsOwner, resolveCallsign, notifyWatchlistSpot, panadapterWantsSource, onAirCall, sendMergedSpots,
   sendPropStatus, sendCatLog,
 });
 const {
@@ -34710,7 +34710,7 @@ function sendMergedSpots() {
 const spotFetch = require('./main/spot-fetch')({
   windows, settingsOwner, sendCatLog, panadapterWantsSource, processPotaSpots, processSotaSpots, processWwffSpots, processLlotaSpots, processWwbotaSpots,
   processGmaSpots, processParcSpots, processTilesSpots, sendMergedSpots, currentWsjtx: () => wsjtx, scheduleWsjtxHighlights,
-  parseWatchlist, watchlistMatch, notifyWatchlistSpot,
+  notifyWatchlistSpot,
 });
 const { refreshSpots, currentPotaSotaSpots } = spotFetch;
 

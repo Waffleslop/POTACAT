@@ -4,9 +4,10 @@ const { FreedvReporterClient } = require('../lib/freedv-reporter');
 const FreedvSpotMerge = require('../lib/freedv-spot-merge');
 const { freqToBand } = require('../lib/bands');
 const { gridToLatLon, haversineDistanceMiles, bearing } = require('../lib/grid');
+const { parseWatchlist, watchlistMatch } = require('../lib/watchlist-rules');
 
 module.exports = function startReporterFeeds({
-  windows, ctyOwner, serverOwner, settingsOwner, resolveCallsign, parseWatchlist, watchlistMatch, notifyWatchlistSpot, panadapterWantsSource, onAirCall, sendMergedSpots,
+  windows, ctyOwner, serverOwner, settingsOwner, resolveCallsign, notifyWatchlistSpot, panadapterWantsSource, onAirCall, sendMergedSpots,
   sendPropStatus, sendCatLog,
 }) {
 let win = null;
