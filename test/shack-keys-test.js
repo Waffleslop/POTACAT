@@ -5,6 +5,7 @@
 'use strict';
 
 const assert = require('assert');
+const { addPassRow } = require('../lib/guest-pass');
 const { shackRowsForWindow, settingsForWindow, dropMachineCredentials, stripSecrets, restoreSecrets } = require('../lib/settings-secrets');
 
 let passed = 0, failed = 0;
@@ -13,7 +14,9 @@ function test(name, fn) {
   catch (e) { failed++; console.log('  FAIL ' + name + '\n       ' + (e && e.stack || e)); }
 }
 const copy = (x) => JSON.parse(JSON.stringify(x));
-const KEY = /key-home|key-club|pass-code|pass-session|phone-key/;
+const CODE = 'apple-river-lamp-stone'; // made up, in the form of a real one
+const PASS = 'gp-1b4e28ba-2fa1-41d2-883f-0016d3cca427';
+const KEY = /key-home|key-club|apple-river|pass-session|phone-key/;
 
 const stored = () => ({
   myCallsign: 'N0CALL',
@@ -22,7 +25,7 @@ const stored = () => ({
   connectionTargets: [
     { id: 'home', name: 'Home', deviceToken: 'key-home', lanHost: 'wss://127.0.0.1:1', fingerprint: 'AA', trust: 'guest' },
     { id: 'club', name: 'Club', deviceToken: 'key-club', cloudHost: 'club.example', trust: 'account', accountLinked: true },
-    { id: 'gp-1', kind: 'pass', name: 'Guest', deviceToken: null, passCode: 'pass-code', passSessionId: 'pass-session' },
+    { id: PASS, kind: 'pass', name: 'Guest', deviceToken: null, passCode: CODE, passSessionId: 'pass-session' },
   ],
   pairedDevices: [{ id: 'phone', name: 'Phone', token: 'phone-key' }],
 });
@@ -39,7 +42,7 @@ test('the settings and the list hold no key, and still say what a window shows',
   assert.ok(!KEY.test(JSON.stringify(w)), 'get-settings');
   assert.ok(!KEY.test(JSON.stringify(shackRowsForWindow(s.connectionTargets))), 'the list');
   assert.ok(!('pairedDevices' in w));
-  assert.deepStrictEqual(w.connectionTargets.map((t) => [t.id, t.name, t.kind]), [['home', 'Home', 'paired'], ['club', 'Club', 'paired'], ['gp-1', 'Guest', 'pass']]);
+  assert.deepStrictEqual(w.connectionTargets.map((t) => [t.id, t.name, t.kind]), [['home', 'Home', 'paired'], ['club', 'Club', 'paired'], [PASS, 'Guest', 'pass']]);
   assert.strictEqual(w.connectionTargets[1].cloudHost, 'club.example');
   assert.strictEqual(w.connectionTargets[1].accountLinked, true);
   assert.strictEqual(w.grid, 'FN20');
@@ -78,7 +81,7 @@ test('a shack removed since the window loaded its copy stays removed', () => {
   const s = stored();
   const w = copy(settingsForWindow(s)), old = copy(s);
   s.connectionTargets = s.connectionTargets.filter((t) => t.id !== 'club');
-  for (const c of [w, old]) assert.deepStrictEqual(ids(save(s, c)), ['home', 'gp-1']);
+  for (const c of [w, old]) assert.deepStrictEqual(ids(save(s, c)), ['home', PASS]);
   s.connectionTargets = [];
   assert.deepStrictEqual(ids(save(s, copy(old))), []);
 });
@@ -108,13 +111,54 @@ test('a file with its own list does not replace, empty or add to the list here',
 test('a file does not bring back a removed shack, not even the last one', () => {
   const s = stored(); const file = copy(s);
   s.connectionTargets = s.connectionTargets.filter((t) => t.id !== 'club');
-  assert.deepStrictEqual(ids(load(s, copy(file))), ['home', 'gp-1']);
+  assert.deepStrictEqual(ids(load(s, copy(file))), ['home', PASS]);
   s.connectionTargets = [];
   assert.deepStrictEqual(ids(load(s, copy(file))), []);
 });
 test('a computer that never had a list takes the shacks of a full settings file, not rows without a key', () => {
   const file = copy(stored()); file.connectionTargets.push({ id: 'nokey', name: 'No key' });
-  assert.deepStrictEqual(ids(load({ grid: 'FN20' }, file)), ['home', 'club', 'gp-1']);
+  assert.deepStrictEqual(ids(load({ grid: 'FN20' }, file)), ['home', 'club', PASS]);
+});
+test('the shack in use goes with the list: this computer keeps its own with its own list', () => {
+  for (const file of [{ activeTargetId: 'far' }, { activeTargetId: null }, { activeTargetId: 'far', connectionTargets: [{ id: 'far', deviceToken: 'k' }] }]) {
+    assert.strictEqual(load(stored(), copy(file)).activeTargetId, 'home');
+  }
+  const none = { ...stored(), activeTargetId: null };
+  assert.ok(!load(none, { activeTargetId: 'club' }).activeTargetId, 'none in use stays none');
+  assert.ok(!load({ connectionTargets: [] }, copy(stored())).activeTargetId, 'every shack removed');
+  assert.strictEqual(load({ grid: 'FN20' }, copy(stored())).activeTargetId, 'home', 'a computer without a list takes both');
+  assert.ok(!load({ grid: 'FN20' }, { activeTargetId: 'nokey', connectionTargets: [{ id: 'nokey' }] }).activeTargetId, 'not one that was left out');
+});
+test('a file does not bring back a removed phone, not even the last one', () => {
+  const file = { pairedDevices: [{ id: 'old', token: 'k' }, { id: 'phone', token: 'an older one' }] };
+  assert.deepStrictEqual(load(stored(), copy(file)).pairedDevices, stored().pairedDevices);
+  assert.deepStrictEqual(load({ pairedDevices: [] }, copy(file)).pairedDevices, []);
+  assert.deepStrictEqual(load(stored(), { pairedDevices: [] }).pairedDevices, stored().pairedDevices);
+  assert.deepStrictEqual(load({ grid: 'FN20' }, copy(file)).pairedDevices, file.pairedDevices, 'a computer without a list takes the file\'s');
+});
+
+console.log('A Guest Pass row');
+let n = 0;
+const passRow = (code) => ({ kind: 'pass', name: 'Guest', passCode: code || CODE, passSessionId: 'pass-session' });
+const add = (list, code) => addPassRow(list, passRow(code), () => 'random-' + (++n));
+test('its id is random and does not hold the code', () => {
+  const list = add(undefined);
+  assert.strictEqual(list[0].id, 'gp-random-' + n);
+  assert.ok(!KEY.test(JSON.stringify(shackRowsForWindow(list))));
+});
+test('the same pass redeemed again is one row with the id it had; another pass is another row', () => {
+  const s = stored();
+  const again = add(s.connectionTargets);
+  assert.deepStrictEqual(again.map((t) => t.id), ['home', 'club', PASS]);
+  assert.strictEqual(again.length, 3);
+  const two = add(again, 'pear-hill-boat-drum');
+  assert.strictEqual(two.length, 4);
+  assert.notStrictEqual(two[3].id, PASS);
+  assert.deepStrictEqual(s, stored());
+});
+test('a row saved with the old id gets a random one when its pass is redeemed again', () => {
+  const list = add([{ ...passRow(), id: 'gp-' + CODE }, { id: 'home', deviceToken: 'key-home' }]);
+  assert.deepStrictEqual(list.map((t) => t.id), ['home', 'gp-random-' + n]);
 });
 
 console.log('The list itself');

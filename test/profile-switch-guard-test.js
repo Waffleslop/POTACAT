@@ -295,6 +295,14 @@ t('main.js: windows get the settings and the shack list without keys, and cannot
   assert.ok(!/\breturn settings;/.test(body));
   assert.ok(/restoreSecrets\(imported, settings\);/.test(src));
 });
+t('main.js: a Guest Pass row gets its id from addPassRow, and no log line writes a shack id', () => {
+  const src = readSrc(path.join(__dirname, '..', 'main.js'));
+  assert.ok(/settings\.connectionTargets = addPassRow\(settings\.connectionTargets, row, /.test(src));
+  assert.ok(!/'gp-' \+/.test(src));
+  const fn = src.slice(src.indexOf('function ensureRemoteClient() {'));
+  assert.ok(!/sendCatLog\([^\n]*\b(id|activeTargetId|passCode)\}/.test(fn.slice(0, fn.indexOf('\n}\n'))));
+  assert.ok(!/emit\('log'[^\n]*_target\.id\b/.test(readSrc(path.join(__dirname, '..', 'lib', 'remote-client.js'))));
+});
 t('no window script looks for a key', () => {
   const root = path.join(__dirname, '..');
   const files = fs.readdirSync(root).filter((f) => /^preload.*\.js$/.test(f)).map((f) => path.join(root, f));

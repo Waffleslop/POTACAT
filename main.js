@@ -8398,7 +8398,7 @@ function ensureRemoteClient() {
   if (!id) { tearDownRemoteClient(); return; }
   const target = (settings.connectionTargets || []).find(t => t.id === id);
   if (!target) {
-    sendCatLog(`[RemoteClient] activeTargetId ${id} has no matching connection target — clearing`);
+    sendCatLog(`[RemoteClient] the shack in use is no longer in the list; clearing it`);
     settings.activeTargetId = null;
     saveSettings(settings);
     tearDownRemoteClient();
@@ -40685,7 +40685,7 @@ async function redeemPairLinkUrl(rawUrl) {
 // Redeem mints a 64-hex session id + the owner's tunnel host; RemoteClient
 // then auths with {mode:'pass', passCode, sessionId}. K3SBP 2026-06-11.
 
-const { extractGuestPassCode } = require('./lib/guest-pass');
+const { extractGuestPassCode, addPassRow } = require('./lib/guest-pass');
 
 /**
  * Redeem a Guest Pass against the cloud and switch this desktop into
@@ -40747,7 +40747,6 @@ async function redeemGuestPass(rawInput) {
   const expiresAtIso = pass_profile && pass_profile.expires_at;
   const expiresAt = expiresAtIso ? Date.parse(expiresAtIso) : null;
   const row = {
-    id: 'gp-' + code,
     kind: 'pass',
     name: owner + ' (Guest Pass)',
     serviceName: owner,
@@ -40767,9 +40766,7 @@ async function redeemGuestPass(rawInput) {
     lastConnectedAt: null,
     lastReachableLeg: null,
   };
-  if (!Array.isArray(settings.connectionTargets)) settings.connectionTargets = [];
-  settings.connectionTargets = settings.connectionTargets.filter(t => t.id !== row.id);
-  settings.connectionTargets.push(row);
+  settings.connectionTargets = addPassRow(settings.connectionTargets, row, () => require('crypto').randomUUID());
 
   // Auto-activate: quiesce local CAT (it's the OWNER's rig now) and dial.
   settings.activeTargetId = row.id;
