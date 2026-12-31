@@ -393,6 +393,7 @@ const LogGear = require('./lib/log-gear'); // the rig and antenna a device sends
 const LogTxPower = require('./lib/log-tx-power'); // the power a contact is logged at, never a guessed 100 W (#523)
 const RigBands = require('./lib/rig-bands');
 const RotorBands = require('./lib/rotor-bands'); // rotor only on chosen bands (#356)
+const FilterStep = require('./lib/filter-step');
 const SplitUp = require('./lib/split-up'); // #689: split up N from the VFO window
 const SpotBandFilter = require('./lib/spot-band-filter');
 const SstvStartBand = require('./lib/sstv-start-band');
@@ -2485,7 +2486,7 @@ let _remoteClientLastStatus = null; // last status snapshot from shack — for r
 // snapshots + discrete meter frames. Mirrored into the _current* rig state by
 // applyRemoteRigSnapshot(); getRigCapabilities() returns its caps in remote mode.
 const remoteRig = new RemoteRigState();
-const REMOTE_METER_FIELDS = new Set(['smeter', 'swr', 'swrRatio', 'alc', 'power', 'fwdPower', 'freq', 'txState', 'audioOk', 'audioExpected']);
+const REMOTE_METER_FIELDS = new Set(['smeter', 'swr', 'swrRatio', 'alc', 'power', 'fwdPower', 'supplyVolts', 'supplyBound', 'freq', 'txState', 'audioOk', 'audioExpected']);
 let cwKeyPort = null;      // Dedicated SerialPort for DTR CW keying (external USB-serial adapter)
 let _cwKeyPortEverOpened = false; // Becomes true after the first successful open this session — gates startup vs reconnect auto-open
 let remoteAudioWin = null; // hidden BrowserWindow for WebRTC audio bridge
@@ -3875,29 +3876,6 @@ let _flexCwSidetoneMutedByCwx = false;
 let _flexCwSidetonePreCwxState = true;
 let _flexCwSidetoneCwxRestoreTimer = null;
 
-// Filter preset tables for rig controls (Hz values)
-const FILTER_PRESETS = {
-  SSB: [1800, 2100, 2400, 2700, 3000, 3600],
-  CW:  [50, 100, 200, 500, 1000, 1500, 2400],
-  DIG: [500, 1000, 2000, 3000, 4000],
-};
-
-function getFilterPresets(mode) {
-  const m = (mode || '').toUpperCase();
-  if (m === 'CW') return FILTER_PRESETS.CW;
-  if (m === 'FT8' || m === 'FT4' || m === 'FT2' || m === 'MSK144' || m === 'DIGU' || m === 'DIGL' || m === 'RTTY' || m === 'PKTUSB' || m === 'PKTLSB' || m.startsWith('PSK') || m === 'JTTY') return FILTER_PRESETS.DIG;
-  return FILTER_PRESETS.SSB; // default for SSB/USB/LSB/FM/AM
-}
-
-function findNearestPreset(presets, currentWidth) {
-  let best = 0, bestDist = Infinity;
-  for (let i = 0; i < presets.length; i++) {
-    const d = Math.abs(presets[i] - currentWidth);
-    if (d < bestDist) { bestDist = d; best = i; }
-  }
-  return best;
-}
-
 function detectRigType() {
   const target = settings.catTarget;
   if (!target) return 'unknown';
@@ -4079,6 +4057,7 @@ function _activeRigModelPicked() {
       if (specific) {
         if (specific.caps && specific.caps.txpower != null) merged.caps.txpower = specific.caps.txpower;
         if (specific.maxPower != null) merged.maxPower = specific.maxPower;
+        if (specific.civVdCal) merged.civVdCal = specific.civVdCal;
         if (specific.minPower != null) merged.minPower = specific.minPower;
         if (specific.powerStep != null) merged.powerStep = specific.powerStep;
       }
@@ -4214,7 +4193,7 @@ function _rigCapabilitiesForType(rigType) {
   // Try model-specific capabilities first
   const model = getActiveRigModel();
   if (model && model.caps) {
-    const caps = { ...model.caps };
+    const caps = rxDsp.capsFor({ ...model.caps });
     // Include power limits so UI can clamp sliders
     if (model.minPower != null) caps.minPower = model.minPower;
     if (model.maxPower != null) caps.maxPower = model.maxPower;
@@ -4744,6 +4723,7 @@ function sendCatStatus(s) {
       // #1100: "Radio off: SDR only" on or off for every surface (the phone too).
       if (kiwiClient && kiwiClient.connected) broadcastKiwiStatus(listenSdr.live, listenSdr.live ? undefined : { available: true });
       if (!linkUp) {
+        supplyVoltage.clear(); rxDsp.clear();
         // A Flex Direct station has no USB to drop: "lost" there means the
         // radio holds no slice POTACAT can tune (it will create one).
         const flexDirect = !!(smartSdr && smartSdr.connected && smartSdr.mode === 'self');
@@ -5525,6 +5505,8 @@ function pushDxeSettingsToWindow() {
   if (win && !win.isDestroyed()) win.webContents.send('dxe-settings', { enableDxe: settings.enableDxe !== false, enableDxeSources: dxeSourcesForRemote() });
 }
 
+const supplyVoltage = require('./main/supply-voltage')({ getWin: () => win, isRemoteMode, isFlexRig: () => detectRigType() === 'flex', pushStatus: () => broadcastRemoteRadioStatus() }); // #763
+const rxDsp = require('./main/rx-dsp')({ getCat: () => cat, isRemoteMode, changed: () => broadcastRigState() }); // #570
 const METER_KEYS = ['smeter', 'swr', 'alc', 'power'];
 const _metersSeenSession = new Set();
 let _metersSaveTimer = null;
@@ -5780,7 +5762,7 @@ function bindRigStateEvents(controller) {
     _currentFilterWidth = hz;
     broadcastRigState();
   });
-  controller.on('vfo', sendCatVfo);
+  controller.on('vfo', sendCatVfo); controller.on('rxDsp', rxDsp.fromRadio);
   controller.on('split', sendCatSplit);
   controller.on('frequencyOther', sendCatFreqOther);
 }
@@ -7792,7 +7774,7 @@ function isRemoteLinked() {
 // Leaving remote mode: the mirrored shack state must not pose as this PC's
 // radio until the local rig reports (each value is its declaration default).
 function resetRemoteMirroredRigState() {
-  remoteRig.reset();
+  remoteRig.reset(); rxDsp.clear();
   _currentNbState = false;
   _currentRfGain = 0;
   _currentSquelch = 0;
@@ -8391,6 +8373,7 @@ function applyRemoteRigSnapshot(s) {
   if (s.breakIn !== undefined) _currentBreakInState = s.breakIn;
   if (s.vfo !== undefined) _currentVfo = s.vfo;
   if (s.split !== undefined) _currentSplit = s.split;
+  supplyVoltage.fromShack(s); rxDsp.fromShack(s);
 }
 
 function ensureRemoteClient() {
@@ -9347,7 +9330,7 @@ function serialHandshakeTrialSave(path) {
 }
 
 async function connectCat() {
-  _radioTxWatch.cat(false); // a dropped radio's last TX status is not a transmission (#200)
+  _radioTxWatch.cat(false); supplyVoltage.clear(); rxDsp.clear(); // a dropped radio's last TX status is not a transmission (#200)
   // A new connection (or another rig) starts with nothing seen this session;
   // what this rig reported before still comes from rig.metersSeen.
   _metersSeenSession.clear();
@@ -9798,7 +9781,7 @@ async function connectCat() {
     cat.on('nb', sendCatNb);
     cat.on('smeter', sendCatSmeter);
     cat.on('swr', sendCatSwr);
-    cat.on('alc', sendCatAlc);
+    cat.on('alc', sendCatAlc); cat.on('supplyVoltage', supplyVoltage.fromRadio);
     sendCatLog(`Connecting to Icom on ${target.path}`);
     // Default DTR/RTS to LOW on the main CAT port. USB-CDC serial defaults
     // DTR high at open, but many Icom rigs (IC-7300, MK II, etc.) can be
@@ -9843,7 +9826,7 @@ async function connectCat() {
     cat.on('nb', sendCatNb);
     cat.on('smeter', sendCatSmeter);
     cat.on('swr', sendCatSwr);
-    cat.on('alc', sendCatAlc);
+    cat.on('alc', sendCatAlc); cat.on('supplyVoltage', supplyVoltage.fromRadio);
     const { host, port } = resolveCatHostPort(target, 50001, 'Icom CI-V over TCP');
     sendCatLog(`Connecting to Icom CI-V over TCP on ${host}:${port}`);
     transport.connect({ host, port });
@@ -9980,7 +9963,7 @@ async function connectCat() {
     cat.on('nb', sendCatNb);
     cat.on('smeter', sendCatSmeter);
 	    cat.on('swr', sendCatSwr);
-	    cat.on('alc', sendCatAlc);
+	    cat.on('alc', sendCatAlc); cat.on('supplyVoltage', supplyVoltage.fromRadio);
 	    transport.on('log', (m) => {
 	      if (!shouldKeepIcomNetworkTransportLog(m)) return;
 	      if (shouldShowIcomNetworkTransportLogInCat(m)) sendCatLog(m);
@@ -24537,7 +24520,7 @@ function connectSmartSdr() {
   smartSdr.on('frequency', (hz) => { if (atuWizardRun) atuWizardRun.noteSliceMoved(hz); });
   smartSdr.on('transmit-status', () => atuWizardOnTransmitStatus());
   smartSdr.on('slice-ready', () => { try { atuWizardRecoverOnConnect(); } catch (err) { sendCatLog(`[ATU wizard] recovery check failed: ${err.message}`); } });
-  smartSdr.on('disconnected', () => atuWizardAbort('the radio link dropped'));
+  smartSdr.on('disconnected', () => { supplyVoltage.fromFlex(null); atuWizardAbort('the radio link dropped'); });
   let _sdrErrorLogged = false;
   smartSdr.on('error', (err) => {
     console.error('SmartSDR:', err.message);
@@ -24677,7 +24660,7 @@ function connectSmartSdr() {
   // Bind to GUI client for ECHOCAT rig controls (ATU, etc.)
   smartSdr.setNeedsBind(!!settings.enableRemote);
   // Log CW auth results
-  smartSdr.on('smeter', sendCatSmeter);
+  smartSdr.on('smeter', sendCatSmeter); smartSdr.on('supply-voltage', supplyVoltage.fromFlex);
   // Authoritative TX power readback (sub tx all). Flex was write-only for
   // rfpower — phone VFO showed 0W until the user moved the slider, and even
   // then only the optimistic echo. Everything downstream (renderer, VFO
@@ -30345,12 +30328,9 @@ function connectRemote() {
   });
 
   remoteServer.on('filter-step', ({ direction }) => {
-    const presets = getFilterPresets(_currentMode);
-    let idx = findNearestPreset(presets, _currentFilterWidth);
-    if (direction === 'wider' && idx < presets.length - 1) idx++;
-    else if (direction === 'narrower' && idx > 0) idx--;
-    applyFilter(presets[idx]);
-    console.log('[Echo CAT] Filter step:', direction, '->', presets[idx], 'Hz');
+    const width = FilterStep.step(_currentMode, _currentFilterWidth, direction);
+    if (width) applyFilter(width);
+    console.log('[Echo CAT] Filter step:', direction, '->', width ? width + ' Hz' : 'none that way');
   });
 
   remoteServer.on('set-nb', ({ on }) => {
@@ -33270,7 +33250,7 @@ function sendVfoState() {
     freq: displayFreqHz() || 0,
     // RADE, not the DIGU/PKTUSB the radio sits in, while FreeDV runs (#716).
     mode: FreedvDisplayMode.freedvDisplayMode(_currentMode || '', freedvDisplayCodec()),
-    filterWidth: _currentFilterWidth || 0,
+    filterWidth: _currentFilterWidth || 0, rxDsp: rxDsp.fields(), contour: !!rxDsp.fields().contour, notch: !!rxDsp.fields().notch,
     nb: _currentNbState,
     atu: _currentAtuState,
     txPower: _currentTxPower,   // lets the popout snapshot power into a VFO profile
@@ -33357,7 +33337,7 @@ function vfoCatCaps() {
   try {
     const caps = getRigCapabilities(detectRigType()) || {};
     const out = {};
-    for (const k of ['nb', 'nr', 'anf', 'apf', 'preamp', 'att', 'comp', 'vox', 'mon', 'rit', 'split', 'splitUp', 'atu', 'nrl', 'nrs', 'rnn', 'nrf', 'wnb']) out[k] = !!caps[k];
+    for (const k of ['nb', 'nr', 'anf', 'apf', 'preamp', 'att', 'comp', 'vox', 'mon', 'rit', 'split', 'splitUp', 'atu', 'nrl', 'nrs', 'rnn', 'nrf', 'wnb', 'contour', 'manualNotch']) out[k] = !!caps[k];
     return out;
   } catch { return null; }
 }
@@ -33599,7 +33579,7 @@ function broadcastRemoteRadioStatus() {
     // the rest, mirroring broadcastRigState() to the desktop renderer.
     nr: _currentNrState,
     anf: _currentAnfState,
-    apf: _currentApfState,
+    apf: _currentApfState, ...rxDsp.fields(), // contour: and notch: on/off, their settings, ifShift (lib/rx-dsp.js); null = not known
     // Preamp/ATT were missed in the batch above — same stuck-toggle failure:
     // the mobile toggle settles on this echo, so without these it never
     // learns they're ON and every tap re-sends `true` (N4RDX IC-706MK2G,
@@ -33649,7 +33629,7 @@ function broadcastRemoteRadioStatus() {
     // to 0 shortly after TX stops. (Mobile ask: meter-scale-and-flex-swr-
     // snapshot.md — phone prefers this over `swr` when non-zero.)
     swrRatio: _currentSwrRatio,
-    alc: _currentAlc,
+    alc: _currentAlc, ...supplyVoltage.statusField(),
     power: _currentPower,
     // Which of those meters this radio really reports — the same answer that
     // decides the desktop VFO window's meter rows, so a device never draws a
@@ -46422,10 +46402,8 @@ const CloudShacks = require('./lib/cloud-shacks');
     // only supports FA/MD/NB. Warn if SmartSDR is down instead of silently
     // sending unsupported Kenwood commands that return '?' errors.
     const flexNeedsApi = rigType === 'flex' && !flexSdr();
-    const _flexWarnOnce = (() => {
-      let _last = 0;
-      return (msg) => { const now = Date.now(); if (now - _last > 5000) { _last = now; sendCatLog(msg); } };
-    })();
+    const _flexWarnOnce = (() => { let _last = 0;
+      return (msg) => { const now = Date.now(); if (now - _last > 5000) { _last = now; sendCatLog(msg); } }; })();
     // A TCI rig (Zeus / Thetis) takes its controls over the TCI link.
     if (rigType === 'tci' && tciRigControl(data)) return;
     switch (data.action) {
@@ -46811,6 +46789,7 @@ const CloudShacks = require('./lib/cloud-shacks');
         broadcastRigState();
         break;
       }
+      case 'set-contour': case 'set-contour-freq': case 'set-contour-level': case 'set-contour-width': case 'set-notch': case 'set-notch-freq': case 'set-notch-width': case 'set-if-shift': rxDsp.control(data); break;
       case 'set-apf': {
         if (flexNeedsApi) { _flexWarnOnce('APF requires SmartSDR API — not connected'); break; }
         const on = !!data.value;

@@ -2606,7 +2606,7 @@
         break;
 
       case 'status':
-        updateStatus(msg);
+        updateStatus(msg); SupplyVoltage.draw(document.getElementById('echo-supply-group'), document.getElementById('echo-supply-text'), msg.supplyVolts, msg.supplyBound);
         break;
 
       case 'pong':
@@ -5471,14 +5471,11 @@
   // Fine width steps (LZ3AW item 7): absolute set-filter in 50 Hz steps for
   // CW/digital, 100 Hz for voice — the coarse arrows jump between presets,
   // which is useless when the QRM calls for "just 50 Hz narrower". Uses the
-  // width the radio last reported, so steps track reality, not local state.
+  // width the radio last reported, so steps track reality, not local state
+  // (none reported: the mode's usual width, lib/filter-step.js).
   function bwFineStep(dirSign) {
-    if (!currentFilterWidth) return;
-    const m = (currentMode || '').toUpperCase();
-    const fine = (m === 'CW' || m === 'CW-R' || m.indexOf('FT') === 0 || m.indexOf('DIG') === 0 ||
-      m.indexOf('PSK') === 0 || m === 'RTTY' || m.indexOf('PKT') === 0) ? 50 : 100;
-    const width = Math.max(50, currentFilterWidth + dirSign * fine);
-    if (ws && ws.readyState === WebSocket.OPEN) {
+    const width = FilterStep.fine(currentMode, currentFilterWidth, dirSign);
+    if (width && ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: 'set-filter', width }));
     }
   }
@@ -16609,7 +16606,7 @@ var _paddleHoldTimer = { dit: null, dah: null };
     // invocations. Adding hook calls at the call sites is more reliable than
     // monkey-patching across the IIFE boundary.
     window.__vfUpdateRig = function(s) {
-      if (window.VfoLayout) vfCatTakeStatus(s);
+      if (window.VfoLayout) vfCatTakeStatus(s); if (window.RxDsp) RxDsp.web(document.getElementById('vf-rx-dsp'), s, sendToServer);
       if (s.filterWidth !== undefined && vfBwLabel) vfBwLabel.textContent = 'Filter ' + (typeof formatBw === 'function' ? formatBw(s.filterWidth) : s.filterWidth);
       if (s.rfgain !== undefined && vfRfGainSlider) {
         vfRfGainSlider.value = s.rfgain;
