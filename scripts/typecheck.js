@@ -3,13 +3,15 @@
 // Type checking of plain JavaScript from its JSDoc comments, no TypeScript files.
 // `npm run typecheck`. It runs `tsc --noEmit -p jsconfig.json` and keeps the
 // errors of the files being checked:
-//   - every file in main/
+//   - every file in main/, its folders included
 //   - a file in lib/ that opts in with `// @ts-check` near its top
 // tsc also reads the files those load; their errors are not reported until they
 // opt in. Errors that were in main/ when this was added are counted per file and
 // error code in scripts/typecheck-baseline.json: they pass, a new one fails.
 //   node scripts/typecheck.js            new errors only
 //   node scripts/typecheck.js --lower    after fixing listed errors: bring the counts down
+// --lower never raises a count and never adds one. A count that is under its
+// listed number fails until --lower is run, so a fixed error cannot come back unseen.
 //   node scripts/typecheck.js --all      every error tsc reports, listed or not
 // See docs/static-checks.md.
 const fs = require('fs');
@@ -22,7 +24,7 @@ const OPT_IN = /^\s*\/\/\s*@ts-check\b/m;
 
 /** Is this file one whose errors count? */
 function checked(file, root = ROOT) {
-  if (/^main\/[^/]+\.js$/.test(file)) return true;
+  if (/^main\/.*\.js$/.test(file)) return true;
   if (!/^lib\/.*\.js$/.test(file)) return false;
   try { return OPT_IN.test(fs.readFileSync(path.join(root, file), 'utf8').split('\n').slice(0, 20).join('\n')); } catch { return false; }
 }
@@ -90,10 +92,14 @@ if (require.main === module) {
   const broken = r.errors.filter((e) => !e.file || e.file === 'jsconfig.json');
   if (broken.length || (r.status !== 0 && !r.errors.length)) { console.log('tsc could not run:\n' + (broken.map((e) => e.text).join('\n') || r.raw)); process.exit(2); }
   if (process.argv.includes('--all')) { for (const e of r.errors) console.log(`${e.file}(${e.line}): ${e.code}: ${e.text}`); console.log(`${r.errors.length} errors in all files`); process.exit(0); }
-  let baseline = JSON.parse(fs.readFileSync(BASELINE, 'utf8'));
   const now = count(r.errors);
-  if (process.argv.includes('--baseline')) baseline = now; // for the pull request that adds this check
-  if (process.argv.includes('--lower') || process.argv.includes('--baseline')) {
+  // --baseline writes today's counts once, when there is no file: for the pull request that adds this check.
+  if (process.argv.includes('--baseline')) {
+    if (fs.existsSync(BASELINE)) { console.log('scripts/typecheck-baseline.json is there already. --baseline only makes the first one.'); process.exit(2); }
+    fs.writeFileSync(BASELINE, JSON.stringify(now, null, 2) + '\n');
+  }
+  let baseline = JSON.parse(fs.readFileSync(BASELINE, 'utf8'));
+  if (process.argv.includes('--lower')) {
     baseline = lower(baseline, now);
     fs.writeFileSync(BASELINE, JSON.stringify(baseline, null, 2) + '\n');
   }
@@ -106,6 +112,6 @@ if (require.main === module) {
     for (const e of r.errors) if (e.file === file && e.code === code) console.log(`    ${e.file}(${e.line}): ${e.text}`);
   }
   if (bad.length) console.log('A listed error and a new one look the same here, so all of that kind in the file are shown. Fix the new one: say what the value is in a JSDoc comment, or check it before use.');
-  for (const f of fixed) console.log(`fixed: ${f}. Run node scripts/typecheck.js --lower`);
-  process.exit(bad.length ? 1 : 0);
+  for (const f of fixed) console.log(`- fewer than listed: ${f}. Run node scripts/typecheck.js --lower and commit scripts/typecheck-baseline.json`);
+  process.exit(bad.length || fixed.length ? 1 : 0);
 }
