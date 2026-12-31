@@ -707,6 +707,7 @@ const TESTS = [
   'test/website-links-guard-test.js', // release.yml update-website pushes only version strings in the download block; anything else is a website handoff branch
   'test/contests-view-test.js',
   'test/remote-server-rewire-test.js',
+  'test/echocat-messages-test.js', // the ECHOCAT handlers in main/echocat-*.js, started as the app starts them and driven through the real server by an owner and by a guest
   'test/sstv-tx-data-mode-test.js',
   'test/contests-feed-test.js',
   'test/activation-share-test.js',
