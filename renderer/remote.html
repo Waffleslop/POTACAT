@@ -70,8 +70,11 @@
   <!-- rig-bands-js -->
   <!-- split-up-js -->
   <!-- vfo-layout-js -->
+  <!-- rx-dsp-js -->
+  <!-- filter-step-js -->
   <!-- rig-gain-steps-js -->
   <!-- swr-display-js -->
+  <!-- supply-voltage-js -->
   <!-- landmarks-js -->
   <!-- app-theme-js -->
   <!-- look-picker-js -->
@@ -302,6 +305,8 @@
         <div class="vf-widget hidden" data-vf-widget="rigctl">
           <!-- Every CAT control the shack's radio takes (lib/vfo-layout.js); Settings > VFO CAT buttons hides one. -->
           <div class="vf-rig-row vf-cat-row" id="vf-cat-row"></div>
+          <!-- Contour, notch and shift on a Yaesu that has them (lib/rx-dsp.js) -->
+          <div class="rxdsp" id="vf-rx-dsp" hidden></div>
           <!-- Rig On/Off — only shown when the connected rig's capabilities.power is true -->
           <div class="vf-rig-row hidden" id="vf-power-row">
             <button type="button" id="vf-power-on-btn" class="vf-rig-btn" style="color:#4ecca3;">Rig On</button>
@@ -1183,6 +1188,8 @@
       <span class="em-group"><span class="em-label" title="RF power - measured watts while transmitting, power setting otherwise">PWR:</span>
         <canvas id="echo-pwr-bar" width="80" height="10" style="border-radius:2px;background:#111;"></canvas>
         <span id="echo-pwr-text" class="em-val">—</span></span>
+      <span class="em-group hidden" id="echo-supply-group" title="DC supply voltage as the radio measures it. It dips while transmitting."><span class="em-label">DC:</span>
+        <span id="echo-supply-text" class="em-val"></span></span>
       <span class="em-group hidden" id="echo-tx-group"><span class="em-label" title="PC-side TX peak — what POTACAT is feeding to the radio's USB CODEC. If TX moves but ALC stays flat, raise USB MOD LEVEL on the radio.">TX audio:</span>
         <canvas id="echo-tx-bar" width="80" height="10" style="border-radius:2px;background:#111;"></canvas>
         <span id="echo-tx-text" class="em-val">—</span></span>
