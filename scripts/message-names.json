@@ -1464,6 +1464,7 @@
         "tune"
       ],
       "listen": [
+        "cat-alc",
         "cat-frequency",
         "cat-fwd-power",
         "cat-mode",
