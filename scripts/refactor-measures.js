@@ -99,16 +99,18 @@ function leaves(p, out = { names: [], rest: false }) {
   return out;
 }
 
-/** How many things a function takes: every name in its parameters, nested ones
- *  included; and where a name is an object whose properties the function uses
- *  (`deps.a`, or `{ ctx }` and then `ctx.a`), those properties instead of the one name.
+/** How many things a function takes. A parameter taken whole (`deps`) counts by the
+ *  properties of it the function uses, also through another name for it. A
+ *  destructured parameter counts each name in it, nested ones included, as one:
+ *  the properties of `fs` or of a lib/ module say nothing about how tangled the file is.
  *  @returns {{ n: number, rest: boolean }} rest: a `...rest` hides what is taken */
 function takes(fn) {
   let n = 0, rest = false;
-  for (const p of fn.params) {
+  for (const p0 of fn.params) {
+    const p = p0.type === 'AssignmentPattern' ? p0.left : p0;
     const l = leaves(p);
     rest = rest || l.rest;
-    for (const name of l.names) n += Math.max(1, usedProperties(fn.body, name));
+    n += p.type === 'Identifier' ? Math.max(1, usedProperties(fn.body, p.name)) : l.names.length;
   }
   return { n, rest };
 }
@@ -204,7 +206,7 @@ function rows(limits, now) {
 const HOW = {
   topLevelVars: 'Keep new state inside a module in lib/ or main/, not in a top-level let or var.',
   longFunctions: 'Put the new code in a function of its own, or in lib/.',
-  handed: 'Let the file own its state, so that it needs fewer things from main.js. One object handed whole is counted by the properties used.',
+  handed: 'Let the file own its state, so that it needs fewer things from main.js. An object taken whole is counted by the properties used.',
   textTests: 'Test what the code does (load it with fakes) rather than reading its text through test/_src.js.',
 };
 const LOWER = 'node scripts/refactor-measures.js --lower';
