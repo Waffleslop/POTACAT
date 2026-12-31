@@ -129,3 +129,19 @@ test('changed field guidance respects ownership, aliases, international fields a
   }
   assert.equal(reviewChanges(old, current, changes, profile, true).blanks, 0);
 });
+
+test('field edits preserve typed tag spelling and skip field-shaped text inside a value', () => {
+  const { patch, validate } = require('../lib/logbook-field-recovery');
+  const edit = { index: 0, uuid: uuid(1), values: { QTH: 'Hilo', NOTES: 'New' } };
+  const original = Buffer.from('Header\r\n<eoh>\r\n<CALL:4>W1AW <APP_OTHER:7><QTH:0> <qth:0:S> <eor>\r\n');
+  const result = patch(original, edit, { APP_POTACAT_VERSION: '2' });
+  assert.equal(result.toString(), 'Header\r\n<eoh>\r\n<CALL:4>W1AW <APP_OTHER:7><QTH:0> <qth:4:S>Hilo <NOTES:3>New <APP_POTACAT_VERSION:1>2 <eor>\r\n');
+  assert.doesNotThrow(() => validate(q(1), edit));
+  for (const extra of [{ QTH: 'Existing' }, { NOTES_INTL: 'Existing' }, { APP_POTACAT_VERSION: 'x' },
+    { APP_POTACAT_VERSION: '9007199254740991' }, { APP_POTACAT_UUID: uuid(2) }]) {
+    assert.throws(() => validate(q(1, extra), edit));
+  }
+  for (const values of [{ CALL: 'K1ABC' }, { NAME: ' ' }, { COMMENT: '<EOR>' }, { NOTES: '<CALL:3>XYZ' }]) {
+    assert.throws(() => validate(q(1), { ...edit, values }));
+  }
+});
