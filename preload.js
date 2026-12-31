@@ -767,9 +767,6 @@ contextBridge.exposeInMainWorld('api', {
   onCwWpmChanged: (cb) => ipcRenderer.on('cw-wpm-changed', (_e, wpm) => cb(wpm)),
   // Remote Access
   getLocalIPs: () => ipcRenderer.invoke('get-local-ips'),
-  // Remote Launcher
-  installLauncher: () => ipcRenderer.invoke('install-launcher'),
-  uninstallLauncher: () => ipcRenderer.invoke('uninstall-launcher'),
   // Rig Control Panel
   rigControl: (data) => ipcRenderer.invoke('rig-control', data),
   // Rig presets (TX power / RF gain / AF gain sets, lib/rig-presets.js)
