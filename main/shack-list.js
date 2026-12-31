@@ -11,7 +11,7 @@ windows.watch('main', (w) => { win = w; });
 function registerList() {
   ipcMain.handle('connection-targets-list', () => {
     // Strip deviceToken before handing to the renderer — same hygiene
-    // pattern getRemoteServer().listPairedDevices uses for the shack side.
+    // pattern remoteServer.listPairedDevices uses for the shack side.
     const list = Array.isArray(getSettings().connectionTargets) ? getSettings().connectionTargets : [];
     return list.map(t => ({
       id: t.id,
