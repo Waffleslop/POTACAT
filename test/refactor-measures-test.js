@@ -2,7 +2,7 @@
 'use strict';
 // The measures in scripts/refactor-limits.json can only go down: shared
 // variables at the top of main.js and renderer/app.js, every function over 300
-// lines by name, what each main/ file is handed, and the tests that read source
+// lines by name, what each main/ file is handed and what it reaches, and the tests that read source
 // as text. And no file in main/ loads another. This failing on your change: the
 // message says what to do. See scripts/refactor-measures.js and
 // docs/refactoring-measures.md.
@@ -29,7 +29,7 @@ const fns = (o) => ({ longFunctions: { 'main.js': { big: 5000, second: 900, ...o
 
 test('the repo is inside its limits, and no main/ file loads another', () => {
   const real = M.measure();
-  assert.ok(real.topLevelVars['main.js'] > 0 && real.topLevelVars['renderer/app.js'] > 0 && Object.keys(real.longFunctions['main.js']).length > 0 && real.textTests > 0 && Object.keys(real.handed).length > 20, 'the code was measured');
+  assert.ok(real.topLevelVars['main.js'] > 0 && real.topLevelVars['renderer/app.js'] > 0 && Object.keys(real.longFunctions['main.js']).length > 0 && real.textTests > 0 && Object.keys(real.handed).length > 20 && Object.keys(real.reach).length === Object.keys(real.handed).length, 'the code was measured');
   assert.strictEqual(M.check(limits, real).join('\n'), '');
 });
 test('one over the number fails, for every measure, and says what to do', () => {
@@ -161,6 +161,38 @@ test('counting what a file is handed: one object, or a nested pattern, hides not
   assert.ok(/main\/a\.js: its start function or share\(\) takes a rest/.test(M.check(L, now({ handedRest: ['main/a.js'] }))[0]), 'a rest parameter fails, with what to do');
   assert.strictEqual(h('{ a }', 'let w;\nfunction share(now) { w = now.w; other(now.x, now.y); }').shared, 3);
   assert.strictEqual(M.handed('exports.x = 1;'), null);
+});
+test('reach: an object from another main/ file counts by what is used from it', () => {
+  const two = "module.exports = function startTwo({ x }) { return { a, b, c, d, e }; };";
+  const r = (mainSrc, body, params = '{ two, log }') => M.reach(`module.exports = function startOne(${params}) {\n${body}\nreturn {};\n};`, './main/one', mainSrc, (f) => { assert.strictEqual(f, './main/two'); return two; });
+  const main = (args = 'two, log', more = '') => `const two = require('./main/two')({ x });\n${more}\nconst one = require('./main/one')({ ${args} });`;
+  assert.deepStrictEqual(r(main(), 'const { a, b: q } = two; q(); log(a);'), { total: 3, of: { two: 2 } });
+  assert.strictEqual(r(main(), "two.a(); two.a(); two['b'](); function f() { return two.c; }").total, 4);
+  assert.strictEqual(r(main(), 'const t = two; const u = t; u.a(); two.b(); let v; v = two; v.c();').total, 4, 'another name for it');
+  assert.strictEqual(r(main(), 'log(1);').total, 2, 'not used: still handed');
+  assert.strictEqual(r(main(), 'if (two && two.a) two.a();').total, 2, 'asking whether it is there takes nothing');
+  assert.strictEqual(r(main(), 'function f(two) { two.a(); two.b(); }').total, 3, 'the same word for something else is counted too: never too few');
+  for (const all of ['log(two);', 'const o = { ...two };', 'two[log]();', 'const { a, ...others } = two;', 'const o = { two };', 'return two;']) assert.deepStrictEqual(r(main(), all).of, { two: 5 }, all + ' may use all that the other file gives');
+  // The ways round it: a new name for the object in main.js, a function that gives it, share().
+  assert.strictEqual(r(main('two: other, log', 'const other = two;'), 'two.a(); two.b();').total, 3);
+  for (const g of ['() => two', '() => { return two; }', 'function () { return two; }']) {
+    assert.strictEqual(r(main(`getTwo: ${g}, log`), 'getTwo().a(); const t = getTwo(); t.b(); const { c } = getTwo(); const g = getTwo; g().d();', '{ getTwo, log }').total, 5, g);
+  }
+  assert.strictEqual(r(main('getTwo: () => two, log'), 'log(getTwo);', '{ getTwo, log }').total, 6);
+  assert.strictEqual(r(main('log') + '\nfunction shareWithMain() { one.share({ two }); }', 'let two;\nfunction share(now) { ({ two } = now); }\ntwo.a(); two.b(); two.c();', '{ log }').total, 4);
+  // One function of it, something from lib/ and an owner count one, whatever is used of them.
+  assert.strictEqual(r(main('a, log', 'const { a } = two;'), 'a.b(); a.c();', '{ a, log }').total, 2);
+  assert.strictEqual(r(main('windows, fs, log', "const windows = require('./lib/owned-value').ownedValues(['m']), fs = require('fs');"), "windows.get('m'); windows.watch('m', log); windows.set('m', 1); fs.a(); fs.b();", '{ windows, fs, log }').total, 3);
+  assert.strictEqual(r(main(), 'two.a();', '{ two: { a, b }, log }').total, 3, 'taken apart where it comes in: counted name by name already');
+});
+test('reach is held like the others: today\'s value, 8 for a new file, and it may only go down', () => {
+  const R = { ...L, reach: { 'main/a.js': 21 } };
+  assert.deepStrictEqual(M.check(R, now({ reach: { 'main/a.js': 21, 'main/new.js': 8 } })), []);
+  assert.ok(/reach of main\/a\.js is 22, 1 over its limit of 21/.test(M.check(R, now({ reach: { 'main/a.js': 22 } }))[0]));
+  assert.ok(/reach of main\/new\.js is 9, 1 over its limit of 8 \(a new main\/ file may reach 8/.test(M.check(R, now({ reach: { 'main/a.js': 21, 'main/new.js': 9 } }))[0]));
+  assert.ok(/reach of main\/a\.js is down to 12.*--lower/.test(M.check(R, now({ reach: { 'main/a.js': 12 } }))[0]));
+  assert.deepStrictEqual(M.lower(R, now({ reach: { 'main/a.js': 12, 'main/new.js': 3 } })).reach, { 'main/a.js': 12 });
+  assert.deepStrictEqual(M.lower(R, now({ reach: { 'main/a.js': 30 } })).reach, { 'main/a.js': 21 });
 });
 test('long functions: a callback has a name a person can find, and a main/ start function is the file', () => {
   const body = (n) => 'x();\n'.repeat(n);
