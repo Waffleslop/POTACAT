@@ -2195,7 +2195,7 @@ document.addEventListener('keydown', (e) => {
 // Format: "K3SBP, K4SWL:20m, KI6NAZ:CW, W1AW:40m:SSB, US-NJ, WY:20m"
 // A state token (`US-NJ`, bare `NJ`, `CA-ON`) is a STATE rule: it matches
 // every park spot whose location names that state (N0KAH 2026-10-06).
-// Mirrored in main.js for the desktop notifications.
+// Mirrored in lib/watchlist-rules.js for the desktop notifications.
 const WATCH_BANDS = new Set(['2200m','630m','160m','80m','60m','40m','30m','20m','17m','15m','12m','10m','6m','4m','2m','70cm','1.25m','33cm','23cm','13cm','9cm','6cm','3cm','1.25cm']);
 function parseWatchlist(str) {
   if (!str) return [];

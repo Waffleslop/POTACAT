@@ -339,8 +339,8 @@ if (process.env.POTACAT_NO_PREFETCH !== '1') {
   } catch {}
 }
 const { execFile, execFileSync, spawn } = require('child_process');
-const { fetchSpots: fetchPotaSpots, fetchSpotHistory: fetchPotaSpotHistory, parkStatesFromLocation } = require('./lib/pota');
-const { fetchSpots: fetchSotaSpots, latestSpotPerActivator: latestSotaSpotPerActivator, fetchSummitCoordsBatch, summitCache, loadAssociations, getAssociationName, sotaChaseSummits, chaseNotUploadedNotice } = require('./lib/sota');
+const { fetchSpotHistory: fetchPotaSpotHistory, parkStatesFromLocation } = require('./lib/pota');
+const { loadAssociations, sotaChaseSummits, chaseNotUploadedNotice } = require('./lib/sota');
 const { CatClient, RigctldClient, CivClient, listSerialPorts } = require('./lib/cat');
 // New rig abstraction layer
 const { RigController } = require('./lib/rig-controller');
@@ -359,7 +359,6 @@ const LogbookResendLog = require('./lib/logbook-resend-log'); // session-log lin
 const LogbookSend = require('./lib/logbook-send'); // the Logbook's Send menu (#155)
 const LotwAuto = require('./lib/lotw-auto-upload'); // automatic LoTW upload after logging, unsent only (#155)
 const JtcatLatencyLog = require('./lib/jtcat-latency-log'); // session-log lines for JTCAT audio latency (#1232)
-const WatchlistGroups = require('./lib/watchlist-groups'); // state tokens in the watchlist (N0KAH)
 const { normalizeSerialPath, normalizeSettingsSerialPaths } = require('./lib/serial-path'); // "COM Port 10" -> COM10 (KF0TDB)
 const { TcpTransport, SerialTransport, calloutTwin } = require('./lib/transport');
 const SerialQuit = require('./lib/serial-quit'); // every serial port closed and its native calls done before exit (#657)
@@ -445,7 +444,6 @@ function resolveCallsign(call, db) {
   return op ? op.entity : resolveCallsignByPrefix(call, db);
 }
 const CallZones = require('./lib/call-zones'); // CQ/ITU zones for spots + logbook rows (LZ3AW item 30)
-const DxRule = require('./lib/dx-rule'); // what counts as DX: another entity, or the operator's distance (G4BFG)
 const ParkEntity = require('./lib/park-entity'); // a POTA park's DXCC entity, for a home call signed abroad (#662)
 const { createLaunchPing } = require('./lib/launch-ping'); // launch statistics ping held until Welcome is done (#1073)
 const OnboardingEvents = require('./lib/onboarding-events'); // anonymous first-run / Cloud step events
@@ -490,9 +488,6 @@ const contestsDb = require('./lib/contests-db');
 const { ContestsFeed } = require('./lib/contests-feed');
 const { SstvPackStore } = require('./lib/sstv-packs');
 const { eventDecodeMatch, eventHuntAvailability } = require('./lib/event-decode-match');
-const { eventStationGeo } = require('./lib/event-geo');
-const { DxClusterClient, looksLikeCallsign: clusterCallsignOk } = require('./lib/dxcluster');
-const { RbnClient } = require('./lib/rbn');
 const mercuryProcess = require('./lib/mercury-process');
 const { MercuryClient } = require('./lib/mercury-client');
 const MercuryOffer = require('./lib/mercury-offer');
@@ -510,7 +505,6 @@ const WinlinkAutoControl = require('./lib/winlink-auto-control'); // answering c
 const WinlinkIdleListen = require('./lib/winlink-idle-listen');   // answering calls when idle: start/stop, the operator's limits, the transmit guards
 const WinlinkMailView = require('./lib/winlink-mail-view'); // first-run words shared with every surface (#435)
 const WinlinkDiag = require('./lib/winlink-diag');
-const WinlinkHistory = require('./lib/winlink-history');
 const WinlinkOutcome = require('./lib/winlink-outcome'); // how a session ended, in the words every surface shows (#425)
 const WinlinkAutoRetry = require('./lib/winlink-auto-retry'); // one automatic retry after a dropped link (#425)
 const WinlinkPatRecover = require('./lib/winlink-pat-recover'); // Pat still on a call nobody owns: restart it, never refuse for ever (#430)
@@ -527,7 +521,6 @@ const WinlinkStateLib = require('./lib/winlink-state');
 const WinlinkMailActions = require('./lib/winlink-mail-actions'); // Archive, Deleted, Reply all: which moves and buttons (#462, #475)
 const WinlinkDeleted = require('./lib/winlink-deleted'); // POTACAT's Deleted folder inside Pat's mailbox, and its purge (#475)
 const WinlinkSentRoutes = require('./lib/winlink-sent-routes'); // how each sent message went out: gateway, dial, mode or internet, when (#442)
-const WinlinkGpsd = require('./lib/winlink-gpsd'); // #346: the Settings grid's centre for Pat's forms, as a GPSd on 127.0.0.1
 const WinlinkForms = require('./lib/winlink-forms'); // #346: Winlink forms through Pat (1.0.1 or newer), its catalog, and what the form window may load
 const { createRigctldServer } = require('./lib/rigctld-server');
 const { RIGCTLD_HOST, rigctldListenArgs } = require('./lib/rigctld-bind'); // POTACAT's own rigctld: loopback only (Casey 2026-11-22)
@@ -633,7 +626,6 @@ const EventMeter = require('./lib/event-meter'); // counter events with a target
 const { SstvManager } = require('./lib/sstv-manager');
 const { stopSstvAtQuit } = require('./lib/sstv-at-quit');
 const sstvPost = require('./lib/sstv-post');
-const { FreedvReporterClient } = require('./lib/freedv-reporter');
 const FreedvSpotMerge = require('./lib/freedv-spot-merge'); // #742: one row per FreeDV station across PSKReporter + FreeDV Reporter
 const { IambicKeyer } = require('./lib/keyer');
 const { setPreciseTimeout, clearPreciseTimeout } = require('./lib/precise-timer'); // CW key edges on time (Windows timers can be 15 ms late)
@@ -641,7 +633,6 @@ const { WinKeyer } = require('./lib/winkeyer');
 const { parsePotaParksCSV, parsePotaActivationsCSV } = require('./lib/pota-parks');
 const { PotaSync } = require('./lib/pota-sync');
 const { WsjtxClient, extractCallsigns, encodeHeartbeat, encodeStatus, bridgeStatusFields, encodeLoggedAdif, encodeQsoLogged, encodeDecode, decodeFromJtcat, parseBridgeInbound, replySlot } = require('./lib/wsjtx');
-const { PskrClient } = require('./lib/pskreporter');
 const PskrTx = require('./lib/pskreporter-tx');
 const { Ft8Engine, freqsForMode } = require('./lib/ft8-engine');
 const DialSnap = require('./lib/dial-snap');
@@ -663,7 +654,6 @@ const Msk144Dials = require('./lib/msk144-dials'); // MSK144 (#685): dials per I
 const JtcatRxSource = require('./lib/jtcat-rx-source'); // #243: JTCAT can hear a WebSDR instead of the radio
 const { StreamResampler } = require('./lib/stream-resampler');
 const { isWinlinkSessionFault } = require('./lib/winlink-fault');
-const { createSpotSourceCache } = require('./lib/spot-source-cache');
 const WorkedMatrix = require('./lib/worked-matrix');
 const { jtcatDxpeditionDials } = require('./lib/dxpedition-dials');
 const { HeardGrids, enrichDecodeGrid } = require('./lib/heard-grids');
@@ -766,17 +756,14 @@ const RigPower = require('./lib/rig-power');
 // Linux-only ALSA bridge. On non-Linux, alsa.isAvailable() returns false
 // and every other call is a stable no-op — safe to require unconditionally.
 const alsa = require('./lib/alsa');
-const { fetchSpots: fetchWwffSpots } = require('./lib/wwff');
-const { fetchSpots: fetchTilesSpots, parseFreqKhz: parseTilesFreqKhz, TilesRateLimitError } = require('./lib/tiles');
-const { fetchSpots: fetchLlotaSpots } = require('./lib/llota');
-const { fetchSpots: fetchWwbotaSpots, postSpot: postWwbotaSpot, disconnect: wwbotaDisconnect, setLogger: wwbotaSetLogger } = require('./lib/wwbota');
+const { TilesRateLimitError } = require('./lib/tiles');
+const { postSpot: postWwbotaSpot, disconnect: wwbotaDisconnect, setLogger: wwbotaSetLogger } = require('./lib/wwbota');
 wwbotaSetLogger(sendCatLog); // surface WWBOTA SSE reconnects/errors in the CAT log (sendCatLog is hoisted)
 const { postWwffRespot } = require('./lib/wwff-respot');
-const { fetchSpots: fetchGmaSpots, postGmaRespot, setLogger: gmaSetLogger } = require('./lib/gma');
+const { postGmaRespot, setLogger: gmaSetLogger } = require('./lib/gma');
 gmaSetLogger(sendCatLog); // surface GMA fetch errors in the CAT log (sendCatLog is hoisted)
-const { fetchSpots: fetchParcSpots, setLogger: parcSetLogger } = require('./lib/parc');
+const { setLogger: parcSetLogger } = require('./lib/parc');
 parcSetLogger(sendCatLog); // PARC (Protected Area Radio Community) — N3FMC request 2026-08-17
-const { fetchNets: fetchDirectoryNets, fetchSwl: fetchDirectorySwl } = require('./lib/directory');
 const { QrzClient } = require('./lib/qrz');
 const ParksDb = require('./lib/pota-parks-db');
 const { searchParks: searchParksDb, nearbyParks: nearbyParksDb, getPark: getParkDb } = ParksDb;
@@ -830,7 +817,7 @@ function parkInfoFor(ref) {
 // the community feed served by worker/dxpeditions — aggregated DX-World +
 // DXNews + NG3K, refreshed server-side every 6h. See README in that
 // worker for the schema served at /feeds/dxpeditions.json.
-const { getModel, getModelList, hamlibTwinQuirks, RIG_MODELS, migrateRigModelNames, modelFromYaesuId } = require('./lib/rig-models');
+const { getModel, getModelList, hamlibTwinQuirks, RIG_MODELS, modelFromYaesuId } = require('./lib/rig-models');
 const { resolveSetupNotes, radioTypeFromCatTarget, icomScopeBaudAction } = require('./lib/rig-setup-notes');
 const StationSetup = require('./lib/station-setup');
 const ReviewAsk = require('./lib/review-ask'); // one-time "Rate ECHOCAT" card
@@ -1216,7 +1203,6 @@ function _noteSettingsMtime(p) {
 // GitHub #344: once an operator switch has moved the profile pointer, no
 // settings file is written until the restart (lib/profile-switch-guard.js).
 const ProfileSwitchGuard = require('./lib/profile-switch-guard');
-const RigMigration = require('./lib/rig-migration'); // #314: when a catTarget becomes a rig
 const QsosToday = require('./lib/qsos-today'); // #1239: QSOs today in the main toolbar (the phone's count rules)
 const _settingsWriteGate = ProfileSwitchGuard.createSettingsWriteGate({
   log: (line) => { console.log(line); try { sendCatLog(line); } catch { /* log not up */ } },
@@ -1805,8 +1791,10 @@ function applyCwWpm(wpm, origin) {
   // unicast ack in remote-server) so we don't hand it back a "desktop change".
   if (origin !== 'remote' && remoteServer) remoteServer.broadcastCwConfig({ wpm: v });
 }
-// The owner of the open windows (lib/owned-value.js), by name: null when it is closed. A main/ file is handed this.
-const windows = require('./lib/owned-value').ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop', 'map', 'spots', 'actmap', 'conditions', 'logbook', 'pair', 'pairRequest']);
+const { ownedValue, ownedValues } = require('./lib/owned-value');
+// The owner of the open windows, by name: null when it is closed. A main/ file is handed this.
+const windows = ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop', 'map', 'spots', 'actmap', 'conditions', 'logbook', 'pair', 'pairRequest']);
+const ctyOwner = ownedValue(), serverOwner = ownedValue(), patOwner = ownedValue(), patCodesOwner = ownedValue(), settingsOwner = ownedValue(); // for ctyDb, remoteServer, patClient (Winlink), _patServiceCodes and settings: null when there is none
 // How a window opens: theme, frame, icon and its place (main/window-look.js).
 const windowLook = require('./main/window-look')({ appRoot: __dirname, screen, nativeTheme, getSettings: () => settings, saveSettings });
 const { isOnScreen, clampToWorkArea, rememberWindowPlace, placeWindow, getIconPath, resolveTheme, windowFrame, themeQuery, getThemeWindowBg } = windowLook;
@@ -2380,9 +2368,7 @@ const landmarksFeed = new (require('./lib/landmarks-feed').LandmarksFeed)({
   log: (line) => { try { sendCatLog(line); } catch { console.log(line); } },
 });
 landmarksFeed.load();
-const LandmarksLib = require('./lib/landmarks');
 const Channels = require('./lib/channels');
-const Favorites = require('./lib/favorites');
 const VfoCompact = require('./lib/vfo-compact');
 let _vfoCompactNow = false; // the VFO window is the mini strip right now
 let _vfoMiniSizedAt = 0;    // when we last resized it ourselves (a resize after that is the operator's)
@@ -4250,10 +4236,10 @@ function _rigCapabilitiesForType(rigType) {
 }
 
 const watchlist = require('./main/watchlist')({
-  WatchlistGroups, FreqDots, Notification, updateRemoteSettings, saveSettings, sendCatLog,
+  windows, settingsOwner, Notification, updateRemoteSettings, saveSettings, sendCatLog,
 });
 const {
-  parseWatchlist, watchlistMatch, notifyWatchlistSpot, fetchAllWatchlistGroupsRemote, fetchWatchlistGroupUrl,
+  notifyWatchlistSpot, fetchAllWatchlistGroupsRemote, fetchWatchlistGroupUrl,
   _broadcastWatchlistGroups,
 } = watchlist;
 
@@ -6895,8 +6881,7 @@ function stationSetupReconcilePower(watts) {
 }
 
 const setupSharing = require('./main/setup-sharing')({
-  stationSetupRigById, stationSetupPayload, SetupShare, saveSettings, getAppDisplayVersion,
-  radioTypeFromCatTarget, RigFamily, getModel, stationSetupLive, sendCatLog, sleepMs,
+  settingsOwner, stationSetupRigById, stationSetupPayload, saveSettings, getAppDisplayVersion, stationSetupLive, sendCatLog, sleepMs,
 });
 const {
   flushPendingSetupShares, stationSetupShareBuild, stationSetupShareSend,
@@ -7400,7 +7385,7 @@ async function restoreIcomNetworkDataMod(reason = 'disconnect') {
 const dgram = require('dgram');
 const { parseRotorList } = require('./lib/rotctld-client');
 const rotor = require('./main/rotor')({
-  appRoot: __dirname, app, path, fs, sendCatLog, calloutTwin, spawn, dgram,
+  settingsOwner, appRoot: __dirname, app, sendCatLog, dgram,
 });
 const {
   syncRotorEz, syncRotctld, sendRotorBearing, findRotctld, rotctldInstallHint, stopRotctld,
@@ -10178,9 +10163,9 @@ async function connectCat() {
 
 // --- DX cluster, CW club spots, Reverse Beacon Network: main/spot-feeds.js ---
 const spotFeeds = require('./main/spot-feeds')({
-  eventStationGeo, currentEvents: () => currentEvents(), resolveCallsign, haversineDistanceMiles, bearing, gridToLatLon, qrz, ClusterNodeChoice,
-  clusterCallsignOk, DxClusterClient, RbnClient, InstallDefaults, cwSpeeds, _SPOT_HISTORY_CAP, onAirCall, panadapterWantsSource,
-  parseWatchlist, watchlistMatch, notifyWatchlistSpot, sendMergedSpots, sendPropStatus, updateRemoteSettings, saveSettings, sendCatLog,
+  windows, ctyOwner, serverOwner, settingsOwner, currentEvents: () => currentEvents(), resolveCallsign, qrz, cwSpeeds, _SPOT_HISTORY_CAP, onAirCall, panadapterWantsSource,
+  notifyWatchlistSpot, sendMergedSpots, sendPropStatus, updateRemoteSettings, saveSettings,
+  sendCatLog,
 });
 const {
   CLUSTER_PRESETS, clusterClients, cwSpotsClients, sendClusterStatus, getClusterNodeList, clusterNodeConnected, pushClusterNodeChoices,
@@ -10725,7 +10710,7 @@ function winlinkLog(msg) { sendCatLog(`[Winlink] ${msg}`); }
 
 // --- Winlink's folders and helper programs: main/winlink-files.js ---
 const winlinkFiles = require('./main/winlink-files')({
-  app, fs, path, appRoot: __dirname, profileDir, WinlinkPat, DirewolfProcess, ArdopProcess, _wlNet,
+  settingsOwner, app, appRoot: __dirname, profileDir,
 });
 const {
   winlinkDir, winlinkPaths, _findBinary, findPat, findDirewolf, _winlinkAgwPort, findArdop, winlinkFreePort,
@@ -11137,7 +11122,7 @@ async function winlinkRefreshMailboxes(boxes = WinlinkStateLib.FOLDERS) {
 
 // --- Winlink propagation and position: main/winlink-position.js ---
 const winlinkPosition = require('./main/winlink-position')({
-  fs, path, WinlinkPat, WinlinkGpsd, winlinkLog,
+  settingsOwner, winlinkLog,
 });
 const {
   winlinkPredictionConfig, _voacapService, winlinkCheckVoacapService, currentWinlinkGpsd, startWinlinkGpsd, stopWinlinkGpsd,
@@ -11856,9 +11841,9 @@ const modemBridge = {
 
 // --- Winlink diagnostics: main/winlink-diagnostics.js ---
 const winlinkDiagnostics = require('./main/winlink-diagnostics')({
-  fs, path, WinlinkDiag, WinlinkOutcome, winlinkPaths, winlinkLog, saveSettings, winlinkIpAudioRoute, winlinkAudioRouteName,
-  winlinkSummariesLoad, _winlinkSummaries, modemBridge, currentWinlinkAudio: () => winlinkAudio,
-  currentLinkStory: () => _winlinkLinkStory, keepAudioSummary: (s) => { _winlinkAudioSummary = s; },
+  settingsOwner, winlinkPaths, winlinkLog, saveSettings, winlinkIpAudioRoute, winlinkAudioRouteName, winlinkSummariesLoad, _winlinkSummaries,
+  modemBridge, currentWinlinkAudio: () => winlinkAudio, currentLinkStory: () => _winlinkLinkStory,
+  keepAudioSummary: (s) => { _winlinkAudioSummary = s; },
 });
 const {
   startArdopTail, stopArdopTail, winlinkAudioDiagStart, winlinkAudioDiagEnd, direwolfRingPush, winlinkModemReport,
@@ -16013,8 +15998,7 @@ async function openWinlinkFormWindow({ url, origin, id, title, submit, fixAction
 }
 
 const winlinkFolders = require('./main/winlink-folders')({
-  WinlinkDeleted, winlinkPaths, winlinkLog, winlinkState, winlinkPushMailbox, WinlinkMailActions,
-  winlinkRefreshMailboxes, WinlinkStateLib, winlinkPush,
+  patOwner, settingsOwner, winlinkPaths, winlinkLog, winlinkState, winlinkPushMailbox, winlinkRefreshMailboxes, winlinkPush,
 });
 const {
   winlinkRefreshDeleted, winlinkArmDeletedPurge, winlinkMailboxDir, winlinkAttachment, winlinkDelete,
@@ -16022,8 +16006,7 @@ const {
 } = winlinkFolders;
 
 const gatewayLists = require('./main/winlink-gateways')({
-  WinlinkPat, winlinkLog, WinlinkModes, saveSettings, WinlinkReach, winlinkReachOpts, winlinkState,
-  WinlinkMailView, _voacapService, fs, winlinkPaths, WinlinkFav, WinlinkHistory,
+  patOwner, patCodesOwner, settingsOwner, winlinkLog, saveSettings, winlinkReachOpts, winlinkState, _voacapService, winlinkPaths,
 });
 const {
   winlinkGateways, winlinkHistoryGet,
@@ -17150,8 +17133,8 @@ function pushJs8Tail(entry) {
 
 // --- PSK Reporter and FreeDV Reporter: main/reporter-feeds.js ---
 const reporterFeeds = require('./main/reporter-feeds')({
-  PskrClient, FreedvReporterClient, FreedvSpotMerge, freqToBand, gridToLatLon, haversineDistanceMiles, bearing, resolveCallsign,
-  parseWatchlist, watchlistMatch, notifyWatchlistSpot, panadapterWantsSource, onAirCall, sendMergedSpots, sendPropStatus, sendCatLog,
+  windows, ctyOwner, serverOwner, settingsOwner, resolveCallsign, notifyWatchlistSpot, panadapterWantsSource, onAirCall, sendMergedSpots,
+  sendPropStatus, sendCatLog,
 });
 const {
   sendPskrStatus, connectPskr, disconnectPskr, connectFreedvReporter, disconnectFreedvReporter, pskrMapPollState, sendPskrMapStatus,
@@ -29044,7 +29027,7 @@ async function probeOriginForTunnel() {
 
 // --- Hidden spots: main/spot-hides.js ---
 const hiddenSpots = require('./main/spot-hides')({
-  SpotHides, saveSettings,
+  windows, serverOwner, settingsOwner, saveSettings,
 });
 const {
   spotHidesNow, spotSkipsNow, changeSpotSkips, changeSpotHides,
@@ -34428,7 +34411,7 @@ function pushSpotsToTci(spots) {
 
 // --- Merging the spot sources: main/spot-merge.js ---
 const spotMerge = require('./main/spot-merge')({
-  resolveCallsign, DxRule,
+  ctyOwner, settingsOwner, resolveCallsign,
 });
 const {
   ctyEntityByName, dedupeCrossSource, stampSpotDx, stampParkEntityZones,
@@ -34520,7 +34503,7 @@ function disconnectKeyer() {
 }
 
 const solar = require('./main/solar')({
-  windows,
+  windows, serverOwner,
   getWindows: () => ({ vfoPopoutWin, conditionsPopoutWin }),
   sendCatLog,
 });
@@ -34529,10 +34512,7 @@ const {
 } = solar;
 
 const spotProcessing = require('./main/spot-processing')({
-  _potaSpotIds, _potaSpotHistory, _SPOT_HISTORY_CAP, gridToLatLon, haversineDistanceMiles, resolveCallsign,
-  ParkEntity, dxccCodeForEntity, ctyEntityByName, bearing, freqToBand, fetchSummitCoordsBatch,
-  latestSotaSpotPerActivator, LogFreqField, summitCache, getAssociationName, _wwffSpotIds, _wwffSpotHistory,
-  parseTilesFreqKhz,
+  ctyOwner, settingsOwner, _potaSpotIds, _potaSpotHistory, _SPOT_HISTORY_CAP, resolveCallsign, ctyEntityByName, _wwffSpotIds, _wwffSpotHistory,
 });
 const {
   processPotaSpots, processSotaSpots, processWwffSpots, processLlotaSpots, processWwbotaSpots, processGmaSpots,
@@ -34728,10 +34708,9 @@ function sendMergedSpots() {
 
 // --- Fetching the program spots: main/spot-fetch.js ---
 const spotFetch = require('./main/spot-fetch')({
-  sendCatLog, createSpotSourceCache, panadapterWantsSource, fetchPotaSpots, processPotaSpots, fetchSotaSpots, processSotaSpots,
-  fetchWwffSpots, processWwffSpots, fetchLlotaSpots, processLlotaSpots, fetchWwbotaSpots, processWwbotaSpots, wwbotaDisconnect,
-  fetchGmaSpots, processGmaSpots, fetchParcSpots, processParcSpots, fetchTilesSpots, processTilesSpots, sendMergedSpots,
-  currentWsjtx: () => wsjtx, scheduleWsjtxHighlights, parseWatchlist, watchlistMatch, notifyWatchlistSpot,
+  windows, settingsOwner, sendCatLog, panadapterWantsSource, processPotaSpots, processSotaSpots, processWwffSpots, processLlotaSpots, processWwbotaSpots,
+  processGmaSpots, processParcSpots, processTilesSpots, sendMergedSpots, currentWsjtx: () => wsjtx, scheduleWsjtxHighlights,
+  notifyWatchlistSpot,
 });
 const { refreshSpots, currentPotaSotaSpots } = spotFetch;
 
@@ -37974,8 +37953,7 @@ const { fetchDonorList, fetchExpeditions, fetchDxpeditionActivity, getClublogApi
 
 // --- Directory, channels and favourites: main/directory.js ---
 const directory = require('./main/directory')({
-  app, fs, path, sendCatLog, saveSettings, fetchDirectoryNets, fetchDirectorySwl, landmarksFeed, LandmarksLib,
-  Channels, CHANNELS_CATALOG, Favorites,
+  windows, serverOwner, settingsOwner, app, sendCatLog, saveSettings, landmarksFeed, CHANNELS_CATALOG,
 });
 const {
   loadDirectoryCache, fetchDirectory, pushDirectoryToRenderer, buildUserNetsForBroadcast, landmarksPayload,
@@ -38030,31 +38008,16 @@ const conditionsWindow = require('./main/conditions-window')({
 /** Tells the files in main/ the new value of a variable they read. Called right
  *  after each assignment (test/main-process-names-test.js checks that). */
 function shareWithMain() {
-  windows.set('main', win); windows.set('jtcat', jtcatPopoutWin);
+  windows.set('main', win); windows.set('jtcat', jtcatPopoutWin); ctyOwner.set(ctyDb); serverOwner.set(remoteServer); patOwner.set(patClient); patCodesOwner.set(_patServiceCodes); settingsOwner.set(settings);
   sstvSideband.share({ settings });
   cwMacroVars.share({ win });
   aprsInternet.share({ win, settings });
-  winlinkPosition.share({ settings });
-  spotFetch.share({ win, settings });
   winlinkVara.share({ settings });
-  spotMerge.share({ settings, ctyDb });
-  hiddenSpots.share({ win, settings, remoteServer });
-  winlinkFiles.share({ settings });
-  winlinkDiagnostics.share({ settings });
-  spotFeeds.share({ win, settings, ctyDb, remoteServer, logPopoutWin, clusterPopoutWin, propPopoutWin });
   parksWorked.share({ settings, remoteServer });
-  reporterFeeds.share({ win, settings, ctyDb, remoteServer, propPopoutWin });
   workedRosterMap.share({ settings, ctyDb, remoteServer });
   contactDetails.share({ settings, ctyDb });
-  setupSharing.share({ settings });
-  rotor.share({ settings });
   launcher.share({ settings, cloudTunnel });
-  watchlist.share({ win, settings, jtcatPopoutWin });
-  spotProcessing.share({ settings, ctyDb });
   dxcc.share({ settings, ctyDb });
-  solar.share({ remoteServer });
-  winlinkFolders.share({ settings, patClient });
-  gatewayLists.share({ settings, patClient, _patServiceCodes });
   winlinkCatalog.share({ settings, patClient });
   logbookForwarding.share({ settings });
   logbookUploads.share({ settings });
@@ -38062,7 +38025,6 @@ function shareWithMain() {
   qrzHandlers.share({ settings, ctyDb });
   updates.share({ win, cloudTunnel });
   expeditions.share({ win, settings, remoteServer, jtcatPopoutWin });
-  directory.share({ win, settings, remoteServer });
   eventBoards.share({ settings, remoteServer });
 }
 
@@ -39332,7 +39294,7 @@ function trackQso(source) { trackTelemetryEvent('/qso', source); }
 function trackRespot(source) { trackTelemetryEvent('/respot', source); }
 
 const rigMigration = require('./main/rig-migration')({
-  CommanderSequences, RigMigration, sendCatLog, saveSettings, migrateRigModelNames, RigFamily,
+  sendCatLog, saveSettings,
 });
 const {
   migrateRigSettings,
@@ -41305,11 +41267,10 @@ const shackList = require('./main/shack-list')({
 });
 
 // The windows that files in main/ open: main.js keeps a copy of each, for what it sends them.
-// Here, after every file shareWithMain() tells has started.
-windows.watch('log', (w) => { logPopoutWin = w; shareWithMain(); });
+windows.watch('log', (w) => { logPopoutWin = w; });
 windows.watch('logbook', (w) => { qsoPopoutWin = w; });
-windows.watch('cluster', (w) => { clusterPopoutWin = w; shareWithMain(); });
-windows.watch('prop', (w) => { propPopoutWin = w; shareWithMain(); });
+windows.watch('cluster', (w) => { clusterPopoutWin = w; });
+windows.watch('prop', (w) => { propPopoutWin = w; });
 windows.watch('map', (w) => { popoutWin = w; });
 windows.watch('pair', (w) => { pairPopoutWin = w; });
 windows.watch('pairRequest', (w) => { pairRequestPopoutWin = w; });

@@ -1,14 +1,25 @@
 // PSK Reporter (FreeDV spots and the Propagation map) and the FreeDV Reporter feed.
+const { PskrClient } = require('../lib/pskreporter');
+const { FreedvReporterClient } = require('../lib/freedv-reporter');
+const FreedvSpotMerge = require('../lib/freedv-spot-merge');
+const { freqToBand } = require('../lib/bands');
+const { gridToLatLon, haversineDistanceMiles, bearing } = require('../lib/grid');
+const { parseWatchlist, watchlistMatch } = require('../lib/watchlist-rules');
+
 module.exports = function startReporterFeeds({
-  PskrClient, FreedvReporterClient, FreedvSpotMerge, freqToBand, gridToLatLon, haversineDistanceMiles, bearing, resolveCallsign,
-  parseWatchlist, watchlistMatch, notifyWatchlistSpot, panadapterWantsSource, onAirCall, sendMergedSpots, sendPropStatus, sendCatLog,
+  windows, ctyOwner, serverOwner, settingsOwner, resolveCallsign, notifyWatchlistSpot, panadapterWantsSource, onAirCall, sendMergedSpots,
+  sendPropStatus, sendCatLog,
 }) {
 let win = null;
 let settings = null;
 let ctyDb = null;
 let remoteServer = null;
 let propPopoutWin = null;
-function share(now) { ({ win, settings, ctyDb, remoteServer, propPopoutWin } = now); }
+ctyOwner.watch((db) => { ctyDb = db; });
+windows.watch('main', (w) => { win = w; });
+windows.watch('prop', (w) => { propPopoutWin = w; });
+serverOwner.watch((rs) => { remoteServer = rs; });
+settingsOwner.watch((s) => { settings = s; });
 
 let freedvReporter = null; // FreeDV Reporter (qso.freedv.org) client
 let freedvReporterSpots = []; // accumulates FreeDV spots
@@ -440,7 +451,6 @@ function currentFreedvReporterSpots() { return freedvReporterSpots; }
 function clearPskrMapSpots() { pskrMapSpots = []; }
 
 return {
-  share,
   sendPskrStatus, connectPskr, disconnectPskr, connectFreedvReporter, disconnectFreedvReporter, pskrMapPollState, sendPskrMapStatus,
   sendPskrMapSpots, nudgePskrMapAfterTx, connectPskrMap, disconnectPskrMap, clearPskrMapSpots,
   pskrClient, currentPskrSpots, pskrMapClient, currentPskrMapSpots, currentFreedvReporterSpots,

@@ -2,6 +2,7 @@
 // Run the actual factories without Electron, a radio, or external accounts.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+const { ownedValue } = require('../lib/owned-value');
 const startRotor = require('../main/rotor');
 const startQrz = require('../main/qrz');
 const startUploads = require('../main/logbook-uploads');
@@ -87,20 +88,43 @@ test('QRZ and the map use the current operator and callsign database', async () 
 test('changing the rotor destination reuses the socket and sends to the new station', () => {
   const sent = [];
   let sockets = 0;
+  const settingsOwner = ownedValue();
   const rotor = startRotor({
+    settingsOwner,
     sendCatLog() {},
     dgram: { createSocket() {
       sockets++;
       return { send(bytes, port, host) { sent.push([String(bytes), port, host]); } };
     } },
   });
-  rotor.share({ settings: {} });
+  settingsOwner.set({});
   rotor.sendRotorBearing(90);
-  rotor.share({ settings: { rotorHost: 'localhost', rotorPort: 12345 } });
+  settingsOwner.set({ rotorHost: 'localhost', rotorPort: 12345 });
   rotor.sendRotorBearing(180);
   assert.equal(sockets, 1);
   assert.deepEqual(sent, [
     ['<PST><AZIMUTH>90</AZIMUTH></PST>', 12040, '127.0.0.1'],
     ['<PST><AZIMUTH>180</AZIMUTH></PST>', 12345, 'localhost'],
   ]);
+});
+
+test('settings saved while a gateway list is on its way: the file reads and saves the new ones after the wait', async () => {
+  const own = (value) => { const o = ownedValue(); o.set(value); return o; };
+  let answer = null;
+  const patOwner = own({ rmslist: () => new Promise((resolve) => { answer = resolve; }) });
+  const before = { winlinkPrediction: false, winlinkListCodes: 'OTHER' }, after = { ...before }, saved = [];
+  const settingsOwner = own(before);
+  const gateways = require('../main/winlink-gateways')({
+    patOwner, patCodesOwner: own(['PUBLIC']), settingsOwner, winlinkLog() {}, saveSettings: (s) => { saved.push(s); },
+    winlinkReachOpts: () => ({}), winlinkState: { setGateways() {} }, _voacapService: {},
+  });
+  const list = gateways.winlinkGateways('ardop', '');
+  await new Promise((resolve) => { setImmediate(resolve); });
+  settingsOwner.set(after); // the operator saves Settings meanwhile
+  answer([]);
+  assert.equal((await list).ok, true);
+  assert.equal(before.winlinkListCodes, 'OTHER');
+  assert.equal(after.winlinkListCodes, 'PUBLIC');
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0], after);
 });

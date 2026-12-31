@@ -1,8 +1,13 @@
+const fs = require('fs');
+const path = require('path');
+const { spawn } = require('child_process');
+const { calloutTwin } = require('../lib/transport');
+
 module.exports = function startRotor({
-  appRoot, app, path, fs, sendCatLog, calloutTwin, spawn, dgram,
+  settingsOwner, appRoot, app, sendCatLog, dgram,
 }) {
 let settings = null;
-function share(now) { ({ settings } = now); }
+settingsOwner.watch((s) => { settings = s; });
 
 const { RotorEzClient } = require('../lib/rotorez');
 const { RotctldClient, buildRotctldArgs } = require('../lib/rotctld-client');
@@ -225,6 +230,6 @@ function sendRotorBearing(azimuth) {
 }
 
 return {
-  share, syncRotorEz, syncRotctld, sendRotorBearing, findRotctld, rotctldInstallHint, stopRotctld,
+  syncRotorEz, syncRotctld, sendRotorBearing, findRotctld, rotctldInstallHint, stopRotctld,
 };
 };

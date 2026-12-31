@@ -1,12 +1,18 @@
+const { gridToLatLon, haversineDistanceMiles, bearing } = require('../lib/grid');
+const { freqToBand } = require('../lib/bands');
+const ParkEntity = require('../lib/park-entity');
+const { dxccCodeForEntity } = require('../lib/dxcc-codes');
+const { fetchSummitCoordsBatch, latestSpotPerActivator: latestSotaSpotPerActivator, summitCache, getAssociationName } = require('../lib/sota');
+const LogFreqField = require('../lib/log-freq-field');
+const { parseFreqKhz: parseTilesFreqKhz } = require('../lib/tiles');
+
 module.exports = function startSpotProcessing({
-  _potaSpotIds, _potaSpotHistory, _SPOT_HISTORY_CAP, gridToLatLon, haversineDistanceMiles, resolveCallsign,
-  ParkEntity, dxccCodeForEntity, ctyEntityByName, bearing, freqToBand, fetchSummitCoordsBatch,
-  latestSotaSpotPerActivator, LogFreqField, summitCache, getAssociationName, _wwffSpotIds, _wwffSpotHistory,
-  parseTilesFreqKhz,
+  ctyOwner, settingsOwner, _potaSpotIds, _potaSpotHistory, _SPOT_HISTORY_CAP, resolveCallsign, ctyEntityByName, _wwffSpotIds, _wwffSpotHistory,
 }) {
 let settings = null;
 let ctyDb = null;
-function share(now) { ({ settings, ctyDb } = now); }
+ctyOwner.watch((db) => { ctyDb = db; });
+settingsOwner.watch((s) => { settings = s; });
 
 // --- Spot processing ---
 
@@ -608,7 +614,7 @@ function processWwbotaSpots(raw) {
 }
 
 return {
-  share, processPotaSpots, processSotaSpots, processWwffSpots, processLlotaSpots, processWwbotaSpots,
+  processPotaSpots, processSotaSpots, processWwffSpots, processLlotaSpots, processWwbotaSpots,
   processGmaSpots, processParcSpots, processTilesSpots,
 };
 };
