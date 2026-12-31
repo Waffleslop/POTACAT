@@ -124,6 +124,22 @@ test('a radio still keyed after the reconnect says so on its next report, IF rep
   l.end();
 });
 
+test('a receive report after the reconnect adds no event: a CW message sent then keeps its transmit hold', () => {
+  const l = link('TS-590S/SG');
+  const ifRx = 'IF' + '00014074000' + '     +00000000 ' + '0' + '20000000' + ';';
+  l.up();
+  l.transport.emit('data', Buffer.from(ifRx));
+  l.down(); l.up();
+  l.ptt.length = 0;
+  l.rig.noteTransmitting(3000, { queue: true }); // the radio is sending its own text buffer
+  assert.strictEqual(l.rig._transmitting, true);
+  l.transport.emit('data', Buffer.from(ifRx)); // a report from before the radio started keying
+  assert.strictEqual(l.rig._transmitting, true, 'the hold is not ended by a report that is not news');
+  assert.deepStrictEqual(l.ptt, [true]);
+  l.rig._cancelCwHold();
+  l.end();
+});
+
 test('not keyed: a drop and a reconnect announce nothing and change nothing', () => {
   const l = link();
   l.up(); l.down(); l.up();
