@@ -358,6 +358,7 @@ contextBridge.exposeInMainWorld('api', {
   onCatSwr: (cb) => ipcRenderer.on('cat-swr', (_e, val) => cb(val)),
   onCatSwrRatio: (cb) => ipcRenderer.on('cat-swr-ratio', (_e, val) => cb(val)),
   onCatAlc: (cb) => ipcRenderer.on('cat-alc', (_e, val) => cb(val)),
+  onCatSupplyVoltage: (cb) => ipcRenderer.on('cat-supply-voltage', (_e, volts) => cb(volts)),
   qrzLookup: (callsign) => ipcRenderer.invoke('qrz-lookup', callsign),
   resolveCallsignGeo: (callsign) => ipcRenderer.invoke('resolve-callsign-geo', callsign),
   qrzCheckSub: (force, typed) => ipcRenderer.invoke('qrz-check-sub', force, typed),

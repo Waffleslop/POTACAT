@@ -2537,7 +2537,7 @@ let _remoteClientLastStatus = null; // last status snapshot from shack — for r
 // snapshots + discrete meter frames. Mirrored into the _current* rig state by
 // applyRemoteRigSnapshot(); getRigCapabilities() returns its caps in remote mode.
 const remoteRig = new RemoteRigState();
-const REMOTE_METER_FIELDS = new Set(['smeter', 'swr', 'swrRatio', 'alc', 'power', 'fwdPower', 'freq', 'txState', 'audioOk', 'audioExpected']);
+const REMOTE_METER_FIELDS = new Set(['smeter', 'swr', 'swrRatio', 'alc', 'power', 'fwdPower', 'supplyVolts', 'freq', 'txState', 'audioOk', 'audioExpected']);
 let cwKeyPort = null;      // Dedicated SerialPort for DTR CW keying (external USB-serial adapter)
 let _cwKeyPortEverOpened = false; // Becomes true after the first successful open this session — gates startup vs reconnect auto-open
 let remoteAudioWin = null; // hidden BrowserWindow for WebRTC audio bridge
@@ -4138,6 +4138,7 @@ function _activeRigModelPicked() {
       if (specific) {
         if (specific.caps && specific.caps.txpower != null) merged.caps.txpower = specific.caps.txpower;
         if (specific.maxPower != null) merged.maxPower = specific.maxPower;
+        if (specific.civVdCal) merged.civVdCal = specific.civVdCal;
         if (specific.minPower != null) merged.minPower = specific.minPower;
         if (specific.powerStep != null) merged.powerStep = specific.powerStep;
       }
@@ -4803,6 +4804,7 @@ function sendCatStatus(s) {
       // #1100: "Radio off: SDR only" on or off for every surface (the phone too).
       if (kiwiClient && kiwiClient.connected) broadcastKiwiStatus(listenSdr.live, listenSdr.live ? undefined : { available: true });
       if (!linkUp) {
+        supplyVoltage.clear();
         // A Flex Direct station has no USB to drop: "lost" there means the
         // radio holds no slice POTACAT can tune (it will create one).
         const flexDirect = !!(smartSdr && smartSdr.connected && smartSdr.mode === 'self');
@@ -5584,6 +5586,7 @@ function pushDxeSettingsToWindow() {
   if (win && !win.isDestroyed()) win.webContents.send('dxe-settings', { enableDxe: settings.enableDxe !== false, enableDxeSources: dxeSourcesForRemote() });
 }
 
+const supplyVoltage = require('./main/supply-voltage')({ getWin: () => win, isRemoteMode, isFlexRig: () => detectRigType() === 'flex', pushStatus: () => broadcastRemoteRadioStatus() }); // #763
 const METER_KEYS = ['smeter', 'swr', 'alc', 'power'];
 const _metersSeenSession = new Set();
 let _metersSaveTimer = null;
@@ -8450,6 +8453,7 @@ function applyRemoteRigSnapshot(s) {
   if (s.breakIn !== undefined) _currentBreakInState = s.breakIn;
   if (s.vfo !== undefined) _currentVfo = s.vfo;
   if (s.split !== undefined) _currentSplit = s.split;
+  supplyVoltage.fromShack(s);
 }
 
 function ensureRemoteClient() {
@@ -9406,7 +9410,7 @@ function serialHandshakeTrialSave(path) {
 }
 
 async function connectCat() {
-  _radioTxWatch.cat(false); // a dropped radio's last TX status is not a transmission (#200)
+  supplyVoltage.clear(); _radioTxWatch.cat(false); // a dropped radio's last TX status is not a transmission (#200)
   // A new connection (or another rig) starts with nothing seen this session;
   // what this rig reported before still comes from rig.metersSeen.
   _metersSeenSession.clear();
@@ -9857,7 +9861,7 @@ async function connectCat() {
     cat.on('nb', sendCatNb);
     cat.on('smeter', sendCatSmeter);
     cat.on('swr', sendCatSwr);
-    cat.on('alc', sendCatAlc);
+    cat.on('alc', sendCatAlc); cat.on('supplyVoltage', supplyVoltage.fromRadio);
     sendCatLog(`Connecting to Icom on ${target.path}`);
     // Default DTR/RTS to LOW on the main CAT port. USB-CDC serial defaults
     // DTR high at open, but many Icom rigs (IC-7300, MK II, etc.) can be
@@ -9902,7 +9906,7 @@ async function connectCat() {
     cat.on('nb', sendCatNb);
     cat.on('smeter', sendCatSmeter);
     cat.on('swr', sendCatSwr);
-    cat.on('alc', sendCatAlc);
+    cat.on('alc', sendCatAlc); cat.on('supplyVoltage', supplyVoltage.fromRadio);
     const { host, port } = resolveCatHostPort(target, 50001, 'Icom CI-V over TCP');
     sendCatLog(`Connecting to Icom CI-V over TCP on ${host}:${port}`);
     transport.connect({ host, port });
@@ -10039,7 +10043,7 @@ async function connectCat() {
     cat.on('nb', sendCatNb);
     cat.on('smeter', sendCatSmeter);
 	    cat.on('swr', sendCatSwr);
-	    cat.on('alc', sendCatAlc);
+	    cat.on('alc', sendCatAlc); cat.on('supplyVoltage', supplyVoltage.fromRadio);
 	    transport.on('log', (m) => {
 	      if (!shouldKeepIcomNetworkTransportLog(m)) return;
 	      if (shouldShowIcomNetworkTransportLogInCat(m)) sendCatLog(m);
@@ -24620,7 +24624,7 @@ function connectSmartSdr() {
   smartSdr.on('frequency', (hz) => { if (atuWizardRun) atuWizardRun.noteSliceMoved(hz); });
   smartSdr.on('transmit-status', () => atuWizardOnTransmitStatus());
   smartSdr.on('slice-ready', () => { try { atuWizardRecoverOnConnect(); } catch (err) { sendCatLog(`[ATU wizard] recovery check failed: ${err.message}`); } });
-  smartSdr.on('disconnected', () => atuWizardAbort('the radio link dropped'));
+  smartSdr.on('disconnected', () => { supplyVoltage.fromFlex(null); atuWizardAbort('the radio link dropped'); });
   let _sdrErrorLogged = false;
   smartSdr.on('error', (err) => {
     console.error('SmartSDR:', err.message);
@@ -24760,7 +24764,7 @@ function connectSmartSdr() {
   // Bind to GUI client for ECHOCAT rig controls (ATU, etc.)
   smartSdr.setNeedsBind(!!settings.enableRemote);
   // Log CW auth results
-  smartSdr.on('smeter', sendCatSmeter);
+  smartSdr.on('smeter', sendCatSmeter); smartSdr.on('supply-voltage', supplyVoltage.fromFlex);
   // Authoritative TX power readback (sub tx all). Flex was write-only for
   // rfpower — phone VFO showed 0W until the user moved the slider, and even
   // then only the optimistic echo. Everything downstream (renderer, VFO
@@ -34347,7 +34351,7 @@ function broadcastRemoteRadioStatus() {
     // to 0 shortly after TX stops. (Mobile ask: meter-scale-and-flex-swr-
     // snapshot.md — phone prefers this over `swr` when non-zero.)
     swrRatio: _currentSwrRatio,
-    alc: _currentAlc,
+    alc: _currentAlc, ...supplyVoltage.statusField(),
     power: _currentPower,
     // Which of those meters this radio really reports — the same answer that
     // decides the desktop VFO window's meter rows, so a device never draws a
