@@ -16,6 +16,7 @@
 | CW | `cw-macro-vars.js` | Ask the main window what a macro's variables mean, for the VFO window and for text from ECHOCAT devices |
 | Listings | `directory.js`, `events.js`, `expeditions.js` | Maintain directory data, event boards, supporter lists and DXpedition activity |
 | SSTV | `sstv-sideband.js` | Hold the sideband chosen for each band and answer every SSTV tune with it |
+| Windows | `map-windows.js`, `spot-windows.js`, `activation-map-window.js`, `conditions-window.js` | Open the map, propagation, Spots, DX Cluster, Activation Map and Conditions windows, and pass on what the main window sends them |
 | Windows | `window-look.js` | Open every window in the theme, with its frame and icon, where it was the last time |
 | Application | `launcher.js`, `updates.js`, `tx-at-quit.js` | Manage the remote launcher, check for updates and coordinate transmitter release at shutdown |
 
