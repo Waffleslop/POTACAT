@@ -36,6 +36,17 @@ test('wider never narrows and narrower never widens; at the end there is no step
     assert.ok((up === 0 || up > from) && down < from, mode + ' ' + w);
   }
 });
+test('a width near the end of the list still steps to that end', () => {
+  assert.deepStrictEqual([F.step('USB', 1950, 'narrower'), F.step('DIGU', 600, 'narrower')], [1800, 500]);
+  assert.deepStrictEqual([F.step('USB', 3500, 'wider'), F.step('CW', 2000, 'wider')], [3600, 2400]);
+  for (const mode of ['CW', 'USB', 'DIGU', 'RTTY', 'AM']) { // no dead step while a preset lies that way
+    const list = F.PRESETS[{ CW: 'cw', DIGU: 'digital', RTTY: 'digital' }[mode] || 'ssb'];
+    for (let w = 25; w <= 12000; w += 25) {
+      assert.strictEqual(F.step(mode, w, 'wider') > 0, list.some(p => p > w), mode + ' wider ' + w);
+      assert.strictEqual(F.step(mode, w, 'narrower') > 0, list.some(p => p < w), mode + ' narrower ' + w);
+    }
+  }
+});
 test('FM without a width, and a direction that is none: nothing', () => {
   for (const m of ['FM', 'NFM', 'WFM']) for (const d of ['wider', 'narrower']) assert.strictEqual(F.step(m, 0, d), 0);
   assert.strictEqual(F.fine('FM', 0, 1), 0);
