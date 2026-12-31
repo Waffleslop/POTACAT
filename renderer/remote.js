@@ -5471,14 +5471,11 @@
   // Fine width steps (LZ3AW item 7): absolute set-filter in 50 Hz steps for
   // CW/digital, 100 Hz for voice — the coarse arrows jump between presets,
   // which is useless when the QRM calls for "just 50 Hz narrower". Uses the
-  // width the radio last reported, so steps track reality, not local state.
+  // width the radio last reported, so steps track reality, not local state
+  // (none reported: the mode's usual width, lib/filter-step.js).
   function bwFineStep(dirSign) {
-    if (!currentFilterWidth) return;
-    const m = (currentMode || '').toUpperCase();
-    const fine = (m === 'CW' || m === 'CW-R' || m.indexOf('FT') === 0 || m.indexOf('DIG') === 0 ||
-      m.indexOf('PSK') === 0 || m === 'RTTY' || m.indexOf('PKT') === 0) ? 50 : 100;
-    const width = Math.max(50, currentFilterWidth + dirSign * fine);
-    if (ws && ws.readyState === WebSocket.OPEN) {
+    const width = FilterStep.fine(currentMode, currentFilterWidth, dirSign);
+    if (width && ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: 'set-filter', width }));
     }
   }

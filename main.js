@@ -394,6 +394,7 @@ const LogGear = require('./lib/log-gear'); // the rig and antenna a device sends
 const LogTxPower = require('./lib/log-tx-power'); // the power a contact is logged at, never a guessed 100 W (#523)
 const RigBands = require('./lib/rig-bands');
 const RotorBands = require('./lib/rotor-bands'); // rotor only on chosen bands (#356)
+const FilterStep = require('./lib/filter-step');
 const SplitUp = require('./lib/split-up'); // #689: split up N from the VFO window
 const SpotBandFilter = require('./lib/spot-band-filter');
 const SstvStartBand = require('./lib/sstv-start-band');
@@ -3933,29 +3934,6 @@ let _wkEchoIdleTimer = null; // watchdog: 500 ms after last paddle echo, restore
 let _flexCwSidetoneMutedByCwx = false;
 let _flexCwSidetonePreCwxState = true;
 let _flexCwSidetoneCwxRestoreTimer = null;
-
-// Filter preset tables for rig controls (Hz values)
-const FILTER_PRESETS = {
-  SSB: [1800, 2100, 2400, 2700, 3000, 3600],
-  CW:  [50, 100, 200, 500, 1000, 1500, 2400],
-  DIG: [500, 1000, 2000, 3000, 4000],
-};
-
-function getFilterPresets(mode) {
-  const m = (mode || '').toUpperCase();
-  if (m === 'CW') return FILTER_PRESETS.CW;
-  if (m === 'FT8' || m === 'FT4' || m === 'FT2' || m === 'MSK144' || m === 'DIGU' || m === 'DIGL' || m === 'RTTY' || m === 'PKTUSB' || m === 'PKTLSB' || m.startsWith('PSK') || m === 'JTTY') return FILTER_PRESETS.DIG;
-  return FILTER_PRESETS.SSB; // default for SSB/USB/LSB/FM/AM
-}
-
-function findNearestPreset(presets, currentWidth) {
-  let best = 0, bestDist = Infinity;
-  for (let i = 0; i < presets.length; i++) {
-    const d = Math.abs(presets[i] - currentWidth);
-    if (d < bestDist) { bestDist = d; best = i; }
-  }
-  return best;
-}
 
 function detectRigType() {
   const target = settings.catTarget;
@@ -30569,12 +30547,9 @@ function connectRemote() {
   });
 
   remoteServer.on('filter-step', ({ direction }) => {
-    const presets = getFilterPresets(_currentMode);
-    let idx = findNearestPreset(presets, _currentFilterWidth);
-    if (direction === 'wider' && idx < presets.length - 1) idx++;
-    else if (direction === 'narrower' && idx > 0) idx--;
-    applyFilter(presets[idx]);
-    console.log('[Echo CAT] Filter step:', direction, '->', presets[idx], 'Hz');
+    const width = FilterStep.step(_currentMode, _currentFilterWidth, direction);
+    if (width) applyFilter(width);
+    console.log('[Echo CAT] Filter step:', direction, '->', width ? width + ' Hz' : 'none that way');
   });
 
   remoteServer.on('set-nb', ({ on }) => {

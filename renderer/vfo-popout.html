@@ -975,6 +975,7 @@
 <script src="../lib/rig-gain-steps.js"></script>
 <script src="../lib/vfo-layout.js"></script>
 <script src="../lib/rx-dsp.js"></script>
+<script src="../lib/filter-step.js"></script>
 <script src="../lib/split-up.js"></script>
 <script src="../lib/freq-paste.js"></script>
 <script src="../lib/vfo-freq-entry.js"></script>
@@ -1283,7 +1284,7 @@ window.api.onRadioState((s) => {
   if (typeof s.wfm === 'boolean') vfoHasWfm = s.wfm;
   if (s.filterWidth != null) {
     currentFilterWidth = s.filterWidth;
-    filterSlider.value = s.filterWidth || 2400;
+    filterSlider.value = s.filterWidth || FilterStep.nominal(currentMode) || 2400;
     const hz = s.filterWidth; // 0 = not known (a radio on its default width, AM, FM)
     filterVal.textContent = !hz ? '\u2014' : hz >= 1000 ? (hz / 1000).toFixed(1) + ' kHz' : hz + ' Hz';
     updateFilterQuickHighlight();

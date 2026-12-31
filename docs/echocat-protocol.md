@@ -292,7 +292,7 @@ for the history.
 | `set-vfo` | C→S | Switch VFO A/B. |
 | `swap-vfo` | C→S | A↔B swap. |
 | `set-filter` | C→S | Set filter width in Hz. |
-| `filter-step` | C→S | Bump filter wider/narrower one step. |
+| `filter-step` | C→S | Bump filter wider/narrower one step (lib/filter-step.js). With `filterWidth` 0 (not known) the shack steps from the mode's usual width, so a client can always send it. A client that computes its own `set-filter` width must not count from 0. |
 | `set-rfgain` | C→S | Set RF gain. |
 | `set-txpower` | C→S | Set TX power. |
 | `set-nb` | C→S | Toggle noise blanker. |

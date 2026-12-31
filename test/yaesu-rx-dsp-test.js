@@ -325,6 +325,82 @@ test('the link drops: the next radio on it is unknown again until it answers', (
   advance(10000);
   assert.deepStrictEqual(ex(r), []);
 });
+// The port stays open; the radio behind it stops answering and another one starts.
+function swap(r, answers, silentMs, next) {
+  const was = { ...answers };
+  for (const k of Object.keys(answers)) delete answers[k];
+  advance(silentMs);
+  Object.assign(answers, next || was);
+}
+const F991 = () => FT991({ ID: '0570' }), F991A = () => FT991({ ID: '0670', EX112: '+05', EX113: '10', EX114: '0' });
+for (const silentMs of [4000, 8000, 13000, 60000]) {
+  test(`the FT-991A goes silent ${silentMs / 1000} s and an FT-991 answers on the same open port: no menu command before its own ID`, () => {
+    const answers = F991A();
+    const r = rigOn('FT-991/991A', { answers });
+    advance(12000);
+    assert.strictEqual(r.state().contourLevel, 5);
+    r.rig.setRxDsp('notch', true); r.rig.setRxDsp('contourLevel', 9); r.rig.setRxDsp('contourLevel', 8); // one may still wait
+    swap(r, answers, silentMs, F991());
+    r.sent.length = 0;
+    for (let i = 0; i < 40; i++) { r.rig.setRxDsp('contourLevel', 3 + (i % 2)); r.codec.setRxDsp('contourLevel', 6); r.codec.setRxDsp('contourWidth', 3); advance(200); }
+    advance(8000);
+    const bad = ex(r).filter((c) => /^EX11[23]/.test(c));
+    assert.deepStrictEqual(bad, []);
+    assert.strictEqual(answers.EX112, '3', 'SSB TX BPF as it was');
+    assert.ok(r.sent.indexOf('ID;') >= 0 && r.sent.indexOf('ID;') < r.sent.findIndex((c) => c.startsWith('EX')), 'ID; first');
+    r.rig.setRxDsp('contourLevel', -7); advance(2000);
+    assert.strictEqual(answers.EX114, '-07', 'its own menu works');
+  });
+}
+test('silent for good: the menu values are taken down and a waiting change is dropped', () => {
+  const answers = F991A();
+  const r = rigOn('FT-991/991A', { answers });
+  advance(12000);
+  swap(r, answers, 4000);
+  for (const k of Object.keys(answers)) delete answers[k];
+  r.rig.setRxDsp('contourLevel', 9);
+  advance(15000);
+  assert.strictEqual(r.rig.connected, false);
+  assert.strictEqual(r.state().contourLevel, null);
+  Object.assign(answers, F991A());
+  advance(15000);
+  assert.strictEqual(answers.EX112, '+05');
+  assert.strictEqual(r.state().contourLevel, 5);
+});
+test('the controller tells the codec when it calls a silent link down, once', () => {
+  const answers = F991A();
+  const r = rigOn('FT-991/991A', { answers });
+  advance(12000);
+  let told = 0;
+  const own = r.codec.onLinkSilent.bind(r.codec);
+  r.codec.onLinkSilent = () => { told++; own(); };
+  swap(r, answers, 8000);
+  assert.strictEqual(told, 0);
+  swap(r, answers, 40000);
+  assert.strictEqual(told, 1);
+});
+test('a radio busy for a few seconds, again and again, keeps its controls; a change made meanwhile goes out after it', () => {
+  const answers = F991A();
+  const r = rigOn('FT-991/991A', { answers });
+  advance(12000);
+  r.got.length = 0;
+  for (let i = 0; i < 10; i++) { swap(r, answers, 5000); r.rig.setRxDsp('contourLevel', i); advance(5000); assert.strictEqual(Number(answers.EX112), i); }
+  assert.ok(!r.got.some((p) => Object.entries(p).some(([k, v]) => v === null && k.startsWith('contour'))), JSON.stringify(r.got));
+});
+test('polling paused for a while (idle): the radio is asked again before a menu command', () => {
+  const answers = F991A();
+  const r = rigOn('FT-991/991A', { answers });
+  advance(12000);
+  r.rig.pausePolling();
+  advance(60000);
+  swap(r, answers, 0, F991());
+  r.sent.length = 0;
+  r.rig.setRxDsp('contourLevel', 9);
+  advance(2000);
+  r.rig.resumePolling();
+  advance(8000);
+  assert.deepStrictEqual(ex(r).filter((c) => /^EX11[23]/.test(c)), []);
+});
 test('another ID on the same link: a change waiting for the first radio is not sent to the second', () => {
   const r = rigOn('FT-991/991A');
   r.transport.reply('ID0670;');
