@@ -1,8 +1,56 @@
 # Phase 5A · Local logbook recovery safety review
 
-Reviewed desktop revision `a001a70e`. The follow-up review covers revision `f07bbcca`. Keep connected recovery disabled pending the [Cloud handoff](handoffs/DESKTOP_TO_CLOUD_LOGBOOK_RECOVERY.md).
+## Phase 5A.8 · Final local safety review of `32730f56`
 
-This review follows the [backup and recovery contract](logbook-backups.md) from capture and rotation through comparison, selection, confirmation, replacement, restart and upload filtering. Reproductions used disposable ADIF files. Production behavior is unchanged by this review.
+**Decision — hold release approval for local recovery.** The original eight reproductions passed. Three additional cases need attention. Fix finding 9 first because it silently removes a current backup. Findings 10 and 11 stop before changing the active log, but repeated attempts consume protected storage. Keep connected recovery disabled pending the [Cloud handoff](handoffs/DESKTOP_TO_CLOUD_LOGBOOK_RECOVERY.md).
+
+| Original finding | Result on the reviewed revision |
+| --- | --- |
+| 1. Malformed survivor | Verification refused the short COMMENT. Rotation kept both archives. Raw export matched the malformed bytes. |
+| 2–3. Units and boundaries | 24 comparisons covered both record orders, across files and within a backup. The 30 m unit conflict and gaps through 5,000 Hz blocked selection. The 5,001 Hz controls remained eligible. |
+| 4–6. Resume, ordering and malformed history | Resume succeeded with only expired recovery history and with a malformed prior automatic copy. A failed manifest write and incomplete or malformed active records kept the earlier copies and schedule paused. A successful capture wrote its manifest before any removal. |
+| 7. Incompatible backup fields | Both original examples recovered only the unaffected contact, each with one receipt and no interruption. The two-contact control recovered both. |
+| 8. Header-only logs | Both 4,096 and 4,097 bytes resumed with cleanup deferred and retained the recovery point. A header spanning a read boundary also worked with two eligible contacts and both export-only examples. |
+
+### 9. High · A backward clock correction can remove the backup just created
+
+**Reproduction.** Use default hourly slots and seven-day retention. Finish a two-contact recovery point dated eight days earlier. Create a one-contact automatic copy at 12:25 UTC. Put three contacts in the active file, set the simulated time to 12:15 UTC on the same day and start the [manager](../lib/logbook-backup-manager.js#L127). Inspect history immediately after startup becomes idle, before shutdown.
+
+Startup created a three-contact copy. Cleanup silently removed that copy and the expired recovery point. Only the one-contact copy remained. The live file was unchanged. An orderly shutdown created a replacement, so inspecting only after shutdown hides the gap.
+
+- At 12:15, future offsets of 1, 10 and 44 minutes reproduced the loss. Offsets of 46 and 61 minutes put the older snapshot in another hourly slot and retained both automatic copies. The normal control with a 12:05 predecessor kept the three-contact copy.
+- Daily cleanup reproduced the ten-minute rollback. With a 1 MB limit and a current gzip of about 1.06 MB, a predecessor 61 minutes ahead displaced the current copy even across slots. A predecessor 61 minutes behind correctly left the current copy as the sole survivor. Neither run warned.
+- The [planner](../lib/logbook-retention.js#L25) gives the future-dated copy the first slot. Startup and daily rotation discard the capture result and omit the [current-copy check](../lib/logbook-backup.js#L326) used on resume. Explicit resume with the same ten-minute rollback stopped before deletion and kept all three copies.
+- With a predecessor dated one day ahead, startup and six hourly ticks stored seven identical copies of unchanged data. The control stored one. [Reuse](../lib/logbook-backup.js#L168) checks only the highest timestamp.
+
+**Acceptance check.** Require unattended cleanup to retain a verified copy matching the capture that triggered it. If timestamp order prevents that, keep the history and explain the clock problem. Check startup and daily rotation, equal timestamps, slot and budget pressure, retries with unchanged data, and recovery after time catches up. Inspect history before shutdown. Preserve explicit confirmation checks.
+
+### 10. Medium · An active comment can make every recovery attempt appear stale
+
+Put a properly length-delimited COMMENT containing `Received <NAME:3>Sam` in the active contact. Use a manual backup with one unrelated eligible contact. Compare, select all, confirm local recovery, then repeat from a fresh comparison.
+
+Both attempts offered one contact and reported “The logbook or backup changed. Compare again.” Neither input changed. [Comparison](../lib/logbook-compare.js#L59) respects field lengths. The [transaction](../lib/logbook-recovery.js#L184) reads an extra NAME from the comment and rejects the parsed baseline after creating a protected copy. Two attempts left two protected copies, no receipt and no interruption notice. Replacing the comment with `Received Sam` allowed recovery. An explicit empty NAME in the active record also succeeded.
+
+**Acceptance check.** Detect active reader disagreement before offering additions or field edits. Explain which active record needs inspection and keep export available. Repeat attempts must leave protected storage unchanged. Retain the transaction's independent baseline and staged checks.
+
+### 11. Medium · Whitespace in merge history can block an entire selection
+
+Use one unrelated active contact and two distinct missing contacts in a backup. Give one backup contact an `APP_POTACAT_MERGED_UUIDS` value consisting of one space. Both have valid, unique UUIDs and local ownership. Select all and confirm.
+
+The [planner](../lib/logbook-recovery-plan.js#L51) trims the value. The [writer](../lib/logbook-recovery.js#L204) rejects any nonempty string. Both attempts offered both contacts, then failed the unmerged-ID check. The active log stayed identical, with two protected copies, no receipt and no interruption notice. Omitting the field recovered both contacts.
+
+**Acceptance check.** Use the same conservative merge-history rule before selection and at commit. Keep the ambiguous contact export-only with its original bytes. Select all must recover the unaffected contact. Reject explicit and mixed invalid selections before prompting or creating a protected copy.
+
+### Review coverage and limits
+
+- All 27 focused files passed. The full runner reported all 1,097 test files passing. Some environment-dependent checks skipped, including native FT8 and JS8 checks. The additional probes were run separately from the suite. This review changes documentation only.
+- 5,000 deterministic retention histories checked survivor coverage for thinning and storage limits. Those histories used timestamps at or before the simulated present. The separate rollback probes above exposed the gap.
+- A worker comparison with 100,000 distinct calls and a large active header sent two frequency conflicts to review and excluded both incompatible backup fields. It selected 99,996 contacts, including the whitespace merge case. This exercised selection only. The two-contact desktop reproduction confirmed the write failure.
+- Tests used disposable local files, simulated time and disk exhaustion, an idle radio guard and simulated desktop confirmation. No production logbook, external upload, live radio, physical power cut or other platform was exercised. The [Phase 5B risks](#risks-to-exercise-in-phase-5b) still apply.
+
+## Earlier reviews
+
+The initial review covered desktop revision `a001a70e` and the follow-up covered `f07bbcca`. Both used disposable ADIF files and the [backup and recovery contract](logbook-backups.md).
 
 ## Remediation status
 
@@ -26,7 +74,7 @@ Phase 5A.6 addresses finding 7. The [planner](../lib/logbook-recovery-plan.js) c
 
 Phase 5A.7 addresses finding 8. The [backup manager](../lib/logbook-backup-manager.js) checks for content after the ADIF header in bounded chunks, including when the header ends across a read boundary. Whitespace alone can resume scheduling with cleanup deferred. An incomplete contact still goes through verification and blocks cleanup.
 
-[Resume tests](../test/logbook-backup-settings-test.js) cover 4,096, 4,097 and 65,539 bytes, a later first contact, and a partial record followed by a successful retry. [Scheduler tests](../test/logbook-backup-manager-test.js) cover startup and shutdown with a large UTF-8 header, trailing whitespace and headerless input. All eight findings have fixes pending the final safety review.
+[Resume tests](../test/logbook-backup-settings-test.js) cover 4,096, 4,097 and 65,539 bytes, a later first contact, and a partial record followed by a successful retry. [Scheduler tests](../test/logbook-backup-manager-test.js) cover startup and shutdown with a large UTF-8 header, trailing whitespace and headerless input. Phase 5A.8 verified the eight original reproductions and identified three additional cases.
 
 ## Phase 5A.4 · Follow-up safety review at `f07bbcca`
 
