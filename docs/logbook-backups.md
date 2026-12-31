@@ -189,7 +189,7 @@ The manager queues gzip compression and verification separately from the writer.
 
 `logbookBackups(root, logPath)` in `lib/logbook-backup.js` returns a store for one absolute source path. Supply a private, application-owned root outside the live log directory. Moving a log or addressing it via a different path starts a separate history. Only one process should manage a root. The in-process guard rejects overlapping create and rotate calls for the same store.
 
-- `await store.create()` returns `{ created, version }`. An unchanged automatic copy is skipped only after the last automatic copy passes archive integrity checks. This avoids repeatedly capturing the same malformed input. Manual and recovery requests always create a new version. Pass `{ kind: 'manual' }` or `{ kind: 'recovery', reason: 'pre-import' }`.
+- `await store.create()` returns `{ created, version }`. An unchanged automatic copy is skipped only after a matching latest copy at or before the current system time passes archive integrity checks. This avoids repeatedly capturing the same malformed input. Manual and recovery requests always create a new version. Pass `{ kind: 'manual' }` or `{ kind: 'recovery', reason: 'pre-import' }`.
 - `await store.list()` returns readable manifests newest first. It checks file sizes and metadata, without decompressing every file. Damaged metadata, missing files and interrupted staging directories are left on disk for review.
 - `await store.verify(id)` decompresses a version, checks its SHA-256 digest, byte length and contact count, and returns the manifest on success. It also parses each ADIF record for comparison. `await store.verifyArchive(id)` checks archive integrity and basic record boundaries for raw export without requiring every field to parse.
 - `await store.preview(policy)` returns the planned keep and remove lists plus retained automatic gzip bytes. `await store.rotate(policy)` recalculates the plan and verifies the required retained automatic copies before removing any files. Cleanup is explicit and independent of snapshot creation.
@@ -208,6 +208,8 @@ The defaults in `lib/logbook-retention.js` apply separately to each logbook.
 | intervalMinutes | 60 | Keep the newest automatic copy per fixed UTC interval |
 | thin | true | After 24 hours keep one automatic copy per UTC calendar day |
 | maxBytes | 500000000 | Soft limit on retained automatic gzip bytes, newest first |
+
+If the system clock moves backward, the next timer check resets backup deadlines. A future-dated automatic copy cannot displace a current one. Cleanup pauses if the newest automatic timestamp is in the future or belongs to different versions with conflicting contents. Check the clock and let the next backup run. A fresh snapshot can resolve a tie once time advances. Startup and daily cleanup also verify that the retained copy still matches the active log before removing history.
 
 Partial UTC days can add a version. Manual backups never expire. Recovery points are exempt from thinning and the storage budget. The last automatic copy survives even when over age or budget. Before deleting anything, cleanup verifies the newest retained automatic copy and each copy that displaces another in the same interval or day. When the storage limit causes a removal, cleanup checks all retained automatic copies that count toward the limit. This can take longer for large histories. If any required copy fails verification or no automatic copy is available, deletion stops. Existing repair files and live logs are outside this store.
 

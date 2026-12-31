@@ -9,6 +9,7 @@ const { gunzipSync } = require('node:zlib');
 const { readSrc } = require('./_src');
 const { ADIF_HEADER } = require('../lib/adif-writer');
 const QsoLog = require('../lib/qso-log');
+const { DEFAULTS } = require('../lib/logbook-retention');
 const { startBackups } = require('../lib/logbook-backup-manager');
 const { logbookBackups } = require('../lib/logbook-backup');
 
@@ -35,7 +36,7 @@ test('startup, hourly, daily cleanup, switch, other operator and final flush', a
   QsoLog.appendRecords(file, [qso('W1AW')]);
   const manager = startBackups({ ...args, timers, getLogPath: () => active, storeFor(root, file) {
     const s = logbookBackups(root, file);
-    return { ...s, rotate(opts) { cleanups++; return s.rotate(opts); } };
+    return { ...s, rotate(...args) { cleanups++; return s.rotate(...args); } };
   } });
   await manager.idle();
   assert.equal((await store.list())[0].reason, 'startup');
@@ -259,4 +260,108 @@ test('without a header, whitespace is empty but a partial record still fails ver
   await manager.shutdown();
   assert.equal(manager.failure(file), undefined);
   assert.equal((await store.list())[0].contacts, 1);
+});
+
+for (const [scenario, offset, daily, maxBytes] of [
+  ['same slot at startup', 10, false],
+  ['equal timestamps', 0, false],
+  ['daily budget across slots', 61, true, 1],
+]) {
+  test('clock correction protects the current capture and recovery history: ' + scenario, async t => {
+    const { args, file, store } = station(t);
+    const day = 86400000, base = Date.UTC(2026, 11, 10, 12, 15);
+    let now = base - 8 * day;
+    t.mock.method(Date, 'now', () => now);
+    QsoLog.appendRecords(file, [qso('W1AW'), qso('W2AW')]);
+    const { version: recovery } = await store.finishRecovery(store.stageRecovery('pre-import'));
+    now = base - day;
+    fs.writeFileSync(file, ADIF_HEADER);
+    const start = () => startBackups({ ...args, policy: maxBytes ? { ...DEFAULTS, maxBytes } : DEFAULTS });
+    let manager;
+    t.after(async () => manager?.shutdown());
+    if (daily) {
+      manager = start();
+      await manager.idle();
+    }
+    now = base + offset * 60000;
+    QsoLog.appendRecords(file, [qso('W1AW')]);
+    const { version: prior } = await store.create();
+    now = base;
+    QsoLog.appendRecords(file, [qso('W2AW'), qso('W3AW')]);
+    const live = fs.readFileSync(file);
+    if (daily) await manager.tick();
+    else {
+      manager = start();
+      await manager.idle();
+    }
+    const history = await store.list();
+    assert.equal(history.length, 3);
+    await store.verify(prior.id);
+    await store.verify(recovery.id);
+    const current = history.find(v => v.contacts === 3);
+    assert.deepEqual(bytes(store, current), live);
+    assert.match(manager.failure(file), /clock/i);
+    assert.equal((await store.create()).created, false);
+    const plan = await store.preview();
+    await assert.rejects(store.rotate({}, new Set(plan.remove.map(v => v.id))), /clock/i);
+    now += day;
+    await manager.tick();
+    assert.equal(manager.failure(file), undefined);
+    const retained = await store.list();
+    assert.ok(!retained.some(v => v.id === recovery.id));
+    assert.deepEqual(bytes(store, retained[0]), live);
+    assert.deepEqual(fs.readFileSync(file), live);
+  });
+}
+
+test('a future automatic copy does not duplicate unchanged hourly captures', async t => {
+  const { args, file, store } = station(t);
+  let now = Date.UTC(2026, 11, 10, 12);
+  t.mock.method(Date, 'now', () => now);
+  QsoLog.appendRecords(file, [qso('W1AW')]);
+  await store.create();
+  now -= 86400000;
+  QsoLog.appendRecords(file, [qso('W2AW')]);
+  const manager = startBackups(args);
+  await manager.idle();
+  for (let i = 0; i < 6; i++) {
+    now += 3600000;
+    await manager.tick();
+  }
+  await manager.shutdown();
+  assert.deepEqual((await store.list()).map(v => v.contacts), [1, 2]);
+});
+
+test('a clock rollback while running does not postpone capture until the old due time', async t => {
+  const { args, file, store } = station(t);
+  let now = Date.UTC(2026, 11, 10, 12);
+  t.mock.method(Date, 'now', () => now);
+  QsoLog.appendRecords(file, [qso('W1AW')]);
+  const manager = startBackups(args);
+  await manager.idle();
+  now -= 86400000;
+  QsoLog.appendRecords(file, [qso('W2AW')]);
+  await manager.tick();
+  assert.deepEqual((await store.list()).map(v => v.contacts), [1, 2]);
+  await manager.shutdown();
+});
+
+test('an append after automatic capture stops cleanup before deleting history', async t => {
+  const { args, file, store } = station(t);
+  let now = Date.UTC(2026, 11, 1, 12);
+  t.mock.method(Date, 'now', () => now);
+  QsoLog.appendRecords(file, [qso('W1AW')]);
+  const { version } = await store.finishRecovery(store.stageRecovery('pre-import'));
+  now += 8 * 86400000;
+  const manager = startBackups({ ...args, storeFor: () => ({
+    ...store, rotate(...params) {
+      QsoLog.appendRecords(file, [qso('W2AW')]);
+      return store.rotate(...params);
+    },
+  }) });
+  await manager.idle();
+  assert.match(manager.failure(file), /Logbook changed/);
+  await store.verify(version.id);
+  assert.equal(QsoLog.readLog(file).length, 2);
+  await manager.shutdown();
 });
