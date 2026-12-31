@@ -126,7 +126,9 @@ test('wiring', () => {
     assert.ok(s.includes("require('./station-clock')"), f);
     assert.ok(!/Date\.now\(\)/.test(s), f + ' reads no raw clock');
   }
-  const listener = main.slice(main.indexOf("remoteServer.on('clock-apply'"), main.indexOf("remoteServer.on('tx-eq-set'"));
+  // The listener is in main/echocat-clock.js: from its first line to the end of that file's onRemoteServer block.
+  const at = main.indexOf("remoteServer.on('clock-apply'");
+  const listener = main.slice(at, main.indexOf('\n});', at));
   assert.ok(/StationClock\.decideClockApply\(m, \{ guest: m\.guest/.test(listener));
   assert.ok((listener.match(/remoteServer\.sendToAsker\(\{ type: 'clock-apply-result'/g) || []).length === 2, 'both outcomes go to the asker');
   assert.ok(/function jtcatPeriodUtc[\s\S]{0,200}StationClock\.now\(\)/.test(main), 'period labels');

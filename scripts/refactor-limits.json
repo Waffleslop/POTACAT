@@ -12,7 +12,7 @@
       "ft8Engine.on('decode') callback": 318,
       "ft8Engine.on('tx-start') callback": 329,
       "connectSmartSdr": 507,
-      "connectRemote": 3525,
+      "connectRemote": 3307,
       "handleRemotePtt": 417,
       "createWindow": 308,
       "tuneRadio": 454,
