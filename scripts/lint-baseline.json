@@ -1,58 +1,24 @@
 {
   "longFunctions": {
     "lib/afsk-demod.js": {
-      "function(root,factory){constapi=factory();if(typeofmodule...() callback": 406,
       "createDemod": 185
-    },
-    "lib/app-theme.js": {
-      "function(root,factory){constapi=factory();if(typeofmodule...() callback": 168
-    },
-    "lib/aprs-beacon.js": {
-      "function(root,factory){constapi=factory(typeofrequire==='...() callback": 269
     },
     "lib/aprs-echocat.js": {
       "createController": 359
     },
-    "lib/aprs-listen.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 383
-    },
     "lib/aprs-messenger.js": {
       "createMessenger": 353
     },
-    "lib/aprs-parser.js": {
-      "function(root,factory){constapi=factory();if(typeofmodule...() callback": 400
-    },
     "lib/aprs-rf-beacon.js": {
       "createRfBeacon": 226
-    },
-    "lib/aprs-rf-frequency.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 192
-    },
-    "lib/aprs-rf-gate.js": {
-      "function(root,factory){constapi=factory(typeofrequire==='...() callback": 182
-    },
-    "lib/aprs-stations.js": {
-      "function(root,factory){constapi=factory();if(typeofmodule...() callback": 213
-    },
-    "lib/aprs-window-state.js": {
-      "function(root,factory){constapi=factory();if(typeofmodule...() callback": 509
     },
     "lib/cat.js": {
       "_connectK4Network": 186,
       "tune": 181
     },
-    "lib/channels.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 295
-    },
-    "lib/cloud-billing-ui.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 358
-    },
     "lib/cloud-ipc.js": {
       "registerCloudIpc": 1638,
       "mergePulledQsos": 153
-    },
-    "lib/cloud-shacks.js": {
-      "function(root,factory){constapi=factory();if(typeofmodule...() callback": 157
     },
     "lib/codecs/civ-codec.js": {
       "_handleFrame": 376
@@ -62,27 +28,6 @@
     },
     "lib/codecs/rigctld-codec.js": {
       "_parseLine": 430
-    },
-    "lib/custom-cat-follow.js": {
-      "function(root,factory){constapi=factory();if(typeofmodule...() callback": 208
-    },
-    "lib/cw-banks.js": {
-      "function(root,factory){constapi=factory();if(typeofmodule...() callback": 165
-    },
-    "lib/cw-keyer-timing-diag.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 194
-    },
-    "lib/decode-row.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 290
-    },
-    "lib/diagnostic-snapshot.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 304
-    },
-    "lib/dxpedition-contests.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 257
-    },
-    "lib/first-run.js": {
-      "function(root,factory){constapi=factory();if(typeofmodule...() callback": 443
     },
     "lib/ft8-engine.js": {
       "constructor": 159,
@@ -95,67 +40,16 @@
     "lib/idle-radio-return.js": {
       "createIdleReturn": 177
     },
-    "lib/js8-varicode.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 1368
-    },
     "lib/jtcat-autotest.js": {
       "runTests": 209
     },
-    "lib/jtcat-session-limit.js": {
-      "(function)": 158
-    },
     "lib/jtcat-state-machine.js": {
       "advanceJtcatQso": 337
-    },
-    "lib/jtcat-stations.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 270
-    },
-    "lib/jtty-chats.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 209
-    },
-    "lib/jtty-macros.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 327
-    },
-    "lib/landmarks.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 275
-    },
-    "lib/listen-source.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 174
-    },
-    "lib/logbook-filter.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 188
-    },
-    "lib/look-picker.js": {
-      "function(root,factory){constapi=factory(root);if(typeofmo...() callback": 200
-    },
-    "lib/msk144-pings.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 158
-    },
-    "lib/packet-rig-mode.js": {
-      "function(root,factory){varapi=factory();if(typeofmodule!=...() callback": 192
-    },
-    "lib/pairing-screen.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 165
-    },
-    "lib/park-ref-current.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 287
-    },
-    "lib/pass-wording.js": {
-      "function(root,factory){constapi=factory();if(typeofmodule...() callback": 459
     },
     "lib/pota-sync.js": {
       "connect": 316,
       "Promise() callback": 314,
       "maybeAutoClose": 161
-    },
-    "lib/privileges.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 423
-    },
-    "lib/qso-sounds.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 266
-    },
-    "lib/qsos-today.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 177
     },
     "lib/remote-client.js": {
       "_handleMessage": 260
@@ -168,50 +62,11 @@
       "_handleConnection": 481,
       "_handleMessage": 1694
     },
-    "lib/rig-audio-jack.js": {
-      "function(root,factory){varapi=factory();if(typeofmodule!=...() callback": 215
-    },
-    "lib/rig-bands.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 191
-    },
     "lib/rig-controller.js": {
       "constructor": 401
     },
     "lib/rig-dispatcher.js": {
       "dispatch": 183
-    },
-    "lib/rig-gain-steps.js": {
-      "function(root,factory){varapi=factory();if(typeofmodule!=...() callback": 181
-    },
-    "lib/rig-presets.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 405
-    },
-    "lib/rig-quick-setup.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 208
-    },
-    "lib/scope-axis.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 190
-    },
-    "lib/scope-view.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 878
-    },
-    "lib/sound-guard.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 215
-    },
-    "lib/spot-filter-presets.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 240
-    },
-    "lib/spot-row.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 198
-    },
-    "lib/sstv-quiet-wait.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 178
-    },
-    "lib/sstv-templates.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 609
-    },
-    "lib/sstv-tx-power.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 184
     },
     "lib/sstv-worker.js": {
       "_emitImage": 178,
@@ -224,56 +79,9 @@
       "connectTciRig": 363
     },
     "lib/tx-audio-context.js": {
-      "function(root,factory){varapi=factory();if(typeofmodule!=...() callback": 206,
       "create": 154
     },
-    "lib/tx-power-control.js": {
-      "function(root,factory){varapi=factory();if(typeofmodule!=...() callback": 196
-    },
-    "lib/vfo-layout.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 318
-    },
-    "lib/watchlist-groups.js": {
-      "function(root,factory){varapi=factory();if(typeofmodule!=...() callback": 195
-    },
-    "lib/winlink-auto-control.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 172
-    },
-    "lib/winlink-catalog.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 1204
-    },
-    "lib/winlink-contacts.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 226
-    },
-    "lib/winlink-forms.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 456
-    },
-    "lib/winlink-mail-actions.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 208
-    },
-    "lib/winlink-mail-view.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 340
-    },
-    "lib/winlink-modes.js": {
-      "function(root,factory){varapi=factory();if(typeofmodule!=...() callback": 155
-    },
-    "lib/winlink-my-gateways.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 218
-    },
-    "lib/winlink-spectrum.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 181
-    },
-    "lib/worked-overlay.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 410
-    },
-    "lib/worked-roster.js": {
-      "function(root,factory){if(typeofmodule==='object'&&module...() callback": 254
-    },
-    "lib/wspr/dbm.js": {
-      "function(root,factory){varapi=factory();if(typeofmodule!=...() callback": 165
-    },
     "lib/yaesu-tx-audio-input.js": {
-      "function(root,factory){varapi=factory();if(typeofmodule!=...() callback": 313,
       "bind": 185
     },
     "main.js": {
@@ -283,7 +91,7 @@
       "connectCat": 845,
       "connectRbn": 163,
       "winlinkStartSession": 249,
-      "(function)": 152,
+      "(called at once)": 152,
       "winlinkHandleRemote": 152,
       "logContact": 181,
       "saveQsoRecord": 565,
@@ -330,15 +138,12 @@
       "loadPrefs": 290,
       "saveRigEditor": 203,
       "saveBannerQso": 192,
-      "_shareRigWire": 151,
       "_remoteRadiosRefreshList": 177,
-      "_remoteChipWire": 332,
       "_wireSummaryCardActionsOnce": 167,
       "document.addEventListener('keydown') callback": 178,
       "render": 729,
       "logSaveBtn.addEventListener('click') callback": 245,
       "renderDirvNets": 159,
-      "setupReportBug": 345,
       "buildReport": 203,
       "renderVoiceMacroEditor": 171,
       "rigApplyCapabilities": 159,
@@ -354,80 +159,19 @@
     "renderer/app/settings-save.js": {
       "saveSettingsDialog": 692
     },
-    "renderer/aprs-icons.js": {
-      "(function)": 167
-    },
-    "renderer/aprs-messages.js": {
-      "(function)": 269
-    },
-    "renderer/aprs-popout.js": {
-      "(function)": 820
-    },
-    "renderer/aprs-window.js": {
-      "(function)": 480
-    },
     "renderer/bandspread-popout.js": {
       "draw": 288
     },
-    "renderer/channels-view.js": {
-      "(function)": 247
-    },
-    "renderer/cloud-ui.js": {
-      "(function)": 2096
-    },
-    "renderer/cluster-popout.js": {
-      "(function)": 302
-    },
     "renderer/conditions-popout.js": {
-      "(function)": 336,
       "renderConditions": 229
     },
-    "renderer/contact-popout.js": {
-      "(function)": 243
-    },
-    "renderer/cq-target.js": {
-      "function(root,factory){varapi=factory();if(typeofmodule!=...() callback": 156
-    },
-    "renderer/first-run-cloud.js": {
-      "(function)": 192
-    },
-    "renderer/first-run-radio.js": {
-      "(function)": 533
-    },
-    "renderer/js8call-popout.js": {
-      "(function)": 1044
-    },
-    "renderer/jtcat-map-popout.js": {
-      "(function)": 242
-    },
-    "renderer/jtcat-parser.js": {
-      "function(root,factory){varapi=factory();if(typeofmodule!=...() callback": 305
-    },
     "renderer/jtcat-popout.js": {
-      "(function)": 7854,
       "startPopoutAudio": 267
     },
-    "renderer/log-popout.js": {
-      "(function)": 1001
-    },
-    "renderer/mercury-popout.js": {
-      "(function)": 178
-    },
     "renderer/pair-popout.js": {
-      "(function)": 334,
       "generate": 169
     },
-    "renderer/pota-sync-ui.js": {
-      "(function)": 168
-    },
-    "renderer/prop-popout.js": {
-      "(function)": 591
-    },
-    "renderer/remote-audio-answerer.js": {
-      "(function)": 217
-    },
     "renderer/remote.js": {
-      "(function)": 17860,
       "handleMessage": 1368,
       "updateStatus": 197,
       "renderCustomCatEditor": 161,
@@ -436,20 +180,8 @@
       "setupVfoFullview": 381,
       "setupVfoWidgets": 570
     },
-    "renderer/sounds.js": {
-      "(function)": 221
-    },
     "renderer/sstv-popout.js": {
       "renderTextProps": 166
-    },
-    "renderer/station-setup.js": {
-      "(function)": 623
-    },
-    "renderer/waterfall.js": {
-      "(function)": 375
-    },
-    "renderer/winlink-popout.js": {
-      "(function)": 2482
     }
   },
   "switchedOff": {

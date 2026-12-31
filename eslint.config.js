@@ -16,6 +16,18 @@ const MAX_FUNCTION_LINES = 150;
 const BASELINE = path.join(__dirname, 'scripts', 'lint-baseline.json');
 const LOWER = 'node scripts/lint.js --lower';
 
+/** A module wrapper: `(function (root, factory) { ... })(this, function () { the whole file });` as a
+ *  statement at the top of a file. lib/ modules that also load in a page are written so. Like a main/
+ *  start function, the wrapper and the function handed to it are the file; what is inside is counted. */
+function isModuleWrapper(node) {
+  const call = node.parent;
+  if (!call || call.type !== 'CallExpression' || !/Function/.test(call.callee.type)) return false;
+  if (call.callee !== node && !call.arguments.includes(node)) return false;
+  let up = call.parent;
+  if (up && up.type === 'UnaryExpression') up = up.parent; // !function () { ... }()
+  return !!up && up.type === 'ExpressionStatement' && up.parent.type === 'Program';
+}
+
 /** The length rule, given the list of functions already over the limit: { file: { name: lines } }.
  *  ESLint's own max-lines-per-function cannot name a function or hold its length. */
 function maxFunctionLines(listed, { listOnly = false } = {}) {
@@ -38,7 +50,7 @@ function maxFunctionLines(listed, { listOnly = false } = {}) {
         const lines = node.loc.end.line - node.loc.start.line + 1;
         // A file in main/ is one start function, `module.exports = function startX({ ... }) { the whole file }`.
         // That function is the file; the ones inside it are counted. Nowhere else.
-        if (lines <= max || (file.startsWith('main/') && isStartFunction(node, node.parent))) return;
+        if (lines <= max || (file.startsWith('main/') && isStartFunction(node, node.parent)) || isModuleWrapper(node)) return;
         found.push({ node, lines, label: label(node, node.parent, text) });
       }
       return {

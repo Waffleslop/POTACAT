@@ -22,8 +22,12 @@ In `renderer/` only function length is checked. A window's scripts share one sco
 is a global on purpose and most names come from another file. The first two rules cannot tell a fault from that
 design. Tests, generated code and the native add-ons are not linted.
 
-The start function that wraps a whole file in `main/` (`module.exports = function startX({ ... }) {`) is the file,
-not a long function, and is not counted; the functions inside it are. That holds in `main/` only.
+Two shapes are a whole file, not a long function, and are not counted; the functions inside them are:
+
+- the start function of a file in `main/` (`module.exports = function startX({ ... }) {`), in `main/` only;
+- a module wrapper called at once as a statement at the top of a file
+  (`(function (root, factory) { ... })(this, function () { ... });`), the way `lib/` modules that also load in a
+  page are written. The same wrapper inside a function is counted.
 
 ### The lists
 

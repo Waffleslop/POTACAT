@@ -64,6 +64,11 @@ test('the start function of a main/ file is the file; the same shape anywhere el
   assert.deepStrictEqual(rules('main/a.js', start('')), []);
   assert.deepStrictEqual(rules('main/a.js', start(`function inner() {\n${body(max)}}\n`)), ['potacat/max-function-lines'], 'the functions inside it are measured');
   for (const f of ['lib/a.js', 'renderer/a.js', 'main.js', 'preload.js']) assert.deepStrictEqual(rules(f, start('')), ['potacat/max-function-lines'], f + ': no exemption outside main/');
+  // The other whole-file shape: a module wrapper called at once, at the top of a file.
+  const umd = (inner) => `(function (root, factory) {\n  if (typeof module === 'object') module.exports = factory(); else root.A = factory();\n})(typeof self !== 'undefined' ? self : this, function () {\n${body(max).replace(/x\(\);/g, 'void 0;')}${inner}return {};\n});\n`;
+  assert.deepStrictEqual(rules('lib/a.js', umd('')), []);
+  assert.deepStrictEqual(rules('lib/a.js', umd(`function inner() {\n${body(max).replace(/x\(\);/g, 'void 0;')}}\n`)), ['potacat/max-function-lines'], 'the functions inside it are measured');
+  assert.deepStrictEqual(rules('lib/a.js', `function outer() {\n(function () {\n${body(max).replace(/x\(\);/g, 'void 0;')}})();\n}\n`), ['potacat/max-function-lines', 'potacat/max-function-lines'], 'not a wrapper when it is inside a function');
 });
 
 test('a listed long function may only get shorter, by name; a second one cannot hide behind a count', () => {
