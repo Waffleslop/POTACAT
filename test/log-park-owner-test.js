@@ -489,6 +489,25 @@ test('ECHOCAT Web: General after a park spot, and a program with no button, foll
   assert.deepStrictEqual(c.out(), [['W9XYZ', '', '', undefined, undefined, false]]);
 });
 
+test('ECHOCAT Web: the call corrected back after another program was chosen: the park is back beside it', () => {
+  for (const pre of [TWO, {}]) {
+    const f = webSheet(pre); f.leave('W9XYZ'); f.pick('sota'); f.leave('K1ABC');
+    assert.deepStrictEqual([f.ref.value, f.shown()], ['', false]);
+    assert.ok(/US-1234/.test(f.chipText()));
+    f.save();
+    assert.deepStrictEqual([f.sent[0].sig, f.sent[0].potaRef], ['SOTA', 'US-1234']);
+  }
+});
+
+test('ECHOCAT Web: cleared under General, the park does not show again under POTA; Keep and the call corrected back bring it', () => {
+  const f = webSheet(); f.pick('dx'); f.leave('W9XYZ'); f.pick('pota');
+  assert.deepStrictEqual([f.ref.value, f.shown()], ['', true]);
+  f.keep.fire('click');
+  assert.strictEqual(f.ref.value, 'US-1234');
+  const g = webSheet(); g.pick('dx'); g.leave('W9XYZ'); g.leave('K1ABC'); g.pick('pota'); g.save();
+  assert.deepStrictEqual(g.out(), [['K1ABC', 'POTA', 'US-1234', 'US-1234', undefined, true]]);
+});
+
 test('ECHOCAT Web: a spot with no reference, or a sheet opened empty, never shows the line', () => {
   for (const pre of [{ sig: '', sigInfo: 'unused', potaRef: '' }, { callsign: '', sig: '', sigInfo: '', potaRef: '' }]) {
     const f = webSheet(pre); f.leave('W9XYZ'); f.save();
