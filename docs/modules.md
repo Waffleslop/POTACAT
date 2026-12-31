@@ -7,7 +7,7 @@
 | Area | Files in `main/` | Responsibility |
 | --- | --- | --- |
 | Station | `rig-migration.js`, `setup-sharing.js`, `rotor.js` | Upgrade rig profiles, submit setup reports and manage rotor connections |
-| Spots | `reporter-feeds.js`, `spot-fetch.js`, `spot-processing.js`, `spot-merge.js`, `spot-hides.js`, `watchlist.js` | Connect the PSK Reporter and FreeDV Reporter feeds, fetch the program spots, normalize incoming spots, merge them into one list, keep the hidden spots, match watch rules, fetch group lists and notify the operator |
+| Spots | `spot-feeds.js`, `reporter-feeds.js`, `spot-fetch.js`, `spot-processing.js`, `spot-merge.js`, `spot-hides.js`, `watchlist.js` | Connect the DX cluster, CW club, RBN, PSK Reporter and FreeDV Reporter feeds, fetch the program spots, normalize incoming spots, merge them into one list, keep the hidden spots, match watch rules, fetch group lists and notify the operator |
 | Conditions and awards | `solar.js`, `dxcc.js`, `worked-roster.js` | Cache and broadcast propagation data, build the DXCC view, keep the worked states and countries for the maps |
 | APRS | `aprs-internet.js` | Hold the one APRS-IS connection and report what the radio hears (iGate). Listening, messages and beacons stay in main.js |
 | JS8 | `js8-send.js` | Send a JS8 message, hold it while another goes out, and say what was dropped. The rest of JS8 stays in main.js |
