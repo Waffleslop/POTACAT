@@ -587,7 +587,7 @@ const OriginHealth = require('./lib/origin-health');
 const RemoteAccess = require('./lib/remote-access'); // ECHOCAT access: off | cloud | lan (the door itself)
 const PairingSessionLib = require('./lib/pairing-session'); // simpler pairing: the code that renews itself
 const PairingScreen = require('./lib/pairing-screen'); // simpler pairing: the https link, best web address, state line
-const { planImport, findDuplicateGroups } = require('./lib/qso-match');
+const { findDuplicateGroups } = require('./lib/qso-match');
 const { SmartSdrClient, setColorblindMode: setSmartSdrColorblind, sliceFilterEdges } = require('./lib/smartsdr');
 const { SmartSdrAudio } = require('./lib/smartsdr-audio');
 const { TciClient, setTciColorblindMode } = require('./lib/tci');
@@ -989,6 +989,7 @@ const GLOBAL_KEYS = new Set([
   'soundsOn', 'soundContact', 'soundMilestones', 'milestoneBanners', 'soundVolume',
   'soundOutput', 'soundOutputLabel', 'soundCoinOffered',
   'themeNotice',       // the one-time "Your theme is now ..." message, cleared when shown
+  'logBackups', 'logBackupFolder', // log backups on this computer (main/log-backups.js)
   'updateChannel',     // auto-update channel
   'telemetry',         // telemetry opt-in
   'windowState',       // window geometry
@@ -34767,55 +34768,13 @@ function logAsLogSink(ops, call) {
   return (changes) => { if (cloudIpc) cloudIpc.recordLogChangesFor(cloudIpc.ownerIdFor(ops), changes, call); };
 }
 
-function mutateQsoLog(mutate) {
-  const result = QsoLog.mutateLog(qsoLogPath(), mutate, { sink: qsoLogSink });
-  // A deleted record with no uuid is not in the changes the sink gets (#988).
-  if (result.removed > result.changes.filter((c) => c.action === 'delete').length) scheduleEventBoardRescan(null);
-  return result;
-}
-
-/**
- * Add records from another logger (ADIF/SQLite import, QRZ download),
- * skipping contacts the log already holds — the same rule the cloud merge
- * uses (lib/qso-match.js). Re-importing an export from ACLog etc. used to add
- * every earlier QSO again, and each copy then synced as a new cloud QSO.
- */
-function importQsoRecords(records, { mergeConfirmations = true, keep = null } = {}) {
-  const logPath = qsoLogPath();
-  let existing = QsoLog.readLog(logPath);
-  // A logger that names the park only as POTA_REF (QLog) gets SIG / SIG_INFO
-  // filled in, so the Logbook and every export see it (KC9FOZ, 2026-10-22).
-  const { fillSigFromProgramRefs } = require('./lib/adif-normalize');
-  records = records.map(fillSigFromProgramRefs);
-  if (!mergeConfirmations) {
-    const plan = planImport(existing, records);
-    const fresh = keep ? keep(plan.fresh, existing) : plan.fresh;
-    const skipped = plan.skipped + plan.fresh.length - fresh.length;
-    QsoLog.appendRecords(logPath, fresh, { existing, sink: qsoLogSink });
-    const unique = new Set(fresh.map((r) => String(r.CALL).toUpperCase())).size;
-    return { imported: fresh.length, skipped, updated: 0, unique };
-  }
-  // A record the log already holds brings its QSL / LoTW / eQSL
-  // confirmations into that QSO instead of being skipped whole (#461).
-  // LoTW's own report file names its confirmation QSL_RCVD; it is moved to
-  // the LoTW fields first. The merge is a mutateLog, so it journals.
-  const { fromLotwReport, planImportWithConfirmations, applyUpdates } = require('./lib/import-confirmations');
-  records = records.map(fromLotwReport);
-  let plan = planImportWithConfirmations(existing, records);
-  let updated = 0;
-  if (plan.updates.length) {
-    const { qsos } = QsoLog.mutateLog(logPath, (log) => {
-      plan = planImportWithConfirmations(log, records);
-      updated = applyUpdates(plan.updates);
-      if (!updated) return false;
-    }, { sink: qsoLogSink });
-    existing = qsos;
-  }
-  const { fresh, skipped } = plan;
-  QsoLog.appendRecords(logPath, fresh, { existing, sink: qsoLogSink });
-  const unique = new Set(fresh.map((r) => String(r.CALL).toUpperCase())).size;
-  return { imported: fresh.length, skipped, updated, unique };
-}
+const { mutateQsoLog, importQsoRecords } = require('./main/logbook-records')({
+  qsoLogPath, qsoLogSink, scheduleEventBoardRescan: (changes) => scheduleEventBoardRescan(changes),
+});
+const logBackups = require('./main/log-backups')({
+  app, ipcMain, getSettings: () => settings, saveSettings, getLogPath: qsoLogPath, sendCatLog, getWin: () => win, headless: HEADLESS,
+});
+logBackups.start();
 
 // Once per log path per session: rewrite records the pre-2026-09-17 cloud
 // journal named CALLSIGN/QSODATE/... (lib/adif-normalize.js). Until then

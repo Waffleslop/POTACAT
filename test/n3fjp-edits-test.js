@@ -37,7 +37,7 @@ function shack(records) {
   if (records.length) QsoLog.appendRecords(log, records);
   const c = {
     require: (m) => require(m.startsWith('./') ? path.join(__dirname, '..', m) : m),
-    path, fs, QsoLog, N3fjpEdits: E, planImport, app: { getPath: () => dir }, settings: { activeProfile: 'K3SBP' },
+    path, fs, QsoLog, LogKeep: require('../lib/log-keep'), N3fjpEdits: E, planImport, app: { getPath: () => dir }, settings: { activeProfile: 'K3SBP' },
     qsoLogPath: () => log, qsoLogSink: () => {}, sendCatLog: (t) => c.said.push(t), said: [], rescans: 0,
     scheduleEventBoardRescan: () => { c.rescans++; },
   };

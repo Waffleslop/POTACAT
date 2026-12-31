@@ -1,3 +1,5 @@
+const { parseRawAdifBackup } = require('../lib/adif');
+
 // Register handlers when Electron is ready, in the original startup order.
 module.exports = function startLogImport({
   ipcMain, BrowserWindow, dialog, isSqliteFile, parseSqliteFile, sqliteQsoToAdifFields, parseAllRawQsos,
@@ -14,7 +16,7 @@ function register() {
     const result = await dialog.showOpenDialog(parentWin, {
       title: 'Import Log File(s)',
       filters: [
-        { name: 'Log Files', extensions: ['adi', 'adif', 'sqlite', 'db'] },
+        { name: 'Log Files', extensions: ['adi', 'adif', 'sqlite', 'db', 'gz'] },
         { name: 'All Files', extensions: ['*'] },
       ],
       properties: ['openFile', 'multiSelections'],
@@ -29,6 +31,8 @@ function register() {
         if (isSqliteFile(filePath)) {
           const qsos = await parseSqliteFile(filePath);
           for (const qso of qsos) incoming.push(sqliteQsoToAdifFields(qso));
+        } else if (/\.gz$/i.test(filePath)) {
+          for (const qso of parseRawAdifBackup(filePath)) incoming.push(qso); // one of POTACAT's own log backups
         } else {
           incoming.push(...parseAllRawQsos(filePath));
         }
