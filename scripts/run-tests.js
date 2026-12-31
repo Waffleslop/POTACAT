@@ -958,6 +958,7 @@ const TESTS = [
   'test/voice-data-mode-test.js',
   'test/n3fjp-pull-test.js',
   'test/tx-limit-test.js', // one stuck-TX limit over every key-down POTACAT starts; a radio keyed without us is logged
+  'test/custom-cat-keying-test.js', // a custom CAT button that sends the radio's own transmit command is checked like a PTT and arms the stuck-transmit limit; the list follows the codecs
   'test/msk144-dials-test.js', // #685: MSK144 dials per IARU region, T/R defaults by band, Sh on 2 m and up
   'test/msk144-codec-test.js', // #685: MSK144 tones match WSJT-X 3.0.2, the sample recordings decode, round trip (native and WASM)
   'test/msk144-engine-test.js', // #685: MSK144 streaming blocks, phase-continuous TX audio, pings and the period batch on a WSJT-X recording

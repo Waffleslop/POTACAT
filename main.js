@@ -5794,6 +5794,7 @@ function bindRigStateEvents(controller) {
   controller.on('ptt', (on) => txNoteRadioPtt(controller, on));
   controller.on('ptt', (on) => { if (!on && controller === cat) txMetersRestOnRx(); });
   controller.on('ptt', (on) => { if (!on && controller === cat) customCatReader.txEnded(); }); // #242: reads held during TX
+  CustomCatKeying.watchLink(controller, () => (controller === cat ? txLimit() : null)); // the radio is on receive: a custom button's limit is over
   // APRS phase 7: sent only if the radio keyed. Every readback, not only a change of POTACAT's TX state (#856).
   controller.on('ptt-readback', (on) => { if (on && controller === cat) aprsRfNoteRadioTx(); });
   // Something the radio did that the operator must see, not only the log
@@ -33414,6 +33415,18 @@ let _yaesuLanTxNoticeAt = 0;
 // A raw Yaesu/Kenwood key-down anywhere in a custom CAT string: TX1; or TX2;
 // (TX0; is receive and always passes).
 const RAW_CAT_KEYDOWN_RE = /(^|;)\s*TX[12]\s*(;|$)/i;
+const CustomCatKeying = require('./lib/custom-cat-keying');
+/** A custom CAT button that keys the radio: closing, the SWR guard, the licence class and a Guest Pass, as for a PTT. True: refused, and said why. */
+function customCatKeyRefused(cmd) {
+  if (txAtQuit.closing) return true; // #1446
+  if (!_swrTripped) return !passTxAllowed(_currentMode);
+  const why = 'Custom CAT button not sent: the SWR guard is holding transmit. Run the ATU, change bands or select Override in the VFO window.';
+  sendCatLog(`[SWR GUARD] ${why} (${cmd})`);
+  if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) vfoPopoutWin.webContents.send('tune-blocked', why);
+  if (remoteServer && remoteServer.running) remoteServer.sendToClient({ type: 'tune-blocked', reason: why });
+  if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message: why, warn: true, duration: 10000 });
+  return true;
+}
 function yaesuLanTxRefusal(asking = null) {
   return _yaesuLanTx.refusal({ route: yaesuLanVoiceRoute(), asking });
 }
@@ -49179,6 +49192,9 @@ function cloudShackNotice(text, kind) {
           if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message: why, warn: true, duration: 15000 });
           break;
         }
+        // A button that sends the radio's own transmit command is asked what a PTT is asked, and timed like one.
+        const keying = CustomCatKeying.classify(cmd, { flex: !!flexSdr(), rigType, table: !flexSdr() && cat && cat.getCommandTable ? cat.getCommandTable() : null, brand: (getActiveRigModel() || {}).brand });
+        if (keying.keys && customCatKeyRefused(cmd)) break;
         console.log('[Rig] Custom CAT command:', cmd);
         if (flexSdr()) {
           smartSdr._send(cmd);
@@ -49186,7 +49202,8 @@ function cloudShackNotice(text, kind) {
           cat.sendRaw(cmd);
           // A toggle with its own read shows what the radio did (#242).
           customCatReader.afterPress(cmd);
-        }
+        } else break;
+        CustomCatKeying.noteLimit(txLimit(), keying.leaves);
         break;
       }
       case 'custom-cat-read': {
