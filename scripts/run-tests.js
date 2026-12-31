@@ -58,6 +58,7 @@ const TESTS = [
   'test/yaesu-audit-ft991a-test.js', // Yaesu CAT audit: FT-991A widths, AGC, ATT, PROC, power floor, CW text, RTTY-U
   'test/cw-stuck-wiring-test.js',
   'test/cwx-sidetone-mute-test.js', // 2026-12: Flex CW sidetone muted for CW text only when it came from ECHOCAT; desktop sends keep it; WinKeyer box governs WinKeyer only
+  'test/flex-cwx-stop-test.js', // a Flex CW stop clears the radio's CWX buffer (cwx clear) before key-up; every stop route reaches it; only when this client queued text
   'test/cw-tx-lockout-timer-test.js', // #583: the TX lockout ends when its timer fires a millisecond early
   'test/pass-radio-free-notify-test.js', // #541: the station tells Cloud the radio is free, once per idle offer
   'test/space-ptt-not-scan-test.js', // Space as Hold-a-key-to-talk never toggles scan (B9)
@@ -181,6 +182,8 @@ const TESTS = [
   'test/remote-audio-answerer-test.js',
   'test/remote-ptt-test.js',
   'test/tx-at-quit-test.js', // #1446: closing while keyed lets the radio go first (sound-card PTT, the real rigctld)
+  'test/cw-closing-test.js', // CW text and a paddle key-down are refused once POTACAT has begun closing, like a voice key-down; key-up always passes
+  'test/sstv-at-quit-test.js', // #1445: SSTV's clean-up runs when POTACAT closes, and never touches transmit
   'test/rig-switch-tx-release-test.js', // a rig switch releases transmit on the old radio first
   'test/vfo-remote-mic-loop-test.js', // #1346: the VFO window PTT opens no local mic chain while driving a remote shack
   'test/voice-ptt-route-test.js', // a voice PTT press while driving a remote shack keys the shack, never the local radio's LAN route (VFO window, ECHOCAT phone)
@@ -468,6 +471,7 @@ const TESTS = [
   'test/jtcat-hound-chip-test.js', // #160: HOUND chip is a two-way toggle on the main screen
   'test/jtcat-waterfall-off-test.js', // #391: Show the audio waterfall (off hides the pane and stops drawing; decoding unaffected)
   'test/qrz-login-message-test.js', // Settings > Logging QRZ line: signed in vs no subscription vs bad password (K0DHW)
+  'test/qrz-recheck-typed-test.js', // #1394: Recheck tests the QRZ details typed in Settings, at once
   'test/voice-tx-check-test.js', // 0 W / no ALC on a voice over: one hint naming the radio's audio-input menu
   'test/rig-test-saved-note-test.js', // a passing rig-editor Test says when its port is not saved yet
   'test/serial-reopen-test.js', // connectCat waits for the old port's release; Access denied on our own handle says so (KK6EZA)
@@ -886,6 +890,7 @@ const TESTS = [
   'test/pota-spotter-column-test.js', // #1418: POTA and WWFF rows carry who posted the spot
   'test/pota-email-spot-test.js',
   'test/kf0u-stuck-ptt-test.js',
+  'test/tx-state-link-drop-test.js', // the link drops while keyed and comes back: the controller stops saying "transmitting", the release stays owed until receive is sent
   'test/active-rig-heal-test.js',
   'test/cw-popover-clamp-test.js',
   'test/atu-keep-on-test.js',

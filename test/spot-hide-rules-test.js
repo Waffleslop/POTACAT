@@ -64,7 +64,7 @@ t('Hide QRT is saved and loaded, so main knows it', () => {
 });
 const main = readSrc(path.join(root, 'main.js')).replace(/\r\n/g, '\n');
 t('main sends the owner list beside the full list', () => {
-  assert.ok(/remoteServer\.broadcastSpots\(spotsWithinMaxAge\(merged\), \(list\) => SpotHideRules\.filterForOwner\(list, SpotHideRules\.rulesFromSettings\(settings, workedParks\.keys\(\)\)\)\)/.test(main));
+  assert.ok(/remoteServer\.broadcastSpots\(spotsWithinMaxAge\(merged\), \(list\) => SpotHideRules\.filterForOwner\(list, SpotHideRules\.rulesFromSettings\(settings, currentWorkedParks\(\)\.keys\(\)\)\)\)/.test(main));
 });
 
 console.log('\nper-device lists (lib/remote-server.js)');

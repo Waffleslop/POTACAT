@@ -128,7 +128,7 @@ test('main: one setter broadcasts the winner to the window, the VFO pop-out and 
   assert.ok(/if \(now === prev\) return;/.test(fn), 'no broadcast when the winner is unchanged');
   assert.ok(/win\.webContents\.send\('log-popout-callsign', now\)/.test(fn) && /vfoPopoutWin\.webContents\.send\('log-popout-callsign', now\)/.test(fn) && /remoteServer\.sendTypedCall\(now\)/.test(fn));
   assert.ok(/ipcMain\.on\('log-popout-callsign', \(_e, call, source\) => \{/.test(main));
-  assert.ok(/logPopoutWin = null;\n\s+setTypedCall\('popout', ''\);/.test(main));
+  assert.ok(/logPopoutWin = null;\n\s+shareWithMain\(\);\n\s+setTypedCall\('popout', ''\);/.test(main));
   assert.ok(/vfoPopoutWin\.webContents\.send\('log-popout-callsign', typedCalls\.current\(\)\);/.test(main), 'VFO pop-out hydrated on open');
   assert.ok(/remoteServer\.on\('typed-call', \(\{ call, source \}\) => setTypedCall\('web:' \+ \(source \|\| 'log'\), call\)\);/.test(main));
 });
@@ -187,7 +187,8 @@ test('CW Key Port: key-as-I-type APPENDS to the DTR queue instead of cancelling 
   assert.ok(/sendCwTextViaDtrKey\(expanded, wpm, txtPins, \{ live \}\)/.test(main), 'the live flag reaches the key port');
   // The paddle router is buildPaddleKeyRig()/paddleKeyRig since 2026-10-20
   // (shared by the desktop keyer and the ECHOCAT keyer); same first rule.
-  assert.ok(/paddleKeyRig = \(\{ down \}\) => \{\n[\s\S]{0,500}if \(down && cat && typeof cat\.noteTransmitting === 'function'\) cat\.noteTransmitting\(2000\);/.test(main), 'paddle edges hold TX too');
+  // The refusals (pass, SWR guard, closing) come first; the window allows for them.
+  assert.ok(/paddleKeyRig = \(\{ down \}\) => \{\n[\s\S]{0,700}if \(down && cat && typeof cat\.noteTransmitting === 'function'\) cat\.noteTransmitting\(2000\);/.test(main), 'paddle edges hold TX too');
 });
 test('manual entry: desktop New QSO and the web Log tab take a UTC date and time', () => {
   const html = R('qso-popout.html'), js = R('qso-popout.js');
