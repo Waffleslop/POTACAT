@@ -287,6 +287,7 @@ function makeMain(o) {
     icomNetworkVoiceRoute: () => false, yaesuLanVoiceOnAir: () => false, isRemoteLinked: () => false,
     _loggerCatLan: { pending: false, refused() {}, took() {} },
     k4VoiceTx: { press: (_source, _state, key) => key() }, k4PhoneVoiceRefused: () => false, // the K4 link's voice: test/k4-voice-tx-test.js
+    k4Macro: { noteDevice() {}, stop: () => false }, // test/k4-macro-test.js
     voicePttRoute: () => 'local', icomNetworkVoiceTx: () => false, yaesuLanVoicePtt: () => false, icomLanVoicePttOpts: () => ({}),
     pttModeReport: () => null,
     sstvQuietGateGet: () => ({ stop(guest) { trace.add('call', `sstvQuietGate.stop(${guest === undefined ? '' : JSON.stringify(guest)})`); } }),

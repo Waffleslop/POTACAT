@@ -4395,7 +4395,9 @@ async function playVoiceMacro(idx, btn, outputDeviceId) {
   // Yaesu SCU-LAN10 (#227): the radio's audio is the LAN, not a sound card,
   // so no output device is needed. Same path as the main window's macro bar.
   const s = await window.api.getSettings();
-  if (s.audioSource === 'yaesu-lan' && s.catTarget && s.catTarget.type === 'yaesu-lan' && window.api.voiceMacroLan) {
+  // The same for a K4 on its network link (#2132).
+  if (((s.audioSource === 'yaesu-lan' && s.catTarget && s.catTarget.type === 'yaesu-lan')
+      || (s.catTarget && s.catTarget.type === 'k4-network' && !s.remoteAudioOutput)) && window.api.voiceMacroLan) {
     stopVoicePlayback();
     const b64 = await window.api.voiceMacroLoad(idx);
     if (!b64) return;

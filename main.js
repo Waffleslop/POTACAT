@@ -26456,6 +26456,12 @@ function k4PhoneVoiceRefused(pressedAt) {
   try { remoteServer.sendToClient({ type: 'ptt-applied', state: false, ms: Date.now() - pressedAt }); } catch { /* no phone */ }
   return true;
 }
+// A voice macro over the K4 link, in place of this computer's speakers (#2132).
+const k4Macro = require('./lib/k4-macro').createK4Macro({
+  over: K4Over.createK4Over({ ...k4OverIo, name: '[Voice] macro' }), log: sendCatLog,
+  key: (state) => handleRemotePtt(state, { audio: true, voice: true }),
+  keyed: () => pttKeyGate(), transmitting: () => _remoteTxState, onLink: k4JtcatTxTarget, mode: () => _currentMode,
+});
 function _resetK4TxBuf() { k4VoiceTx.keyDown(); }
 
 let lastSmartSdrPush = 0;
@@ -51693,6 +51699,8 @@ const CloudShacks = require('./lib/cloud-shacks');
     // SCU-LAN10: the window's stop (button, end, refusal) also ends the LAN
     // stream, and unkeys only a macro's own transmission.
     if (!state && yaesuLanVoiceRoute()) { endYaesuLanTx('macro', 'voice macro stop'); return; }
+    if (state) k4Macro.noteDevice();
+    else if (k4Macro.stop()) return;
     // The window starts the recording with this request: a refusal stops it,
     // in the window that plays it (the main window or the VFO window).
     if (handleRemotePtt(!!state, { audio: true, voice: true }) === false) { // a recording of the operator's voice: phone (#1139)
@@ -51718,6 +51726,7 @@ const CloudShacks = require('./lib/cloud-shacks');
       : (payload && payload.samples ? new Float32Array(Object.values(payload.samples)) : null);
     const rate = Number(payload && payload.sampleRate) || Sculan10.TX_AUDIO_RATE;
     if (!samples || !samples.length) { stop(); return; }
+    if (k4JtcatTxTarget()) { k4Macro.play(samples, { rate, ended: stop, say: (text) => sayYaesuLanTxRefused(text, voiceMacroWhere(_e.sender)) }); return; }
     if (!yaesuLanBufferTxReady()) {
       sendCatLog('[Voice] macro not sent: the Yaesu LAN session is not up');
       stop();

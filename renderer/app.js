@@ -24879,10 +24879,10 @@ async function playVoiceAudio(base64, opts) {
   for (var j = 0; j < binary.length; j++) bytes[j] = binary.charCodeAt(j);
 
   var s = await window.api.getSettings();
-  // Yaesu SCU-LAN10 (#227): the radio's audio is the LAN, not a sound card.
-  // The recording is decoded here at 16 kHz (the browser's own resampler,
-  // filtered) and main sends it over the LAN and keys the radio.
-  if (s.audioSource === 'yaesu-lan' && s.catTarget && s.catTarget.type === 'yaesu-lan' && window.api.voiceMacroLan) {
+  // Yaesu SCU-LAN10 (#227), a K4 on its network link (#2132): the radio's audio is the LAN, not a sound
+  // card. Decoded here at 16 kHz (the browser's own resampler, filtered); main sends it and keys the radio.
+  if (((s.audioSource === 'yaesu-lan' && s.catTarget && s.catTarget.type === 'yaesu-lan')
+      || (s.catTarget && s.catTarget.type === 'k4-network' && !s.remoteAudioOutput)) && window.api.voiceMacroLan) {
     playVoiceAudioLan(bytes, idx, btn, opts.label || '');
     return;
   }
