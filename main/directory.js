@@ -2,9 +2,15 @@
 // the operator's favourites. Moved out of main.js as it was (no 'use strict':
 // main.js has none). Started once by main.js, which calls share() when it assigns
 // one of the variables below; main.js reads the lists with currentDirectory().
+const fs = require('fs');
+const path = require('path');
+const { fetchNets: fetchDirectoryNets, fetchSwl: fetchDirectorySwl } = require('../lib/directory');
+const LandmarksLib = require('../lib/landmarks');
+const Channels = require('../lib/channels');
+const Favorites = require('../lib/favorites');
+
 module.exports = function startDirectory({
-  app, fs, path, sendCatLog, saveSettings, fetchDirectoryNets, fetchDirectorySwl, landmarksFeed, LandmarksLib,
-  Channels, CHANNELS_CATALOG, Favorites,
+  app, sendCatLog, saveSettings, landmarksFeed, CHANNELS_CATALOG,
 }) {
 let win = null;
 let settings = null;

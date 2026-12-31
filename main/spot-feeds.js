@@ -1,8 +1,14 @@
 // The live spot feeds: DX cluster nodes, the CW club spotters and the Reverse Beacon Network.
+const { eventStationGeo } = require('../lib/event-geo');
+const { haversineDistanceMiles, bearing, gridToLatLon } = require('../lib/grid');
+const ClusterNodeChoice = require('../lib/cluster-node-choice');
+const { looksLikeCallsign: clusterCallsignOk, DxClusterClient } = require('../lib/dxcluster');
+const { RbnClient } = require('../lib/rbn');
+const InstallDefaults = require('../lib/install-defaults');
+
 module.exports = function startSpotFeeds({
-  eventStationGeo, currentEvents, resolveCallsign, haversineDistanceMiles, bearing, gridToLatLon, qrz, ClusterNodeChoice,
-  clusterCallsignOk, DxClusterClient, RbnClient, InstallDefaults, cwSpeeds, _SPOT_HISTORY_CAP, onAirCall, panadapterWantsSource,
-  parseWatchlist, watchlistMatch, notifyWatchlistSpot, sendMergedSpots, sendPropStatus, updateRemoteSettings, saveSettings, sendCatLog,
+  currentEvents, resolveCallsign, qrz, cwSpeeds, _SPOT_HISTORY_CAP, onAirCall, panadapterWantsSource, parseWatchlist,
+  watchlistMatch, notifyWatchlistSpot, sendMergedSpots, sendPropStatus, updateRemoteSettings, saveSettings, sendCatLog,
 }) {
 let win = null;
 let settings = null;
@@ -273,6 +279,7 @@ function pushClusterNodeChoices() {
   if (remoteServer && remoteServer.running) updateRemoteSettings();
 }
 function applyClusterNodeChoice(id, enabled, origin) {
+  /** @type {{ nodes?: { id?: string, name?: string, host?: string }[], changed?: boolean, error?: string }} */
   const r = ClusterNodeChoice.setNodeEnabled(settings.clusterNodes || [], id, enabled);
   if (r.error) {
     pushClusterNodeChoices(); // put the asking surface back to the truth

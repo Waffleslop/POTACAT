@@ -269,6 +269,17 @@
     .seg button.active, .seg button.active:hover { background: var(--blue); color: var(--on-blue); font-weight: 600; box-shadow: none; }
     .filter-row { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--t3); }
     .filter-row input[type="range"] { flex: 1; }
+    /* Contour, notch and shift (lib/rx-dsp.js createPanel) */
+    .rxdsp { display: flex; flex-direction: column; gap: 8px; }
+    .rxdsp [hidden], .rxdsp[hidden], #sec-rx-dsp:has(> .rxdsp[hidden]) { display: none; }
+    .rxdsp-row, .rxdsp-part { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .rxdsp-part { flex: 1; font-size: 12px; color: var(--t2); }
+    .rxdsp-part input[type="range"] { flex: 1; min-width: 40px; }
+    .rxdsp-val { font-family: 'Cascadia Mono', Consolas, monospace; font-size: 12px; font-weight: 500; color: var(--blue); min-width: 24px; text-align: right; white-space: nowrap; }
+    .rxdsp-btn { border: 0; border-radius: 8px; background: var(--s2); color: var(--t); font-size: 12px; font-weight: 500; padding: 7px 10px; cursor: pointer; line-height: 1; }
+    .rxdsp-btn:hover:not(:disabled) { background: var(--s3); }
+    .rxdsp-btn:disabled { opacity: .5; cursor: default; }
+    .rxdsp-btn.on { background: var(--green); color: var(--on-blue); font-weight: 600; }
     .filter-val { font-family: 'Cascadia Mono', Consolas, monospace; font-size: 12px; font-weight: 500; color: var(--blue); }
     .controls-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .controls-row .spacer { flex: 1; }
@@ -673,6 +684,9 @@
       <div class="controls-row" id="blk-controls">
         <div class="vfo-section rig-toggles-shared" id="sec-controls"></div>
       </div>
+      <!-- Contour, manual notch and IF shift (#570): lib/rx-dsp.js draws them, from the
+           radio's own values, so a radio without them shows nothing here. -->
+      <div class="vfo-section" id="sec-rx-dsp"><div class="rxdsp" id="rx-dsp" hidden></div></div>
       <div class="controls-row" id="blk-solar">
         <div class="vfo-section solar-pills" id="sec-solar">
           <span class="chip" title="Solar Flux Index">SFI <span class="solar-val" id="sv-sfi">--</span></span>
@@ -895,6 +909,7 @@
       <label class="settings-toggle" title="The landmarks and channels you starred in Directory">Favorites <input type="checkbox" id="s-favorites" checked></label>
       <label class="settings-toggle">Filter buttons <input type="checkbox" id="s-filter" checked></label>
       <label class="settings-toggle">Filter slider <input type="checkbox" id="s-filter-slider" checked></label>
+      <label class="settings-toggle">Contour, notch and shift <input type="checkbox" id="s-rx-dsp" checked></label>
       <label class="settings-toggle">NB, ATU and custom buttons <input type="checkbox" id="s-controls" checked></label>
       <label class="settings-toggle">Solar (SFI, K, A) <input type="checkbox" id="s-solar" checked></label>
       <label class="settings-toggle">CW macros <input type="checkbox" id="w-cw"></label>
@@ -959,6 +974,8 @@
 <script src="../lib/rig-bands.js"></script>
 <script src="../lib/rig-gain-steps.js"></script>
 <script src="../lib/vfo-layout.js"></script>
+<script src="../lib/rx-dsp.js"></script>
+<script src="../lib/filter-step.js"></script>
 <script src="../lib/split-up.js"></script>
 <script src="../lib/freq-paste.js"></script>
 <script src="../lib/vfo-freq-entry.js"></script>
@@ -1267,13 +1284,14 @@ window.api.onRadioState((s) => {
   if (typeof s.wfm === 'boolean') vfoHasWfm = s.wfm;
   if (s.filterWidth != null) {
     currentFilterWidth = s.filterWidth;
-    filterSlider.value = s.filterWidth || 2400;
-    const hz = s.filterWidth || 2400;
-    filterVal.textContent = hz >= 1000 ? (hz / 1000).toFixed(1) + ' kHz' : hz + ' Hz';
+    filterSlider.value = s.filterWidth || FilterStep.nominal(currentMode) || 2400;
+    const hz = s.filterWidth; // 0 = not known (a radio on its default width, AM, FM)
+    filterVal.textContent = !hz ? '\u2014' : hz >= 1000 ? (hz / 1000).toFixed(1) + ' kHz' : hz + ' Hz';
     updateFilterQuickHighlight();
   }
   if (s.txPower != null) currentTxPower = s.txPower; // so "Save profile" can snapshot it
   if (s.rigPower) applyVfoTxPower(s.rigPower);
+  rxDspPanel.update(s.rxDsp);
   if (s.rfGain != null) currentRfGain = s.rfGain;   // + RF/AF for "Save current" on a rig preset
   if (s.afGain !== undefined) currentAfGain = s.afGain;
   // CAT buttons light from the radio's own state, whichever ones are shown.
@@ -1611,6 +1629,9 @@ filterSlider.addEventListener('change', () => {
   updateFilterQuickHighlight();
   updateDisplay();
 });
+
+// --- Contour, notch and shift (#570) ---
+const rxDspPanel = RxDsp.createPanel(document.getElementById('rx-dsp'), (action, value) => window.api.rigControl({ action, value }));
 
 // --- TX power (GitHub #199) ---
 // The main window's TX Pwr slider in this window: lib/rig-power-view.js reads
@@ -2797,8 +2818,8 @@ function esc(s) {
 // --- Widget visibility ---
 const WIDGETS = ['smeter', 'ptt', 'log', 'cw', 'cw-controls', 'voice'];
 let vfoWidgets = { smeter: false, ptt: false, log: false, cw: false, 'cw-controls': false, voice: false, bearing: false };
-const SECTIONS = ['dial', 'solar', 'step', 'band', 'favorites', 'filter', 'filter-slider', 'controls', 'profiles-inline'];
-let vfoSections = { dial: true, solar: true, step: true, band: true, favorites: true, filter: true, 'filter-slider': true, controls: true, 'profiles-inline': false };
+const SECTIONS = ['dial', 'solar', 'step', 'band', 'favorites', 'filter', 'filter-slider', 'rx-dsp', 'controls', 'profiles-inline'];
+let vfoSections = { dial: true, solar: true, step: true, band: true, favorites: true, filter: true, 'filter-slider': true, 'rx-dsp': true, controls: true, 'profiles-inline': false };
 
 const DEFAULT_WIDGETS = { ...vfoWidgets };
 const DEFAULT_SECTIONS = { ...vfoSections };
@@ -2809,14 +2830,14 @@ const DEFAULT_SECTIONS = { ...vfoSections };
 // and a block added later lands in its default place.
 const LARGE_EL = {
   knob: 'blk-knob', kiwi: 'widget-kiwi', band: 'sec-band', favorites: 'sec-favorites', filter: 'sec-filter',
-  'filter-slider': 'sec-filter-slider', txpower: 'sec-txpower', controls: 'blk-controls', solar: 'blk-solar',
+  'filter-slider': 'sec-filter-slider', 'rx-dsp': 'sec-rx-dsp', txpower: 'sec-txpower', controls: 'blk-controls', solar: 'blk-solar',
   profiles: 'sec-profiles-inline', 'cw-controls': 'widget-cw-controls', cw: 'widget-cw', voice: 'widget-voice',
   power: 'sec-power',
 };
 // The switch each block's row drives (null: shown when the radio supports it).
 const LARGE_SWITCH = {
   knob: 's-dial', kiwi: 'w-kiwi', band: 's-band', favorites: 's-favorites', filter: 's-filter',
-  'filter-slider': 's-filter-slider', txpower: null, controls: 's-controls', solar: 's-solar',
+  'filter-slider': 's-filter-slider', 'rx-dsp': 's-rx-dsp', txpower: null, controls: 's-controls', solar: 's-solar',
   profiles: 's-profiles-inline', 'cw-controls': 'w-cw-controls', cw: 'w-cw', voice: 'w-voice', power: null,
 };
 const ORDER_BLOCKS = VfoLayout.LARGE_BLOCKS.map(b => ({ key: b.key, el: LARGE_EL[b.key], name: b.name }));
@@ -2965,6 +2986,7 @@ function renderLargeLists() {
   vfoOrder.forEach((k, i) => {
     const b = ORDER_BLOCKS.find(x => x.key === k);
     if (!b) return;
+    if (k === 'rx-dsp' && vfoCatCaps && !vfoCatCaps.contour) return; // not on this radio
     const sw = LARGE_SWITCH[k];
     const on = sw ? swOn(sw) : document.getElementById(b.el).style.display !== 'none';
     body.appendChild(layoutRow({
@@ -3257,6 +3279,7 @@ const sBand = document.getElementById('s-band');
 const sFavorites = document.getElementById('s-favorites');
 const sFilter = document.getElementById('s-filter');
 const sFilterSlider = document.getElementById('s-filter-slider');
+const sRxDsp = document.getElementById('s-rx-dsp');
 const sControls = document.getElementById('s-controls');
 const sProfilesInline = document.getElementById('s-profiles-inline');
 
@@ -3276,6 +3299,7 @@ function syncSettingsCheckboxes() {
   sFavorites.checked = vfoSections.favorites !== false;
   sFilter.checked = !!vfoSections.filter;
   sFilterSlider.checked = !!vfoSections['filter-slider'];
+  sRxDsp.checked = vfoSections['rx-dsp'] !== false;
   sControls.checked = !!vfoSections.controls;
   sProfilesInline.checked = !!vfoSections['profiles-inline'];
 }
@@ -3490,7 +3514,7 @@ async function populateMicDevices() {
   }
 }
 
-[sDial, sSolar, sStep, sBand, sFavorites, sFilter, sFilterSlider, sControls, sProfilesInline].forEach(cb => {
+[sDial, sSolar, sStep, sBand, sFavorites, sFilter, sFilterSlider, sRxDsp, sControls, sProfilesInline].forEach(cb => {
   cb.addEventListener('change', () => {
     vfoSections.dial = sDial.checked;
     vfoSections.solar = sSolar.checked;
@@ -3499,6 +3523,7 @@ async function populateMicDevices() {
     vfoSections.favorites = sFavorites.checked;
     vfoSections.filter = sFilter.checked;
     vfoSections['filter-slider'] = sFilterSlider.checked;
+    vfoSections['rx-dsp'] = sRxDsp.checked;
     vfoSections.controls = sControls.checked;
     vfoSections['profiles-inline'] = sProfilesInline.checked;
     applySections();

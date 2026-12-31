@@ -339,8 +339,8 @@ if (process.env.POTACAT_NO_PREFETCH !== '1') {
   } catch {}
 }
 const { execFile, execFileSync, spawn } = require('child_process');
-const { fetchSpots: fetchPotaSpots, fetchSpotHistory: fetchPotaSpotHistory, parkStatesFromLocation } = require('./lib/pota');
-const { fetchSpots: fetchSotaSpots, latestSpotPerActivator: latestSotaSpotPerActivator, fetchSummitCoordsBatch, summitCache, loadAssociations, getAssociationName, sotaChaseSummits, chaseNotUploadedNotice } = require('./lib/sota');
+const { fetchSpotHistory: fetchPotaSpotHistory, parkStatesFromLocation } = require('./lib/pota');
+const { loadAssociations, sotaChaseSummits, chaseNotUploadedNotice } = require('./lib/sota');
 const { CatClient, RigctldClient, CivClient, listSerialPorts } = require('./lib/cat');
 // New rig abstraction layer
 const { RigController } = require('./lib/rig-controller');
@@ -359,7 +359,6 @@ const LogbookResendLog = require('./lib/logbook-resend-log'); // session-log lin
 const LogbookSend = require('./lib/logbook-send'); // the Logbook's Send menu (#155)
 const LotwAuto = require('./lib/lotw-auto-upload'); // automatic LoTW upload after logging, unsent only (#155)
 const JtcatLatencyLog = require('./lib/jtcat-latency-log'); // session-log lines for JTCAT audio latency (#1232)
-const WatchlistGroups = require('./lib/watchlist-groups'); // state tokens in the watchlist (N0KAH)
 const { normalizeSerialPath, normalizeSettingsSerialPaths } = require('./lib/serial-path'); // "COM Port 10" -> COM10 (KF0TDB)
 const { TcpTransport, SerialTransport, calloutTwin } = require('./lib/transport');
 const SerialQuit = require('./lib/serial-quit'); // every serial port closed and its native calls done before exit (#657)
@@ -393,6 +392,7 @@ const LogGear = require('./lib/log-gear'); // the rig and antenna a device sends
 const LogTxPower = require('./lib/log-tx-power'); // the power a contact is logged at, never a guessed 100 W (#523)
 const RigBands = require('./lib/rig-bands');
 const RotorBands = require('./lib/rotor-bands'); // rotor only on chosen bands (#356)
+const FilterStep = require('./lib/filter-step');
 const SplitUp = require('./lib/split-up'); // #689: split up N from the VFO window
 const SpotBandFilter = require('./lib/spot-band-filter');
 const SstvStartBand = require('./lib/sstv-start-band');
@@ -443,7 +443,6 @@ function resolveCallsign(call, db) {
   return op ? op.entity : resolveCallsignByPrefix(call, db);
 }
 const CallZones = require('./lib/call-zones'); // CQ/ITU zones for spots + logbook rows (LZ3AW item 30)
-const DxRule = require('./lib/dx-rule'); // what counts as DX: another entity, or the operator's distance (G4BFG)
 const ParkEntity = require('./lib/park-entity'); // a POTA park's DXCC entity, for a home call signed abroad (#662)
 const { createLaunchPing } = require('./lib/launch-ping'); // launch statistics ping held until Welcome is done (#1073)
 const OnboardingEvents = require('./lib/onboarding-events'); // anonymous first-run / Cloud step events
@@ -488,9 +487,6 @@ const contestsDb = require('./lib/contests-db');
 const { ContestsFeed } = require('./lib/contests-feed');
 const { SstvPackStore } = require('./lib/sstv-packs');
 const { eventDecodeMatch, eventHuntAvailability } = require('./lib/event-decode-match');
-const { eventStationGeo } = require('./lib/event-geo');
-const { DxClusterClient, looksLikeCallsign: clusterCallsignOk } = require('./lib/dxcluster');
-const { RbnClient } = require('./lib/rbn');
 const mercuryProcess = require('./lib/mercury-process');
 const { MercuryClient } = require('./lib/mercury-client');
 const MercuryOffer = require('./lib/mercury-offer');
@@ -631,7 +627,6 @@ const EventMeter = require('./lib/event-meter'); // counter events with a target
 const { SstvManager } = require('./lib/sstv-manager');
 const { stopSstvAtQuit } = require('./lib/sstv-at-quit');
 const sstvPost = require('./lib/sstv-post');
-const { FreedvReporterClient } = require('./lib/freedv-reporter');
 const FreedvSpotMerge = require('./lib/freedv-spot-merge'); // #742: one row per FreeDV station across PSKReporter + FreeDV Reporter
 const { IambicKeyer } = require('./lib/keyer');
 const { setPreciseTimeout, clearPreciseTimeout } = require('./lib/precise-timer'); // CW key edges on time (Windows timers can be 15 ms late)
@@ -639,7 +634,6 @@ const { WinKeyer } = require('./lib/winkeyer');
 const { parsePotaParksCSV, parsePotaActivationsCSV } = require('./lib/pota-parks');
 const { PotaSync } = require('./lib/pota-sync');
 const { WsjtxClient, extractCallsigns, encodeHeartbeat, encodeStatus, bridgeStatusFields, encodeLoggedAdif, encodeQsoLogged, encodeDecode, decodeFromJtcat, parseBridgeInbound, replySlot } = require('./lib/wsjtx');
-const { PskrClient } = require('./lib/pskreporter');
 const PskrTx = require('./lib/pskreporter-tx');
 const { Ft8Engine, freqsForMode } = require('./lib/ft8-engine');
 const DialSnap = require('./lib/dial-snap');
@@ -661,7 +655,6 @@ const Msk144Dials = require('./lib/msk144-dials'); // MSK144 (#685): dials per I
 const JtcatRxSource = require('./lib/jtcat-rx-source'); // #243: JTCAT can hear a WebSDR instead of the radio
 const { StreamResampler } = require('./lib/stream-resampler');
 const { isWinlinkSessionFault } = require('./lib/winlink-fault');
-const { createSpotSourceCache } = require('./lib/spot-source-cache');
 const WorkedMatrix = require('./lib/worked-matrix');
 const { jtcatDxpeditionDials } = require('./lib/dxpedition-dials');
 const { HeardGrids, enrichDecodeGrid } = require('./lib/heard-grids');
@@ -764,17 +757,14 @@ const RigPower = require('./lib/rig-power');
 // Linux-only ALSA bridge. On non-Linux, alsa.isAvailable() returns false
 // and every other call is a stable no-op — safe to require unconditionally.
 const alsa = require('./lib/alsa');
-const { fetchSpots: fetchWwffSpots } = require('./lib/wwff');
-const { fetchSpots: fetchTilesSpots, parseFreqKhz: parseTilesFreqKhz, TilesRateLimitError } = require('./lib/tiles');
-const { fetchSpots: fetchLlotaSpots } = require('./lib/llota');
-const { fetchSpots: fetchWwbotaSpots, postSpot: postWwbotaSpot, disconnect: wwbotaDisconnect, setLogger: wwbotaSetLogger } = require('./lib/wwbota');
+const { TilesRateLimitError } = require('./lib/tiles');
+const { postSpot: postWwbotaSpot, disconnect: wwbotaDisconnect, setLogger: wwbotaSetLogger } = require('./lib/wwbota');
 wwbotaSetLogger(sendCatLog); // surface WWBOTA SSE reconnects/errors in the CAT log (sendCatLog is hoisted)
 const { postWwffRespot } = require('./lib/wwff-respot');
-const { fetchSpots: fetchGmaSpots, postGmaRespot, setLogger: gmaSetLogger } = require('./lib/gma');
+const { postGmaRespot, setLogger: gmaSetLogger } = require('./lib/gma');
 gmaSetLogger(sendCatLog); // surface GMA fetch errors in the CAT log (sendCatLog is hoisted)
-const { fetchSpots: fetchParcSpots, setLogger: parcSetLogger } = require('./lib/parc');
+const { setLogger: parcSetLogger } = require('./lib/parc');
 parcSetLogger(sendCatLog); // PARC (Protected Area Radio Community) — N3FMC request 2026-08-17
-const { fetchNets: fetchDirectoryNets, fetchSwl: fetchDirectorySwl } = require('./lib/directory');
 const { QrzClient } = require('./lib/qrz');
 const ParksDb = require('./lib/pota-parks-db');
 const { searchParks: searchParksDb, nearbyParks: nearbyParksDb, getPark: getParkDb } = ParksDb;
@@ -2378,9 +2368,7 @@ const landmarksFeed = new (require('./lib/landmarks-feed').LandmarksFeed)({
   log: (line) => { try { sendCatLog(line); } catch { console.log(line); } },
 });
 landmarksFeed.load();
-const LandmarksLib = require('./lib/landmarks');
 const Channels = require('./lib/channels');
-const Favorites = require('./lib/favorites');
 const VfoCompact = require('./lib/vfo-compact');
 let _vfoCompactNow = false; // the VFO window is the mini strip right now
 let _vfoMiniSizedAt = 0;    // when we last resized it ourselves (a resize after that is the operator's)
@@ -2485,7 +2473,7 @@ let _remoteClientLastStatus = null; // last status snapshot from shack — for r
 // snapshots + discrete meter frames. Mirrored into the _current* rig state by
 // applyRemoteRigSnapshot(); getRigCapabilities() returns its caps in remote mode.
 const remoteRig = new RemoteRigState();
-const REMOTE_METER_FIELDS = new Set(['smeter', 'swr', 'swrRatio', 'alc', 'power', 'fwdPower', 'freq', 'txState', 'audioOk', 'audioExpected']);
+const REMOTE_METER_FIELDS = new Set(['smeter', 'swr', 'swrRatio', 'alc', 'power', 'fwdPower', 'supplyVolts', 'supplyBound', 'freq', 'txState', 'audioOk', 'audioExpected']);
 let cwKeyPort = null;      // Dedicated SerialPort for DTR CW keying (external USB-serial adapter)
 let _cwKeyPortEverOpened = false; // Becomes true after the first successful open this session — gates startup vs reconnect auto-open
 let remoteAudioWin = null; // hidden BrowserWindow for WebRTC audio bridge
@@ -3875,29 +3863,6 @@ let _flexCwSidetoneMutedByCwx = false;
 let _flexCwSidetonePreCwxState = true;
 let _flexCwSidetoneCwxRestoreTimer = null;
 
-// Filter preset tables for rig controls (Hz values)
-const FILTER_PRESETS = {
-  SSB: [1800, 2100, 2400, 2700, 3000, 3600],
-  CW:  [50, 100, 200, 500, 1000, 1500, 2400],
-  DIG: [500, 1000, 2000, 3000, 4000],
-};
-
-function getFilterPresets(mode) {
-  const m = (mode || '').toUpperCase();
-  if (m === 'CW') return FILTER_PRESETS.CW;
-  if (m === 'FT8' || m === 'FT4' || m === 'FT2' || m === 'MSK144' || m === 'DIGU' || m === 'DIGL' || m === 'RTTY' || m === 'PKTUSB' || m === 'PKTLSB' || m.startsWith('PSK') || m === 'JTTY') return FILTER_PRESETS.DIG;
-  return FILTER_PRESETS.SSB; // default for SSB/USB/LSB/FM/AM
-}
-
-function findNearestPreset(presets, currentWidth) {
-  let best = 0, bestDist = Infinity;
-  for (let i = 0; i < presets.length; i++) {
-    const d = Math.abs(presets[i] - currentWidth);
-    if (d < bestDist) { bestDist = d; best = i; }
-  }
-  return best;
-}
-
 function detectRigType() {
   const target = settings.catTarget;
   if (!target) return 'unknown';
@@ -4079,6 +4044,7 @@ function _activeRigModelPicked() {
       if (specific) {
         if (specific.caps && specific.caps.txpower != null) merged.caps.txpower = specific.caps.txpower;
         if (specific.maxPower != null) merged.maxPower = specific.maxPower;
+        if (specific.civVdCal) merged.civVdCal = specific.civVdCal;
         if (specific.minPower != null) merged.minPower = specific.minPower;
         if (specific.powerStep != null) merged.powerStep = specific.powerStep;
       }
@@ -4214,7 +4180,7 @@ function _rigCapabilitiesForType(rigType) {
   // Try model-specific capabilities first
   const model = getActiveRigModel();
   if (model && model.caps) {
-    const caps = { ...model.caps };
+    const caps = rxDsp.capsFor({ ...model.caps });
     // Include power limits so UI can clamp sliders
     if (model.minPower != null) caps.minPower = model.minPower;
     if (model.maxPower != null) caps.maxPower = model.maxPower;
@@ -4270,7 +4236,7 @@ function _rigCapabilitiesForType(rigType) {
 }
 
 const watchlist = require('./main/watchlist')({
-  WatchlistGroups, FreqDots, Notification, updateRemoteSettings, saveSettings, sendCatLog,
+  Notification, updateRemoteSettings, saveSettings, sendCatLog,
 });
 const {
   parseWatchlist, watchlistMatch, notifyWatchlistSpot, fetchAllWatchlistGroupsRemote, fetchWatchlistGroupUrl,
@@ -4744,6 +4710,7 @@ function sendCatStatus(s) {
       // #1100: "Radio off: SDR only" on or off for every surface (the phone too).
       if (kiwiClient && kiwiClient.connected) broadcastKiwiStatus(listenSdr.live, listenSdr.live ? undefined : { available: true });
       if (!linkUp) {
+        supplyVoltage.clear(); rxDsp.clear();
         // A Flex Direct station has no USB to drop: "lost" there means the
         // radio holds no slice POTACAT can tune (it will create one).
         const flexDirect = !!(smartSdr && smartSdr.connected && smartSdr.mode === 'self');
@@ -5525,6 +5492,8 @@ function pushDxeSettingsToWindow() {
   if (win && !win.isDestroyed()) win.webContents.send('dxe-settings', { enableDxe: settings.enableDxe !== false, enableDxeSources: dxeSourcesForRemote() });
 }
 
+const supplyVoltage = require('./main/supply-voltage')({ getWin: () => win, isRemoteMode, isFlexRig: () => detectRigType() === 'flex', pushStatus: () => broadcastRemoteRadioStatus() }); // #763
+const rxDsp = require('./main/rx-dsp')({ getCat: () => cat, isRemoteMode, changed: () => broadcastRigState() }); // #570
 const METER_KEYS = ['smeter', 'swr', 'alc', 'power'];
 const _metersSeenSession = new Set();
 let _metersSaveTimer = null;
@@ -5780,7 +5749,7 @@ function bindRigStateEvents(controller) {
     _currentFilterWidth = hz;
     broadcastRigState();
   });
-  controller.on('vfo', sendCatVfo);
+  controller.on('vfo', sendCatVfo); controller.on('rxDsp', rxDsp.fromRadio);
   controller.on('split', sendCatSplit);
   controller.on('frequencyOther', sendCatFreqOther);
 }
@@ -7792,7 +7761,7 @@ function isRemoteLinked() {
 // Leaving remote mode: the mirrored shack state must not pose as this PC's
 // radio until the local rig reports (each value is its declaration default).
 function resetRemoteMirroredRigState() {
-  remoteRig.reset();
+  remoteRig.reset(); rxDsp.clear();
   _currentNbState = false;
   _currentRfGain = 0;
   _currentSquelch = 0;
@@ -8391,6 +8360,7 @@ function applyRemoteRigSnapshot(s) {
   if (s.breakIn !== undefined) _currentBreakInState = s.breakIn;
   if (s.vfo !== undefined) _currentVfo = s.vfo;
   if (s.split !== undefined) _currentSplit = s.split;
+  supplyVoltage.fromShack(s); rxDsp.fromShack(s);
 }
 
 function ensureRemoteClient() {
@@ -9347,7 +9317,7 @@ function serialHandshakeTrialSave(path) {
 }
 
 async function connectCat() {
-  _radioTxWatch.cat(false); // a dropped radio's last TX status is not a transmission (#200)
+  _radioTxWatch.cat(false); supplyVoltage.clear(); rxDsp.clear(); // a dropped radio's last TX status is not a transmission (#200)
   // A new connection (or another rig) starts with nothing seen this session;
   // what this rig reported before still comes from rig.metersSeen.
   _metersSeenSession.clear();
@@ -9798,7 +9768,7 @@ async function connectCat() {
     cat.on('nb', sendCatNb);
     cat.on('smeter', sendCatSmeter);
     cat.on('swr', sendCatSwr);
-    cat.on('alc', sendCatAlc);
+    cat.on('alc', sendCatAlc); cat.on('supplyVoltage', supplyVoltage.fromRadio);
     sendCatLog(`Connecting to Icom on ${target.path}`);
     // Default DTR/RTS to LOW on the main CAT port. USB-CDC serial defaults
     // DTR high at open, but many Icom rigs (IC-7300, MK II, etc.) can be
@@ -9843,7 +9813,7 @@ async function connectCat() {
     cat.on('nb', sendCatNb);
     cat.on('smeter', sendCatSmeter);
     cat.on('swr', sendCatSwr);
-    cat.on('alc', sendCatAlc);
+    cat.on('alc', sendCatAlc); cat.on('supplyVoltage', supplyVoltage.fromRadio);
     const { host, port } = resolveCatHostPort(target, 50001, 'Icom CI-V over TCP');
     sendCatLog(`Connecting to Icom CI-V over TCP on ${host}:${port}`);
     transport.connect({ host, port });
@@ -9980,7 +9950,7 @@ async function connectCat() {
     cat.on('nb', sendCatNb);
     cat.on('smeter', sendCatSmeter);
 	    cat.on('swr', sendCatSwr);
-	    cat.on('alc', sendCatAlc);
+	    cat.on('alc', sendCatAlc); cat.on('supplyVoltage', supplyVoltage.fromRadio);
 	    transport.on('log', (m) => {
 	      if (!shouldKeepIcomNetworkTransportLog(m)) return;
 	      if (shouldShowIcomNetworkTransportLogInCat(m)) sendCatLog(m);
@@ -10194,9 +10164,9 @@ async function connectCat() {
 
 // --- DX cluster, CW club spots, Reverse Beacon Network: main/spot-feeds.js ---
 const spotFeeds = require('./main/spot-feeds')({
-  eventStationGeo, currentEvents: () => currentEvents(), resolveCallsign, haversineDistanceMiles, bearing, gridToLatLon, qrz, ClusterNodeChoice,
-  clusterCallsignOk, DxClusterClient, RbnClient, InstallDefaults, cwSpeeds, _SPOT_HISTORY_CAP, onAirCall, panadapterWantsSource,
-  parseWatchlist, watchlistMatch, notifyWatchlistSpot, sendMergedSpots, sendPropStatus, updateRemoteSettings, saveSettings, sendCatLog,
+  currentEvents: () => currentEvents(), resolveCallsign, qrz, cwSpeeds, _SPOT_HISTORY_CAP, onAirCall, panadapterWantsSource,
+  parseWatchlist, watchlistMatch, notifyWatchlistSpot, sendMergedSpots, sendPropStatus, updateRemoteSettings, saveSettings,
+  sendCatLog,
 });
 const {
   CLUSTER_PRESETS, clusterClients, cwSpotsClients, sendClusterStatus, getClusterNodeList, clusterNodeConnected, pushClusterNodeChoices,
@@ -17166,8 +17136,8 @@ function pushJs8Tail(entry) {
 
 // --- PSK Reporter and FreeDV Reporter: main/reporter-feeds.js ---
 const reporterFeeds = require('./main/reporter-feeds')({
-  PskrClient, FreedvReporterClient, FreedvSpotMerge, freqToBand, gridToLatLon, haversineDistanceMiles, bearing, resolveCallsign,
-  parseWatchlist, watchlistMatch, notifyWatchlistSpot, panadapterWantsSource, onAirCall, sendMergedSpots, sendPropStatus, sendCatLog,
+  resolveCallsign, parseWatchlist, watchlistMatch, notifyWatchlistSpot, panadapterWantsSource, onAirCall, sendMergedSpots,
+  sendPropStatus, sendCatLog,
 });
 const {
   sendPskrStatus, connectPskr, disconnectPskr, connectFreedvReporter, disconnectFreedvReporter, pskrMapPollState, sendPskrMapStatus,
@@ -24537,7 +24507,7 @@ function connectSmartSdr() {
   smartSdr.on('frequency', (hz) => { if (atuWizardRun) atuWizardRun.noteSliceMoved(hz); });
   smartSdr.on('transmit-status', () => atuWizardOnTransmitStatus());
   smartSdr.on('slice-ready', () => { try { atuWizardRecoverOnConnect(); } catch (err) { sendCatLog(`[ATU wizard] recovery check failed: ${err.message}`); } });
-  smartSdr.on('disconnected', () => atuWizardAbort('the radio link dropped'));
+  smartSdr.on('disconnected', () => { supplyVoltage.fromFlex(null); atuWizardAbort('the radio link dropped'); });
   let _sdrErrorLogged = false;
   smartSdr.on('error', (err) => {
     console.error('SmartSDR:', err.message);
@@ -24677,7 +24647,7 @@ function connectSmartSdr() {
   // Bind to GUI client for ECHOCAT rig controls (ATU, etc.)
   smartSdr.setNeedsBind(!!settings.enableRemote);
   // Log CW auth results
-  smartSdr.on('smeter', sendCatSmeter);
+  smartSdr.on('smeter', sendCatSmeter); smartSdr.on('supply-voltage', supplyVoltage.fromFlex);
   // Authoritative TX power readback (sub tx all). Flex was write-only for
   // rfpower — phone VFO showed 0W until the user moved the slider, and even
   // then only the optimistic echo. Everything downstream (renderer, VFO
@@ -29060,7 +29030,7 @@ async function probeOriginForTunnel() {
 
 // --- Hidden spots: main/spot-hides.js ---
 const hiddenSpots = require('./main/spot-hides')({
-  SpotHides, saveSettings,
+  saveSettings,
 });
 const {
   spotHidesNow, spotSkipsNow, changeSpotSkips, changeSpotHides,
@@ -30345,12 +30315,9 @@ function connectRemote() {
   });
 
   remoteServer.on('filter-step', ({ direction }) => {
-    const presets = getFilterPresets(_currentMode);
-    let idx = findNearestPreset(presets, _currentFilterWidth);
-    if (direction === 'wider' && idx < presets.length - 1) idx++;
-    else if (direction === 'narrower' && idx > 0) idx--;
-    applyFilter(presets[idx]);
-    console.log('[Echo CAT] Filter step:', direction, '->', presets[idx], 'Hz');
+    const width = FilterStep.step(_currentMode, _currentFilterWidth, direction);
+    if (width) applyFilter(width);
+    console.log('[Echo CAT] Filter step:', direction, '->', width ? width + ' Hz' : 'none that way');
   });
 
   remoteServer.on('set-nb', ({ on }) => {
@@ -33270,7 +33237,7 @@ function sendVfoState() {
     freq: displayFreqHz() || 0,
     // RADE, not the DIGU/PKTUSB the radio sits in, while FreeDV runs (#716).
     mode: FreedvDisplayMode.freedvDisplayMode(_currentMode || '', freedvDisplayCodec()),
-    filterWidth: _currentFilterWidth || 0,
+    filterWidth: _currentFilterWidth || 0, rxDsp: rxDsp.fields(), contour: !!rxDsp.fields().contour, notch: !!rxDsp.fields().notch,
     nb: _currentNbState,
     atu: _currentAtuState,
     txPower: _currentTxPower,   // lets the popout snapshot power into a VFO profile
@@ -33357,7 +33324,7 @@ function vfoCatCaps() {
   try {
     const caps = getRigCapabilities(detectRigType()) || {};
     const out = {};
-    for (const k of ['nb', 'nr', 'anf', 'apf', 'preamp', 'att', 'comp', 'vox', 'mon', 'rit', 'split', 'splitUp', 'atu', 'nrl', 'nrs', 'rnn', 'nrf', 'wnb']) out[k] = !!caps[k];
+    for (const k of ['nb', 'nr', 'anf', 'apf', 'preamp', 'att', 'comp', 'vox', 'mon', 'rit', 'split', 'splitUp', 'atu', 'nrl', 'nrs', 'rnn', 'nrf', 'wnb', 'contour', 'manualNotch']) out[k] = !!caps[k];
     return out;
   } catch { return null; }
 }
@@ -33599,7 +33566,7 @@ function broadcastRemoteRadioStatus() {
     // the rest, mirroring broadcastRigState() to the desktop renderer.
     nr: _currentNrState,
     anf: _currentAnfState,
-    apf: _currentApfState,
+    apf: _currentApfState, ...rxDsp.fields(), // contour: and notch: on/off, their settings, ifShift (lib/rx-dsp.js); null = not known
     // Preamp/ATT were missed in the batch above — same stuck-toggle failure:
     // the mobile toggle settles on this echo, so without these it never
     // learns they're ON and every tap re-sends `true` (N4RDX IC-706MK2G,
@@ -33649,7 +33616,7 @@ function broadcastRemoteRadioStatus() {
     // to 0 shortly after TX stops. (Mobile ask: meter-scale-and-flex-swr-
     // snapshot.md — phone prefers this over `swr` when non-zero.)
     swrRatio: _currentSwrRatio,
-    alc: _currentAlc,
+    alc: _currentAlc, ...supplyVoltage.statusField(),
     power: _currentPower,
     // Which of those meters this radio really reports — the same answer that
     // decides the desktop VFO window's meter rows, so a device never draws a
@@ -34447,7 +34414,7 @@ function pushSpotsToTci(spots) {
 
 // --- Merging the spot sources: main/spot-merge.js ---
 const spotMerge = require('./main/spot-merge')({
-  resolveCallsign, DxRule,
+  resolveCallsign,
 });
 const {
   ctyEntityByName, dedupeCrossSource, stampSpotDx, stampParkEntityZones,
@@ -34548,10 +34515,7 @@ const {
 } = solar;
 
 const spotProcessing = require('./main/spot-processing')({
-  _potaSpotIds, _potaSpotHistory, _SPOT_HISTORY_CAP, gridToLatLon, haversineDistanceMiles, resolveCallsign,
-  ParkEntity, dxccCodeForEntity, ctyEntityByName, bearing, freqToBand, fetchSummitCoordsBatch,
-  latestSotaSpotPerActivator, LogFreqField, summitCache, getAssociationName, _wwffSpotIds, _wwffSpotHistory,
-  parseTilesFreqKhz,
+  _potaSpotIds, _potaSpotHistory, _SPOT_HISTORY_CAP, resolveCallsign, ctyEntityByName, _wwffSpotIds, _wwffSpotHistory,
 });
 const {
   processPotaSpots, processSotaSpots, processWwffSpots, processLlotaSpots, processWwbotaSpots, processGmaSpots,
@@ -34747,10 +34711,9 @@ function sendMergedSpots() {
 
 // --- Fetching the program spots: main/spot-fetch.js ---
 const spotFetch = require('./main/spot-fetch')({
-  sendCatLog, createSpotSourceCache, panadapterWantsSource, fetchPotaSpots, processPotaSpots, fetchSotaSpots, processSotaSpots,
-  fetchWwffSpots, processWwffSpots, fetchLlotaSpots, processLlotaSpots, fetchWwbotaSpots, processWwbotaSpots, wwbotaDisconnect,
-  fetchGmaSpots, processGmaSpots, fetchParcSpots, processParcSpots, fetchTilesSpots, processTilesSpots, sendMergedSpots,
-  currentWsjtx: () => wsjtx, scheduleWsjtxHighlights, parseWatchlist, watchlistMatch, notifyWatchlistSpot,
+  sendCatLog, panadapterWantsSource, processPotaSpots, processSotaSpots, processWwffSpots, processLlotaSpots, processWwbotaSpots,
+  processGmaSpots, processParcSpots, processTilesSpots, sendMergedSpots, currentWsjtx: () => wsjtx, scheduleWsjtxHighlights,
+  parseWatchlist, watchlistMatch, notifyWatchlistSpot,
 });
 const { refreshSpots, currentPotaSotaSpots } = spotFetch;
 
@@ -37993,8 +37956,7 @@ const { fetchDonorList, fetchExpeditions, fetchDxpeditionActivity, getClublogApi
 
 // --- Directory, channels and favourites: main/directory.js ---
 const directory = require('./main/directory')({
-  app, fs, path, sendCatLog, saveSettings, fetchDirectoryNets, fetchDirectorySwl, landmarksFeed, LandmarksLib,
-  Channels, CHANNELS_CATALOG, Favorites,
+  app, sendCatLog, saveSettings, landmarksFeed, CHANNELS_CATALOG,
 });
 const {
   loadDirectoryCache, fetchDirectory, pushDirectoryToRenderer, buildUserNetsForBroadcast, landmarksPayload,
@@ -46417,10 +46379,8 @@ const CloudShacks = require('./lib/cloud-shacks');
     // only supports FA/MD/NB. Warn if SmartSDR is down instead of silently
     // sending unsupported Kenwood commands that return '?' errors.
     const flexNeedsApi = rigType === 'flex' && !flexSdr();
-    const _flexWarnOnce = (() => {
-      let _last = 0;
-      return (msg) => { const now = Date.now(); if (now - _last > 5000) { _last = now; sendCatLog(msg); } };
-    })();
+    const _flexWarnOnce = (() => { let _last = 0;
+      return (msg) => { const now = Date.now(); if (now - _last > 5000) { _last = now; sendCatLog(msg); } }; })();
     // A TCI rig (Zeus / Thetis) takes its controls over the TCI link.
     if (rigType === 'tci' && tciRigControl(data)) return;
     switch (data.action) {
@@ -46806,6 +46766,7 @@ const CloudShacks = require('./lib/cloud-shacks');
         broadcastRigState();
         break;
       }
+      case 'set-contour': case 'set-contour-freq': case 'set-contour-level': case 'set-contour-width': case 'set-notch': case 'set-notch-freq': case 'set-notch-width': case 'set-if-shift': rxDsp.control(data); break;
       case 'set-apf': {
         if (flexNeedsApi) { _flexWarnOnce('APF requires SmartSDR API — not connected'); break; }
         const on = !!data.value;
