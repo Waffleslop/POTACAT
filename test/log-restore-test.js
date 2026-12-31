@@ -10,8 +10,9 @@ const path = require('path');
 const { test, after } = require('node:test');
 const Module = require('module');
 const load = Module._load;
+const handlers = {}; // of the station made last
 Module._load = function (request, ...rest) {
-  if (request === 'electron') return { ipcMain: { handle() {}, on() {} }, dialog: {}, shell: {} };
+  if (request === 'electron') return { ipcMain: { handle: (name, fn) => { handlers[name] = fn; }, on() {} }, dialog: {}, shell: {} };
   return load.call(this, request, ...rest);
 };
 const { registerCloudIpc } = require('../lib/cloud-ipc');
@@ -161,6 +162,48 @@ test('signed out: a deleted contact comes back under its own id, which the Cloud
   s.mutateQsoLog(() => []);
   s.importQsoRecords([], { backup });
   assert.equal(s.read()[0].APP_POTACAT_UUID, backup[0].APP_POTACAT_UUID);
+});
+
+test('a pull that still shows the contact alive, before this computer has sent its delete, does not clear the note', async () => {
+  const s = station();
+  const rows = new Map();
+  s.importQsoRecords([contact('W1AW', '1210')]);
+  const backup = s.read();
+  const id = backup[0].APP_POTACAT_UUID;
+  push(rows, s);
+  s.mutateQsoLog(() => []);
+  await fullPull(rows, s); // the delete is still in the journal
+  assert.ok(s.cloud.journal.deletedIds.has(id));
+  // The pull put the contact back; the delete goes out, and its echo takes it away.
+  push(rows, s);
+  await fullPull(rows, s);
+  assert.deepEqual(calls(s), []);
+  s.importQsoRecords([], { backup });
+  assert.notEqual(s.read()[0].APP_POTACAT_UUID, id);
+  push(rows, s);
+  await fullPull(rows, s);
+  assert.deepEqual(calls(s), ['W1AW']);
+  // Sent, and alive in the Cloud again all the same: cleared.
+  await s.cloud.getSyncCallbacks().onPulled([{ uuid: id, adifFields: contact('W1AW', '1210'), version: 9, isDeleted: false }]);
+  assert.ok(!s.cloud.journal.deletedIds.has(id));
+});
+
+test('deletes the Cloud held: "keep" clears the note, "delete" does not', async () => {
+  const s = station();
+  s.importQsoRecords([contact('K1TST', '1200'), contact('W1AW', '1210')]);
+  const [kept, gone] = s.read().map((q) => q.APP_POTACAT_UUID);
+  const backup = s.read();
+  s.mutateQsoLog(() => []);
+  s.cloud.journal.clear(); // sent, and held there
+  const sync = s.cloud.getCloudSync();
+  sync.resolveHeld = async (action, sel) => ({ resolved: sel.uuids, action });
+  sync.getHeld = async () => ({ held: [], total: 0 });
+  assert.equal((await handlers['cloud-held-resolve'](null, 'keep', { uuids: [kept] })).resolved, 1);
+  assert.equal((await handlers['cloud-held-resolve'](null, 'delete', { uuids: [gone] })).resolved, 1);
+  s.importQsoRecords([], { backup });
+  const ids = s.read().map((q) => q.APP_POTACAT_UUID);
+  assert.equal(ids[0], kept);
+  assert.notEqual(ids[1], gone);
 });
 
 test('the list of deleted ids: kept over a start, taken back when the Cloud has the contact again, never in the way', () => {
