@@ -654,6 +654,8 @@ const DataModePicker = require('./lib/data-mode-picker'); // DIGU / DIGL in a mo
 const { FreedvDiag } = require('./lib/freedv-diag'); // #717: audio in, sync and a 30 s summary in the session log
 const FreedvLanFeed = require('./lib/freedv-lan-feed'); // #1244: FreeDV receive from SCU-LAN10 audio
 const K4JtcatTx = require('./lib/k4-jtcat-tx'); // #1283: JTCAT TX over a K4 network link, Opus frames at real-time pace
+const K4Over = require('./lib/k4-over'); // #2132: an over on that link is ready before the key goes down; a fault stops it
+const { createK4TxHold } = require('./lib/k4-tx-hold'); // #2132: a K4 that POTACAT left in transmit is put in receive on connect
 const K4OpusPcm = require('./lib/k4-opus-pcm'); // #1279: K4 network RX audio, Opus decode bytes -> Int16 samples
 const OpusLoader = require('./lib/opus-loader'); // #1281: @discordjs/opus under Electron, N-API prebuild fallback
 const { decideDialFollow, followsKnob } = require('./lib/jtcat-dial-follow');
@@ -9597,10 +9599,10 @@ async function connectCat() {
     cat.on('alc', sendCatAlc);
     // Phase 4: K4 audio over the same TCP socket. type-0x01 frames carry
     // Opus-encoded RX audio (stereo, L=MAIN, R=SUB, 12 kHz). Decode and
-    // route through the same pipelines SmartSDR Direct uses so ECHOCAT
-    // iOS bridge, SSTV waterfall, and FT8 decoder all get audio without
-    // any rig-side audio device. K3SBP 2026-05-16.
+    // route through the same pipelines SmartSDR Direct uses, so nothing
+    // needs a rig-side audio device. K3SBP 2026-05-16.
     if (target.type === 'k4-network') {
+      cat.k4TxHold = createK4TxHold({ file: path.join(app.getPath('userData'), 'k4-tx-held.json'), overInHand: _isEffectivelyTransmitting, log: sendCatLog });
       cat.on('k4-audio', (frame) => handleK4AudioFrame(frame));
       // The K4's panadapter rides the same socket (lib/k4-pan.js, #396).
       k4ScopeConnectionReset();
@@ -23440,6 +23442,9 @@ function startJtcat(mode) {
     if (tciDirectTx && !tciRigJtcatTx(data, modeForTx)) return;
     rigPresetFlushPending(); // a preset still settling for this mode goes on BEFORE the key-down
     jtcatNoteTxPowerForMode(modeForTx, data.message, data.freq, ft8Engine ? ft8Engine._txFreq : undefined);
+    // K4 network link (#2132): the audio is ready before the key; if it is not, nothing is keyed.
+    const k4Over = !tciDirectTx && !smartSdrDirectTxOk && !icomNetworkDirectTxOk && !yaesuLanDirectTxOk && k4JtcatTxTarget() ? k4JtcatPrepare(data, modeForTx) : null;
+    if (k4Over && !k4Over.ok) return;
     // Stamp the period this transmission goes out in — jtcatHandleRetryStall
     // counts one try per stamped TX (never per decode period). Placed after
     // every TX-block guard above so refused cycles don't count as tries.
@@ -23479,18 +23484,15 @@ function startJtcat(mode) {
     }
 
     // Audio dispatch. Three routes:
-    //
     //   1. SmartSDR Direct TX (preferred when available) — fire FT8 audio
     //      as VITA-49 dax_tx packets straight to the radio, no Windows
     //      DAX device, no DAX program required. Solves the "RDP killed
     //      DAX, now I can't TX" failure mode entirely (K3SBP 2026-05-15).
     //      Also eliminates the 200ms IPC + renderer-scheduling latency
     //      that used to eat into the FT8 safety budget.
-    //
     //   2. Icom Network TX — fire FT8 audio as RS-BA1/wfview LPCM16 UDP
     //      packets straight to the radio. This gives IP-native Icoms the
     //      same no-virtual-audio-device path as Flex Direct.
-    //
     //   3. Renderer Windows DAX TX route (the historical path) — kicks
     //      in when the user is on a non-SmartSDR audio source OR the
     //      direct-radio audio stream never completed OR direct send fails
@@ -23592,9 +23594,9 @@ function startJtcat(mode) {
           if (ft8Engine && ft8Engine._txActive) ft8Engine.txComplete();
           else endYaesuLanTx('jtcat', 'JTCAT TX failed');
         });
-    } else if (k4JtcatTxTarget()) {
+    } else if (k4Over) {
       // K4 network link (#1283): the over goes to the radio as Opus frames.
-      k4JtcatTx(data, modeForTx);
+      k4JtcatTx(k4Over);
     } else {
       // The renderer route: the audio goes 200 ms after the key-down. sentAt
       // is when it was due (dispatch + 200 ms), not when this timer ran, so a
@@ -26364,121 +26366,91 @@ let _k4TxLastVoiceLogMs = 0;
 // the renderer route (the PC's default output) while TX; keyed the radio, so
 // the K4 transmitted no audio. Frames: lib/k4-jtcat-tx.js. Only when no TX
 // audio output device is chosen; a K4 on a USB sound card keeps the renderer.
-let _k4JtcatTxPump = null;
-// SSTV over the K4 network link: the picture's frames, paced like FT8's.
-let _k4SstvTxPump = null;
-function k4SstvTxCancel(why) {
-  const p = _k4SstvTxPump;
-  _k4SstvTxPump = null;
-  if (p) p.cancel(why);
+// Both kinds of over are prepared before the key-down (#2132, lib/k4-over.js).
+const k4OverIo = { link: () => (cat && cat.connected && typeof cat.sendK4Audio === 'function' ? cat : null), encoder: _getK4OpusEncoder, log: sendCatLog };
+const k4JtcatOver = K4Over.createK4Over({ ...k4OverIo, name: '[K4-Audio] JTCAT TX' });
+const k4SstvOver = K4Over.createK4Over({ ...k4OverIo, name: '[SSTV] TX' });
+function k4SstvTxCancel(why) { k4SstvOver.cancel(why); }
+/** An SSTV picture, before the key. Not ok: said on every surface, and nothing may be keyed. */
+function k4SstvPrepare(samples48) {
+  const gain = clampNumber(settings.sstvTxGain, 0, 1, 0.5);
+  const over = k4SstvOver.prepare(K4JtcatTx.decimate48to12(samples48), { gain, leadMs: 100, silentWhy: gain === 0 ? 'Drive is at 0 % in the SSTV window' : undefined });
+  if (over.ok) return over;
+  if (sstvPopoutWin && !sstvPopoutWin.isDestroyed()) sstvPopoutWin.webContents.send('sstv-abort-tx');
+  sstvSendFailed('Picture not sent: ' + over.why + '. The radio was not keyed.');
+  return over;
 }
-function k4SstvTx(samples48, durSec) {
-  const toRx = () => { if (remoteServer) remoteServer.broadcastSstvTxStatus({ state: autoSstvActive ? 'auto-rx' : 'rx' }); };
-  const refuse = (why) => {
-    sendCatLog(`[SSTV] K4 network TX refused: ${why}; PTT off, picture not sent`);
+/** The picture, once the radio is keyed. */
+function k4SstvTx(over, durSec) {
+  const end = (why) => {
     handleRemotePtt(false);
-    sstvTxPowerEnd('picture not sent');
-    sstvSendFailed('Picture not sent: ' + why + '.');
-    toRx();
+    sstvTxPowerEnd(why);
+    if (remoteServer) remoteServer.broadcastSstvTxStatus({ state: autoSstvActive ? 'auto-rx' : 'rx' });
   };
-  k4SstvTxCancel('superseded');
-  if (!cat || !cat.connected || typeof cat.sendK4Audio !== 'function') return refuse('the K4 is not connected');
-  const enc = _getK4OpusEncoder();
-  if (!enc) return refuse('the Opus encoder did not load');
-  const sstvTxGain = clampNumber(settings.sstvTxGain, 0, 1, 0.5);
-  // Gain only, no clipping: the tones carry the picture in their exact frequencies.
-  const txAudio = conditionDirectTxAudio(K4JtcatTx.decimate48to12(samples48), sstvTxGain, 1.0);
-  if (!(txAudio.outputPeak >= 0.01)) return refuse(sstvTxGain === 0 ? 'Drive is at 0 % in the SSTV window' : `the picture audio is silent (peak ${txAudio.outputPeak.toFixed(4)})`);
-  const R = K4JtcatTx.RATE;
-  let frames;
-  try {
-    frames = K4JtcatTx.buildK4TxFrames(txAudio.samples, { leadSamples: Math.round(0.1 * R), tailSamples: Math.round(0.2 * R), encode: (b) => enc.encode(b) });
-  } catch (err) {
-    return refuse('Opus encode failed: ' + err.message);
-  }
-  if (typeof cat.resetK4TxSeq === 'function') cat.resetK4TxSeq();
-  sendCatLog(`[SSTV] TX via the K4 network link: ${durSec.toFixed(0)} s, ${frames.length} x ${K4JtcatTx.FRAME_MS} ms Opus frames; ${formatDirectTxAudioStats(txAudio)}`);
   if (sstvPopoutWin && !sstvPopoutWin.isDestroyed()) {
     sstvPopoutWin.webContents.send('sstv-tx-audio', { samples: [], durationSec: durSec, daxTx: true, directTxLabel: 'K4 network' });
   }
-  let pump = null;
-  let ended = false; // the pump can stop inside startK4TxPump, before `pump` is set
-  pump = K4JtcatTx.startK4TxPump(frames, {
-    send: (frame, n) => cat.sendK4Audio(frame, n),
-    keepGoing: () => !_remoteTxState ? 'PTT released' : (!cat || !cat.connected) ? 'the K4 disconnected' : null,
-    onStop: (why, sent, total) => {
-      ended = true;
-      if (_k4SstvTxPump === pump) _k4SstvTxPump = null;
-      sendCatLog(`[SSTV] K4 network TX stopped (${why}) after ${sent}/${total} frames`);
-      if (why !== 'superseded') { handleRemotePtt(false); sstvTxPowerEnd('picture stopped'); toRx(); }
+  k4SstvOver.send(over, {
+    keyed: () => _remoteTxState,
+    onStop: (why) => {
+      if (why === 'superseded') return;
+      end('picture stopped');
+      if (!K4Over.stoppedByFault(why)) return;
+      if (sstvPopoutWin && !sstvPopoutWin.isDestroyed()) sstvPopoutWin.webContents.send('sstv-abort-tx');
+      sstvSendFailed(K4Over.stoppedText(why));
     },
-    onDone: (sent, total, ms) => {
-      ended = true;
-      if (_k4SstvTxPump === pump) _k4SstvTxPump = null;
-      sendCatLog(`[SSTV] K4 network TX audio sent: ${sent} frames in ${(ms / 1000).toFixed(1)} s`);
-      // The last frames were sent ahead of real time: let them play out, then unkey.
-      setTimeout(() => {
-        if (_k4SstvTxPump) return; // a new picture started meanwhile
-        handleRemotePtt(false);
-        sstvTxPowerEnd('SSTV done');
-        sendCatLog('[SSTV] TX complete (K4 network)');
-        toRx();
-      }, K4JtcatTx.PACE_LEAD_MS + 150);
-    },
+    onDone: () => { end('SSTV done'); sendCatLog('[SSTV] TX complete (K4 network)'); },
   });
-  if (!ended) _k4SstvTxPump = pump;
+}
+/** What goes out for a picture: its audio, with the Morse callsign after it when the operator asked for one. */
+function sstvOutAudio(data) {
+  const plain = { samples: data.samples, durationSec: data.durationSec };
+  // The CW ID is required by some regulators (UK/EU) and good practice
+  // everywhere: 800 Hz, 20 WPM (sstvCwId, also set from the phone).
+  if (!settings.sstvCwId || !onAirCall()) return plain;
+  try {
+    const morse = generateMorseSamples(onAirCall(), { wpm: 20, freqHz: 800, sampleRate: SSTV_SAMPLE_RATE });
+    if (!morse || !morse.length) return plain;
+    // 250 ms of silence between the picture and the ID, so receivers don't slur the boundary.
+    const idAt = plain.samples.length + Math.floor(SSTV_SAMPLE_RATE * 0.25);
+    const merged = new Float32Array(idAt + morse.length);
+    merged.set(plain.samples, 0);
+    merged.set(morse, idAt);
+    sendCatLog(`[SSTV] CW ID appended: ${onAirCall()} (${(morse.length / SSTV_SAMPLE_RATE).toFixed(1)}s)`);
+    return { samples: merged, durationSec: merged.length / SSTV_SAMPLE_RATE };
+  } catch (err) {
+    sendCatLog(`[SSTV] CW ID failed: ${err.message} — sending image without ID`);
+    return plain;
+  }
 }
 function k4JtcatTxTarget() {
   return !!(settings.catTarget && settings.catTarget.type === 'k4-network' && !settings.remoteAudioOutput);
 }
-function k4JtcatTxCancel(why) {
-  const p = _k4JtcatTxPump;
-  _k4JtcatTxPump = null;
-  if (p) p.cancel(why);
+/** Why a JTCAT over on the K4 link was not sent, or stopped: the log, the JTCAT window and the phone. */
+function k4JtcatSay(error) {
+  sendCatLog('[JTCAT] ' + error);
+  if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-qso-state', { phase: 'error', error });
+  if (remoteServer && remoteServer.hasClient()) remoteServer.broadcastJtcatQsoState({ phase: 'error', error });
 }
-function k4JtcatTx(data, mode) {
+/** A JTCAT over, before the key. Not ok: said, the slot refused, and nothing may be keyed. */
+function k4JtcatPrepare(data, mode) {
+  const over = k4JtcatOver.prepare(data.samples, { gain: _jtcatDirectTxGainLevel, leadMs: Math.max(0, jtcatNetworkTxStartDelayMs(mode) - (data.offsetMs || 0)) });
+  if (!over.ok) { k4JtcatSay(K4Over.notSentText(over.why)); jtcatRefuseTx(over.why); }
+  return over;
+}
+/** The over, once the radio is keyed. */
+function k4JtcatTx(over) {
   const eng = ft8Engine;
-  const refuse = (why) => {
-    sendCatLog(`[K4-Audio] JTCAT TX refused: ${why}; PTT off, nothing sent`);
-    if (eng && eng._txActive) jtcatRefuseTx(why);
-    else handleRemotePtt(false);
-  };
-  k4JtcatTxCancel('superseded');
-  if (!cat || !cat.connected || typeof cat.sendK4Audio !== 'function') return refuse('the K4 is not connected');
-  const enc = _getK4OpusEncoder();
-  if (!enc) return refuse('the Opus encoder did not load');
-  const txAudio = conditionDirectTxAudio(data.samples, _jtcatDirectTxGainLevel, 1.0);
-  if (!(txAudio.outputPeak >= 0.01)) return refuse(`the TX audio is silent (peak ${txAudio.outputPeak.toFixed(4)})`);
-  const R = K4JtcatTx.RATE;
-  const leadSamples = Math.max(0, Math.round((jtcatNetworkTxStartDelayMs(mode) - (data.offsetMs || 0)) / 1000 * R));
-  let frames;
-  try {
-    frames = K4JtcatTx.buildK4TxFrames(txAudio.samples, { leadSamples, tailSamples: Math.round(0.2 * R), encode: (b) => enc.encode(b) });
-  } catch (err) {
-    return refuse('Opus encode failed: ' + err.message);
-  }
-  if (typeof cat.resetK4TxSeq === 'function') cat.resetK4TxSeq();
-  sendCatLog(`[K4-Audio] JTCAT TX over the K4 network link: ${mode}, ${frames.length} x ${K4JtcatTx.FRAME_MS} ms Opus frames, lead ${Math.round(leadSamples / R * 1000)} ms, tail 200 ms; ${formatDirectTxAudioStats(txAudio)}. Set power on the radio; keep ALC low.`);
-  let pump = null;
-  let ended = false; // the pump can stop inside startK4TxPump, before `pump` is set
-  pump = K4JtcatTx.startK4TxPump(frames, {
-    send: (frame, n) => cat.sendK4Audio(frame, n),
-    keepGoing: () => (!eng || !eng._txActive) ? 'PTT released' : (!cat || !cat.connected) ? 'the K4 disconnected' : null,
-    onStop: (why, sent, total) => {
-      ended = true;
-      if (_k4JtcatTxPump === pump) _k4JtcatTxPump = null;
-      sendCatLog(`[K4-Audio] JTCAT TX stopped (${why}) after ${sent}/${total} frames`);
-      if (why !== 'PTT released' && why !== 'superseded' && eng && eng._txActive) jtcatRefuseTx(why);
+  const keyed = () => !!(eng && eng._txActive);
+  k4JtcatOver.send(over, {
+    keyed,
+    onStop: (why) => {
+      if (!K4Over.stoppedByFault(why)) return;
+      if (keyed()) jtcatRefuseTx(why); // ends the over: tx-end unkeys
+      k4JtcatSay(K4Over.stoppedText(why));
     },
-    onDone: (sent, total, ms) => {
-      ended = true;
-      if (_k4JtcatTxPump === pump) _k4JtcatTxPump = null;
-      sendCatLog(`[K4-Audio] JTCAT TX audio sent: ${sent} frames in ${(ms / 1000).toFixed(1)} s`);
-      // The last frames were sent ahead of real time: let them play out, then release PTT.
-      setTimeout(() => { if (!_k4JtcatTxPump && eng && eng._txActive) eng.txComplete(); }, K4JtcatTx.PACE_LEAD_MS + 150);
-    },
+    onDone: () => { if (keyed()) eng.txComplete(); },
   });
-  if (!ended) _k4JtcatTxPump = pump;
 }
 
 function _pushK4TxSamples(samples24) {
@@ -44016,6 +43988,25 @@ const CloudShacks = require('./lib/cloud-shacks');
         if (remoteServer) remoteServer.broadcastSstvTxStatus({ state: autoSstvActive ? 'auto-rx' : 'rx' });
         return;
       }
+      // Direct radio TX paths: if there is no local/virtual TX audio device,
+      // the pop-out's Web Audio would key the radio but transmit silence.
+      // Route encoded SSTV audio straight to the radio instead. The pop-out
+      // still shows the TX progress bar but does NOT play audio (daxTx flag).
+      // K3SBP 2026-05-28.
+      const useDaxTx = settings.audioSource === 'smartsdr' && smartSdrAudio && smartSdrAudio.txReady;
+      const useIcomNetworkTx = settings.audioSource === 'icom-network' && ICOM_NETWORK_TX_AUDIO_ENABLED && _icomNetworkTransport && _icomNetworkTransport.txReady;
+      // K4 over the network with no transmit sound device chosen: the picture
+      // goes over the K4 link, as FT8 does (lib/k4-jtcat-tx.js).
+      const useK4NetworkTx = !useDaxTx && !useIcomNetworkTx && !useYaesuLanTx && K4JtcatTx.sstvUsesK4Network({
+        targetType: settings.catTarget && settings.catTarget.type,
+        rigOutput: settings.remoteAudioOutput, sstvOutput: settings.sstvAudioOutput,
+      });
+      let out = null, k4Over = null;
+      if (useK4NetworkTx) { // the audio is ready before the key; if it is not, nothing is keyed (#2132)
+        out = sstvOutAudio(data);
+        k4Over = k4SstvPrepare(out.samples);
+        if (!k4Over.ok) return;
+      }
       // Key PTT. The SSTV audio goes through the rig's USB audio, so say so:
       // SSB-over-DATA applies (it never did — this call carried no `audio`),
       // and an Icom always transmits it in USB-D/LSB-D, because in plain USB
@@ -44032,50 +44023,8 @@ const CloudShacks = require('./lib/cloud-shacks');
         return;
       }
 
-      // Optional CW ID — required by some regulators (UK/EU), good
-      // practice everywhere. When settings.sstvCwId is true, append
-      // a Morse-encoded callsign to the SSTV audio at 800 Hz / 20 WPM
-      // before the playback. Mobile setting toggle wired via
-      // sstvCwId in save-settings; default false.
-      let outSamples = data.samples;
-      let outDurSec = data.durationSec;
-      if (settings.sstvCwId && onAirCall()) {
-        try {
-          const morse = generateMorseSamples(onAirCall(), {
-            wpm: 20,
-            freqHz: 800,
-            sampleRate: SSTV_SAMPLE_RATE,
-          });
-          if (morse && morse.length) {
-            // 250 ms tail of silence between SSTV image end and CW ID
-            // so receivers don't slur the boundary.
-            const tail = new Float32Array(Math.floor(SSTV_SAMPLE_RATE * 0.25));
-            const merged = new Float32Array(outSamples.length + tail.length + morse.length);
-            merged.set(outSamples, 0);
-            merged.set(tail, outSamples.length);
-            merged.set(morse, outSamples.length + tail.length);
-            outSamples = merged;
-            outDurSec = merged.length / SSTV_SAMPLE_RATE;
-            sendCatLog(`[SSTV] CW ID appended: ${onAirCall()} (${(morse.length / SSTV_SAMPLE_RATE).toFixed(1)}s)`);
-          }
-        } catch (err) {
-          sendCatLog(`[SSTV] CW ID failed: ${err.message} — sending image without ID`);
-        }
-      }
-
-      // Direct radio TX paths: if there is no local/virtual TX audio device,
-      // the pop-out's Web Audio would key the radio but transmit silence.
-      // Route encoded SSTV audio straight to the radio instead. The pop-out
-      // still shows the TX progress bar but does NOT play audio (daxTx flag).
-      // K3SBP 2026-05-28.
-      const useDaxTx = settings.audioSource === 'smartsdr' && smartSdrAudio && smartSdrAudio.txReady;
-      const useIcomNetworkTx = settings.audioSource === 'icom-network' && ICOM_NETWORK_TX_AUDIO_ENABLED && _icomNetworkTransport && _icomNetworkTransport.txReady;
-      // K4 over the network with no transmit sound device chosen: the picture
-      // goes over the K4 link, as FT8 does (lib/k4-jtcat-tx.js).
-      const useK4NetworkTx = !useDaxTx && !useIcomNetworkTx && !useYaesuLanTx && K4JtcatTx.sstvUsesK4Network({
-        targetType: settings.catTarget && settings.catTarget.type,
-        rigOutput: settings.remoteAudioOutput, sstvOutput: settings.sstvAudioOutput,
-      });
+      if (!out) out = sstvOutAudio(data);
+      const outSamples = out.samples, outDurSec = out.durationSec;
       // Start the audio once the radio is really keyed: no sooner than the
       // old fixed delay after the key-down call (1500 ms while the pop-out
       // is still opening, else 200 ms), and no sooner than 80 ms after PTT
@@ -44214,7 +44163,7 @@ const CloudShacks = require('./lib/cloud-shacks');
               done('SSTV failed');
             });
         } else if (useK4NetworkTx) {
-          k4SstvTx(outSamples, outDurSec);
+          k4SstvTx(k4Over, outDurSec);
         } else if (sstvPopoutWin && !sstvPopoutWin.isDestroyed()) {
           sstvPopoutWin.webContents.send('sstv-tx-audio', {
             samples: Array.from(outSamples),
