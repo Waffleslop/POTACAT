@@ -17413,6 +17413,23 @@ function noteOwnerPhoneApp(platform) {
   if (win && !win.isDestroyed()) win.webContents.send('echocat-app-connected');
 }
 
+/** The operator's county choice for one park, remembered per park. */
+function setParkCounty(ref, state, county, origin) {
+  const r = String(ref || '').trim().toUpperCase();
+  if (!StationCounty.isUsParkRef(r)) return { ok: false, error: 'Counties are for US parks only' };
+  const st = String(state || '').trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(st)) return { ok: false, error: 'Pick the state first' };
+  const c = county ? StationCounty.knownCounty(usCounties(), st, county) : '';
+  if (county && !c) return { ok: false, error: `${county} is not a ${st} county LoTW knows` };
+  if (!settings.parkCounties || typeof settings.parkCounties !== 'object') settings.parkCounties = {};
+  if (c) settings.parkCounties[r] = { state: st, county: c };
+  else delete settings.parkCounties[r];
+  saveSettings(settings);
+  sendCatLog(c ? `[county] ${r}: ${c}, ${st} on every contact from this park (${origin})` : `[county] ${r}: county cleared (${origin})`);
+  try { pushActivatorStateToPhone(); } catch {}
+  if (origin !== 'activation bar' && win && !win.isDestroyed()) win.webContents.send('park-county-changed', { ref: r });
+  return { ok: true, ref: r, state: st, county: c };
+}
 function fillActivationExport(qsos) {
   return (qsos || []).map(q => ({ ...q, ...activationStationFillFor(q) }));
 }
@@ -41918,10 +41935,9 @@ const parkLists = require('./main/park-lists')({
 });
 const { loadParksDbForCallsign, ensureParksForRef, parksListForRef } = parkLists;
 const counties = require('./main/counties')({
-  appRoot: __dirname, ipcMain, windows, getSettings: () => settings, saveSettings, sendCatLog,
-  parkByRef: (ref) => getParkDb(parksMap, ref), pushActivatorStateToPhone,
+  appRoot: __dirname, ipcMain, getSettings: () => settings, sendCatLog, parkByRef: (ref) => getParkDb(parksMap, ref),
 });
-const { usCounties, activatorCountyState, setParkCounty } = counties;
+const { usCounties, activatorCountyState } = counties;
 
 // --- Bug reports, saving pictures, opening links ---
 const sharePictures = require('./main/share-pictures')({ app, ipcMain, dialog, BrowserWindow, windows });
@@ -44752,6 +44768,7 @@ function cloudShackNotice(text, kind) {
   // The state an activator's spot gives for a multi-state park ('' = ask).
   ipcMain.handle('spot-park-state', (_e, ref, call) => spotParkState(ref, call));
   counties.register(); // the county list and a park's county: main/counties.js
+  ipcMain.handle('park-county-set', (_e, o = {}) => setParkCounty(o.ref, o.state, o.county, 'activation bar'));
   ipcMain.handle('home-county-from-qrz', async () => {
     const call = String(settings.myCallsign || '').trim().toUpperCase();
     if (!call) return { ok: false, error: 'Set your callsign first' };
