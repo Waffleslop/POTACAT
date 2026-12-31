@@ -30703,14 +30703,6 @@ function connectRemote() {
     sendCatLog('[Audio] TX drive change refused — a guest without a verified callsign cannot change the TX level.');
     try { remoteServer.broadcastTxDriveState(currentTxDrive()); } catch { /* ignore */ }
   });
-  // A device moved the tuning step: the same writer as the desktop windows.
-  remoteServer.on('set-tune-step', ({ hz }) => { applyTuneStep(hz, 'remote'); });
-  remoteServer.on('set-tune-snap', ({ on }) => { applyTuneSnap(on); });
-  // A guest's step is not the owner's: send the real one back.
-  remoteServer.on('tune-step-refused', () => {
-    try { remoteServer.broadcastTuneStep(currentTuneStepHz()); } catch { /* ignore */ }
-    try { remoteServer.broadcastTuneSnap(settings.tuneSnap === true); } catch { /* ignore */ }
-  });
 
   remoteServer.on('tx-eq-set', (eqConfig) => {
     // Funnel through the same IPC path the desktop UIs use so settings
@@ -30876,42 +30868,6 @@ function connectRemote() {
     tuneRadio(_currentFreqHz / 1000, mode);
   });
 
-  remoteServer.on('toggle-rotor', ({ enabled }) => {
-    settings.rotorActive = enabled;
-    // ON means auto-rotate on QSY; Manual mode would silently ignore it.
-    if (enabled) settings.rotorMode = 'auto';
-    saveSettings(settings);
-    updateRemoteSettings(); // push updated state back to phone
-    console.log('[Echo CAT] Rotor ->', enabled ? 'ON' : 'OFF');
-  });
-
-  remoteServer.on('set-scan-dwell', ({ value }) => {
-    const val = Math.max(1, parseInt(value, 10) || 7);
-    settings.scanDwell = val;
-    saveSettings(settings);
-    updateRemoteSettings();
-    console.log('[Echo CAT] Scan dwell ->', val, 's');
-  });
-
-  remoteServer.on('set-max-age', ({ value }) => {
-    const val = Math.max(1, parseInt(value, 10) || 5);
-    settings.maxAgeMin = val;
-    saveSettings(settings);
-    updateRemoteSettings();
-    // The desktop table reads settings.maxAgeMin too — tell it.
-    if (win && !win.isDestroyed()) win.webContents.send('reload-prefs');
-    console.log('[Echo CAT] Max spot age ->', val, 'm');
-  });
-
-  remoteServer.on('set-dist-unit', ({ value }) => {
-    if (value === 'mi' || value === 'km') {
-      settings.distUnit = value;
-      saveSettings(settings);
-      updateRemoteSettings();
-      console.log('[Echo CAT] Distance unit ->', value);
-    }
-  });
-
   remoteServer.on('set-cw-xit', ({ value }) => {
     const val = Math.max(-999, Math.min(999, parseInt(value, 10) || 0));
     settings.cwXit = val;
@@ -30920,49 +30876,11 @@ function connectRemote() {
     console.log('[Echo CAT] CW XIT ->', val, 'Hz');
   });
 
-  remoteServer.on('set-cw-filter', ({ value }) => {
-    const val = Math.max(0, Math.min(3000, parseInt(value, 10) || 0));
-    settings.cwFilterWidth = val;
-    saveSettings(settings);
-    updateRemoteSettings();
-    console.log('[Echo CAT] CW Filter ->', val, 'Hz');
-  });
-
-  remoteServer.on('set-ssb-filter', ({ value }) => {
-    const val = Math.max(0, Math.min(4000, parseInt(value, 10) || 0));
-    settings.ssbFilterWidth = val;
-    saveSettings(settings);
-    updateRemoteSettings();
-    console.log('[Echo CAT] SSB Filter ->', val, 'Hz');
-  });
-
-  remoteServer.on('set-digital-filter', ({ value }) => {
-    const val = Math.max(0, Math.min(5000, parseInt(value, 10) || 0));
-    settings.digitalFilterWidth = val;
-    saveSettings(settings);
-    updateRemoteSettings();
-    console.log('[Echo CAT] Digital Filter ->', val, 'Hz');
-  });
-
-  remoteServer.on('set-enable-split', ({ value }) => {
-    settings.enableSplit = !!value;
-    saveSettings(settings);
-    updateRemoteSettings();
-    console.log('[Echo CAT] Split ->', value ? 'ON' : 'OFF');
-  });
-
   remoteServer.on('set-enable-atu', ({ value }) => {
     settings.enableAtu = !!value;
     saveSettings(settings);
     updateRemoteSettings();
     console.log('[Echo CAT] ATU Auto ->', value ? 'ON' : 'OFF');
-  });
-
-  remoteServer.on('set-tune-click', ({ value }) => {
-    settings.tuneClick = !!value;
-    saveSettings(settings);
-    updateRemoteSettings();
-    console.log('[Echo CAT] Tune Click ->', value ? 'ON' : 'OFF');
   });
 
   // QSO detail view on the phone (Casey 2026-11-27): the same model the
@@ -35231,6 +35149,7 @@ const echocatKiwi = require('./main/echocat-kiwi')({ onRemoteServer, getSettings
 const echocatSstv = require('./main/echocat-sstv')({ onRemoteServer, getOpenSstvPopout: () => openSstvPopout, getSstvPopoutWin: () => sstvPopoutWin, ensureSstvGalleryDirAsync, sstvGalleryDeps, getSstvGalleryDir, sendCatLog });
 const echocatDevicePrefs = require('./main/echocat-device-prefs')({ onRemoteServer, getSettings: () => settings, saveSettings, getWin: () => win, updateRemoteSettings, sendCatLog });
 const echocatAudio = require('./main/echocat-audio')({ onRemoteServer, ipcMain, getSettings: () => settings, getWin: () => win, sendCatLog, currentRxLevel });
+const echocatPreferences = require('./main/echocat-preferences')({ onRemoteServer, getSettings: () => settings, saveSettings, updateRemoteSettings, getWin: () => win, applyTuneStep, applyTuneSnap, currentTuneStepHz });
 
 const dxcc = require('./main/dxcc')({
   windows, path, app, fs, isSqliteFile, parseSqliteConfirmed, parseAdifFile, resolveCallsign,
