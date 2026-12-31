@@ -1,6 +1,24 @@
-# Local logbook backups, Phase 1
+# Local logbook backups
 
-This is a library only. No timers, startup hooks, settings, Cloud reconciliation or restore operations are connected yet.
+POTACAT backs up local ADIF logbooks automatically on desktop and in headless mode. No Cloud account is required. Versions live under `backups/logbooks` in the application data directory. This protects against accidental changes. A failure of the drive containing both the log and the backups can still destroy both. Settings, backup browsing and restore controls are future work.
+
+## Automatic operation
+
+- At startup, after the active settings load, check the selected ADIF log or the default `potacat_qso_log.adi`. Check again hourly. Empty or missing files and SQLite inputs are skipped.
+- Changing the log path requests a final snapshot of the previous file and a baseline of the new one. Other operators' logbooks written through Log as are included in hourly and shutdown checks for that session.
+- Check for expired copies on startup and every 24 hours for the logbooks being monitored. Only managed versions are eligible. Unselected logbooks retain their history until monitored again.
+- On normal quit, restart, SIGINT or SIGTERM, allow up to three seconds for queued work and a final snapshot after transmit release. A forced termination or a timeout can leave recent changes without a new automatic version. Startup checks again.
+- Failures go to the CAT and session logs. On desktop, an operator who enables popup notifications also gets a silent warning at most once an hour. A failed periodic backup never blocks ordinary contact logging.
+
+## Before a bulk change
+
+Imports, bulk deletions, log repairs and Cloud batches that replace or delete existing contacts request recovery copies. Append-only Cloud pulls and ordinary contact saves skip this step. Existing repair-specific .bak files stay in place.
+
+The ADIF writer reads, modifies and writes synchronously. To keep that transaction intact, the manager takes a synchronous filesystem copy before the write, requesting copy-on-write cloning where supported. A slow drive may delay the operation. If this copy fails, the protected operation stops before rewriting the log or journaling the change. A failed Cloud merge can retry with the same cursor.
+
+The manager queues gzip compression and verification separately from the writer. A complete staged `recovery-*.adi` stays in the private logbook directory until its verified version is published. If compression fails or the process stops, the next startup or daily check for that logbook retries it. These uncompressed files can take additional space. Incomplete temporary files and damaged manifests are left for review.
+
+## Library
 
 `logbookBackups(root, logPath)` in `lib/logbook-backup.js` returns a store for one absolute source path. Supply a private, application-owned root outside the live log directory. Moving a log or addressing it via a different path starts a separate history. Only one process should manage a root. The in-process guard rejects overlapping create and rotate calls for the same store.
 
@@ -26,4 +44,4 @@ The defaults in `lib/logbook-retention.js` apply separately to each logbook.
 
 Partial UTC days can add a version. Manual backups never expire. Recovery points are exempt from thinning and the storage budget. The last automatic copy survives even when over age or budget. If the newest retained automatic copy fails verification, or none is available, deletion stops. Existing repair files and live logs are outside this store.
 
-Run `node scripts/run-tests.js logbook-backup logbook-retention` for the isolated tests.
+Run `node scripts/run-tests.js logbook-backup logbook-retention cloud-pull-refresh` for the isolated tests.

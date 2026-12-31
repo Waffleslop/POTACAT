@@ -41,6 +41,7 @@ const logPath = path.join(tmp, 'potacat_qso_log.adi');
 // A cursor already saved: an ordinary background pull, not the first backfill.
 const settings = { cloudSyncEnabled: true, cloudAccessToken: 'x', cloudLastSyncTimestamp: '2026-12-15T00:00:00Z' };
 let merged = 0;
+const checkpoints = [];
 let worked = 0;
 const ctx = {
   app: { getPath: () => tmp },
@@ -48,6 +49,7 @@ const ctx = {
   getSettings: () => settings,
   saveSettings: () => {},
   getLogPath: () => logPath,
+  checkpoint: (file, reason) => checkpoints.push({ reason, original: fs.readFileSync(file, 'utf8') }),
   loadWorkedQsos: () => { worked++; },
   onLogMerged: () => { merged++; },
   sendToRenderer: () => {},
@@ -91,13 +93,25 @@ const OTHER_SHACK = {
 
   await check('an edit made on the other shack refreshes the windows', async () => {
     merged = 0;
+    assert.strictEqual(checkpoints.length, 0, 'no copy on append or replay');
+    const original = fs.readFileSync(logPath, 'utf8');
     await onPulled([{ uuid: 'uuid-other', version: 2, adifFields: { ...OTHER_SHACK, RST_SENT: '579' } }]);
+    assert.deepStrictEqual(checkpoints[0], { reason: 'pre-cloud-merge', original });
     assert.strictEqual(merged, 1);
   });
 
   await check('a delete made on the other shack refreshes the windows', async () => {
     merged = 0;
+    assert.strictEqual(checkpoints.length, 1);
+    const original = fs.readFileSync(logPath, 'utf8');
+    const save = ctx.checkpoint;
+    ctx.checkpoint = () => { throw new Error('disk full'); };
+    try {
+      await assert.rejects(onPulled([{ uuid: 'uuid-other', version: 3, isDeleted: true }]), /disk full/);
+      assert.strictEqual(fs.readFileSync(logPath, 'utf8'), original);
+    } finally { ctx.checkpoint = save; }
     await onPulled([{ uuid: 'uuid-other', version: 3, isDeleted: true }]);
+    assert.deepStrictEqual(checkpoints[1], { reason: 'pre-cloud-merge', original });
     assert.strictEqual(merged, 1);
   });
 

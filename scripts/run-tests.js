@@ -828,6 +828,7 @@ const TESTS = [
   'test/log-fields-test.js', // Casey 2026-12-15: New QSO's labelled RST boxes, report by mode, and a Grid box (typed or heard wins over QRZ)
   'test/qso-my-rig-test.js', // #633 (w5lee): the radio a contact was logged on is ADIF MY_RIG; Logbook Rig column
   'test/logbook-backup-test.js',
+  'test/logbook-backup-manager-test.js',
   'test/logbook-retention-test.js',
   'test/qso-log-source-test.js', // #634 (w5lee): ECHOCAT contacts carry APP_POTACAT_LOG_SOURCE; Logbook Source column
   'test/dxcc-codes-test.js', // #554: logged contacts carry the ADIF DXCC entity number

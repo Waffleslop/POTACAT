@@ -309,7 +309,7 @@ function register() {
     const { qsos } = mutateQsoLog((log) => {
       stats = stampLotwConfirmations(log, records, lotwKey);
       if (!stats.confirmed && !stats.detailed) return false;
-    });
+    }, 'pre-lotw-import');
     if (stats.confirmed > 0 || stats.detailed > 0) {
       loadWorkedQsos();
       const qsoPopoutWin = getQsoWindow();

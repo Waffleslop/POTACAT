@@ -18124,6 +18124,7 @@ async function saveQsoRecord(qsoData, opts) {
   // already in the log gets a fresh one here, never a second record with it.
   const adifFields = buildAdifFields(qsoData);
   QsoLog.appendRecords(logPath, [adifFields], { sink });
+  if (logAs) logBackups?.track(logPath);
   qsoData.uuid = adifFields.APP_POTACAT_UUID; // what log-ok reports is what the file holds
   if (logAs) sendCatLog(`[QSO] Logged ${qsoData.callsign} for ${logAs.call}: their logbook, callsign, QRZ and Cloud settings (the active operator's worked lists are untouched)`);
 
@@ -29813,7 +29814,7 @@ function connectRemote() {
               .catch((err) => {
                 try { appendIcomNetworkDiagnostic(`[multi-op] auto-switch cleanup error: ${err.message || err}`); } catch {}
               })
-              .finally(() => txAtQuit.before(() => { app.relaunch(); app.exit(0); }));
+              .finally(relaunchAfterBackup);
           });
         }
       }
@@ -34778,9 +34779,11 @@ const {
 } = dxcc;
 
 // --- QSO log writes ---
-// Every change to the log goes through lib/qso-log.js, which works out what
-// changed and hands it to the cloud journal, so no write path can forget to
-// sync (most of them used to). These bind it to the active log.
+// lib/qso-log.js journals every change to the active log.
+const backupService = require('./main/logbook-backups')({
+  app, Notification, getLogPath: qsoLogPath, sendCatLog, canNotify: () => !HEADLESS && settings.notifyPopup !== false,
+});
+let logBackups;
 function qsoLogPath() {
   return settings.adifLogPath || path.join(app.getPath('userData'), 'potacat_qso_log.adi');
 }
@@ -34807,8 +34810,10 @@ function logAsLogSink(ops, call) {
   return (changes) => { if (cloudIpc) cloudIpc.recordLogChangesFor(cloudIpc.ownerIdFor(ops), changes, call); };
 }
 
-function mutateQsoLog(mutate) {
-  const result = QsoLog.mutateLog(qsoLogPath(), mutate, { sink: qsoLogSink });
+function mutateQsoLog(mutate, reason) {
+  const result = QsoLog.mutateLog(qsoLogPath(), mutate, { sink: qsoLogSink, beforeWrite(file, removed) {
+    if (reason || removed > 1) logBackups?.checkpoint(file, reason || 'pre-delete');
+  } });
   // A deleted record with no uuid is not in the changes the sink gets (#988).
   if (result.removed > result.changes.filter((c) => c.action === 'delete').length) scheduleEventBoardRescan(null);
   return result;
@@ -34831,6 +34836,7 @@ function importQsoRecords(records, { mergeConfirmations = true, keep = null } = 
     const plan = planImport(existing, records);
     const fresh = keep ? keep(plan.fresh, existing) : plan.fresh;
     const skipped = plan.skipped + plan.fresh.length - fresh.length;
+    if (existing.length && fresh.length > 1) logBackups?.checkpoint(logPath, 'pre-import');
     QsoLog.appendRecords(logPath, fresh, { existing, sink: qsoLogSink });
     const unique = new Set(fresh.map((r) => String(r.CALL).toUpperCase())).size;
     return { imported: fresh.length, skipped, updated: 0, unique };
@@ -34842,6 +34848,7 @@ function importQsoRecords(records, { mergeConfirmations = true, keep = null } = 
   const { fromLotwReport, planImportWithConfirmations, applyUpdates } = require('./lib/import-confirmations');
   records = records.map(fromLotwReport);
   let plan = planImportWithConfirmations(existing, records);
+  if (existing.length && (plan.fresh.length || plan.updates.length)) logBackups?.checkpoint(logPath, 'pre-import');
   let updated = 0;
   if (plan.updates.length) {
     const { qsos } = QsoLog.mutateLog(logPath, (log) => {
@@ -34857,16 +34864,13 @@ function importQsoRecords(records, { mergeConfirmations = true, keep = null } = 
   return { imported: fresh.length, skipped, updated, unique };
 }
 
-// Once per log path per session: rewrite records the pre-2026-09-17 cloud
-// journal named CALLSIGN/QSODATE/... (lib/adif-normalize.js). Until then
-// they are invisible to worked-before, and they were being dropped by every
-// log rewrite.
+// Once per log per session, normalize legacy Cloud field names before rewriting.
 const _qsoLogRepairChecked = new Set();
 function repairQsoLogFieldNames(logPath) {
   if (_qsoLogRepairChecked.has(logPath)) return;
   _qsoLogRepairChecked.add(logPath);
   try {
-    const { repaired, collapsed } = QsoLog.repairFieldNames(logPath);
+    const { repaired, collapsed } = QsoLog.repairFieldNames(logPath, logBackups?.checkpoint);
     if (repaired) {
       sendCatLog(`[Log] Repaired ${repaired} QSO record(s) that cloud sync had stored with non-ADIF field names` +
         (collapsed ? `, removed ${collapsed} identical re-appended cop${collapsed === 1 ? 'y' : 'ies'}` : '') +
@@ -34877,11 +34881,8 @@ function repairQsoLogFieldNames(logPath) {
   }
 }
 
-// Once per log path per session: records saved with MHz typed into a kHz box
-// (NA4DQ 2026-10-24: FREQ 0.014285, no BAND, 100 contacts) get the frequency
-// the operator meant and its band (lib/log-freq.js repairMhzTypedAsKhz —
-// FREQ under 1 MHz outside 2200 m / 630 m, no BAND, x1000 lands in a band).
-// Through mutateLog, so the Cloud copies heal too; the original is kept.
+// Once per log per session, repair MHz/kHz mixups through mutateLog so Cloud
+// copies heal too. lib/log-freq.js checks the band and protects 2200 m / 630 m.
 const _qsoLogFreqRepairChecked = new Set();
 function repairQsoLogMhzFreqs(logPath) {
   if (!logPath || _qsoLogFreqRepairChecked.has(logPath)) return;
@@ -34901,6 +34902,7 @@ function repairQsoLogMhzFreqs(logPath) {
         if (!backedUp) {
           const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '');
           fs.copyFileSync(logPath, `${logPath}.pre-freq-repair-${stamp}.bak`);
+          logBackups?.checkpoint(logPath, 'pre-frequency-repair');
           backedUp = true;
         }
         q.FREQ = r.freqMhz;
@@ -37642,6 +37644,7 @@ extraUdpBridge.onInbound = gridTrackerInbound;
 
 
 const logbookForwarding = require('./main/logbook-forwarding')({
+  beforeConfirmations: file => logBackups?.checkpoint(file, 'pre-n3fjp-import'),
   addClublog: (entry) => { initClublogOutbox(); clublogOutbox.add(entry); },
   refreshAfterImport: () => {
     scanLogForEvents();
@@ -41540,6 +41543,7 @@ app.whenReady().then(() => {
   }
   migrateLegacyCloudTunnelConfig(settings);
   logStartupStage('settings loaded');
+  logBackups = backupService.start();
   // Re-assert the login item when enabled so the registered exe path
   // self-heals after an update/reinstall moved the install dir. Never
   // touch the OS state when the setting is off — respect anything the
@@ -41664,7 +41668,7 @@ app.whenReady().then(() => {
       win: () => win,
       getSettings: () => settings,
       saveSettings: (s) => { Object.assign(settings, s); saveSettings(settings); },
-      getLogPath: () => settings.adifLogPath || path.join(app.getPath('userData'), 'potacat_qso_log.adi'),
+      getLogPath: qsoLogPath, checkpoint: logBackups.checkpoint,
       loadWorkedQsos: () => loadWorkedQsos(),
       // #1311: QSOs another device logged reach the open Logbook window and
       // the worked-park marks as the N3FJP pull's do, not only after a restart.
@@ -47224,7 +47228,7 @@ const CloudShacks = require('./lib/cloud-shacks');
 
   ipcMain.on('refresh', () => { markUserActive(); refreshSpots(); });
 
-  ipcMain.on('app-relaunch', () => txAtQuit.before(() => { app.relaunch(); app.exit(0); }));
+  ipcMain.on('app-relaunch', relaunchAfterBackup);
   // #1041: the transmit guard asks before every operator sound. Read only.
   ipcMain.handle('sound-tx-state', () => soundTxState());
   // themeNow: the theme in force (Appearance System decided here), for a
@@ -47813,7 +47817,7 @@ const CloudShacks = require('./lib/cloud-shacks');
           .catch((err) => {
             try { appendIcomNetworkDiagnostic(`[multi-op] profile switch cleanup error: ${err.message || err}`); } catch {}
           })
-          .finally(() => txAtQuit.before(() => { app.relaunch(); app.exit(0); }));
+          .finally(relaunchAfterBackup);
       });
     }
     return r;
@@ -48367,7 +48371,7 @@ const CloudShacks = require('./lib/cloud-shacks');
         heal = retroCorrectStamps(ev, qsos);
         if (dryRun || (!matches.length && !heal.corrections.length)) return false;
         applyEventStamps(ev, qsos, matches, heal);
-      });
+      }, 'pre-event-repair');
       if (dryRun || (!matches.length && !heal.corrections.length)) {
         return { ok: true, matched: matches.length, stamped: 0, corrected: heal.corrections.length };
       }
@@ -49177,6 +49181,7 @@ const CloudShacks = require('./lib/cloud-shacks');
 
     // Reload worked callsigns if log path changed
     if (adifLogPathChanged) {
+      logBackups.tick('switch');
       loadWorkedQsos();
     }
 
@@ -49312,7 +49317,7 @@ const CloudShacks = require('./lib/cloud-shacks');
           filled++;
         }
         return filled ? undefined : false;
-      }, { sink: qsoLogSink });
+      }, { sink: qsoLogSink, beforeWrite: file => logBackups.checkpoint(file, 'pre-state-repair') });
     } catch (err) {
       return { ok: false, error: 'Could not update the log: ' + err.message };
     }
@@ -49362,7 +49367,7 @@ const CloudShacks = require('./lib/cloud-shacks');
       QsoLog.mutateLog(logPath, (qsos) => {
         changed = SlashCallRepair.applyPicked(qsos, ids, slashRepairCtx, QsoLog.fingerprint);
         return changed ? undefined : false;
-      }, { sink: qsoLogSink });
+      }, { sink: qsoLogSink, beforeWrite: file => logBackups.checkpoint(file, 'pre-call-repair') });
     } catch (err) {
       return { ok: false, error: 'Could not update the log: ' + err.message, backup };
     }
@@ -51474,7 +51479,7 @@ const CloudShacks = require('./lib/cloud-shacks');
         const mySig = (q.MY_SIG || '').toUpperCase();
         const myRef = (q.MY_SIG_INFO || '').toUpperCase();
         return !refs.some(r => r.sig === mySig && r.ref === myRef); // keep unless a ref matches
-      }));
+      }), 'pre-delete');
       if (removed === 0) return { success: true, removed: 0 };
       loadWorkedQsos();
       return { success: true, removed };
@@ -51675,7 +51680,7 @@ const CloudShacks = require('./lib/cloud-shacks');
           drop.add(idx);
         }
         return qsos.filter((_q, i) => !drop.has(i));
-      });
+      }, 'pre-delete');
       if (stale) return { success: false, error: 'The log changed since the scan. Run Find Duplicates again.' };
       loadWorkedQsos();
       const sender = event.sender;
@@ -51746,7 +51751,7 @@ const CloudShacks = require('./lib/cloud-shacks');
   ipcMain.handle('delete-qsos-by-match', async (_event, match) => {
     try {
       const matches = qsoMatcher(match);
-      const { removed } = mutateQsoLog((qsos) => qsos.filter((q) => !matches(q)));
+      const { removed } = mutateQsoLog((qsos) => qsos.filter((q) => !matches(q)), 'pre-delete');
       if (removed > 0) {
         loadWorkedQsos();
         refreshQsoPopoutFromDisk();
@@ -52093,6 +52098,13 @@ let _yaesuLanQuitDone = false;
 let _sdrConnectQuitDone = false;
 let _quitWatchdog = null;
 let _serialQuitDone = false;
+function relaunchAfterBackup() {
+  txAtQuit.before(async () => {
+    await logBackups?.shutdown();
+    // A new transmission could have started while the log was being read.
+    txAtQuit.before(() => { app.relaunch(); app.exit(0); });
+  });
+}
 app.on('before-quit', (e) => {
   if (txAtQuit.hold(() => app.quit())) { e.preventDefault(); return; } // a keyed radio is let go first (#1446)
   if (jtcatLogReviews.size) {
@@ -52141,16 +52153,12 @@ app.on('before-quit', (e) => {
     }
   }
   gracefulCleanup();
-  // Shutdown watchdog: if quit stalls after cleanup (a pending async close, a
-  // wedged device handle), the process lingers headless and the NEXT
-  // installer's app-running check trips on it — reported as a false "POTACAT
-  // cannot be closed" loop. Nothing in this app prevents quit, so once
-  // before-quit fires we are committed; force the exit if it hasn't happened.
-  // unref'd so the timer itself never keeps the process alive.
+  // A wedged device handle must not leave a headless process blocking the next installer.
   if (!_quitWatchdog) {
     _quitWatchdog = setTimeout(() => { try { app.exit(0); } catch {} }, 5000);
     if (typeof _quitWatchdog.unref === 'function') _quitWatchdog.unref();
   }
+  if (logBackups?.holdQuit(() => app.quit())) { e.preventDefault(); return; }
   // #657: a serialport call that finishes while Node frees its environment
   // aborts the process (SIGABRT on macOS). Close every port and let every
   // native serial call finish first, at most 1.5 s, then quit for real.
@@ -52161,7 +52169,7 @@ app.on('before-quit', (e) => {
     }).finally(() => { _serialQuitDone = true; app.quit(); });
   }
 });
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => txAtQuit.before(() => { gracefulCleanup(); process.exit(0); }));
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => txAtQuit.before(async () => { gracefulCleanup(); await logBackups?.shutdown(); process.exit(0); }));
 
 // Suppress known-benign shutdown errors. The Windows serialport binding
 // surfaces "WriteFileEx invalid handle" and similar when a write

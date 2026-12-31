@@ -193,7 +193,7 @@ test('wiring: main.js builds the roster from workedQsos, adds live, serves and p
   // the backfill is a log EDIT through qso-log with the cloud sink, never a raw rewrite
   // The handler body is the named function (the map legend's sync button shares it).
   const bf = main.slice(main.indexOf('async function wasBackfillStates('), main.indexOf('async function wasBackfillStates(') + 6000);
-  assert.ok(/mutateLog\(logPath,[\s\S]*\{ sink: qsoLogSink \}\)/.test(bf));
+  assert.ok(/mutateLog\(logPath,[\s\S]*\{ sink: qsoLogSink, beforeWrite: file => logBackups\.checkpoint\(file, 'pre-state-repair'\) \}\)/.test(bf));
   assert.ok(!/rewriteAdifFile|appendRawQso/.test(bf));
   // The per-record decision lives in lib/state-backfill.js (#389): main hands it WorkedRoster.stateKeys
   assert.ok(/stateKeys: WorkedRoster\.stateKeys/.test(bf) && /StateBackfill\.decide\(/.test(bf), 'main decides through lib/state-backfill.js');

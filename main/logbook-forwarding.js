@@ -2,7 +2,7 @@ module.exports = function startLogbookForwarding({
   LogFreqField, adifAppMode, buildAdifRecord, sendCatLog, extraUdpBridge, LoggerForward, StationCounty,
   hamrsBridge, buildWrlContactInfo, QsoLog, qsoLogPath, qsoLogSink, path, app, fs, mutateQsoLog, N3fjpEdits,
   N3fjpDeleted, importQsoRecords, saveSettings, loadWorkedQsos, loadWorkedParks, QrzClient, addClublog,
-  refreshAfterImport,
+  refreshAfterImport, beforeConfirmations,
 }) {
 let settings = null;
 function share(now) { ({ settings } = now); }
@@ -373,7 +373,7 @@ function n3fjpUpdateConfirmations(records) {
         n++;
       }
       return n ? qsos : false;
-    }, { sink: qsoLogSink });
+    }, { sink: qsoLogSink, beforeWrite: beforeConfirmations });
   } catch (err) {
     sendCatLog(`[N3FJP] Could not update confirmations: ${err.message}`);
     return 0;
@@ -399,7 +399,7 @@ function n3fjpSaveSeen(all, profile, next) {
 function n3fjpApplyEdits(edits) {
   if (!edits.length) return 0;
   let done = [];
-  mutateQsoLog((qsos) => { done = N3fjpEdits.applyEdits(qsos, edits); return done.length ? qsos : false; });
+  mutateQsoLog((qsos) => { done = N3fjpEdits.applyEdits(qsos, edits); return done.length ? qsos : false; }, 'pre-n3fjp-edit');
   for (const d of done) sendCatLog(`[N3FJP] Contact edited in N3FJP, updated here: ${d.from} is now ${d.to}`);
   return done.length;
 }
