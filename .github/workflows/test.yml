@@ -101,6 +101,14 @@ jobs:
         run: ELECTRON_RUN_AS_NODE=1 node_modules/.bin/electron scripts/check-k4-opus.js
       - name: The addon asks for macOS 12 or older
         run: node scripts/check-mac-minimum.js --max=12 --arch=arm64
+      # Packaging can put its own copy of the addon in the app, so the packaged one is read too, by the
+      # release's own check. Not signed, and without the helper programs: only the app itself is looked at.
+      - name: Package the app the way the release does (unsigned, no installer)
+        run: |
+          npx electron-builder --mac dir --arm64 --publish never --config builder-config.js
+          codesign --force --deep --sign - dist/mac-arm64/POTACAT.app
+      - name: The K4 audio in the packaged app works and asks for macOS 12 or older
+        run: node scripts/check-mac-bundle.js
 
   # The release workflow installs with npm ci (lockfile-pinned), which fails
   # hard if package.json and package-lock.json drift apart. Catch that on the
