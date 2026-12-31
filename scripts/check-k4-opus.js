@@ -23,3 +23,5 @@ for (const hz of [0, 1500]) {
   if (hz) assert.ok(decoded.some(byte => byte), 'Silent K4 Opus output');
 }
 console.log('K4 Opus 12 kHz mono encode/decode passed:', root);
+// check-mac-bundle.js reads this line: the addon that was really used, of all the copies there may be.
+console.log('K4 Opus addon:', Object.keys(require.cache).find(file => file.endsWith('opus.node')));
