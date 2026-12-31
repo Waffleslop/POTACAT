@@ -5804,6 +5804,7 @@ function bindRigStateEvents(controller) {
   controller.on('ptt', (on) => txNoteRadioPtt(controller, on));
   controller.on('ptt', (on) => { if (!on && controller === cat) txMetersRestOnRx(); });
   controller.on('ptt', (on) => { if (!on && controller === cat) customCatReader.txEnded(); }); // #242: reads held during TX
+  controller.on('ptt', (on) => { if (!on && controller === cat) CustomCatKeying.noteLimit(txLimit(), 'unkeyed'); }); // the radio is on receive: a custom button's limit is over
   // APRS phase 7: sent only if the radio keyed. Every readback, not only a change of POTACAT's TX state (#856).
   controller.on('ptt-readback', (on) => { if (on && controller === cat) aprsRfNoteRadioTx(); });
   // Something the radio did that the operator must see, not only the log
@@ -34045,7 +34046,6 @@ function txNoteOwnRelease() { _txOwnReleasedAt = Date.now(); }
 function txNoteRadioPtt(controller, on) {
   if (controller !== cat) return;
   if (!on) {
-    CustomCatKeying.noteLimit(txLimit(), 'unkeyed'); // the radio is on receive: a custom button's limit is over
     if (_txStrayRecheck) { clearTimeout(_txStrayRecheck); _txStrayRecheck = null; }
     if (_txExcusedAs === 'own-tune') _txOwnTuneEndedAt = Date.now();
     _txExcusedAs = '';

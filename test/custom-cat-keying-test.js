@@ -351,7 +351,7 @@ test('a guest device is still refused before any of this', () => {
 });
 
 test('the radio reporting receive clears a custom button\'s limit', () => {
-  assert.ok(/if \(!on\) \{\n\s*CustomCatKeying\.noteLimit\(txLimit\(\), 'unkeyed'\);/.test(fnBody('function txNoteRadioPtt(')));
+  assert.ok(MAIN.includes("controller.on('ptt', (on) => { if (!on && controller === cat) CustomCatKeying.noteLimit(txLimit(), 'unkeyed'); });"));
 });
 
 console.log(`\nCustom CAT keying: ${pass} passed, ${fail} failed`);
