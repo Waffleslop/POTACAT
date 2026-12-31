@@ -1048,3 +1048,91 @@ test('resume checks an incomplete contact beyond a large header and accepts a co
   assert.deepEqual(result.versions.map(v => v.kind), ['automatic']);
   assert.equal((await store.verify(result.versions[0].id)).contacts, 1);
 });
+
+async function compareForRecovery(t, env, id) {
+  const session = await env.call('compare', { id });
+  t.after(() => env.call('compare-close', session));
+  for (let i = 0; i < 200; i++) {
+    const status = await env.call('compare-status', session);
+    assert.ifError(status.error);
+    if (!status.stage) return { session, status };
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.fail('Comparison timed out');
+}
+
+test('active reader disagreement blocks additions and field edits before confirmation, including retries', async t => {
+  const env = fixture(t);
+  const { file, call, dir, launch, dialog } = env;
+  const { ADIF_HEADER, serializeAdifFields } = require('../lib/adif-writer');
+  const record = CALL => ({ CALL, OPERATOR: 'K1ABC', STATION_CALLSIGN: 'K1ABC', MODE: 'CW',
+    BAND: '20m', QSO_DATE: '20261201', TIME_ON: '120000', APP_POTACAT_UUID: require('node:crypto').randomUUID() });
+  const shared = record('W1ABC');
+  const missing = serializeAdifFields(record('W2ABC'));
+  const other = record('W3ABC');
+  const raw = ADIF_HEADER + serializeAdifFields({ ...shared, NAME: 'Sam', QTH: 'Chicago' }) + '\n' + missing;
+  fs.writeFileSync(file, raw);
+  await launch().idle();
+  const { id } = (await call('manual')).versions.find(v => v.kind === 'manual');
+  const live = ADIF_HEADER + serializeAdifFields({ ...shared, NAME: 'Pat' }) + '\n' +
+    serializeAdifFields({ ...other, COMMENT: 'Received <NAME:3>Sam' });
+  fs.writeFileSync(file, live);
+  let prompts = 0;
+  dialog.showMessageBox = async () => { prompts++; return { response: 1 }; };
+  for (let i = 0; i < 2; i++) {
+    const { session, status } = await compareForRecovery(t, env, id);
+    assert.deepEqual(status.localPlan, { eligible: 0, excluded: 1 });
+    const page = async group => (await call('compare-page', { ...session, group, offset: 0 })).rows[0];
+    assert.match((await page('missing')).recovery.reason, /active contact #2/i);
+    const changed = await page('changed');
+    assert.match(changed.review.reason, /active contact #2/i);
+    assert.ok(changed.review.fields.every(field => field === 'protected'));
+    assert.ok((await call('compare-all', session)).error);
+    assert.ok((await call('compare-recover', { ...session, indices: [1] })).error);
+    assert.ok((await call('compare-fill', { ...session, index: 0, names: ['QTH'] })).error);
+    assert.ok((await call('compare-replace', { ...session, index: 0, names: ['NAME'] })).error);
+    const filePath = path.join(dir, 'export-' + i + '.adi');
+    dialog.showSaveDialog = async () => ({ filePath });
+    assert.match((await call('compare-export', { ...session, indices: [1] })).message, /Exported 1/);
+    assert.equal(fs.readFileSync(filePath, 'utf8'), ADIF_HEADER + missing + '\n');
+    await call('compare-close', session);
+  }
+  assert.equal(prompts, 0);
+  assert.equal(fs.readFileSync(file, 'utf8'), live);
+  const history = await call('status');
+  assert.ok(!history.versions.some(v => v.kind === 'safety'));
+  assert.deepEqual(history.receipts, []);
+  assert.equal(history.interruption, null);
+});
+
+test('whitespace merge history stays export-only and cannot block a clean selection', async t => {
+  const env = fixture(t);
+  const { file, dir, call, launch, dialog } = env;
+  const { ADIF_HEADER, serializeAdifFields } = require('../lib/adif-writer');
+  await launch().idle();
+  const before = fs.readFileSync(file);
+  const base = { OPERATOR: 'K1ABC', STATION_CALLSIGN: 'K1ABC', MODE: 'CW', BAND: '20m',
+    QSO_DATE: '20261201', TIME_ON: '120000' };
+  appendRecords(file, [{ ...base, CALL: 'W2ABC' }, { ...base, CALL: 'W3ABC', APP_POTACAT_MERGED_UUIDS: ' ' }]);
+  const log = require('../lib/qso-log');
+  const excluded = serializeAdifFields(log.readLog(file)[2]);
+  const { id } = (await call('manual')).versions.find(v => v.kind === 'manual');
+  fs.writeFileSync(file, before);
+  const { session } = await compareForRecovery(t, env, id);
+  const { rows } = await call('compare-page', { ...session, group: 'missing', offset: 0 });
+  assert.match(rows[1].recovery.reason, /merge history/i);
+  const all = await call('compare-all', session);
+  assert.deepEqual(all.indices, [1]);
+  let prompts = 0;
+  dialog.showMessageBox = async () => { prompts++; return { response: 1 }; };
+  const recover = indices => call('compare-recover', { ...session, indices });
+  for (const indices of [[2], [1, 2]]) assert.ok((await recover(indices)).error);
+  assert.equal(prompts, 0);
+  const filePath = path.join(dir, 'merged.adi');
+  dialog.showSaveDialog = async () => ({ filePath });
+  assert.match((await call('compare-export', { ...session, indices: [2] })).message, /Exported 1/);
+  assert.equal(fs.readFileSync(filePath, 'utf8'), ADIF_HEADER + excluded + '\n');
+  assert.equal((await recover(all.indices)).recovered, 1);
+  assert.equal(prompts, 1);
+  assert.deepEqual(log.readLog(file).map(v => v.CALL), ['W1AW', 'W2ABC']);
+});
