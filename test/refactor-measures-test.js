@@ -136,8 +136,12 @@ test('counting what a file is handed: one object, or a nested pattern, hides not
   assert.strictEqual(h('deps', "deps.a(); deps.b = 1; deps['c']; deps.a(); const { d, e: f } = deps; function g() { return deps.h; }").atStart, 6, 'one object handed whole counts by the properties used');
   assert.strictEqual(h('deps = {}', 'run(deps);').atStart, 1, 'passed on whole: at least one');
   assert.strictEqual(h('deps', 'const d = deps; const e = d; d.a(); e.b(); deps.a();').atStart, 2, 'another name for the same object');
-  assert.strictEqual(h('{ ctx, log }', 'ctx.a(); ctx.b; const { c } = ctx; log(1);').atStart, 4, 'a holder among the names: its properties, not the one name');
-  assert.strictEqual(h('{ store }', "store.get('a'); store.get('b'); store.get('c');").atStart, 1, 'an owner with one way in is one thing');
+  assert.strictEqual(h('{ fs, path, SpotHides, log }', 'fs.readFileSync(path.join(a, b)); fs.existsSync(a); SpotHides.prune(); SpotHides.normalize(); log(1);').atStart, 4, 'a named entry is one, whatever is used of it');
+  assert.strictEqual(h('deps', "deps.store.get('a'); deps.store.get('b');").atStart, 1, 'an owner with one way in is one thing');
+  // The way round that: main.js building a holder on the spot, `{ ctx: { a, b, c } }`. The start call may not have that shape.
+  const { staleHandovers } = require('../scripts/js-names');
+  assert.strictEqual(staleHandovers("const a = 1, b = 2; const x = require('./main/x')({ ctx: { a, b } });").length, 1, 'refused by test/main-process-names-test.js');
+  assert.strictEqual(staleHandovers("const a = 1; const x = require('./main/x')({ a });").length, 0);
   assert.strictEqual(h('{ a, ...others }', 'others.b();').rest, true);
   assert.strictEqual(h('a, ...more').rest, true);
   assert.strictEqual(h('{ a }', 'let w;\nfunction share({ w: x, ...more }) { w = x; }').rest, true);

@@ -13,15 +13,21 @@ number in a committed file, and can only go down. A test fails when the code goe
 | --- | --- | --- |
 | `topLevelVars` | Names declared with `let` or `var` at the top level of `main.js`, and of `renderer/app.js` together with `renderer/app/*.js` (those share one scope). `let { a, b } = x` is two names. Any function in the file can change them | Give the state one owner: a module in `lib/` or `main/` that holds it and offers get, set and a change notice |
 | `longFunctions` | Every function over 300 lines, by name with its length: one list for `main.js` with `main/*.js`, one for `renderer/app.js` with `renderer/app/*.js`. None may grow, and there may be no new one. A callback counts, so the start-up block in `main.js` is one function. The start function that wraps a whole file in `main/` is the file and is not listed; the functions inside it are | Move a part with one job into a function or file of its own |
-| `handed` | For each file in `main/`: the names its start function takes, plus the names `main.js` keeps sending it through `share()`. Nested names are each one. A name that is an object whose properties the file uses is counted by those properties, not as one: `function start(deps)` with `deps.a`, a holder among the names (`{ ctx }`, then `ctx.a`), and either through another name (`const d = deps`). A rest (`...others`) fails, because it hides what is taken. A new file may be handed 8 | Let the file own its state, so that it needs less from `main.js`. Bundling the same names into one object does not lower the number. An owner with one way in (`store.get('x')`) is one thing. A module from `lib/` is better loaded by the file itself than handed in |
+| `handed` | For each file in `main/`: the names its start function takes, plus the names `main.js` keeps sending it through `share()`. Each name counts one, nested names too. An object taken whole (`function start(deps)`) is counted by the properties of it the file uses, also through another name for it (`const d = deps`). A rest (`...others`) fails, because it hides what is taken. A new file may be handed 8 | Let the file own its state, so that it needs less from `main.js`. Bundling the same names into one object does not lower the number. An owner with one way in (`store.get('x')`) is one thing. A module from `lib/` is better loaded by the file itself than handed in |
 | `textTests` | Test files that read source as text through `test/_src.js`. They prove the words are there, not that the code works | When a file can be loaded with fakes, test what it does and delete the text test |
 
 A function with no name of its own is listed by what it is assigned to or the call it is handed to, such as
 `ipcMain.handle('save-settings') callback`. Two with the same name in one list are `name` and `name #2`, in file
 order.
 
-What `handed` cannot see: a getter. A file handed `getRadio` and then using many properties of `getRadio()` counts
-one. Properties are read from the parameter and from plain other names for it, not from what a call returns.
+What `handed` cannot see, and a reviewer looks for:
+
+- **A getter.** A file handed `getRadio` that then uses many properties of `getRadio()` counts one.
+- **A holder.** A named entry counts one whatever the file uses of it, because for `fs`, `path` or a module from
+  `lib/` the properties say nothing about how tangled the file is. So several things bundled into one named
+  object (`ctx`, then `ctx.a`, `ctx.b`) count one as well. `main.js` cannot build such an object inside the start
+  call (`{ ctx: { a, b } }` is refused by `test/main-process-names-test.js`), but it can build it on the line
+  above.
 
 Two rules have no number:
 
@@ -39,8 +45,8 @@ Two rules have no number:
   `node scripts/refactor-measures.js --lower` and commit the file. `--lower` never raises a number.
 - **A listed function was renamed or moved.** By name it is a new function, and its old line is gone. `--lower`
   carries the line over when exactly one function without a line could be the old one: it is no longer than the
-  listed length, and it has the same name or is in the same list. It prints each line it carried, so a reviewer
-  sees it. When two could be it, nothing is carried and the output says which line to add by hand. A function
+  listed length, and it has the same name or is in the same list. It prints each line it carried, and the
+  reviewer checks each one: it cannot tell a rename from one long function deleted and another, shorter one added. When two could be it, nothing is carried and the output says which line to add by hand. A function
   that is longer than the old line never gets it.
 
 A number may sit a little above today's value before the test asks for `--lower`: 10 names, 50 lines of a function,
