@@ -37,6 +37,8 @@ contextBridge.exposeInMainWorld('api', {
   rigControl: (data) => ipcRenderer.invoke('rig-control', data),
   sendCustomCat: (cmd) => ipcRenderer.invoke('rig-control', { action: 'send-custom-cat', command: cmd }),
   sendCwText: (text) => ipcRenderer.send('send-cw-text', text),
+  // A macro's variables for this call, from the main window (#1483). null = no answer.
+  cwMacroVars: (call) => ipcRenderer.invoke('cw-macro-vars', call),
   cwCancel: () => ipcRenderer.send('cw-cancel'),
   cwSetWpm: (wpm) => ipcRenderer.send('cw-set-wpm', wpm),
   // Synced CW speed pushed by main.js applyCwWpm when WPM changes elsewhere

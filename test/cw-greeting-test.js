@@ -43,7 +43,7 @@ test('expandGreeting replaces every token, any case; hasGreeting keeps no state'
 test('main expands it once, in sendCwTextToRadio, from the worked call\'s position', () => {
   const main = readSrc(path.join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n');
   const at0 = main.indexOf('function sendCwTextToRadio(text, opts) {');
-  assert.ok(/if \(text\) text = expandCwGreeting\(text\);/.test(main.slice(at0, at0 + 400)));
+  assert.ok(/if \(text\) text = expandCwGreeting\(text\);/.test(main.slice(at0, at0 + 600)));
   const fn = main.slice(main.indexOf('function expandCwGreeting(text) {'), main.indexOf('function setTypedCall('));
   assert.ok(/typedCalls\.current\(\)/.test(fn), 'the same callsign rule as {call}');
   assert.ok(/gridToLatLon\(info\.grid\)/.test(fn) && /resolveCallsign\(/.test(fn), 'QRZ grid first, then cty.dat');
