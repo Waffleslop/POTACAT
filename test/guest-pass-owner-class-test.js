@@ -52,9 +52,11 @@ test('ownTxPrivilegeRefused steps aside for a live pass before judging the owner
   assert.ok(/passJudgesTx\(passEnforcement\.getState\(\)\)\) return false;/.test(b), 'it allows (the pass judges), it never refuses');
 });
 test('every pass gate still judges the key-down by the pass', () => {
-  for (const g of ['gatedSetTransmit', 'gatedSmartSdrTransmit', 'passTxAllowed']) {
+  // passTxAllowed asks through passAllowsTx, which the PTT dispatcher asks too.
+  for (const g of ['gatedSetTransmit', 'gatedSmartSdrTransmit', 'passAllowsTx']) {
     assert.ok(/passEnforcement\.interceptCatCommand\(\{ type: 'tx_enable'/.test(body(g)), g);
   }
+  assert.ok(/return passAllowsTx\(mode\);/.test(body('passTxAllowed')), 'passTxAllowed');
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -144,7 +144,11 @@ test('each key-down names its kind', () => {
 test('a trip unkeys by every route: CAT TX0, the RTS/DTR line, the audio, and says why', () => {
   const i = main.indexOf('function txLimitTrip(');
   assert.ok(i > 0);
-  const body = main.slice(i, main.indexOf('\n}\n', i));
+  const trip = main.slice(i, main.indexOf('\n}\n', i));
+  assert.ok(trip.includes("stopStationTx('stuck-TX limit', t.message)"));
+  const stop = main.indexOf('function stopStationTx(');
+  assert.ok(stop > 0);
+  const body = trip + main.slice(stop, main.indexOf('\n}\n', stop));
   for (const re of [/cat\.setTransmit\(false\)/, /setPin\(/, /jtcatHaltTxNow\(/, /sstvHaltTxNow\(\)/, /stop-voice-macro/,
     /gatedSmartSdrTransmit\(false\)/, /forceReleaseIcomNetworkTx\(/, /nocatSerialPtt\(false/, /app-notice/, /\[TX LIMIT\]/]) {
     assert.ok(re.test(body), 'missing ' + re);

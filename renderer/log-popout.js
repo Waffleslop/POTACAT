@@ -443,6 +443,7 @@ function _applyPopoutTheme(payload) {
   }
 
   function clearForm(opts) {
+    parkOwner.own('');
     callInput.value = '';
     reportCall();
     nameInput.value = '';
@@ -591,6 +592,7 @@ function _applyPopoutTheme(payload) {
     if (logAsChosen() === null) return; // Log for: nobody ticked
     const built = buildQsoData();
     if (built.error) { showToast(built.error, 'error'); return; }
+    if (parkOwner.stopSave()) return; // the reference was another station's (#1431)
     // Defensive: WG9I on macOS darwin v1.5.14 saw
     //   "Cannot read properties of undefined: reading 'saveQso'"
     // here — meaning window.api was undefined at click time. The cause
@@ -646,6 +648,29 @@ function _applyPopoutTheme(payload) {
   // spot — drop it rather than caption the wrong park.
   refInput.addEventListener('input', () => {
     if (refNameEl) refNameEl.textContent = '';
+  });
+
+  // The reference came with a spot: a different call clears it (#1431).
+  const parkNote = document.getElementById('lp-park-note');
+  let parkType = ''; // the program the cleared reference was in
+  const parkOwner = window.LogParkOwner.attach({
+    call: callInput, refs: [refInput],
+    note: parkNote, noteText: parkNote.querySelector('span'), keep: parkNote.querySelector('button'),
+    baseCall: JtcatParser.baseCall,
+    active: () => selectedType === parkType,
+    snapshot: () => ({ type: (parkType = selectedType), name: refNameEl ? refNameEl.textContent : '', ticked: respotCheckEl.checked, said: respotCommentEl.value }),
+    onCleared: () => { if (refNameEl) refNameEl.textContent = ''; showReviewText(); },
+    onRestored: (inputs, was) => {
+      if (selectedType !== was.type) { // the chip was changed since: back as it was
+        const ref = refInput.value;
+        selectChip(was.type);
+        refInput.value = ref;
+        respotCheckEl.checked = was.ticked;
+        respotCommentEl.value = was.said;
+      }
+      if (refNameEl) refNameEl.textContent = was.name;
+      showReviewText();
+    },
   });
 
   // Callsign input
@@ -780,6 +805,7 @@ function _applyPopoutTheme(payload) {
     selectChip(p.type || 'dx');
     if (p.type && p.type !== 'dx') refInput.value = String(p.reference || '').toUpperCase();
     if (refNameEl) refNameEl.textContent = p.parkName || '';
+    parkOwner.own(p.callsign);
     // JS8 (and future digi prefills) carry real signal reports — an SNR each
     // way, extracted from the conversation itself. Honor them; the 599/59
     // default is only for prefills that carry none.
@@ -830,6 +856,10 @@ function _applyPopoutTheme(payload) {
   refInput.addEventListener('input', () => {
     if (reviewId && reviewShown && reviewShown.nferNote) reviewBar.textContent = reviewText(reviewShown);
   });
+  /** The reference was cleared or put back by itself (#1431). */
+  function showReviewText() {
+    if (reviewId && reviewShown) reviewBar.textContent = reviewText(reviewShown);
+  }
   function showReview(p) {
     reviewHeld = null;
     reviewId = p.review;
@@ -886,6 +916,7 @@ function _applyPopoutTheme(payload) {
           if (refNameEl && p.parkName) refNameEl.textContent = p.parkName;
         }
         callInput.value = String(p.callsign).toUpperCase();
+        parkOwner.own(p.callsign);
         reportCall();
         // Trigger the callsign lookup so QTH/past QSOs populate.
         scheduleLookup();

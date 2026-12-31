@@ -7,13 +7,15 @@
 | Area | Files in `main/` | Responsibility |
 | --- | --- | --- |
 | Station | `rig-migration.js`, `setup-sharing.js`, `rotor.js` | Upgrade rig profiles, submit setup reports and manage rotor connections |
-| Spots | `reporter-feeds.js`, `spot-fetch.js`, `spot-processing.js`, `spot-merge.js`, `spot-hides.js`, `watchlist.js` | Connect the PSK Reporter and FreeDV Reporter feeds, fetch the program spots, normalize incoming spots, merge them into one list, keep the hidden spots, match watch rules, fetch group lists and notify the operator |
+| Spots | `spot-feeds.js`, `reporter-feeds.js`, `spot-fetch.js`, `spot-processing.js`, `spot-merge.js`, `spot-hides.js`, `watchlist.js` | Connect the DX cluster, CW club, RBN, PSK Reporter and FreeDV Reporter feeds, fetch the program spots, normalize incoming spots, merge them into one list, keep the hidden spots, match watch rules, fetch group lists and notify the operator |
 | Conditions and awards | `solar.js`, `dxcc.js`, `worked-roster.js` | Cache and broadcast propagation data, build the DXCC view, keep the worked states and countries for the maps |
 | APRS | `aprs-internet.js` | Hold the one APRS-IS connection and report what the radio hears (iGate). Listening, messages and beacons stay in main.js |
+| JS8 | `js8-send.js` | Send a JS8 message, hold it while another goes out, and say what was dropped. The rest of JS8 stays in main.js |
 | Winlink | `winlink-files.js`, `winlink-vara.js`, `winlink-position.js`, `winlink-folders.js`, `winlink-gateways.js`, `winlink-catalog.js`, `winlink-diagnostics.js` | Find the helper programs and folders, set up VARA, give Pat its propagation source and position, manage mail folders and attachments, serialize gateway lookups, track catalog requests and keep the modem logs and recordings |
-| Logbook | `log-import.js`, `logbook-forwarding.js`, `logbook-uploads.js`, `qrz.js`, `contact-details.js` | Import local logs, index earlier contacts and show the Contact details window, forward contacts and reconcile N3FJP edits, handle LoTW and Club Log transfers, look up calls and download QRZ records |
+| Logbook | `log-import.js`, `logbook-forwarding.js`, `logbook-uploads.js`, `qrz.js`, `contact-details.js`, `worked-parks.js` | Keep the list of worked parks, import local logs, index earlier contacts and show the Contact details window, forward contacts and reconcile N3FJP edits, handle LoTW and Club Log transfers, look up calls and download QRZ records |
 | CW | `cw-macro-vars.js` | Ask the main window what a macro's variables mean, for the VFO window and for text from ECHOCAT devices |
 | Listings | `directory.js`, `events.js`, `expeditions.js` | Maintain directory data, event boards, supporter lists and DXpedition activity |
+| SSTV | `sstv-sideband.js` | Hold the sideband chosen for each band and answer every SSTV tune with it |
 | Application | `launcher.js`, `updates.js`, `tx-at-quit.js` | Manage the remote launcher, check for updates and coordinate transmitter release at shutdown |
 
 ### Moving another feature
@@ -29,6 +31,7 @@
 
 | File in `renderer/app/` | Responsibility |
 | --- | --- |
+| `great-circle.js` | The points of a great circle line, for the maps |
 | `settings-open.js` | Fill every control in Settings from the saved settings and show the dialog |
 | `settings-save.js` | Read every control in Settings, save, and apply the result to the window |
 
