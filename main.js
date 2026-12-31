@@ -23870,7 +23870,7 @@ function startJtcat(mode) {
     // decodes, so the TTL check needs no separate timer.
     if (jtcatSpotTarget) {
       const tgt = jtcatSpotTarget;
-      const tgtNorm = JtcatParser.normalizeCall(tgt.call);
+      const isTgt = (r) => JtcatSpotTarget.isTarget(tgt, r.call); // W1AW/8OH is not W1AW/2NJ (#1430)
       const tgtResults = data.results || [];
       const curBand = _currentFreqHz ? freqToBand(_currentFreqHz / 1e6) : null;
       const curEngineMode = (ft8Engine && ft8Engine._mode) || '';
@@ -23882,7 +23882,7 @@ function startJtcat(mode) {
         // Heard tracking: ANY decode transmitted by the target refreshes the
         // TTL and records slot/df/snr — mid-QSO exchanges don't auto-trigger
         // (policy) but they reveal parity, which powers the manual Call Now.
-        const heardNow = tgtResults.find((r) => r.call && JtcatParser.normalizeCall(r.call) === tgtNorm);
+        const heardNow = tgtResults.find(isTgt);
         if (heardNow) {
           tgt.lastHeardAt = Date.now();
           tgt.lastHeard = { slot: heardNow.slot, df: heardNow.df, snr: heardNow.db };
@@ -23901,7 +23901,7 @@ function startJtcat(mode) {
         } else if (tgt.status === 'armed' && !popoutJtcatQso && !remoteJtcatQso && !jtcatFullAutoCq) {
           // Idle — look for a polite opening: their CQ or QSO-end (tail-end).
           const hits = tgtResults
-            .map((d) => ({ d, trig: JtcatParser.classifySpotTargetTrigger(d.text, tgt.call, onAirCall()) }))
+            .map((d) => ({ d, trig: JtcatSpotTarget.openingFor(tgt, d.text, onAirCall()) }))
             .filter((h) => h.trig);
           const tgtBm = jtcatCurrentBandMode(ft8Engine);
           if (hits.length && JtcatSpotTarget.watcherRefusesWorked(tgt, (c) => jtcatIsWorkedCall(c, tgtBm.band, tgtBm.mode))) {
