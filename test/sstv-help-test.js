@@ -71,10 +71,10 @@ test('the reply bar takes P5 as well as 595, explains it, and the help is one cl
 test('every calling frequency in the list uses the sideband the reply bar and the app expect', () => {
   const html = R('renderer/sstv-popout.html'), js = R('renderer/sstv-popout.js');
   const i = js.indexOf('function getFreqMode('), src = js.slice(i, js.indexOf('\n}\n', i) + 2);
-  const getFreqMode = new Function('window', src + 'return getFreqMode;')({ SsbSideband: require('../lib/ssb-sideband') });
-  const opts = [...html.matchAll(/<option value="(\d+)" data-mode="(USB|LSB)">/g)];
+  const getFreqMode = new Function('window', 'sstvSidebands', src + 'return getFreqMode;')({ SstvFreq: require('../lib/sstv-freq') }, {});
+  const opts = [...html.matchAll(/<option value="(\d+)">/g)].map((m) => [m[0], m[1], getFreqMode(m[1])]);
+  assert.ok(!/data-mode/.test(html), 'the list has no sidebands of its own');
   assert.ok(opts.length >= 10);
-  for (const [, khz, mode] of opts) assert.strictEqual(mode, getFreqMode(khz), khz + ' kHz is ' + mode + ' in the list');
   assert.ok(opts.some(([, k, m]) => k === '7171' && m === 'LSB'), '7.171 is LSB (North America)');
   const where = H.SECTIONS.find((s) => s.id === 'where').table.map((r) => r[0]);
   for (const w of where) { const [mhz, side] = w.split(' '); assert.strictEqual(side, getFreqMode(String(Math.round(Number(mhz) * 1000))), w); }

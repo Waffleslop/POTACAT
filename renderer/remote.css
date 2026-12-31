@@ -1802,6 +1802,24 @@ html, body {
   appearance: none;
 }
 
+/* The park came with another station, so it was cleared (#1431). */
+.log-park-note { margin-top: 8px; font-size: 15px; line-height: 1.5; color: var(--text); }
+.log-park-note button {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 8px 12px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
 .log-row {
   display: flex;
   gap: 10px;
@@ -1866,6 +1884,11 @@ html, body {
 }
 
 .log-toast.error {
+  width: max-content;
+  max-width: min(92vw, 32rem);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
   border-color: var(--accent);
   color: var(--accent);
 }
