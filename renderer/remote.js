@@ -7438,9 +7438,8 @@
     return 'SSB';
   }
 
-  // Multi-OTA refs from the spot card. Held while the log sheet is open
-  // and forwarded on the log-qso payload so the desktop can populate
-  // POTA_REF / SOTA_REF / WWFF_REF / LLOTA_REF independently in ADIF.
+  // The spot card's refs in every program. Held while the sheet is open and
+  // sent with the QSO: the desktop writes each to its own ADIF field.
   let logMultiRefs = { pota: '', sota: '', wwff: '', llota: '' };
   const logMultiChipsEl = document.getElementById('log-multi-chips');
 
@@ -7512,8 +7511,7 @@
       logMultiRefs[type] = p.sigInfo.toUpperCase();
     }
     renderMultiChips();
-
-    // Reset respot
+    logParkOwner.own(p.callsign); // these came with this station
     logRespotComment.value = '';
     updateLogRespot();
 
@@ -7539,6 +7537,12 @@
     updateLogRespot();
   });
 
+  // Another station's park and refs go when the call changes (lib/log-park-owner.js, #1431).
+  const logParkNote = document.getElementById('log-park-note');
+  const logParkOwner = LogParkOwner.attachWebSheet({ call: logCall, baseCall: JtcatParser.baseCall, ref: logRefInput, refName: logRefName, sig: logSig, info: logSigInfo,
+    note: logParkNote, noteText: logParkNote.querySelector('span'), keep: logParkNote.querySelector('button'), type: () => logSelectedType, pick: selectLogType, refs: () => logMultiRefs,
+    respot: { section: logRespotSection, box: () => document.getElementById('log-respot-cb'), text: logRespotComment }, refresh: () => { renderMultiChips(); updateLogRespot(); } });
+
   logCancelBtn.addEventListener('click', closeLogSheet);
   logBackdrop.addEventListener('click', closeLogSheet);
 
@@ -7552,7 +7556,7 @@
     // Split comma-separated callsigns (pass-the-mic / multi-op)
     const calls = rawCall.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
     if (!calls.length) { logCall.focus(); return; }
-
+    if (logParkOwner.stopSave()) { logParkNote.scrollIntoView({ block: 'center' }); return; } // another station's park; Save is far below the line
     logSaveBtn.disabled = true;
     if (ws && ws.readyState === WebSocket.OPEN) {
       // Determine sig/sigInfo from type picker + ref input (comma-separated for two-fer)
@@ -7586,12 +7590,8 @@
       if (qsoAt) baseData.qsoAt = qsoAt;
       if (logSheetComment) baseData.userComment = logSheetComment;
 
-      // Multi-OTA: forward every program ref the spot was tagged with
-      // (or that the user typed into the primary input). Desktop's
-      // log-qso handler accepts these and writes them to POTA_REF /
-      // SOTA_REF / WWFF_REF / LLOTA_REF independently in ADIF. The
-      // primary type's typed ref overrides whatever came from the
-      // spot card (n-fer support: comma-separated values flow as-is).
+      // Every program ref the spot was tagged with. The typed ref overrides
+      // the spot's (n-fer: comma-separated values flow as-is).
       const liveMulti = Object.assign({}, logMultiRefs);
       if (logSelectedType && logSelectedType !== 'dx' && rawRef) {
         liveMulti[logSelectedType] = rawRef;

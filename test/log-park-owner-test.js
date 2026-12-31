@@ -394,6 +394,125 @@ test('the Log pop-out: the spot itself, and a park typed by hand, save as they a
   assert.strictEqual(b.logged[0].potaRef, 'US-5678');
 });
 
+/** ECHOCAT Web's log sheet: its own code from renderer/remote.js. */
+function webSheet(prefill) {
+  const js = read('renderer/remote.js');
+  const cut = (a, b) => { const i = js.indexOf(a); const j = js.indexOf(b, i + a.length); assert.ok(i >= 0 && j > i, 'renderer/remote.js moved: ' + a); return js.slice(i, j); };
+  const p = page(); const sent = [];
+  const chips = ['dx', 'pota', 'sota', 'wwff', 'llota'].map((t) => Object.assign(el(), { dataset: { type: t } }));
+  p.known.document.querySelectorAll = (q) => (q === '.log-type-chip' ? chips : []);
+  const ids = { logCall: 'log-call', logFreq: 'log-freq', logMode: 'log-mode', logRstSent: 'log-rst-sent', logRstRcvd: 'log-rst-rcvd', logSig: 'log-sig', logSigInfo: 'log-sig-info', logSaveBtn: 'log-save', logCancelBtn: 'log-cancel', logForm: 'log-form', logSheet: 'log-sheet', logBackdrop: 'log-sheet-backdrop', logNotes: 'log-notes', logCallInfo: 'log-call-info', logRefSection: 'log-ref-section', logRefInput: 'log-ref-input', logRefName: 'log-ref-name', logRespotSection: 'log-respot-section', logRespotLabel: 'log-respot-label', logRespotCommentWrap: 'log-respot-comment-wrap', logRespotComment: 'log-respot-comment' };
+  for (const k of Object.keys(ids)) p.known[k] = p.get(ids[k]);
+  Object.assign(p.known, {
+    LogParkOwner, myCallsign: 'N0CALL', clusterConnected: false, respotDefault: true, respotTemplate: 'template', dxRespotTemplate: 'dx template', respotPersist: { get: () => null, set() {} },
+    phoneGrid: '', currentFreqKhz: 14250, currentMode: 'USB', logFreqDirty: false, logFreqPinnedKhz: 0, logTimeDirty: false, logQsoAt: () => 0, logAsCall: '', activationSig: '', activationRef: '',
+    WebSocket: { OPEN: 1 }, ws: { readyState: 1, send: (m) => sent.push(JSON.parse(m).data) }, reportTypedCall() {}, webRenderWorkedMatrix() {},
+  });
+  const f = runCode([
+    'let logSelectedType = "";',
+    cut('function defaultRst(mode) {', '// =============================================\n  // LOG TAB'),
+    cut("document.getElementById('log-type-picker').addEventListener", '// Map a CAT-reported mode'),
+    cut('const LOG_MODE_OPTIONS', 'let toastTimer = null;'),
+  ].join('\n'), '{ openLogSheet, refs: () => logMultiRefs }', p.known);
+  f.openLogSheet({ callsign: 'K1ABC', freqKhz: '14250', mode: 'SSB', sig: 'POTA', sigInfo: 'US-1234', potaRef: 'US-1234', ...prefill });
+  const note = p.get('log-park-note'); let seen = 0; note.scrollIntoView = () => { seen++; };
+  return {
+    ...f, sent, seen: () => seen, call: p.get('log-call'), ref: p.get('log-ref-input'), tick: p.get('log-respot-cb'), comment: p.get('log-respot-comment'), chipText: () => p.get('log-multi-chips').innerHTML,
+    keep: note.querySelector('button'), text: note.querySelector('span'), shown: () => !note.classList.contains('hidden'),
+    pick(t) { p.get('log-type-picker').fire('click', { target: { closest: () => chips.find((c) => c.dataset.type === t) } }); },
+    leave(c) { this.call.type(c); this.call.fire('blur'); },
+    save() { p.get('log-form').fire('submit', { preventDefault() {} }); },
+    out: () => sent.map((q) => [q.callsign, q.sig, q.sigInfo, q.potaRef, q.sotaRef, !!q.respot]),
+  };
+}
+const TWO = { potaRef: 'US-1234', sotaRef: 'W4C/CM-001' }; // a spot in a park and on a summit
+
+test('ECHOCAT Web: the spot itself saves at once with everything it came with', () => {
+  const f = webSheet(TWO); f.save();
+  assert.deepStrictEqual(f.out(), [['K1ABC', 'POTA', 'US-1234', 'US-1234', 'W4C/CM-001', true]]);
+});
+
+test('ECHOCAT Web: a different call takes no park, no other program\'s reference and no re-spot; the first Save stops', () => {
+  const f = webSheet(TWO); f.leave('W9XYZ');
+  assert.deepStrictEqual([f.ref.value, f.chipText(), f.shown()], ['', '', true]);
+  assert.strictEqual(f.text.textContent, 'Cleared US-1234, W4C/CM-001, which came with K1ABC.');
+  assert.strictEqual(f.keep.textContent, 'Keep for W9XYZ');
+  f.save();
+  assert.deepStrictEqual([f.sent.length, f.seen()], [0, 1], 'stopped, with the line scrolled into view');
+  assert.ok(/ Save again to log without it\.$/.test(f.text.textContent));
+  f.save();
+  assert.deepStrictEqual(f.out(), [['W9XYZ', 'POTA', '', undefined, undefined, false]]);
+});
+
+test('ECHOCAT Web: Save straight from the call field stops too', () => {
+  const f = webSheet(TWO); f.call.type('W9XYZ'); f.save();
+  assert.deepStrictEqual([f.sent.length, f.shown()], [0, true]);
+});
+
+test('ECHOCAT Web: Keep brings back the references, the tick and the comment, and the program', () => {
+  const f = webSheet(TWO); f.tick.checked = false; f.comment.value = 'my own words';
+  f.leave('W9XYZ'); f.pick('sota'); f.keep.fire('click');
+  assert.deepStrictEqual([f.ref.value, f.tick.checked, f.comment.value, f.shown()], ['US-1234', false, 'my own words', false]);
+  assert.ok(/US-1234/.test(f.chipText()) && /CM-001/.test(f.chipText()));
+  f.save();
+  assert.deepStrictEqual(f.out(), [['W9XYZ', 'POTA', 'US-1234', 'US-1234', 'W4C/CM-001', false]]);
+  f.leave('N0ZZZ');
+  assert.strictEqual(f.text.textContent, 'Cleared US-1234, W4C/CM-001, which came with W9XYZ.');
+});
+
+test('ECHOCAT Web: the same station, a list with it, and a call corrected back keep everything', () => {
+  for (const c of ['K1ABC/P', 'W9XYZ, K1ABC']) { const f = webSheet(TWO); f.leave(c); f.save(); assert.deepStrictEqual(f.out()[0].slice(2, 5), ['US-1234', 'US-1234', 'W4C/CM-001'], c); }
+  const f = webSheet(TWO); f.leave('K1ABCX'); f.leave('K1ABC'); f.save();
+  assert.deepStrictEqual(f.out(), [['K1ABC', 'POTA', 'US-1234', 'US-1234', 'W4C/CM-001', true]]);
+});
+
+test('ECHOCAT Web: a park typed for the new call stays, the spot\'s other references go', () => {
+  const f = webSheet(TWO); f.ref.type('US-5678'); f.leave('W9XYZ');
+  assert.strictEqual(f.text.textContent, 'Cleared W4C/CM-001, which came with K1ABC.');
+  f.save(); f.save();
+  assert.deepStrictEqual(f.out(), [['W9XYZ', 'POTA', 'US-5678', 'US-5678', undefined, true]]);
+});
+
+test('ECHOCAT Web: a park emptied by hand does not come back for the next call', () => {
+  const f = webSheet(); f.ref.type(''); f.leave('W9XYZ'); f.save(); f.save();
+  assert.deepStrictEqual(f.out(), [['W9XYZ', 'POTA', '', undefined, undefined, false]]);
+});
+
+test('ECHOCAT Web: General after a park spot, and a program with no button, follow the same rule', () => {
+  const g = webSheet(); g.pick('dx'); g.leave('W9XYZ'); g.save(); g.save();
+  assert.deepStrictEqual(g.out(), [['W9XYZ', '', '', undefined, undefined, false]]);
+  const b = webSheet({ sig: 'WWBOTA', sigInfo: 'B/G-0001', potaRef: '' }); b.leave('W9XYZ');
+  assert.strictEqual(b.text.textContent, 'Cleared B/G-0001, which came with K1ABC.');
+  b.keep.fire('click'); b.save();
+  assert.deepStrictEqual(b.out(), [['W9XYZ', 'WWBOTA', 'B/G-0001', undefined, undefined, false]]);
+  const c = webSheet({ sig: 'WWBOTA', sigInfo: 'B/G-0001', potaRef: '' }); c.leave('W9XYZ'); c.save(); c.save();
+  assert.deepStrictEqual(c.out(), [['W9XYZ', '', '', undefined, undefined, false]]);
+});
+
+test('ECHOCAT Web: a spot with no reference, or a sheet opened empty, never shows the line', () => {
+  for (const pre of [{ sig: '', sigInfo: 'unused', potaRef: '' }, { callsign: '', sig: '', sigInfo: '', potaRef: '' }]) {
+    const f = webSheet(pre); f.leave('W9XYZ'); f.save();
+    assert.deepStrictEqual([f.shown(), f.sent.length, f.sent[0].sigInfo], [false, 1, '']);
+  }
+});
+
+test('ECHOCAT Web: opening another spot starts clean, and Keep does not open the keyboard', () => {
+  const f = webSheet(TWO); let focused = 0; f.call.focus = () => { focused++; };
+  f.leave('W9XYZ'); f.keep.fire('click'); f.leave('N0ZZZ');
+  f.openLogSheet({ callsign: 'N0AAA', freqKhz: '7200', mode: 'SSB', sig: 'POTA', sigInfo: 'US-9999', potaRef: 'US-9999' });
+  assert.deepStrictEqual([f.shown(), focused], [false, 0]);
+  f.save();
+  assert.deepStrictEqual(f.out()[0].slice(0, 5), ['N0AAA', 'POTA', 'US-9999', 'US-9999', undefined]);
+});
+
+test('ECHOCAT Web gets the shared rule in its page, before its own script', () => {
+  const { RemoteServer } = require('../lib/remote-server');
+  const s = new RemoteServer(); s._basePath = path.join(__dirname, '..', 'renderer');
+  const html = s._buildInlinedHtml();
+  const at = html.indexOf('root.LogParkOwner = factory()');
+  assert.ok(at > 0 && at < html.indexOf('LogParkOwner.attachWebSheet('));
+});
+
 test('both pages load the rule before their own script', () => {
   for (const [page_, own] of [['renderer/index.html', '<script src="app.js">'], ['renderer/log-popout.html', '<script src="log-popout.js">']]) {
     const html = read(page_); const at = html.indexOf('<script src="../lib/log-park-owner.js">');
