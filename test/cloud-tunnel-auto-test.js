@@ -47,9 +47,9 @@ test('main: every billing state checks; a sign-up reads its trial at once; off/o
   assert.ok(/onBillingState: \(payload\) => \{ if \(remoteServer\) remoteServer\.broadcastCloudBilling\(payload\);[^}]* cloudTunnelOnWithAccess\(payload && payload\.subscription\); \}/.test(main));
   assert.ok(/if \(reason === 'register' && cloudIpc\) setTimeout\(\(\) => \{ cloudIpc\.refreshSubscription\('register'\)/.test(main), 'desktop and ECHOCAT sign-ups both end in cloudSessionChanged(register)');
   const dis = main.slice(main.indexOf("ipcMain.handle('cloud-tunnel-disable'"), main.indexOf("ipcMain.handle('cloud-tunnel-disable'") + 600);
-  assert.ok(/settings\.cloudTunnelUserOff = true/.test(dis), 'off by hand is remembered');
+  assert.ok(/getSettings\(\)\.cloudTunnelUserOff = true/.test(dis), 'off by hand is remembered');
   const en = main.slice(main.indexOf("ipcMain.handle('cloud-tunnel-enable'"), main.indexOf("ipcMain.handle('cloud-tunnel-enable'") + 1200);
-  assert.ok(/delete settings\.cloudTunnelUserOff/.test(en), 'on by hand clears it');
+  assert.ok(/delete getSettings\(\)\.cloudTunnelUserOff/.test(en), 'on by hand clears it');
   const fn = main.slice(main.indexOf('function cloudTunnelOnWithAccess(sub) {'), main.indexOf('function cloudTunnelOnWithAccess(sub) {') + 1500);
   assert.ok(/if \(settings\.cloudAccessSeen === undefined\) \{/.test(fn), 'an account that had access before this rule is not switched');
   assert.ok(/reason === 'signout' && settings\.cloudAccessSeen !== 'none'/.test(main), 'signed out: the next access is a new start');
