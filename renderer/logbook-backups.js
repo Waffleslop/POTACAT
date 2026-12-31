@@ -49,7 +49,7 @@
     detail.textContent = v.contacts.toLocaleString() + ' contacts · ' + size(v.compressedBytes) + ' · v' + v.appVersion + reason;
     info.append(title, detail);
     row.append(info);
-    for (const [action, label] of [['verify', 'Verify'], ['export', 'Export ADIF'], ['delete', 'Delete…']]) {
+    for (const [action, label] of [['compare', 'Compare'], ['verify', 'Verify'], ['export', 'Export ADIF'], ['delete', 'Delete…']]) {
       if (action === 'delete' && v.kind !== 'manual') continue;
       const button = document.createElement('button');
       button.type = 'button';
@@ -139,14 +139,197 @@
   });
   dialog.addEventListener('click', event => {
     const button = event.target.closest('[data-backup]');
+    if (button?.dataset.backup === 'compare') return compare(button.dataset.id);
     if (button) perform(button.dataset.backup, button);
   });
   el('options').addEventListener('input', () => { dirty = true; message(''); controls(); });
   el('options').addEventListener('submit', e => { e.preventDefault(); perform('save'); });
   el('options').addEventListener('reset', e => { e.preventDefault(); preferences(); message(''); });
   function close() {
+    if (!el('compare').hidden) return leave(true);
     if (!busy && (!dirty || window.confirm('Discard unsaved backup settings?'))) dialog.close();
   }
   dialog.addEventListener('cancel', e => { e.preventDefault(); close(); });
   el('close').onclick = close;
+
+  const groups = {
+    missing: ['Missing from active log', 'No matching UUID, merged ID or likely duplicate was found.'],
+    changed: ['Changed', 'Expand a contact to compare changed fields. Version numbers alone do not count as edits.'],
+    review: ['Needs review', 'Identity is uncertain. Check station details and possible duplicates before using an export.'],
+    merged: ['Merged', 'These contacts share a merged ID. They may already be represented in the active log.'],
+    current: ['Active only', 'These contacts have no backup match. Only backup contacts can be exported here.'],
+    unchanged: ['Unchanged', 'These contacts share an ID and have the same data apart from any version number.'],
+  };
+  const selected = new Set();
+  let token, summary, offset, timer, loading;
+  async function request(action, args = {}) {
+    const result = await window.api.logbookBackups({ action, file: state.file, token, ...args });
+    if (result.error) throw new Error(result.error);
+    return result;
+  }
+  function lock(value) {
+    loading = value;
+    for (const control of el('compare').querySelectorAll('button, select, input')) control.disabled = value;
+    el('close').disabled = value;
+    if (!value && summary) {
+      el('prev').disabled = !offset;
+      el('next').disabled = offset + summary.pageSize >= summary.counts[el('group').value];
+      el('selected').textContent = 'Export selected ADIF (' + selected.size.toLocaleString() + ')';
+      el('selected').disabled = el('clear').disabled = !selected.size;
+    }
+  }
+  async function leave(exit) {
+    if (loading) return;
+    clearTimeout(timer);
+    lock(true);
+    try {
+      if (token) await request('compare-close');
+    } catch (err) { message(err.message, true); }
+    token = summary = null;
+    selected.clear();
+    el('rows').replaceChildren();
+    el('compare').hidden = true;
+    el('panel').hidden = false;
+    lock(false);
+    if (exit) dialog.close();
+  }
+
+  function contactRow(row, position) {
+    const article = document.createElement('article');
+    const detail = document.createElement('details');
+    const title = document.createElement('summary');
+    const f = row.backup || row.live;
+    const date = f.QSO_DATE?.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
+    const time = f.TIME_ON?.replace(/^(\d{2})(\d{2})(\d{2})?$/, (_, h, m, s) => h + ':' + m + (s ? ':' + s : ''));
+    title.textContent = [f.CALL, date, time && time + ' UTC', f.BAND || f.FREQ, f.SUBMODE || f.MODE,
+      f.STATION_CALLSIGN, f.POTA_REF || f.SIG_INFO, row.reason].filter(Boolean).join(' · ');
+    if (row.index !== null) {
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.setAttribute('aria-label', 'Select backup contact ' + title.textContent);
+      box.checked = selected.has(row.index);
+      box.onchange = () => {
+        if (box.checked) selected.add(row.index);
+        else selected.delete(row.index);
+        lock(false);
+      };
+      article.append(box);
+    }
+    detail.append(title);
+    detail.ontoggle = () => {
+      if (!detail.open || detail.childElementCount > 1) return;
+      const table = document.createElement('table');
+      function line(values, heading = false) {
+        const tr = table.insertRow();
+        for (const value of values) {
+          const cell = document.createElement(heading ? 'th' : 'td');
+          cell.textContent = value ?? '—';
+          tr.append(cell);
+        }
+      }
+      line(['Field', 'Backup', 'Active log'], true);
+      const names = row.changes.length ? row.changes : Object.keys(f);
+      for (const name of names) line([name, row.backup?.[name], row.live?.[name]]);
+      if (row.candidates) {
+        const next = document.createElement('button');
+        next.type = 'button';
+        next.className = 'btn';
+        next.textContent = 'Active match ' + (row.candidate + 1) + ' of ' + row.candidates + ' · Show next';
+        next.onclick = async () => {
+          lock(true);
+          try {
+            const result = await request('compare-page', { group: 'review', offset: offset + position,
+              candidate: (row.candidate + 1) % row.candidates });
+            const replacement = contactRow(result.rows[0], position);
+            article.replaceWith(replacement);
+            replacement.querySelector('details').open = true;
+          } catch (err) { message(err.message, true); }
+          finally { lock(false); }
+        };
+        detail.append(next);
+      }
+      detail.append(table);
+    };
+    article.append(detail);
+    return article;
+  }
+  async function showPage(start) {
+    lock(true);
+    message('');
+    const group = el('group').value;
+    el('rows').replaceChildren();
+    try {
+      const { rows } = await request('compare-page', { group, offset: start });
+      offset = start;
+      el('hint').textContent = groups[group][1];
+      el('page').textContent = (start + 1) + '–' + (start + rows.length) + ' of ' + summary.counts[group].toLocaleString();
+      el('rows').replaceChildren(...rows.map(contactRow));
+      el('rows').scrollTop = 0;
+    } catch (err) { message(err.message, true); }
+    finally { lock(false); }
+  }
+  async function poll() {
+    lock(true);
+    try {
+      const result = await request('compare-status');
+      if (!result.counts) {
+        el('progress').textContent = result.stage + '… ' + result.count.toLocaleString();
+        timer = setTimeout(poll, 300);
+        return;
+      }
+      summary = result;
+      el('comparing').textContent = 'Backup from ' + new Date(result.created).toLocaleString();
+      el('progress').textContent = 'Active log at ' + new Date(result.compared).toLocaleString() +
+        ' · ' + result.contacts.toLocaleString() + (result.contacts === 1 ? ' contact' : ' contacts');
+      const select = el('group');
+      select.replaceChildren();
+      for (const [key, [label]] of Object.entries(groups)) {
+        const count = result.counts[key];
+        const option = new Option(label + ' (' + count.toLocaleString() + ')', key);
+        option.disabled = !count;
+        select.add(option);
+      }
+      select.value = Object.keys(groups).find(key => result.counts[key]);
+      el('back').textContent = 'Back to history';
+      el('results').hidden = false;
+      await showPage(0);
+    } catch (err) {
+      el('progress').textContent = '';
+      el('back').textContent = 'Back to history';
+      message(err.message, true);
+    } finally { lock(false); }
+  }
+  async function compare(id) {
+    message('');
+    lock(true);
+    el('panel').hidden = true;
+    el('compare').hidden = false;
+    el('results').hidden = true;
+    el('back').textContent = 'Cancel';
+    el('comparing').textContent = 'Comparing contacts…';
+    el('progress').textContent = '';
+    dialog.scrollTop = 0;
+    try {
+      token = (await request('compare', { id })).token;
+      await poll();
+    } catch (err) { lock(false); message(err.message, true); }
+  }
+  el('back').onclick = () => { message(''); leave(false); };
+  el('group').onchange = () => showPage(0);
+  el('prev').onclick = () => showPage(offset - summary.pageSize);
+  el('next').onclick = () => showPage(offset + summary.pageSize);
+  el('clear').onclick = () => {
+    selected.clear();
+    for (const box of el('rows').querySelectorAll('input')) box.checked = false;
+    lock(false);
+  };
+  el('selected').onclick = async () => {
+    lock(true);
+    message('');
+    try {
+      const result = await request('compare-export', { indices: [...selected] });
+      if (!result.canceled) message(result.message);
+    } catch (err) { message(err.message, true); }
+    finally { lock(false); }
+  };
 })();

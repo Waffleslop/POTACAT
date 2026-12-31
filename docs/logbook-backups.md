@@ -14,6 +14,25 @@ Open the dialog for the active ADIF logbook. If you have just changed the ADIF p
 - **Verify** checks a saved copy again. **Export ADIF** verifies and decompresses it to a new file. Choose an unused filename. This does not replace the active log, import records or change Cloud sync. In-app restoration remains a separate phase.
 - **Review cleanup** previews eligible automatic and recovery copies and their size. Saving a policy that would remove copies also prompts for confirmation. Cancel keeps the existing policy. A changed candidate set or an unverifiable automatic survivor stops deletion.
 
+## Compare a backup with the active log
+
+Choose **Compare** beside a backup. POTACAT verifies that copy and reads the active file in a background worker. You can cancel while it runs. The comparison stops if the active file changes while it is being read or compared. If a log is missing or contains incomplete records, you can still use **Export ADIF** on a verified backup.
+
+The preview shows a snapshot as of the displayed time. Return to history and compare again to include later edits. Choose a group under **Show** and expand a contact to inspect its fields. A dash indicates an absent field. The preview shows up to 25 contacts per page.
+
+| Group | Meaning |
+| --- | --- |
+| Missing from active log | A backup contact has a valid unique ID and no matching ID, merge alias or likely duplicate in the active log. This does not establish why the contact is absent. |
+| Changed | The same UUID has different field values. Expand the contact to see the backup and active values side by side. |
+| Needs review | An ID is missing, invalid or repeated, station or operator information differs, or the usual duplicate checks found a possible match. Expand a contact and use **Show next** to cycle through multiple active candidates. |
+| Merged | The records share a merge alias. Exporting and reimporting these could duplicate a contact. |
+| Active only | No backup contact matched this active contact, even as a possible duplicate. These rows cannot be selected for backup export. |
+| Unchanged | The same UUID and normalized ADIF values appear in both files. UUID capitalization, field order and POTACAT version numbers alone do not count as changes. |
+
+Each backup contact appears once. A possible match can involve several active contacts, so group counts need not add up to the active log total. A likely duplicate uses POTACAT's existing callsign, mode, time, frequency or band, and award reference rules. A likely match alone never establishes identity.
+
+Nothing is selected automatically. Check the backup contacts you want across pages and groups, then choose **Export selected ADIF** and an unused filename. This writes a new ADIF header and the selected original backup records in backup order, including custom fields. Use **Clear selection** to uncheck everything. Leaving the preview clears the selection and releases the in-memory snapshot. Comparison and export do not restore, upload, journal or change any contacts.
+
 ## Automatic operation
 
 - At startup, after the active settings load, check the selected ADIF log or the default `potacat_qso_log.adi`. Check again at the configured interval, hourly by default. Empty or missing files and SQLite inputs are skipped.
@@ -56,4 +75,4 @@ The defaults in `lib/logbook-retention.js` apply separately to each logbook.
 
 Partial UTC days can add a version. Manual backups never expire. Recovery points are exempt from thinning and the storage budget. The last automatic copy survives even when over age or budget. If the newest retained automatic copy fails verification, or none is available, deletion stops. Existing repair files and live logs are outside this store.
 
-Run `node scripts/run-tests.js logbook-backup logbook-retention cloud-pull-refresh` for the isolated tests.
+Run `node scripts/run-tests.js logbook-backup logbook-retention logbook-compare cloud-pull-refresh` for the isolated tests.

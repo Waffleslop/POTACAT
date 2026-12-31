@@ -38,3 +38,10 @@
 #lb-list article > div:first-child { margin-right: auto; }
 #lb-list small { display: block; font-size: 14px; color: var(--text-secondary); }
 #lb-list .lb-verified { color: var(--accent-green); }
+#lb-rows { max-height: 39vh; overflow: auto; margin: 10px 0; }
+#lb-rows article { display: flex; align-items: flex-start; border-top: 1px solid var(--border-primary); }
+#lb-rows article input[type=checkbox] { flex: none; margin: 13px 8px 0 0; }
+#lb-rows article details { flex: 1; min-width: 0; margin: 0; border: none; overflow-wrap: anywhere; }
+#lb-rows table { width: 100%; table-layout: fixed; text-align: left; white-space: pre-wrap; }
+#lb-rows td, #lb-rows th { vertical-align: top; padding: 5px; border-top: 1px solid var(--border-primary); }
+#lb-compare label, #lb-compare select { max-width: 100%; }

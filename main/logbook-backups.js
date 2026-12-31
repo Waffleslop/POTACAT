@@ -1,6 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
+const { startComparison } = require('../lib/logbook-compare-session');
 const { startBackups } = require('../lib/logbook-backup-manager');
 const { backupSettings, validatePolicy } = require('../lib/logbook-backup-settings');
 const { openFolder } = require('../lib/open-folder');
@@ -52,6 +53,7 @@ module.exports = function startLogbookBackups({ app, Notification, getLogPath, s
 
   // Only the native dialogs supply filesystem destinations. A request from
   // a stale settings screen cannot operate on another operator's history.
+  let comparison;
   let busy = false;
   async function handle(event, request) {
     const win = getWin();
@@ -60,6 +62,13 @@ module.exports = function startLogbookBackups({ app, Notification, getLogPath, s
     busy = true;
     try {
       const { action, id, file, policy } = request;
+      if (action === 'compare-close') {
+        if (comparison && comparison.token === request.token) {
+          comparison.close();
+          comparison = null;
+        }
+        return { canceled: true };
+      }
       const active = getLogPath();
       if (isSqliteFile(active)) throw new Error('Select an ADIF logbook to use local backups.');
       const store = prefs.store(active);
@@ -70,6 +79,25 @@ module.exports = function startLogbookBackups({ app, Notification, getLogPath, s
       };
       const run = work => manager.run(() => { check(); return work(); });
       check();
+      if (action === 'compare') {
+        comparison?.close();
+        comparison = startComparison({ file, root: prefs.get(file).location, id }, event.sender);
+        return { token: comparison.token };
+      }
+      if (['compare-status', 'compare-page', 'compare-export'].includes(action)) {
+        if (!comparison || comparison.token !== request.token || comparison.file !== active ||
+            comparison.root !== prefs.get(active).location) throw new Error('Comparison expired. Compare again.');
+        if (action === 'compare-status') return comparison.status();
+        if (action === 'compare-page') {
+          const { group, offset, candidate } = request;
+          return await comparison.request({ group, offset, candidate });
+        }
+        const choice = await dialog.showSaveDialog(win, { title: 'Export selected backup contacts to a new file',
+          defaultPath: 'POTACAT-selected.adi', filters: [{ name: 'ADIF', extensions: ['adi', 'adif'] }] });
+        if (choice.canceled) return { canceled: true };
+        check();
+        return await comparison.request({ indices: request.indices, destination: choice.filePath });
+      }
       let message = '';
       if (action === 'manual') {
         await run(() => store.create({ kind: 'manual' }));

@@ -195,3 +195,37 @@ test('failed preference persistence cannot purge previously retained copies', as
   }), /Read-only disk/);
   assert.equal((await store.list()).length, 2);
 });
+
+test('comparison IPC isolates snapshots, cancels and exports only selected backup rows', async t => {
+  const { file, dir, launch, call, dialog } = fixture(t);
+  launch();
+  const { id } = (await call('manual')).versions.find(v => v.kind === 'manual');
+  const original = fs.readFileSync(file);
+  appendRecords(file, [{ CALL: 'W9XYZ' }]);
+  const live = fs.readFileSync(file);
+  const first = await call('compare', { id });
+  assert.ok(first.token);
+  await call('compare-close', first);
+  const next = await call('compare', { id });
+  t.after(() => call('compare-close', next));
+  assert.match((await call('compare-status', first)).error, /expired/);
+  let status;
+  for (let i = 0; i < 200; i++) {
+    status = await call('compare-status', next);
+    if (!status.stage) break;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.equal(status.counts?.current, 1, status.error);
+  const page = await call('compare-page', { ...next, group: 'unchanged', offset: 0 });
+  assert.equal(page.rows[0].backup.CALL, 'W1AW');
+  const selection = { ...next, indices: [0] };
+  dialog.showSaveDialog = async () => ({ canceled: true });
+  assert.ok((await call('compare-export', selection)).canceled);
+  const out = path.join(dir, 'selected.adi');
+  dialog.showSaveDialog = async () => ({ filePath: out });
+  assert.match((await call('compare-export', selection)).message, /Exported 1/);
+  assert.equal(fs.readFileSync(out, 'utf8'), original.toString().replace('<EOH>\n\n', '<EOH>\n'));
+  assert.deepEqual(fs.readFileSync(file), live);
+  await call('compare-close', next);
+  assert.match((await call('compare-page', next)).error, /expired/);
+});

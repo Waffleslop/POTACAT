@@ -1525,6 +1525,28 @@
     </div>
     <p id="lb-file"></p>
     <p id="lb-message" role="status" aria-live="polite"></p>
+    <section id="lb-compare" hidden>
+      <div class="lb-row">
+        <h3 id="lb-comparing">Comparing contacts…</h3>
+        <button type="button" id="lb-back" class="btn">Cancel</button>
+      </div>
+      <p id="lb-progress" role="status"></p>
+      <div id="lb-results" hidden>
+        <p>Read-only snapshot. Export saves selected backup contacts to a new ADIF file. Your active log and Cloud stay unchanged.</p>
+        <div class="lb-row">
+          <label>Show <select id="lb-group"></select></label>
+          <button type="button" class="btn" id="lb-prev">Previous</button>
+          <span id="lb-page"></span>
+          <button type="button" class="btn" id="lb-next">Next</button>
+        </div>
+        <p id="lb-hint"></p>
+        <div id="lb-rows"></div>
+        <div class="lb-row">
+          <button type="button" class="btn" id="lb-selected">Export selected ADIF</button>
+          <button type="button" class="btn" id="lb-clear">Clear selection</button>
+        </div>
+      </div>
+    </section>
     <div id="lb-panel" hidden>
       <p id="lb-warning" role="alert" hidden></p>
       <div class="lb-stats">
