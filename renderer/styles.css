@@ -5546,6 +5546,21 @@ a.settings-echocat-badge-link:hover {
   background: var(--accent-green);
 }
 
+.node-status-dot.problem {
+  background: var(--warn);
+}
+
+/* Why the login did not work: read in full, so it wraps. */
+.node-item-problem {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--warn);
+}
+
+.node-item-problem:empty {
+  display: none;
+}
+
 .node-item-btn,
 .node-delete-btn {
   background: transparent;

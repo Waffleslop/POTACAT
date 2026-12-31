@@ -27344,7 +27344,7 @@ function pushActivatorStateToPhone() {
 
 function updateRemoteSettings() {
   if (!remoteServer) return;
-  const anyCluster = [...clusterClients.values()].some(e => e.client.connected);
+  const anyCluster = [...clusterClients.values()].some(e => e.client.ready);
   const _events = buildEventCatalogPayload();
   remoteServer.setRemoteSettings({
     myCallsign: settings.myCallsign || '',
