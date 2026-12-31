@@ -34,6 +34,13 @@ test('a file for both processors is judged by the one asked for', () => {
   assert.deepEqual(wrong(fat, 12, 'x64'), []);
   assert.match(wrong(fat)[0], /needs macOS 14\.0/);
 });
+test('the packaged app is judged by the addon it really used, as a file on disk', () => {
+  const { bundledAddon } = require('../scripts/check-mac-bundle');
+  const said = 'K4 Opus 12 kHz mono encode/decode passed: /d/POTACAT.app/Contents/Resources/app.asar\nK4 Opus addon: /d/POTACAT.app/Contents/Resources/app.asar/node_modules/@discordjs/opus/prebuild/x/opus.node\n';
+  assert.equal(bundledAddon(said), '/d/POTACAT.app/Contents/Resources/app.asar.unpacked/node_modules/@discordjs/opus/prebuild/x/opus.node');
+  assert.equal(bundledAddon(said.replaceAll('app.asar/', 'app.asar.unpacked/')), bundledAddon(said));
+  assert.throws(() => bundledAddon('K4 Opus 12 kHz mono encode/decode passed: /d'), /did not say/);
+});
 test('something that is no macOS binary is refused', () => {
   assert.throws(() => readMachO(Buffer.from('MZ not a Mac file at all, only text')), /not a 64-bit macOS binary/);
 });
