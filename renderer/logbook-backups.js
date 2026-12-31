@@ -75,8 +75,10 @@
     for (const r of receipts) {
       const row = document.createElement('article');
       const title = document.createElement('strong');
-      title.textContent = date(r.completed) + ' · ' + (r.filled
-        ? r.filled + (r.filled === 1 ? ' blank field filled' : ' blank fields filled') + ' · Log count unchanged (' + r.before.toLocaleString() + ')'
+      const change = r.replaced ? '1 populated field replaced'
+        : r.filled ? r.filled + (r.filled === 1 ? ' blank field filled' : ' blank fields filled') : '';
+      title.textContent = date(r.completed) + ' · ' + (change
+        ? change + ' · Log count unchanged (' + r.before.toLocaleString() + ')'
         : r.before.toLocaleString() + ' existing + ' + r.added.toLocaleString() + ' recovered = ' + (r.before + r.added).toLocaleString());
       row.append(title);
       for (const [label, time, id] of [['Source backup', r.sourceTime, r.source], ['Protected copy', r.safetyTime, r.safety]]) {
@@ -192,14 +194,13 @@
 
   const groups = {
     missing: ['Missing from active log', 'No matching UUID, merged ID or likely duplicate was found.'],
-    changed: ['Changed', 'Expand a contact to choose blanks to fill. A blank may be intentional. The checkbox beside the callsign selects the whole backup contact for export.'],
+    changed: ['Changed', 'Expand a contact to fill blanks or review one replacement. The checkbox beside the callsign selects the whole backup contact for export.'],
     review: ['Needs review', 'Identity is uncertain. Check station details and possible duplicates before using an export.'],
     merged: ['Merged', 'These contacts share a merged ID. They may already be represented in the active log.'],
     current: ['Active only', 'These contacts have no backup match. Only backup contacts can be exported here.'],
     unchanged: ['Unchanged', 'These contacts share an ID and have the same data apart from any version number.'],
   };
   const fieldLabels = {
-    conflict: 'Conflicting values · Keep active',
     keep: 'Blank in backup · Keep active',
     protected: 'Protected · Keep active',
   };
@@ -256,6 +257,31 @@
     if (exit) dialog.close();
   }
 
+  function conflictReview(row, name) {
+    const review = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = 'Conflicting values · Review ' + name;
+    review.append(summary);
+    for (const [label, value] of [['Current value', row.live[name]], ['Backup value', row.backup[name]]]) {
+      const heading = document.createElement('strong');
+      heading.textContent = label;
+      const text = document.createElement('p');
+      text.dir = 'auto';
+      text.textContent = value;
+      review.append(heading, text);
+    }
+    const warning = document.createElement('p');
+    warning.textContent = 'The active value may be newer. Only this field will be replaced. Any blank fields you checked will stay blank.';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn lb-replace';
+    button.disabled = loading;
+    button.textContent = 'Replace ' + name + '…';
+    button.onclick = () => recover('compare-replace', { index: row.index, names: [name] });
+    review.append(warning, button);
+    return review;
+  }
+
   function contactRow(row, position) {
     const article = document.createElement('article');
     const detail = document.createElement('details');
@@ -263,11 +289,13 @@
     const f = row.backup || row.live;
     const date = f.QSO_DATE?.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
     const time = f.TIME_ON?.replace(/^(\d{2})(\d{2})(\d{2})?$/, (_, h, m, s) => h + ':' + m + (s ? ':' + s : ''));
+    const conflicts = row.review?.fields.filter(kind => kind === 'conflict').length;
     title.textContent = [f.CALL, date, time && time + ' UTC', f.BAND || f.FREQ, f.SUBMODE || f.MODE,
       f.STATION_CALLSIGN, f.POTA_REF || f.SIG_INFO, row.reason,
       row.review && (row.review.reason || (row.review.blanks
         ? row.review.blanks + (row.review.blanks === 1 ? ' blank field to review' : ' blank fields to review')
-        : 'Keep active values')),
+        : conflicts ? '' : 'Keep active values')),
+      conflicts ? conflicts + (conflicts === 1 ? ' conflict to review' : ' conflicts to review') : '',
       row.recovery && (row.recovery.reason ? 'Export only · ' + row.recovery.reason : 'Local recovery candidate')].filter(Boolean).join(' · ');
     if (row.index !== null && (selected === exports || (row.recovery && !row.recovery.reason))) {
       const box = document.createElement('input');
@@ -317,7 +345,8 @@
             };
             label.append(box, 'Fill blank ' + name + ' from backup');
             note.append(label);
-          } else note.textContent = fieldLabels[kind];
+          } else if (kind === 'conflict') note.append(conflictReview(row, name));
+          else note.textContent = fieldLabels[kind];
         }
       }
       if (row.candidates) {

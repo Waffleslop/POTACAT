@@ -33,7 +33,7 @@ Each backup contact appears once. A possible match can involve several active co
 
 Nothing is selected automatically. Check the backup contacts you want across pages and groups, then choose **Export selected ADIF** and an unused filename. This writes a new ADIF header and the selected original backup records in backup order, including custom fields. Use **Clear selection** to uncheck everything. Leaving the preview clears the selection and releases the in-memory snapshot. Comparison and export do not restore, upload, journal or change any contacts.
 
-### Fill blank fields on an existing contact
+### Review an existing contact and fill blank fields
 
 1. Choose **Changed** and expand a contact. The preview compares records with the same unique UUID. The checkbox beside the callsign selects the whole backup contact for ADIF export.
 2. Inside the contact, check only the blanks you want to fill from the backup. The available fields are **NAME**, **QTH**, **COMMENT** and **NOTES**. Missing, empty and whitespace-only values count as blank. An operator may have cleared a value intentionally.
@@ -47,22 +47,34 @@ Nothing is selected automatically. Check the backup contacts you want across pag
 | Blank in backup | Keep the current value. |
 | Protected | Keep the current value. This covers confirmations, sent flags, station and contact details, award references, custom tags and international text variants. |
 
+### Replace one populated field locally
+
+1. Under **Changed**, expand a contact and open **Conflicting values** for **NAME**, **QTH**, **COMMENT** or **NOTES**. Read the full current and backup values. A shared UUID establishes identity, but it cannot establish which version is correct.
+2. To keep the active value, close the review. To replace it, choose the field-specific button (for example, **Replace COMMENT…**). The confirmation shows both values, the operator, contact, UTC time, backup date and active file. **Cancel** is the default.
+3. Confirm **Replace COMMENT locally** only if the backup value is the one you want. POTACAT verifies a protected copy first. It replaces exactly one populated field on one contact and increments the active version once. Any checked blank fields stay blank. The receipt records the operation and unchanged contact count without storing either value.
+4. Compare again for any further changes. To recover the previous value, compare the **Protected · Before recovery** copy and review that field again. Later edits may have changed the contact, so check both values each time.
+
+A replacement cannot clear a field, change a callsign, alter a confirmation or replace a whole contact. Bulk replacements are unavailable. A change to the active file after preview invalidates the operation even when the file size stays the same.
+
+### Shared field safeguards
+
 A changed call, start time, band, frequency, mode or listed award reference blocks suggestions for the whole contact. So do uncertain ownership, incomplete details, Guest Pass records, merge history and a UUID used as an alias elsewhere in the backup. A dash indicates an absent field. **(blank)** indicates an existing empty or whitespace-only field.
 
 The desktop resolves field names against the verified comparison. It refuses mixed or invalid selections as a whole. The same local operator, idle radio, snapshot verification, protected copy, interruption handling and upload holds apply to field recovery and missing contacts. A field edit places the entire contact on automatic upload hold. A later manual upload or edit while signed in can still sync the contact.
 
-The edit goes through `mutateLog`. The writer updates only the selected tags and contact version in the original ADIF. It checks the staged contact against the intended result and all other parsed records against the comparison before replacing the file. It cannot clear a value, replace a populated field or replace the whole contact.
+The edit goes through `mutateLog`. The writer updates only the selected tags and contact version in the original ADIF. It checks the staged contact against the intended result and all other parsed records against the comparison before replacing the file. Only the separate replacement action may overwrite a populated field. The writer checks the selected field name and the exact current value again before making the change.
 
 ### Hands-on validation still needed
 
-**Phase 4D needs operator testing.** Automated checks used synthetic data. A station operator has yet to exercise selection, cancellation, recovery, receipt verification and restart with a representative local logbook. Phase 4E needs operator testing of field selection, confirmation, and preservation of newer values.
+**Phase 4D needs operator testing.** Automated checks used synthetic data. A station operator has yet to exercise selection, cancellation, recovery, receipt verification and restart with a representative local logbook. Phase 4E needs operator testing of field selection, replacement, cancellation and recovery of the previous value from a protected copy.
 
 For a disposable example, run `node scripts/demo-logbook-recovery.js` from the desktop checkout. The script prints a launch command for a fresh temporary profile. Keep this profile offline and separate from real station data. Use the printed command and confirm the temporary log path before testing. Do not upload synthetic contacts.
 
 1. In **Settings → Logging → Backup & Recovery**, compare the **Manual** copy. The automatic copy may already match the active log.
 2. Under **Changed**, W2ABC has blank name and QTH fields, a conflicting comment and a newer LoTW confirmation. W3ABC has a changed start time. Verify its missing notes receive no suggestion. On W2ABC select only NAME, cancel once, then confirm. Check that NAME is Pat, QTH stays blank, the newer comment and confirmation survive and the contact count stays at four. Compare the manual copy again.
-3. Under **Missing from active log**, select W1ABC for local recovery. Cancel once and verify four contacts remain. Confirm once and check that the receipt reports five contacts and matches the active log. W4ABC and the newer W5ABC should remain intact.
-4. Reopen with the same launch command and verify the receipt is still available. Retire the disposable profile after testing.
+3. For W2ABC open **Conflicting values · Review COMMENT**. Check that the current value is “Updated note” and the backup value is “First note”. Cancel and confirm separately. Verify the four contacts and LoTW confirmation remain. Compare the newest protected copy to recover “Updated note”, then compare the manual copy again.
+4. Under **Missing from active log**, select W1ABC for local recovery. Cancel once and verify four contacts remain. Confirm once and check that the receipt reports five contacts and matches the active log. W4ABC and the newer W5ABC should remain intact.
+5. Reopen with the same launch command and verify the receipt is still available. Retire the disposable profile after testing.
 
 ### Recover missing contacts locally
 
@@ -83,7 +95,7 @@ The worker can calculate a proposed total for distinct selected candidate indice
 
 ### Local recovery receipts
 
-After a successful recovery, **Local recovery receipts** opens in Backup & Recovery. Each entry shows the completion time and the times of the source backup and protected copy. It shows either the original, added and resulting contact counts or the number of fields filled and the unchanged contact count. **Outside current history** means the version is absent from the current folder listing. This can happen after cleanup, deletion or a drive change.
+After a successful recovery, **Local recovery receipts** opens in Backup & Recovery. Each entry shows the completion time and the times of the source backup and protected copy. It shows contact counts for additions, or the number of blank fields filled or populated fields replaced and the unchanged contact count. **Outside current history** means the version is absent from the current folder listing. This can happen after cleanup, deletion or a drive change.
 
 Choose **Check active log** to compare the current ADIF file byte for byte using the SHA-256 digest saved at completion. The check reads the log without changing it. Even one new contact, an edit or a change in line endings produces a different result. Use **Compare** in backup history to investigate differences. If the file changes during the check, wait for logging to finish and check again.
 

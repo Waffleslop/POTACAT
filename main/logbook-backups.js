@@ -98,7 +98,7 @@ module.exports = function startLogbookBackups({ app, Notification, getLogPath, s
         comparison = startComparison({ file, root: prefs.get(file).location, id, profile: profile() }, event.sender);
         return { token: comparison.token };
       }
-      if (['compare-status', 'compare-page', 'compare-export', 'compare-all', 'compare-recover', 'compare-fill'].includes(action)) {
+      if (['compare-status', 'compare-page', 'compare-export', 'compare-all', 'compare-recover', 'compare-fill', 'compare-replace'].includes(action)) {
         if (!comparison || comparison.token !== request.token || comparison.file !== active ||
             comparison.root !== prefs.get(active).location) throw new Error('Comparison expired. Compare again.');
         function checkProfile() {
@@ -122,14 +122,15 @@ module.exports = function startLogbookBackups({ app, Notification, getLogPath, s
           checkProfile();
           return result.error ? result : { indices: result.plan.indices };
         }
-        if (action === 'compare-recover' || action === 'compare-fill') {
+        if (['compare-recover', 'compare-fill', 'compare-replace'].includes(action)) {
           const session = comparison;
-          const fill = action === 'compare-fill';
-          if (!fill && !Array.isArray(request.indices)) throw new Error('Select contacts to recover.');
+          const replace = action === 'compare-replace';
+          const fieldEdit = replace || action === 'compare-fill';
+          if (!fieldEdit && !Array.isArray(request.indices)) throw new Error('Select contacts to recover.');
           // The renderer supplies only a backup index and field names. Values,
           // live index and identity come from the verified worker snapshot.
-          const proposal = await session.request(fill
-            ? { fieldRequest: { index: request.index, names: request.names } }
+          const proposal = await session.request(fieldEdit
+            ? { fieldRequest: { index: request.index, names: request.names, replace } }
             : { selection: request.indices });
           if (proposal.error) return proposal;
           checkProfile();
@@ -137,35 +138,50 @@ module.exports = function startLogbookBackups({ app, Notification, getLogPath, s
           const reason = block(session);
           if (reason) throw new Error(reason);
           const { plan, edit } = proposal;
-          const names = fill ? Object.keys(edit.values) : [];
-          const selected = fill ? names.length : plan.selected;
+          const names = fieldEdit ? Object.keys(edit.values) : [];
+          const selected = fieldEdit ? names.length : plan.selected;
           const count = selected.toLocaleString();
-          const total = fill ? session.status().contacts : plan.expected;
+          const total = fieldEdit ? session.status().contacts : plan.expected;
           const totalText = total.toLocaleString() + (total === 1 ? ' contact' : ' contacts');
-          const title = fill ? 'Fill ' + count + ' blank field' + (selected === 1 ? '' : 's') + ' for ' + proposal.call + '?'
-            : 'Recover ' + count + ' missing contact' + (selected === 1 ? '' : 's') + '?';
           const detail = [
             'Operator ' + session.profile.operator + ' · Backup from ' + new Date(session.status().created).toLocaleString(),
             file,
-            fill ? proposal.date + ' · ' + proposal.time + ' UTC · ' + totalText + ' (unchanged)\n' +
-              names.map(name => name + ' → ' + JSON.stringify(edit.values[name])).join('\n')
-              : plan.current.toLocaleString() + ' existing + ' + count + ' missing = ' + totalText,
-            fill ? 'POTACAT will verify a protected copy first. Only the selected blanks and the contact version will change.'
-              : 'POTACAT will verify a protected copy first. Existing contacts will stay unchanged.',
-            fill ? 'Automatic LoTW uploads and Cloud catch-up will skip this contact. A manual upload or later edit while signed in can still sync it.'
-              : 'Recovery stays local. A later manual upload or edit while signed in can sync these contacts.',
-          ].join('\n\n');
-          if (!await confirm(title, detail, fill ? 'Fill blanks locally' : 'Recover locally')) return { canceled: true };
+          ];
+          let title, button;
+          if (fieldEdit) {
+            detail.push(proposal.date + ' · ' + proposal.time + ' UTC · ' + totalText + ' (unchanged)');
+            if (replace) {
+              const { name, previous } = edit.replace;
+              title = 'Replace ' + name + ' for ' + proposal.call + '?';
+              button = 'Replace ' + name + ' locally';
+              detail.push('Current ' + name + '\n' + JSON.stringify(previous),
+                'Backup ' + name + '\n' + JSON.stringify(edit.values[name]),
+                'This overwrites the active value, which may be newer. POTACAT will verify a protected copy first.');
+            } else {
+              title = 'Fill ' + count + ' blank field' + (selected === 1 ? '' : 's') + ' for ' + proposal.call + '?';
+              button = 'Fill blanks locally';
+              detail.push(names.map(name => name + ' → ' + JSON.stringify(edit.values[name])).join('\n'),
+                'POTACAT will verify a protected copy first. Only the selected blanks and the contact version will change.');
+            }
+            detail.push('Automatic LoTW uploads and Cloud catch-up will skip this contact. A manual upload or later edit while signed in can still sync it.');
+          } else {
+            title = 'Recover ' + count + ' missing contact' + (selected === 1 ? '' : 's') + '?';
+            button = 'Recover locally';
+            detail.push(plan.current.toLocaleString() + ' existing + ' + count + ' missing = ' + totalText,
+              'POTACAT will verify a protected copy first. Existing contacts will stay unchanged.',
+              'Recovery stays local. A later manual upload or edit while signed in can sync these contacts.');
+          }
+          if (!await confirm(title, detail.join('\n\n'), button)) return { canceled: true };
           checkProfile();
-          const result = fill ? null : await session.request({ recover: true, indices: plan.indices });
+          const result = fieldEdit ? null : await session.request({ recover: true, indices: plan.indices });
           if (result?.error) return result;
           let outcome;
           try {
             outcome = await manager.recover({ comparison: session,
               eligible: () => comparison === session && getWin() === win && !win.isDestroyed(),
-              edit, mutate: fill ? undefined : rows => rows.concat(result.additions),
+              edit, mutate: fieldEdit ? undefined : rows => rows.concat(result.additions),
               sink(changes) {
-                if (fill ? changes.length !== 1 || changes[0].action !== 'update' || changes[0].fields.APP_POTACAT_UUID !== edit.uuid
+                if (fieldEdit ? changes.length !== 1 || changes[0].action !== 'update' || changes[0].fields.APP_POTACAT_UUID !== edit.uuid
                   : changes.length !== selected || changes.some(c => c.action !== 'create')) {
                   throw new Error('Unexpected recovery changes. Review the logbook.');
                 }
@@ -179,9 +195,10 @@ module.exports = function startLogbookBackups({ app, Notification, getLogPath, s
           }
           session.close();
           comparison = null;
-          const message = fill
-            ? 'Filled ' + names.join(', ') + ' for ' + proposal.call + '. ' + totalText + ' in the log. Protected copy saved.'
-            : 'Recovered ' + count + ' locally. ' + totalText + ' in the log. Protected copy saved.';
+          const change = fieldEdit
+            ? (replace ? 'Replaced ' : 'Filled ') + names.join(', ') + ' for ' + proposal.call
+            : 'Recovered ' + count + ' locally';
+          const message = change + '. ' + totalText + ' in the log. Protected copy saved.';
           const warnings = [outcome.receiptWarning];
           try {
             recount();
@@ -190,7 +207,8 @@ module.exports = function startLogbookBackups({ app, Notification, getLogPath, s
             sendCatLog('[Logbook recovery] Refresh failed: ' + err.message);
             warnings.push('Restart POTACAT to refresh the displays.');
           }
-          return { recovered: fill ? 1 : selected, filled: fill ? selected : undefined, warning: warnings.some(Boolean),
+          return { recovered: fieldEdit ? 1 : selected, replaced: replace ? 1 : undefined,
+            filled: action === 'compare-fill' ? selected : undefined, warning: warnings.some(Boolean),
             message: [message, ...warnings].filter(Boolean).join(' ') };
         }
         const choice = await dialog.showSaveDialog(win, { title: 'Export selected backup contacts to a new file',

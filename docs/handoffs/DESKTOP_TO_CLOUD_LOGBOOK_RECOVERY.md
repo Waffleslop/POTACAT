@@ -2,7 +2,7 @@
 
 **For Casey and the Cloud maintainer** — design review requested before Cloud-connected recovery.
 
-The desktop recovers missing contacts and fills selected blank descriptive fields from verified local ADIF snapshots. Field recovery preserves the UUID and increments the local version once. Both operations require an idle local desktop, block connected recovery, make no Cloud requests and queue no creates or updates. The desktop excludes recovered IDs and aliases from automatic startup and sign-in catch-up for that log path. Manual uploads, later edits, existing queues, incoming sync and copies on other devices remain outside this protection.
+The desktop recovers missing contacts, fills selected blank descriptive fields and can explicitly replace one populated NAME, QTH, COMMENT or NOTES value from a verified local ADIF snapshot. Field recovery preserves the UUID and increments the local version once. All three operations require an idle local desktop, block connected recovery, make no Cloud requests and queue no creates or updates. The desktop excludes recovered IDs and aliases from automatic startup and sign-in catch-up for that log path. Manual uploads, later edits, existing queues, incoming sync and copies on other devices remain outside this protection.
 
 ## Why a server decision is needed
 

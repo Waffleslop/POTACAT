@@ -534,3 +534,93 @@ test('locked log during a field fill retains the protected copy and shows an int
   assert.deepEqual(status.receipts, []);
   assert.equal((await store.verify(status.interruption.safety)).contacts, 3);
 });
+
+test('replacement requires its own confirmation and changes just one populated field', async t => {
+  const { call, file, root, raw, session, dialog, fill, store } = await blankContact(t);
+  const replace = (names, extra) => call('compare-replace', { ...session, index: 1, names, ...extra });
+  let prompts = 0;
+  dialog.showMessageBox = async (_, options) => {
+    prompts++;
+    assert.equal(options.defaultId, 0);
+    assert.equal(options.cancelId, 0);
+    assert.deepEqual(options.buttons, ['Cancel', 'Replace COMMENT locally']);
+    assert.match(options.message, /Replace COMMENT for W1XYZ/);
+    assert.match(options.detail, /Current COMMENT\n"Newer"[\s\S]*Backup COMMENT\n"Earlier"/);
+    assert.doesNotMatch(options.detail, /Forged/);
+    return { response: prompts === 1 ? 0 : 1 };
+  };
+  for (const names of [[], 'COMMENT', ['COMMENT', 'NAME'], ['COMMENT', 'COMMENT'], ['NAME'],
+    ['LOTW_QSL_RCVD'], ['APP_POTACAT_UUID'], ['APP_POTACAT_VERSION'], ['__proto__']]) {
+    assert.ok((await replace(names)).error);
+  }
+  assert.ok((await fill(['COMMENT'], { replace: true })).error);
+  assert.ok((await replace(['COMMENT'], { index: 0 })).error);
+  assert.equal(prompts, 0);
+  assert.ok((await replace(['COMMENT'])).canceled);
+  assert.equal(fs.readFileSync(file, 'utf8'), raw);
+  const canceled = await call('status');
+  assert.deepEqual(canceled.receipts, []);
+  assert.equal(canceled.versions.filter(v => v.kind === 'safety').length, 0);
+  const done = await replace(['COMMENT'], { values: { COMMENT: 'Forged' }, previous: 'Forged' });
+  assert.equal(done.replaced, 1, done.error);
+  assert.equal(done.filled, undefined);
+  assert.equal(prompts, 2);
+  assert.equal(fs.readFileSync(file, 'utf8'), raw.replace('<COMMENT:5>Newer', '<COMMENT:7>Earlier')
+    .replace('<APP_POTACAT_VERSION:1>2', '<APP_POTACAT_VERSION:1>3'));
+  const status = await call('status');
+  const [receipt] = status.receipts;
+  assert.equal(receipt.before, 3);
+  assert.equal(receipt.replaced, 1);
+  assert.doesNotMatch(JSON.stringify(receipt), /COMMENT|Newer|Earlier|W1XYZ/);
+  assert.match((await call('check-receipt', { id: receipt.safety })).message, /matches/);
+  const saved = file + '.before';
+  await store.exportAdif(receipt.safety, saved);
+  assert.equal(fs.readFileSync(saved, 'utf8'), raw);
+  const log = require('../lib/qso-log').readLog(file);
+  assert.deepEqual(require('../lib/logbook-upload-holds').automaticRecords(root, file, log).map(q => q.CALL), ['W1AW', 'K3NEW']);
+  assert.match((await replace(['COMMENT'])).error, /expired/);
+});
+
+test('an edit while confirming a replacement wins even when the file length stays the same', async t => {
+  const { call, file, session, raw, dialog } = await blankContact(t);
+  const newer = raw.replace('<COMMENT:5>Newer', '<COMMENT:5>Today');
+  dialog.showMessageBox = async () => { fs.writeFileSync(file, newer); return { response: 1 }; };
+  const result = await call('compare-replace', { ...session, index: 1, names: ['COMMENT'] });
+  assert.match(result.error, /changed/);
+  assert.equal(fs.readFileSync(file, 'utf8'), newer);
+  assert.deepEqual((await call('status')).receipts, []);
+});
+
+test('a protected copy can recover the prior comment without reverting a later edit', async t => {
+  const { call, file, session, dialog } = await blankContact(t);
+  const log = require('../lib/qso-log');
+  const original = log.readLog(file)[1];
+  dialog.showMessageBox = async () => ({ response: 1 });
+  const replace = token => call('compare-replace', { ...token, index: 1, names: ['COMMENT'] });
+  assert.equal((await replace(session)).replaced, 1);
+  const [receipt] = (await call('status')).receipts;
+  log.mutateLog(file, rows => { rows[1].NOTES = 'Later station note'; });
+  // An ordinary edit reserializes the log and omits empty ADIF tags.
+  // Verify against the record immediately before the second recovery.
+  const latest = log.readLog(file)[1];
+  assert.equal(latest.NOTES, 'Later station note');
+  assert.equal(latest.COMMENT, 'Earlier');
+  const undo = await call('compare', { id: receipt.safety });
+  t.after(() => call('compare-close', undo));
+  for (let i = 0; i < 200; i++) {
+    const status = await call('compare-status', undo);
+    if (!status.stage) {
+      assert.equal(status.counts?.changed, 1, status.error);
+      break;
+    }
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  const result = await replace(undo);
+  assert.equal(result.replaced, 1, result.error);
+  assert.deepEqual(log.readLog(file)[1], { ...latest, COMMENT: original.COMMENT,
+    APP_POTACAT_VERSION: String(log.versionOf(original) + 3) });
+  const history = await call('status');
+  assert.equal(history.receipts.length, 2);
+  assert.equal(history.receipts[0].source, receipt.safety);
+  assert.notEqual(history.receipts[0].safety, receipt.safety);
+});
