@@ -40163,11 +40163,12 @@ function sstvQuietGateGet() {
       sstvQuietShow({ state: 'rx', error: text });
     },
     onCancel: (p, reason) => {
-      sstvQuietStopTimer();
+      const other = _sstvQuietGate.waiting(); // a picture stopped while it was encoded: the one that waits keeps its timer and its bar
+      if (!other) sstvQuietStopTimer();
       sendCatLog(`[SSTV] picture not sent: ${reason === 'stopped' ? 'it was stopped before it went out' : 'the wait for a quiet frequency was ' + (reason === 'replaced' ? 'replaced by a newer picture' : 'cancelled (' + reason + ')')}`);
       if (reason === 'replaced') return;
       const error = reason === 'stopped' ? SstvQuietWait.STOPPED_TEXT : SstvQuietWait.CANCELLED_TEXT;
-      sstvQuietShow({ state: 'rx', error });
+      if (!other) sstvQuietShow({ state: 'rx', error });
       if (remoteServer) { try { remoteServer.broadcastSstvTxStatus(SstvSend.notSentStatus({ autoActive: autoSstvActive, error })); } catch {} }
     },
   });

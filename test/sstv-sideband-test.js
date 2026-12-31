@@ -191,15 +191,25 @@ function withClock(fn) {
 function shack({ wait = false, clock = () => 1000 } = {}) {
   const main = R('main.js'), sent = [], dropped = [], refused = [], press = {};
   const cut = (from, to) => { const i = main.indexOf(from); assert.ok(i >= 0, from); return main.slice(i, main.indexOf(to, i) + to.length); };
-  const gate = new QuietWait.SendGate({ onSend: (p) => p.send(p.data), onCancel: (p, why) => dropped.push([p.data.name, why]) });
-  const hold = new Function('remoteServer', 'sstvQuietGateGet', '_sstvQuietGate', 'Date', 'settings', 'SstvQuietWait',
-    `let _remoteTxState = false, cat = null, _currentFreqHz = 0, _sstvQuietListener = null, _sstvQuietTimer = null;
-     const sstvHaltTxNow = () => {}, sendCatLog = () => {}, sstvQuietStopTimer = () => {}, setInterval = () => 0, console = { log() {} };
-     ${cut("  remoteServer.on('estop', ({ guest", '\n')}${cut("  remoteServer.on('sstv-halt-tx'", '\n  });\n')}${cut('function sstvHoldPicture(', '\n}\n')}
-     return sstvHoldPicture;`)({ on: (ev, fn) => { press[ev] = fn; } }, () => gate, gate, { now: clock }, { sstvWaitQuiet: wait }, QuietWait);
+  const shown = [], told = [];
+  let tick = null;
+  const fake = {
+    remoteServer: { on: (ev, fn) => { press[ev] = fn; }, broadcastSstvTxStatus: (m) => told.push(m) },
+    Date: { now: () => clock() }, settings: { sstvWaitQuiet: wait }, SstvQuietWait: QuietWait, SstvSend, console: { log() {} },
+    sstvPopoutWin: { isDestroyed: () => false, webContents: { send: (_ev, m) => shown.push(m) } },
+    setInterval: (fn) => { tick = fn; return 1; }, clearInterval: () => { tick = null; }, sstvSendFailed: () => {},
+    sendCatLog() {}, sstvHaltTxNow() {}, autoSstvActive: false, _remoteTxState: false, cat: null, _currentFreqHz: 0,
+  };
+  const { hold, gate } = new Function(...Object.keys(fake), `let _sstvQuietGate = null, _sstvQuietListener = null, _sstvQuietTimer = null;
+     ${cut("  remoteServer.on('estop', ({ guest", '\n')}${cut("  remoteServer.on('sstv-halt-tx'", '\n  });\n')}
+     ${['sstvQuietShow', 'sstvQuietStopTimer', 'sstvQuietGateGet', 'sstvHoldPicture'].map((n) => cut(`function ${n}(`, '\n}\n')).join('')}
+     return { hold: sstvHoldPicture, gate: sstvQuietGateGet() };`)(...Object.values(fake));
+  const { onCancel } = gate._cb;
+  gate._cb.onCancel = (p, why) => { dropped.push([p.data.name, why]); onCancel(p, why); };
   const who = (code) => (code ? { code } : null);
   return {
-    gate, sent, dropped, refused,
+    gate, sent, dropped, refused, shown, told,
+    tick: () => tick && tick(),
     ask: (name, code) => ({ name, ask: gate.ask({ queuedBy: who(code) }) }),
     finish: (data) => hold(data, (d) => sent.push(d.name)),
     press: (button, code) => press[button]({ guest: who(code), refuse: (t) => refused.push(t) }),
@@ -245,6 +255,30 @@ test('a guest\'s HALT while the owner\'s picture waits: the guest\'s own, still 
   assert.ok(s.gate.waiting() && s.refused.length === 1, 'the owner\'s stays, and the guest is told');
   s.finish(theirs);
   assert.deepStrictEqual([s.sent, s.dropped, s.gate.held.picture.data.name], [[], [['guest', 'stopped']], 'owner']);
+});
+
+test('a guest\'s stopped picture leaves the owner\'s waiting one running: still counted, sent or given up', () => {
+  for (const button of ['estop', 'sstv-halt-tx']) {
+    let now = 1000;
+    const s = shack({ wait: true, clock: () => now });
+    s.finish(s.ask('owner', null));
+    const theirs = s.ask('guest', 'A');
+    s.press(button, 'A');
+    s.finish(theirs);
+    assert.ok(!s.shown.some((m) => m.error), 'the owner\'s window does not say it was not sent');
+    assert.strictEqual(s.told.filter((m) => m.error === QuietWait.STOPPED_TEXT).length, 1, 'the devices are told');
+    now += 2000; s.tick();
+    assert.strictEqual(s.shown.pop().state, 'waiting', button);
+    now += QuietWait.MAX_WAIT_S * 1000; s.tick();
+    assert.deepStrictEqual([s.gate.waiting(), /^Picture not sent/.test(s.shown.pop().error)], [false, true], 'given up in the end');
+    s.shown.length = 0; s.tick();
+    assert.strictEqual(s.shown.length, 0, 'and the timer stopped');
+  }
+  const s = shack({ wait: true });
+  s.finish(s.ask('owner', null));
+  s.press('estop', null);
+  s.tick();
+  assert.strictEqual(s.shown.pop().error, QuietWait.STOPPED_TEXT, 'the owner\'s own stop ends the wait and its timer');
 });
 
 test('two pictures being encoded keep their own owners', () => {
