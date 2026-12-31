@@ -90,6 +90,12 @@ test('the link drops during an over: the release is still owed at link-up', () =
   assert.strictEqual(s.main.scope._pttReleasePending, true);
 });
 
+test('a release with the link down, for a K4 POTACAT never keyed: nothing is queued for link-up', () => {
+  const s = shack({ connected: false });
+  s.main.handleRemotePtt(false);
+  assert.strictEqual(s.main.scope._pttReleasePending, false);
+});
+
 test('a key-down refused at the link (a Guest Pass): no RX; either', () => {
   const s = shack();
   let asked = 0; // allowed when the dispatcher asks, ended by the time the link asks

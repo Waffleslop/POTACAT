@@ -73,26 +73,36 @@ test('a mark that cannot be read or written never stops anything, and is said on
   assert.strictEqual(logs.length, 1);
 });
 
-test('closing the link after a release clears the mark only when the link was alive and took the RX;', () => {
-  const closeAfter = ({ taken = true, silentMs = 0, connected = true, rekey = false, release = true } = {}) => {
-    const file = newFile();
-    let t = 1e6;
-    const h = createK4TxHold({ file, overInHand: () => false, now: () => t });
-    h.sending('a', 'TX;');
-    h.heard('a', false);
-    t += silentMs;
-    const cb = release ? h.sending('a', 'RX;') : null;
-    if (cb) cb(taken ? null : new Error('closed'));
-    if (rekey) h.sending('a', 'TX;');
-    t += 200;
-    h.closing(connected);
-    return fs.existsSync(file) ? 'kept' : 'cleared';
-  };
+/** An over, its RX;, and POTACAT closing the link: is the mark kept? */
+function closeAfter({ taken = true, heardAfter = true, connected = true, rekey = false, release = true } = {}) {
+  const file = newFile();
+  let t = 1e6;
+  const h = createK4TxHold({ file, overInHand: () => false, now: () => t });
+  h.sending('a', 'TX;');
+  h.heard('a', false);
+  t += 2000;
+  const cb = release ? h.sending('a', 'RX;') : null;
+  if (cb) cb(taken ? null : new Error('closed'));
+  t += 200;
+  if (heardAfter) h.heard('a', false);
+  if (rekey) h.sending('a', 'TX;');
+  t += 300;
+  h.closing(connected);
+  return fs.existsSync(file) ? 'kept' : 'cleared';
+}
+
+test('the network dies during an over, RX; goes into the socket 2 s later, POTACAT closes: the mark stays', () => {
+  assert.strictEqual(closeAfter({ heardAfter: false }), 'kept');
+});
+
+test('a frame came after the socket took RX;, then POTACAT closes: the mark goes', () => {
   assert.strictEqual(closeAfter(), 'cleared');
+});
+
+test('closing keeps the mark when the release did not go out, or the radio was keyed again', () => {
   assert.strictEqual(closeAfter({ release: false }), 'kept', 'closed while keyed');
   assert.strictEqual(closeAfter({ rekey: true }), 'kept', 'keyed again');
   assert.strictEqual(closeAfter({ taken: false }), 'kept', 'the socket never took it');
-  assert.strictEqual(closeAfter({ silentMs: 5000 }), 'kept', 'the K4 had gone silent');
   assert.strictEqual(closeAfter({ connected: false }), 'kept', 'the link was down');
 });
 
@@ -185,16 +195,17 @@ test('POTACAT dies during an over: the next start sends RX; once, after the sess
   s.server.close();
 });
 
-test('a normal over, then POTACAT is closed at once: the next start sends nothing', async () => {
+test('a normal over, the K4 still answering, then POTACAT is closed: the next start sends nothing', async () => {
   const s = await k4Server();
   const file = newFile();
   const c = await connect(s, file);
-  await until('an answer to a poll', () => s.answered > 0);
-  await new Promise((r) => setTimeout(r, 50));
   c.setTransmit(true);
   await until('TX;', () => s.cat.includes('TX;'));
   c.setTransmit(false);
   await until('RX;', () => s.cat.includes('RX;'));
+  const before = s.answered;
+  await until('an answer after RX;', () => s.answered > before);
+  await new Promise((r) => setTimeout(r, 50));
   c.disconnect(); // what closing POTACAT does
   assert.ok(!fs.existsSync(file));
   const next = await connect(s, file);
