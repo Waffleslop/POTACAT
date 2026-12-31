@@ -8,7 +8,7 @@
 // Both tools are dev dependencies: "is not installed" means run npm ci.
 const assert = require('assert');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawn } = require('child_process');
 const lint = require('../scripts/lint');
 const T = require('../scripts/typecheck');
 
@@ -21,18 +21,28 @@ function test(name, fn) {
 const INSTALL = 'ESLint and TypeScript are dev dependencies: run npm ci in this folder';
 const has = (name) => { try { require.resolve(name + '/package.json', { paths: [ROOT] }); return true; } catch { return false; } };
 
-test('ESLint finds no new fault, and nothing on its lists is gone (npm run lint)', () => {
-  assert.ok(has('eslint'), INSTALL);
-  const r = lint.run();
-  assert.strictEqual(r.status, 0, `\n${r.output}\n       A function over the limit: move a part of it out. A name that is not declared: declare it or load it.\n       Run it alone with: npm run lint`);
+// Both tools at once, each in its own process: one after the other took 40 s on a busy PC.
+// No ESLint cache: a cached result could pass a file whose list changed.
+const spawned = (script) => new Promise((resolve) => {
+  const c = spawn(process.execPath, [path.join(ROOT, 'scripts', script)], { cwd: ROOT });
+  let out = '';
+  c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { out += d; });
+  c.on('close', (status) => resolve({ status, out }));
 });
+const tools = has('eslint') && has('typescript') ? Promise.all([spawned('lint.js'), spawned('typecheck.js')]) : Promise.resolve([null, null]);
 
-test('the type check finds no new error, and no listed one is gone (npm run typecheck)', () => {
-  assert.ok(has('typescript'), INSTALL);
-  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'typecheck.js')], { cwd: ROOT, encoding: 'utf8' });
-  assert.strictEqual(r.status, 0, `\n${r.stdout}${r.stderr}\n       Run it alone with: npm run typecheck`);
-  assert.ok(/type check: \d+ error\(s\) in the checked files/.test(r.stdout), 'tsc ran: ' + r.stdout);
-});
+async function toolTests() {
+  const [l, t] = await tools;
+  test('ESLint finds no new fault, and nothing on its lists is gone (npm run lint)', () => {
+    assert.ok(l, INSTALL);
+    assert.strictEqual(l.status, 0, `\n${l.out}\n       A function over the limit: move a part of it out. A name that is not declared: declare it or load it.\n       Run it alone with: npm run lint`);
+  });
+  test('the type check finds no new error, and no listed one is gone (npm run typecheck)', () => {
+    assert.ok(t, INSTALL);
+    assert.strictEqual(t.status, 0, `\n${t.out}\n       Run it alone with: npm run typecheck`);
+    assert.ok(/type check: \d+ error\(s\) in the checked files/.test(t.out), 'tsc ran: ' + t.out);
+  });
+}
 
 // The rules, run on scratch text with a list of our own.
 const body = (n) => 'x();\n'.repeat(n);
@@ -93,7 +103,18 @@ test('a listed long function may only get shorter, by name; a second one cannot 
 test('the lists only go down: --lower, files that are gone, and comments that switch a check off', () => {
   const listed = { longFunctions: { 'lib/a.js': { one: 200, two: 300 }, 'lib/gone.js': { x: 160 } }, switchedOff: { 'lib/a.js': 2, 'lib/b.js': 1 } };
   const now = { longFunctions: { 'lib/a.js': { one: 180, fresh: 400 }, 'lib/new.js': { y: 500 } }, switchedOff: { 'lib/a.js': 3, 'lib/c.js': 1 } };
-  assert.deepStrictEqual(lint.lower(listed, now), { longFunctions: { 'lib/a.js': { one: 180 } }, switchedOff: { 'lib/a.js': 2 } }, 'shorter, gone dropped, never up, nothing added');
+  assert.deepStrictEqual(lint.lower(listed, now), { longFunctions: { 'lib/a.js': { one: 180 } }, switchedOff: { 'lib/a.js': 2 } }, 'shorter, gone dropped, never up; fresh (400) is longer than two (300) and gets no line');
+  // A rename, a move to another file, an unclear pair, and a longer function trying to take a line.
+  const fnsNow = (o) => ({ longFunctions: o, switchedOff: {} });
+  const notes = { carried: [], unclear: [] };
+  const was = { longFunctions: { 'main.js': { connectCat: 800, saveQso: 500, helper: 200, old: 300 } }, switchedOff: {} };
+  const moved = lint.lower(was, fnsNow({ 'main.js': { saveQsoRecord: 480 }, 'main/cat.js': { connectCat: 800 }, 'lib/other.js': { unrelated: 160 } }), notes);
+  assert.deepStrictEqual(moved.longFunctions, { 'main/cat.js': { connectCat: 800 }, 'main.js': { saveQsoRecord: 480 } }, 'moved by name to main/, renamed in place; helper and old are gone');
+  assert.deepStrictEqual(notes.carried, ['main.js: connectCat (800 lines) is now main/cat.js: connectCat (800 lines)', 'main.js: saveQso (500 lines) is now main.js: saveQsoRecord (480 lines)']);
+  const unclear = { carried: [], unclear: [] };
+  assert.deepStrictEqual(lint.lower({ longFunctions: { 'lib/a.js': { old: 500 } }, switchedOff: {} }, fnsNow({ 'lib/a.js': { x: 200, y: 300 } }), unclear).longFunctions, {}, 'two could be it: nothing carried');
+  assert.ok(unclear.unclear.length === 1 && /Add the right one to the list by hand/.test(unclear.unclear[0]));
+  assert.deepStrictEqual(lint.lower({ longFunctions: { 'lib/a.js': { old: 500 } }, switchedOff: {} }, fnsNow({ 'lib/a.js': { longer: 501 }, 'lib/b.js': { old: 600 } })).longFunctions, {}, 'a longer function never takes a line, renamed or moved');
   assert.deepStrictEqual(lint.lower({ longFunctions: { 'lib/a.js': { one: 100 } }, switchedOff: {} }, { longFunctions: { 'lib/a.js': { one: 180 } }, switchedOff: {} }).longFunctions['lib/a.js'].one, 100);
   assert.ok(/lib\/gone\.js is listed.*--lower/.test(lint.goneFiles(listed, ['lib/a.js'])[0]) && lint.goneFiles(listed, ['lib/a.js', 'lib/gone.js']).length === 0);
   const sw = lint.checkSwitches(listed.switchedOff, now.switchedOff);
@@ -125,5 +146,7 @@ test('the type check: which files count, what is over the list, and --lower', ()
   assert.deepStrictEqual(T.lower({ 'main/a.js': { TS2339: 1 } }, now), { 'main/a.js': { TS2339: 1 } }, '--lower never raises');
 });
 
-console.log(`\nStatic checks: ${pass} passed, ${fail} failed`);
-process.exit(fail ? 1 : 0);
+toolTests().then(() => {
+  console.log(`\nStatic checks: ${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+});

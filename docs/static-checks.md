@@ -4,8 +4,8 @@ Two tools read the code without running it. Both pass on the code as it is: a fa
 was added is on a list, and only a new one fails. `test/static-checks-test.js` runs both, so `npm test`, the
 pre-push hook and CI do too. Both are dev dependencies; "is not installed" means run `npm ci`.
 
-The lists only go down. Nothing raises a number or adds a line by command: `--lower` brings a list down to today's
-code, and a line is added only by hand, where a reviewer sees it. Something that is on a list and no longer in the
+The lists only go down. No command raises a number: `--lower` brings a list down to today's code, and a new line
+is added only by hand, where a reviewer sees it. Something that is on a list and no longer in the
 code fails until `--lower` is run, so a fault that was fixed cannot come back unseen.
 
 ## ESLint: `npm run lint`
@@ -52,7 +52,17 @@ Two shapes are a whole file, not a long function, and are not counted; the funct
 - **A new comment that switches a check off.** Fix what the check reports.
 - **Something listed is gone** (a function shortened under the limit, renamed, moved or deleted; a file deleted; a
   comment removed; a listed `no-undef` fixed). Run `node scripts/lint.js --lower` and commit the lists.
-  A function that moved to another file is new there: it needs its line in that file, by hand.
+- **A listed function was renamed or moved** (within a file, or to a file in `main/` or `lib/`). By name it is a new
+  function. `--lower` carries its line over when exactly one function without a line could be the old one: it is
+  no longer than the listed length, and it has the same name (in any linted file) or is in the same file. Each
+  carried line is printed, so a reviewer sees it. When two could be it, nothing is carried and the output says
+  which line to add by hand. A function that is longer than the old line never gets it. So after a move: run
+  `--lower`, read what it carried, commit.
+
+The lists are exact about what is gone, so two pull requests that each fix a listed fault can both pass alone and
+fail together on master: the second one's list still names what the first removed, or the other way round. The
+next pull request on master then runs `node scripts/lint.js --lower` (it prunes ESLint's own list too) and
+`node scripts/typecheck.js --lower`, and commits the result.
 
 ## Type checking from comments: `npm run typecheck`
 

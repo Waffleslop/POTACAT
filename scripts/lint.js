@@ -11,7 +11,8 @@
 //                    (eslint-disable, @ts-nocheck, @ts-ignore, @ts-expect-error).
 //                    The count may not rise.
 //   scripts/eslint-suppressions.json   the other rules: ESLint's own count per file
-// --lower never raises a number and never adds a line. Something that is on a
+// --lower never raises a number. A listed function that was renamed or moved keeps
+// its line, and each carried line is printed. Something that is on a
 // list and no longer in the code fails, with the command to run.
 const fs = require('fs');
 const path = require('path');
@@ -74,10 +75,14 @@ function longFunctionsNow() {
   return out;
 }
 
-/** A list brought down to today: shorter where the code is shorter, gone where it is gone; never up, nothing added. */
-function lower(listed, now) {
+/** A list brought down to today: shorter where the code is shorter, gone where it is gone; never up.
+ *  A listed function that was renamed or moved (to main/, lib/, anywhere linted) keeps its line when
+ *  exactly one function without a line could be it and is no longer (scripts/function-label.js carryOver). */
+function lower(listed, now, notes = { carried: [], unclear: [] }) {
   const out = { longFunctions: {}, switchedOff: {} };
-  for (const [f, fns] of Object.entries(listed.longFunctions || {})) for (const [name, lines] of Object.entries(fns)) {
+  const c = require('./function-label').carryOver(listed.longFunctions || {}, now.longFunctions || {});
+  notes.carried.push(...c.carried); notes.unclear.push(...c.unclear);
+  for (const [f, fns] of Object.entries(c.listed)) for (const [name, lines] of Object.entries(fns)) {
     const is = (now.longFunctions[f] || {})[name];
     if (is != null) (out.longFunctions[f] ||= {})[name] = Math.min(lines, is);
   }
@@ -118,7 +123,10 @@ if (require.main === module) {
     write({ longFunctions: longFunctionsNow(), switchedOff: switchedOff() });
     eslint(['--suppress-all'], { stdio: 'inherit' });
   } else if (args.includes('--lower')) {
-    write(lower(JSON.parse(fs.readFileSync(BASELINE, 'utf8')), { longFunctions: longFunctionsNow(), switchedOff: switchedOff() }));
+    const notes = { carried: [], unclear: [] };
+    write(lower(JSON.parse(fs.readFileSync(BASELINE, 'utf8')), { longFunctions: longFunctionsNow(), switchedOff: switchedOff() }, notes));
+    for (const n of notes.carried) console.log('carried over: ' + n);
+    for (const n of notes.unclear) console.log('not carried over: ' + n);
     eslint(['--prune-suppressions'], { stdio: 'inherit' });
   }
   const r = run();
