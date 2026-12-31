@@ -884,6 +884,7 @@ const TESTS = [
   'test/pota-spotter-column-test.js', // #1418: POTA and WWFF rows carry who posted the spot
   'test/pota-email-spot-test.js',
   'test/kf0u-stuck-ptt-test.js',
+  'test/tx-state-link-drop-test.js', // the link drops while keyed and comes back: the controller stops saying "transmitting", the release stays owed until receive is sent
   'test/active-rig-heal-test.js',
   'test/cw-popover-clamp-test.js',
   'test/atu-keep-on-test.js',
