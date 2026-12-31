@@ -1,6 +1,6 @@
 {
   "topLevelVars": {
-    "main.js": 864,
+    "main.js": 861,
     "renderer/app.js": 493
   },
   "longFunctions": {
@@ -16,7 +16,7 @@
       "handleRemotePtt": 417,
       "createWindow": 308,
       "tuneRadio": 454,
-      "app.whenReady().then() callback": 12267,
+      "app.whenReady().then() callback": 12164,
       "startSstv": 497,
       "applyRigControl": 787,
       "ipcMain.handle('save-settings') callback": 812,
