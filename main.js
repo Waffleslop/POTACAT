@@ -91,7 +91,6 @@ require('./lib/fetch-policy').installNoBrotliFetch(globalThis);
 const CleanExitMarker = require('./lib/clean-exit-marker');
 const FreqDots = require('./lib/freq-dots'); // display only: 14.074.00 MHz, the VFO way
 const RemoteBridge = require('./lib/remote-bridge');
-const ExternalUrl = require('./lib/external-url'); // open-external allowlist + file reveal roots
 const AprsRemoteShack = require('./lib/aprs-remote-shack'); // #868: APRS listening on the shack from this desktop
 const WinlinkRemoteShack = require('./lib/winlink-remote-shack'); // #299: the Winlink window drives the shack's Winlink
 const WaterfallPalettes = require('./lib/waterfall-palettes');
@@ -685,8 +684,8 @@ const JtcatSpotTarget = require('./lib/jtcat-spot-target'); // which finished QS
 const JtcatChimes = require('./lib/jtcat-chimes'); // the two JTCAT chimes: a station calls me, TX stopped by itself (sound only)
 const CqTarget = require('./renderer/cq-target'); // shared CQ "chase target" tags + decode-match (also a browser global)
 const { RemoteServer } = require('./lib/remote-server');
-const { buildDiagnosticSnapshot, redactLogLines } = require('./lib/diagnostic-snapshot');
-const { BUG_REPORT_MARKER, selectReportLines, maskHomeDir, sessionLogRotationMoves } = require('./lib/bug-report-log');
+const { buildDiagnosticSnapshot } = require('./lib/diagnostic-snapshot');
+const { BUG_REPORT_MARKER, sessionLogRotationMoves } = require('./lib/bug-report-log');
 const SettingsSaveStatus = require('./lib/settings-save-status');
 const MacMicAccess = require('./lib/mac-mic-access'); // #463: macOS microphone permission and the silence it causes
 const { healActiveRig } = require('./lib/active-rig');
@@ -757,9 +756,6 @@ function healRigAudioMirrorNow(where) {
   }
   return a;
 }
-// Lines kept before the "recording started" marker: a report is usually
-// filed AFTER the thing happened (lib/bug-report-log.js, KF0U 2026-10-20).
-const BUG_REPORT_BEFORE_MARKER = 150;
 const { RemoteClient, tsWssUrl } = require('./lib/remote-client');
 const PassWording = require('./lib/pass-wording');
 const { RemoteRigState } = require('./lib/remote-rig');
@@ -858,7 +854,6 @@ let potaSync = null; // lib/pota-sync.js instance — created lazily on first ac
 // --- POTACAT Cloud (CF tunnel) — initialized in app.whenReady, after cloudIpc ---
 let cloudTunnel = null;
 let passEnforcement = null;
-let cloudTray = null;
 
 // --- Parks DB (activator mode): the operator's own list, as main/park-lists.js loaded it ---
 let parksArray = [];
@@ -1809,7 +1804,7 @@ function applyCwWpm(wpm, origin) {
   if (origin !== 'remote' && remoteServer) remoteServer.broadcastCwConfig({ wpm: v });
 }
 // The owner of the open windows (lib/owned-value.js), by name: null when it is closed. A main/ file is handed this.
-const windows = require('./lib/owned-value').ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop', 'map', 'spots', 'actmap', 'conditions', 'logbook']);
+const windows = require('./lib/owned-value').ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop', 'map', 'spots', 'actmap', 'conditions', 'logbook', 'pair', 'pairRequest']);
 // How a window opens: theme, frame, icon and its place (main/window-look.js).
 const windowLook = require('./main/window-look')({ appRoot: __dirname, screen, nativeTheme, getSettings: () => settings, saveSettings });
 const { isOnScreen, clampToWorkArea, rememberWindowPlace, placeWindow, getIconPath, resolveTheme, windowFrame, themeQuery, getThemeWindowBg } = windowLook;
@@ -17371,23 +17366,6 @@ function noteOwnerPhoneApp(platform) {
   if (win && !win.isDestroyed()) win.webContents.send('echocat-app-connected');
 }
 
-/** The operator's county choice for one park, remembered per park. */
-function setParkCounty(ref, state, county, origin) {
-  const r = String(ref || '').trim().toUpperCase();
-  if (!StationCounty.isUsParkRef(r)) return { ok: false, error: 'Counties are for US parks only' };
-  const st = String(state || '').trim().toUpperCase();
-  if (!/^[A-Z]{2}$/.test(st)) return { ok: false, error: 'Pick the state first' };
-  const c = county ? StationCounty.knownCounty(usCounties(), st, county) : '';
-  if (county && !c) return { ok: false, error: `${county} is not a ${st} county LoTW knows` };
-  if (!settings.parkCounties || typeof settings.parkCounties !== 'object') settings.parkCounties = {};
-  if (c) settings.parkCounties[r] = { state: st, county: c };
-  else delete settings.parkCounties[r];
-  saveSettings(settings);
-  sendCatLog(c ? `[county] ${r}: ${c}, ${st} on every contact from this park (${origin})` : `[county] ${r}: county cleared (${origin})`);
-  try { pushActivatorStateToPhone(); } catch {}
-  if (origin !== 'activation bar' && win && !win.isDestroyed()) win.webContents.send('park-county-changed', { ref: r });
-  return { ok: true, ref: r, state: st, county: c };
-}
 function fillActivationExport(qsos) {
   return (qsos || []).map(q => ({ ...q, ...activationStationFillFor(q) }));
 }
@@ -30296,21 +30274,6 @@ function connectRemote() {
     remoteServer.sendToClient(CatGate.rigReconnectAck(settings));
   });
 
-  remoteServer.on('refresh-events', () => {
-    // Phone-initiated event-catalog refetch — force the 4-hour active.json
-    // poll NOW (a just-published event, e.g. WRTC landing minutes before its
-    // contest, shouldn't wait out the cycle). fetchActiveEvents' success path
-    // already pushes everywhere: renderer boards, events-meta, the phone's
-    // settings blob (availableEvents/contestCatalogExtras), and the log scan.
-    // The ack means "refetch started"; the catalog itself arrives via the
-    // normal settings-update broadcast. remote-server rate-limits to 1/10s.
-    sendCatLog('[Echo CAT] Event catalog refresh requested from phone');
-    try { fetchActiveEvents(); } catch (err) {
-      sendCatLog('[Echo CAT] refresh-events fetch failed: ' + err.message);
-    }
-    remoteServer.sendToClient({ type: 'refresh-events-ack' });
-  });
-
   remoteServer.on('switch-rig', ({ rigId }) => {
     const rig = (settings.rigs || []).find(r => r.id === rigId);
     if (!rig) return;
@@ -30570,28 +30533,6 @@ function connectRemote() {
   // refused what a guest may not do; the dispatcher refuses raw CAT again).
   remoteServer.on('rig-control', (data, meta) => applyRigControl(data, 'echocat', meta));
 
-  // Phone subscribes / unsubscribes / mutes a special event. The phone half of
-  // the desktop's per-event toggle, extended with per-device mute. Only the
-  // fields present are applied; setEventSubscription re-broadcasts the updated
-  // eventSubscriptions so both devices converge. (ECHOCAT 13C contract 2026-06-29)
-  remoteServer.on('set-event-subscription', ({ eventId, tracking, mutedPhone, mutedDesktop } = {}) => {
-    if (!eventId) return;
-    setEventSubscription(eventId, { tracking, mutedPhone, mutedDesktop });
-    const changed = [['tracking', tracking], ['mutedPhone', mutedPhone], ['mutedDesktop', mutedDesktop]]
-      .filter(([, v]) => typeof v === 'boolean').map(([k, v]) => `${k}=${v}`).join(' ');
-    sendCatLog(`[events] set-event-subscription ${eventId}: ${changed || '(no-op)'}`);
-  });
-
-  // Phone manually checks/unchecks a station on the event checklist (13 Colonies
-  // et al.) — the mobile half of the desktop board's manual toggle, for QSOs
-  // logged outside POTACAT. setEventItemManual re-broadcasts eventSubscriptions
-  // (with merged progress) so both devices converge.
-  remoteServer.on('set-event-progress', ({ eventId, itemId, worked } = {}) => {
-    if (!eventId || !itemId) return;
-    setEventItemManual(eventId, itemId, !!worked);
-    sendCatLog(`[events] set-event-progress ${eventId}: ${itemId}=${!!worked}`);
-  });
-
   remoteServer.on('set-activator-park', async ({ parkRef, parkRefs, activationType, activationName: actName, sig, onAirCallsign, end, county, tuneWant, tuneAskId, clientCanAsk }) => {
     console.log('[Echo CAT] Set activator park:', parkRef || actName, 'type:', activationType, end ? '(ended)' : '');
     settings.appMode = end ? 'hunter' : 'activator';
@@ -30655,33 +30596,6 @@ function connectRemote() {
         remoteServer.sendToClient({ type: 'tune-blocked', reason: `${rig.name} did not connect, so POTACAT did not move it. Check its link on the desktop.` });
       }
     }, 500);
-  });
-
-  remoteServer.on('set-park-county', ({ ref, state, county }) => {
-    const r = setParkCounty(ref, state, county, 'ECHOCAT device');
-    if (!r.ok) sendCatLog(`[county] from the device: ${r.error}`);
-  });
-
-  remoteServer.on('search-parks', ({ query }) => {
-    try {
-      const results = searchParksDb(parksArray, query);
-      remoteServer.sendParkResults(results || []);
-    } catch (err) {
-      console.error('[Echo CAT] Park search error:', err.message);
-      remoteServer.sendParkResults([]);
-    }
-  });
-
-  // "Parks near me" for the mobile activation-start screen — distance-sorted
-  // from the phone's GPS fix (docs/mobile-handoff-activation-start.md)
-  remoteServer.on('nearby-parks', ({ lat, lon, limit }) => {
-    try {
-      const results = nearbyParksDb(parksArray, lat, lon, limit || 15);
-      remoteServer.sendNearbyParkResults(results || []);
-    } catch (err) {
-      console.error('[Echo CAT] Nearby parks error:', err.message);
-      remoteServer.sendNearbyParkResults([]);
-    }
   });
 
   remoteServer.on('set-refresh-interval', ({ value }) => {
@@ -38096,14 +38010,17 @@ const eventBoards = require('./main/events')({
   matchingRegionEntry, unplacedCall, activeScheduleEntry, coveringScheduleEntries,
 });
 const {
-  BUILTIN_EVENTS, EVENTS_FEED_SOURCE, loadEventsCache, fetchActiveEvents, eventUrlAllowed, eventRowCounts,
-  pushEventsToRenderer, getEventProgress, setEventOptIn, setEventBanner, setEventWatchlist, buildEventCatalogPayload,
-  pollCloudAnnouncements, pushEventAnnouncement, answerEventAnnouncement, recountEventMeters, scheduleEventMeterRecount,
-  pollEventMeters, jtcatEventMeterLine, setEventMeter, setEventSubscription, setEventSnooze, markEventRegion,
-  mergedEventProgress, setEventItemManual, rebuildContestHistory, scheduleContestHistoryRebuild, scheduleEventBoardRescan,
+  BUILTIN_EVENTS, EVENTS_FEED_SOURCE, loadEventsCache, fetchActiveEvents, eventUrlAllowed,
+  pushEventsToRenderer, buildEventCatalogPayload,
+  pollCloudAnnouncements, pushEventAnnouncement, recountEventMeters, scheduleEventMeterRecount,
+  pollEventMeters, jtcatEventMeterLine, setEventSubscription,
+  setEventItemManual, rebuildContestHistory, scheduleContestHistoryRebuild, scheduleEventBoardRescan,
   scanLogForEvents, checkEventQso,
   currentEvents, currentContestHistory,
 } = eventBoards;
+
+// --- ECHOCAT messages about events: main/echocat-events.js ---
+const echocatEvents = require('./main/echocat-events')({ onRemoteServer, fetchActiveEvents, setEventSubscription, setEventItemManual, sendCatLog });
 
 // --- Update check: main/updates.js ---
 const updates = require('./main/updates')({ app, fs, path, ipcMain, sendCatLog, txAtQuit });
@@ -41358,9 +41275,56 @@ const parkLists = require('./main/park-lists')({
 });
 const { loadParksDbForCallsign, ensureParksForRef, parksListForRef } = parkLists;
 const counties = require('./main/counties')({
-  appRoot: __dirname, ipcMain, getSettings: () => settings, sendCatLog, parkByRef: (ref) => getParkDb(parksMap, ref),
+  appRoot: __dirname, ipcMain, windows, getSettings: () => settings, saveSettings, sendCatLog,
+  parkByRef: (ref) => getParkDb(parksMap, ref), pushActivatorStateToPhone,
 });
-const { usCounties, activatorCountyState } = counties;
+const { usCounties, activatorCountyState, setParkCounty } = counties;
+const echocatParks = require('./main/echocat-parks')({ onRemoteServer, getParksArray: () => parksArray, setParkCounty, sendCatLog });
+
+// --- Bug reports, saving pictures, opening links ---
+const sharePictures = require('./main/share-pictures')({ app, ipcMain, dialog, BrowserWindow, windows });
+const bugReport = require('./main/bug-report')({
+  ipcMain, getStartupLogPath: () => _startupLogPath, getSessionLogPath: () => _sessionLogPath,
+  wasPrevRunUnclean: () => _prevRunUnclean, readSessionLogLines, getRecentSendCatLog, macMicStatus, winlinkModemReport,
+});
+const openLinks = require('./main/open-links')({
+  ipcMain, externalRevealRoots, expeditions, eventUrlAllowed, landmarksFeed, contestsCatalog,
+});
+const { openExternalIfAllowed } = openLinks;
+
+// --- Tailscale certificate: main/tailscale-certs.js ---
+const tailscaleCerts = require('./main/tailscale-certs')({ app, ipcMain, sendCatLog, getRemoteServer: () => remoteServer, connectRemote });
+const { ensureTailscaleCertReady } = tailscaleCerts;
+
+// --- Pairing: main/pair-windows.js, main/pairing-codes.js ---
+const pairWindows = require('./main/pair-windows')({
+  appRoot: __dirname, ipcMain, BrowserWindow, windows, windowLook, onRemoteServer, getRemoteServer: () => remoteServer, sendCatLog,
+});
+const pairingCodes = require('./main/pairing-codes')({
+  ipcMain, windows, sendCatLog, getRemoteServer: () => remoteServer, getCloudTunnel: () => cloudTunnel, ensureTailscaleCertReady,
+});
+const { _pairQrParamsFor } = pairingCodes;
+
+// --- Contests and event boards for the windows: main/event-messages.js ---
+const eventMessages = require('./main/event-messages')({
+  app, ipcMain, dialog, windows, getSettings: () => settings, saveSettings, contestsFeed, eventBoards,
+});
+
+// --- POTACAT Cloud: main/cloud-tray.js, main/alt-hosts.js, main/cloud-tunnel-messages.js ---
+const { createCloudTray, refreshCloudTray, cloudTunnelAskConflict, cloudShackNotice } = require('./main/cloud-tray')({
+  appRoot: __dirname, app, dialog, windows, sendCatLog, getRemoteServer: () => remoteServer, getCloudTunnel: () => cloudTunnel,
+});
+const { _refreshAltHosts } = require('./main/alt-hosts')({
+  getSettings: () => settings, sendCatLog, getRemoteServer: () => remoteServer, getCloudTunnel: () => cloudTunnel,
+});
+const cloudTunnelMessages = require('./main/cloud-tunnel-messages')({
+  ipcMain, dialog, windows, getSettings: () => settings, saveSettings, sendCatLog, getCloudTunnel: () => cloudTunnel,
+});
+
+// --- The shacks this computer can dial: main/shack-list.js ---
+const shackList = require('./main/shack-list')({
+  ipcMain, windows, getSettings: () => settings, saveSettings, sendCatLog, getRemoteServer: () => remoteServer,
+});
 
 // The windows that files in main/ open: main.js keeps a copy of each, for what it sends them.
 // Here, after every file shareWithMain() tells has started.
@@ -41369,6 +41333,8 @@ windows.watch('logbook', (w) => { qsoPopoutWin = w; });
 windows.watch('cluster', (w) => { clusterPopoutWin = w; shareWithMain(); });
 windows.watch('prop', (w) => { propPopoutWin = w; shareWithMain(); });
 windows.watch('map', (w) => { popoutWin = w; });
+windows.watch('pair', (w) => { pairPopoutWin = w; });
+windows.watch('pairRequest', (w) => { pairRequestPopoutWin = w; });
 windows.watch('spots', (w) => { spotsPopoutWin = w; });
 windows.watch('actmap', (w) => { actmapPopoutWin = w; });
 windows.watch('conditions', (w) => { conditionsPopoutWin = w; });
@@ -41797,104 +41763,9 @@ app.whenReady().then(() => {
     ensureCloudDeviceRegistered();
   }
 
-  // --- POTACAT Cloud tray indicator (#36) ---
-  // Renders a small system-tray icon with a single Cloud status row.
-  // Click on the row (or the icon) opens the main window + asks the
-  // renderer to show the POTACAT Cloud settings panel (#35).
-  function createCloudTray(initialState) {
-    if (cloudTray) return; // idempotent
-    try {
-      const { Tray, Menu, nativeImage } = require('electron');
-      let trayIcon;
-      if (process.platform === 'win32') {
-        trayIcon = path.join(__dirname, 'assets', 'icon.ico');
-      } else {
-        const img = nativeImage.createFromPath(path.join(__dirname, 'assets', 'icon-256.png'));
-        trayIcon = img.resize({ width: 16, height: 16 });
-      }
-      cloudTray = new Tray(trayIcon);
-      cloudTray._Menu = Menu; // stash for refresh
-      cloudTray.on('click', () => focusMainWindowAndOpenCloudPanel());
-      refreshCloudTray(initialState);
-    } catch (err) {
-      sendCatLog('[cloud-tray] create failed: ' + (err.message || err));
-    }
-  }
-
-  function refreshCloudTray(state) {
-    if (!cloudTray || cloudTray.isDestroyed?.()) return;
-    const Menu = cloudTray._Menu;
-    let label;
-    if (!state || !state.enabled) {
-      label = '🌐 LAN only';
-    } else if (state.status === 'live' && state.origin && state.origin.state !== 'ok' && state.origin.state !== 'pending') {
-      label = '🌐 Cloud up · POTACAT not answering';
-    } else if (state.status === 'held') {
-      label = '🌐 Cloud · another shack has the address';
-    } else if (state.status === 'live') {
-      label = `🌐 Cloud · ${state.cloudHost || '(unknown host)'}${state.others ? ' (another shack too)' : ''}`;
-    } else {
-      label = '🌐 Cloud · reconnecting…';
-    }
-    cloudTray.setToolTip(`POTACAT — ${label}`);
-    // ECHOCAT Web over the tunnel: a live cloudHost is a URL any browser
-    // can open (sign-in at login.potacat.com).
-    const originOk = !(state && state.origin) || state.origin.state === 'ok';
-    const openInBrowser = (state && state.enabled && state.status === 'live' && state.cloudHost && originOk)
-      ? [{ label: 'Open in browser', click: () => { try { require('electron').shell.openExternal('https://' + state.cloudHost); } catch {} } }]
-      : [];
-    try {
-      cloudTray.setContextMenu(Menu.buildFromTemplate([
-        { label, click: () => focusMainWindowAndOpenCloudPanel() },
-        ...openInBrowser,
-        { type: 'separator' },
-        { label: 'Open POTACAT', click: () => focusMainWindowAndOpenCloudPanel(false) },
-        { label: 'Quit', click: () => app.quit() },
-      ]));
-    } catch (err) {
-      sendCatLog('[cloud-tray] refresh failed: ' + (err.message || err));
-    }
-  }
-
-  function focusMainWindowAndOpenCloudPanel(openPanel = true) {
-    if (!win || win.isDestroyed()) return;
-    if (win.isMinimized()) win.restore();
-    win.show();
-    win.focus();
-    if (openPanel) {
-      try { win.webContents.send('open-settings-panel', { panel: 'cloud-tunnel' }); } catch {}
-    }
-  }
-
-  // One shack per Cloud address: the question, and the notices on every surface.
+  // One shack per Cloud address: the question, and the notices on every surface: main/cloud-tray.js.
 const TunnelClaim = require('./lib/tunnel-claim');
 const CloudShacks = require('./lib/cloud-shacks');
-let _cloudConflictAsking = false;
-async function cloudTunnelAskConflict(c) {
-  if (!cloudTunnel || _cloudConflictAsking) return;
-  const d = TunnelClaim.conflictDialog(c.connectors, c.unclaimed, cloudTunnel.getState().cloudHost, c.ownAddress);
-  // Headless (a Pi shack) has nobody to ask: hold, and say how to choose.
-  if (!win || win.isDestroyed()) {
-    sendCatLog(`[cloud-tunnel] ${d.message} This shack's Cloud Tunnel is held; open POTACAT on this computer, or turn the tunnel off on the other one, to choose.`);
-    await cloudTunnel.resolveConflict('cancel');
-    return;
-  }
-  _cloudConflictAsking = true;
-  try {
-    const r = await dialog.showMessageBox(win, { type: 'question', title: d.title, message: d.message, detail: d.detail, buttons: d.buttons, defaultId: d.defaultId, cancelId: d.cancelId, noLink: true });
-    const after = await cloudTunnel.resolveConflict(d.choices[r.response] || 'cancel');
-    // "Give this shack its own address" with no name chosen yet: the Cloud
-    // card asks for it (lib/cloud-shacks.js).
-    if (after && after.ownAddress) focusMainWindowAndOpenCloudPanel();
-  } finally {
-    _cloudConflictAsking = false;
-  }
-}
-function cloudShackNotice(text, kind) {
-  sendCatLog('[cloud-tunnel] ' + text);
-  if (win && !win.isDestroyed()) win.webContents.send('app-notice', { text, kind: 'warn' });
-  if (remoteServer && remoteServer.hasClient && remoteServer.hasClient()) remoteServer.sendToClient({ type: 'cloud-shack-notice', kind, text });
-}
 
 // --- POTACAT Cloud (CF tunnel manager) ---
   // Owns the cloudflared child process (#35), 5-min health-check (#38),
@@ -41961,68 +41832,7 @@ function cloudShackNotice(text, kind) {
     sendCatLog('[cloud-tunnel] init failed: ' + (err.message || err));
   }
 
-  // Alternate-host fan-out (Part B of tap-to-pair + tsHost handoff).
-  // RemoteServer rides the resulting tsHost/cloudHost on every
-  // auth-ok and POST /api/pair* response, plus pushes an 'alt-hosts'
-  // typed message whenever they change. main.js is the source of
-  // truth — Tailscale state is read via lib/remote-server's
-  // tailscaleStatus() shell-out + lib/cloud-tunnel's getCloudHost().
-  // Recomputed at startup, on cloudTunnel 'change', and every 10 min.
-  let _altHostsNoteLogged = '';
-  async function _refreshAltHosts() {
-    if (!remoteServer) return;
-    let tsHost = '';
-    let tsIp = '';
-    try {
-      const { refreshTailscaleStatus, tailscaleProbeState, tailnetIpFromInterfaces, summarizeTailscaleProbe } = require('./lib/remote-server');
-      const ts = await refreshTailscaleStatus();
-      // The CLI is not the only evidence. A tailnet address on an interface
-      // means this PC is on a tailnet whatever the CLI said, and that
-      // address is what a phone dials (pinned, so no name is needed). Before
-      // this, a Linux shack whose `tailscale` command POTACAT could not run
-      // published no Tailscale leg at all: pairing worked on the LAN and
-      // nowhere else, and nothing said why.
-      if (!(ts && ts.loggedIn)) {
-        const ifIp = tailnetIpFromInterfaces();
-        if (ifIp) {
-          const port = settings.remotePort || 7300;
-          tsIp = ifIp + ':' + port;
-          const probe = tailscaleProbeState();
-          const why = ts ? `Tailscale reports ${ts.backendState || 'not running'}` : `POTACAT could not run the tailscale command (${summarizeTailscaleProbe(probe) || probe.error || 'not found'})`;
-          const line = `[alt-hosts] This PC is on a Tailscale network at ${ifIp}, but ${why}. Phones and other POTACATs will reach it at ${tsIp}; for its MagicDNS name as well, make the tailscale command available to POTACAT.`;
-          if (line !== _altHostsNoteLogged) { _altHostsNoteLogged = line; sendCatLog(line); }
-        }
-      }
-      if (ts && ts.loggedIn && ts.hostname) {
-        const port = settings.remotePort || 7300;
-        tsHost = ts.hostname.replace(/\.$/, '') + ':' + port;
-        // Ship the raw tailnet address alongside the MagicDNS name.
-        // tsHost alone made the whole Tailscale leg contingent on the
-        // PHONE resolving tailnet DNS, which it does not do when the
-        // Tailscale app isn't set to accept DNS — and the failure was
-        // indistinguishable from an offline desktop, because the phone
-        // just saw a name that went nowhere (LZ3AW, six weeks). This
-        // needs no DNS, and pinned dials skip hostname verification.
-        if (ts.ip4) tsIp = ts.ip4 + ':' + port;
-        // MagicDNS off is worth saying out loud: tsHost is then a name
-        // nothing on the tailnet can resolve. We still publish it (a
-        // phone with a hosts entry or its own resolver may cope) but
-        // tsIp is what will actually carry the connection.
-        if (!ts.magicDNS) {
-          sendCatLog('[alt-hosts] Tailscale MagicDNS is disabled in this tailnet — '
-            + (tsIp
-              ? `phones will reach this machine at ${tsIp} instead of ${tsHost}.`
-              : `${tsHost} will not resolve on your phone. Enable MagicDNS at https://login.tailscale.com/admin/dns (DNS -> MagicDNS).`));
-        }
-      }
-    } catch (err) {
-      // Tailscale CLI not present is the common case — log debug only.
-      if (err && err.message) console.log('[alt-hosts] tailscale lookup:', err.message);
-    }
-    const cloudHost = (cloudTunnel && typeof cloudTunnel.getCloudHost === 'function') ? (cloudTunnel.getCloudHost() || '') : '';
-    try { remoteServer.setAltHosts({ tsHost, tsIp, cloudHost }); } catch {}
-  }
-  _refreshAltHosts();
+  _refreshAltHosts(); // main/alt-hosts.js
   setInterval(_refreshAltHosts, 10 * 60 * 1000);
   // A rebuilt server starts with no alt hosts; don't leave it that way for 10 min.
   onRemoteServer(() => _refreshAltHosts());
@@ -42083,93 +41893,7 @@ function cloudShackNotice(text, kind) {
     return { ok: true };
   });
 
-  ipcMain.handle('cloud-tunnel-enable', async (_e, opts) => {
-    if (!cloudTunnel) return { error: 'cloud-tunnel module not initialized' };
-    try {
-      // A name typed on the Cloud card for this shack's own address is kept
-      // (machine-scoped) so a later Enable or launch asks for the same one.
-      const typed = opts && typeof opts.shackName === 'string' ? CloudShacks.sanitizeShackName(opts.shackName) : '';
-      if (typed && typed !== settings.cloudShackName) { settings.cloudShackName = typed; saveSettings(settings); }
-      const state = await cloudTunnel.enable(typed ? { shackName: typed } : {});
-      if (state.enabled && settings.cloudTunnelUserOff) { delete settings.cloudTunnelUserOff; saveSettings(settings); } // turned on again by hand (not turned off meanwhile, #1386)
-      return { ok: true, state };
-    } catch (err) {
-      const msg = err.message || String(err);
-      // The 403 body's billing object says WHY (lapsed grant, failed card)
-      // and carries the fix; the renderer shows that sentence, not ours.
-      if (msg === 'entitlement-required') return { error: 'entitlement-required', billing: (err.cause && err.cause.body && err.cause.body.billing) || null, message: (err.cause && err.cause.message) || '' };
-      if (msg === 'cloudflared-missing') return { error: 'cloudflared-missing' };
-      if (msg === 'auth-required') return { error: 'auth-required' };
-      sendCatLog('[cloud-tunnel] enable failed: ' + msg);
-      // code = the cloud's machine code (e.g. 'no_callsign') so the
-      // renderer can route to the fix instead of only printing msg.
-      return { error: msg, code: err.code || null };
-    }
-  });
-
-  // "Remove my Cloud address" (Casey 2026-11-03): the one action that deletes
-  // the account's address while other shacks are on it. Confirmed here,
-  // naming the shacks that lose it; Off (cloud-tunnel-disable) never does.
-  ipcMain.handle('cloud-tunnel-remove-address', async () => {
-    if (!cloudTunnel) return { error: 'cloud-tunnel module not initialized' };
-    const o = await cloudTunnel.otherShacks();
-    const who = (o.connectors.length || o.unclaimed) ? TunnelClaim.describeOthers(o.connectors, o.unclaimed) : '';
-    const host = cloudTunnel.getState().cloudHost || 'your Cloud address';
-    const r = await dialog.showMessageBox(win && !win.isDestroyed() ? win : undefined, {
-      type: 'warning', title: 'Remove my Cloud address', noLink: true,
-      message: `Remove ${host}?`,
-      detail: (who ? `${who} ${o.connectors.length + (o.unclaimed ? 1 : 0) > 1 ? 'are' : 'is'} using this address right now and will lose it too. ` : '')
-        + 'Your phone and browser will not reach any shack through POTACAT Cloud until a shack turns its Cloud Tunnel on again, which creates the address anew.',
-      buttons: ['Remove the address', 'Cancel'], defaultId: 1, cancelId: 1,
-    });
-    if (r.response !== 0) return { ok: false, cancelled: true };
-    try {
-      const state = await cloudTunnel.removeAddress();
-      return { ok: true, state };
-    } catch (err) {
-      return { error: err.message || String(err) };
-    }
-  });
-
-  // A Cloud address per shack (lib/cloud-shacks.js): the account's shacks
-  // and their addresses, and removing one to free a slot (confirmed here,
-  // naming the shack and its address).
-  ipcMain.handle('cloud-tunnel-shacks', async () => {
-    if (!cloudTunnel) return { supported: false, shacks: [] };
-    return cloudTunnel.listShacks();
-  });
-  ipcMain.handle('cloud-tunnel-remove-shack', async (_e, deviceId) => {
-    if (!cloudTunnel) return { error: 'cloud-tunnel module not initialized' };
-    const list = await cloudTunnel.listShacks();
-    const shack = (list.shacks || []).find((x) => x.deviceId === deviceId);
-    if (!shack) return { error: 'That shack is not on your account any more.' };
-    const r = await dialog.showMessageBox(win && !win.isDestroyed() ? win : undefined, {
-      type: 'warning', title: 'Remove a shack address', noLink: true,
-      message: `Remove ${shack.cloudHost || 'the Cloud address'} from ${shack.name}?`,
-      detail: (shack.self ? 'This is this computer. ' : '')
-        + `Your phone and browser will not reach ${shack.name} through POTACAT Cloud until it turns its Cloud Tunnel on again. Its LAN and Tailscale connections keep working.`,
-      buttons: ['Remove the address', 'Cancel'], defaultId: 1, cancelId: 1,
-    });
-    if (r.response !== 0) return { ok: false, cancelled: true };
-    try {
-      return await cloudTunnel.removeShack(deviceId);
-    } catch (err) {
-      return { error: err.message || String(err) };
-    }
-  });
-
-  ipcMain.handle('cloud-tunnel-disable', async () => {
-    if (!cloudTunnel) return { error: 'cloud-tunnel module not initialized' };
-    try {
-      // The operator's own choice: a later trial or payment never turns it back on (cloudTunnelOnWithAccess).
-      if (settings.cloudTunnelUserOff !== true) { settings.cloudTunnelUserOff = true; saveSettings(settings); }
-      const state = await cloudTunnel.disable();
-      return { ok: true, state };
-    } catch (err) {
-      sendCatLog('[cloud-tunnel] disable failed: ' + (err.message || err));
-      return { error: err.message || String(err) };
-    }
-  });
+  cloudTunnelMessages.register(); // the Cloud card's tunnel buttons: main/cloud-tunnel-messages.js
 
   // Diagnostics: hits the cloud's /v1/cloud-tunnel/diagnostics route
   // and surfaces the verbose state dump (DB row, CF tunnel + DNS
@@ -42645,201 +42369,7 @@ function cloudShackNotice(text, kind) {
 
   mapWindows.register(); // the map and propagation windows: main/map-windows.js
 
-  // --- ECHOCAT pairing QR popout ---
-  // Settings → ECHOCAT → "Open pairing QR" opens a small dedicated window
-  // sized for the QR + URL + countdown. The Settings dialog is too cramped
-  // for a comfortable scan target. (K3SBP 2026-05-04.)
-  ipcMain.on('pair-popout-open', () => {
-    sendCatLog('[Pair QR] Opening pairing popout window…');
-    if (pairPopoutWin && !pairPopoutWin.isDestroyed()) {
-      pairPopoutWin.focus();
-      return;
-    }
-    const isMac = process.platform === 'darwin';
-    pairPopoutWin = new BrowserWindow({
-      minWidth: 360, minHeight: 420, // never smaller than its own controls (N0KAH 2026-10-24)
-      width: 500,
-      height: 600,
-      title: 'POTACAT — Pair ECHOCAT',
-      backgroundColor: getThemeWindowBg(),
-      show: false,
-      resizable: true,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-pair-popout.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-    rememberWindowPlace(pairPopoutWin, 'pairPopoutBounds', { minWidth: 360, minHeight: 420 });
-    pairPopoutWin.show();
-    pairPopoutWin.setMenuBarVisibility(false);
-    pairPopoutWin.loadFile(path.join(__dirname, 'renderer', 'pair-popout.html'), { query: themeQuery() });
-    pairPopoutWin.on('closed', () => { pairPopoutWin = null; });
-    pairPopoutWin.webContents.on('did-finish-load', () => {
-      if (!pairPopoutWin || pairPopoutWin.isDestroyed()) return;
-      pairPopoutWin.webContents.send('pair-popout-theme', themeQuery());
-    });
-    pairPopoutWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') {
-        pairPopoutWin.webContents.toggleDevTools();
-      }
-    });
-  });
-  ipcMain.on('pair-popout-close', () => { if (pairPopoutWin && !pairPopoutWin.isDestroyed()) pairPopoutWin.close(); });
-
-  // Tap-to-pair Approve/Deny popout. RemoteServer emits 'pair-request'
-  // when a phone POSTs /api/pair-request; this opens a small
-  // alwaysOnTop window with the device name + countdown + buttons.
-  // Also pulls the main window forward and fires an Electron
-  // notification as a fallback when POTACAT is minimized so the
-  // operator actually sees the request.
-  function _openPairRequestPopout(req) {
-    if (pairRequestPopoutWin && !pairRequestPopoutWin.isDestroyed()) {
-      // Same zombie-window self-heal as the Logbook pop-out: if
-      // ready-to-show never fired, the window exists but is invisible.
-      if (pairRequestPopoutWin.isMinimized()) pairRequestPopoutWin.restore();
-      if (!pairRequestPopoutWin.isVisible()) pairRequestPopoutWin.show();
-      pairRequestPopoutWin.focus();
-      pairRequestPopoutWin.webContents.send('pair-request', req);
-      return;
-    }
-    const isMac = process.platform === 'darwin';
-    pairRequestPopoutWin = new BrowserWindow({
-      minWidth: 340, minHeight: 540, // room for the six-digit number; never smaller than its own controls (N0KAH 2026-10-24)
-      width: 420,
-      height: 580,
-      title: 'POTACAT — Pair request',
-      show: false,
-      backgroundColor: getThemeWindowBg(),
-      resizable: false,
-      alwaysOnTop: true,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-pair-request-popout.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-    rememberWindowPlace(pairRequestPopoutWin, 'pairRequestPopoutBounds', { minWidth: 340, minHeight: 540 });
-    pairRequestPopoutWin.setMenuBarVisibility(false);
-    pairRequestPopoutWin.loadFile(path.join(__dirname, 'renderer', 'pair-request-popout.html'), { query: themeQuery() });
-    pairRequestPopoutWin.once('ready-to-show', () => {
-      if (!pairRequestPopoutWin || pairRequestPopoutWin.isDestroyed()) return;
-      pairRequestPopoutWin.show();
-      pairRequestPopoutWin.focus();
-    });
-    // ready-to-show is not guaranteed (see Logbook pop-out) — and a pair
-    // request the operator never sees is a hard failure, so fall back.
-    const pairShowFallback = setTimeout(() => {
-      if (pairRequestPopoutWin && !pairRequestPopoutWin.isDestroyed() && !pairRequestPopoutWin.isVisible()) {
-        pairRequestPopoutWin.show();
-        pairRequestPopoutWin.focus();
-      }
-    }, 1500);
-    pairRequestPopoutWin.on('closed', () => clearTimeout(pairShowFallback));
-    // Push the request data only AFTER the renderer has loaded and registered
-    // its onPairRequest listener. `ready-to-show` can fire BEFORE the popout's
-    // script runs — especially in packaged/asar builds, which load slower than
-    // `npm start` — so sending there dropped the message and the box rendered
-    // its blank placeholders (name "--", fingerprint "—", a frozen "Expires in
-    // 60s"). `did-finish-load` fires after the synchronous popout script, so the
-    // listener is always ready (same pattern as the QR pair popout above).
-    pairRequestPopoutWin.webContents.once('did-finish-load', () => {
-      if (!pairRequestPopoutWin || pairRequestPopoutWin.isDestroyed()) return;
-      // Capture the fingerprint so the popout can show it.
-      let fingerprint = '';
-      try {
-        if (remoteServer && remoteServer._tlsCertPem) {
-          const x509 = new (require('crypto').X509Certificate)(remoteServer._tlsCertPem);
-          fingerprint = x509.fingerprint256 || '';
-        }
-      } catch {}
-      pairRequestPopoutWin.webContents.send('pair-request', { ...req, fingerprint });
-    });
-    pairRequestPopoutWin.on('closed', () => {
-      // If the popout was closed without Approve/Deny while a
-      // request is still pending, treat it as a Deny so the held
-      // HTTP response actually resolves.
-      if (remoteServer && req && req.requestId) {
-        try { remoteServer.denyPairRequest(req.requestId); } catch {}
-      }
-      pairRequestPopoutWin = null;
-    });
-    pairRequestPopoutWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') {
-        pairRequestPopoutWin.webContents.toggleDevTools();
-      }
-    });
-
-    // Bring the main window forward + system notification as a
-    // belt-and-suspenders for the minimized / tray case.
-    try {
-      if (win && !win.isDestroyed()) {
-        if (win.isMinimized()) win.restore();
-        win.show();
-      }
-    } catch {}
-    try {
-      const { Notification } = require('electron');
-      if (Notification.isSupported()) {
-        const note = new Notification({
-          title: 'POTACAT — Pair request',
-          body: (req.deviceName || 'A device') + ' wants to pair with this station.',
-          urgency: 'critical',
-        });
-        note.on('click', () => {
-          if (pairRequestPopoutWin && !pairRequestPopoutWin.isDestroyed()) pairRequestPopoutWin.focus();
-        });
-        note.show();
-      }
-    } catch {}
-  }
-
-  onRemoteServer((rs) => {
-    rs.on('pair-request', (req) => _openPairRequestPopout(req));
-    // Note: pair-request-cancelled listener was here. Removed
-    // 2026-06-04 — the popout now stays open for the full 60-s
-    // window regardless of the phone-socket state so iOS's
-    // aggressive socket teardown doesn't close the operator's
-    // approval window before they can click. See remote-server.js
-    // `req.on('close')` comment for the full rationale.
-    rs.on('pair-request-resolved', ({ requestId, approved, reason }) => {
-      if (pairRequestPopoutWin && !pairRequestPopoutWin.isDestroyed()) {
-        // 60-second timeout auto-resolved without the popout buttons
-        // being clicked — close the now-stale window.
-        if (reason === 'timeout') {
-          pairRequestPopoutWin.webContents.send('pair-request-expired', 'timeout');
-          setTimeout(() => {
-            if (pairRequestPopoutWin && !pairRequestPopoutWin.isDestroyed()) pairRequestPopoutWin.close();
-          }, 1500);
-        }
-      }
-    });
-  });
-
-  ipcMain.on('pair-request-approve', (_e, requestId) => {
-    if (remoteServer && typeof remoteServer.approvePairRequest === 'function') {
-      try { remoteServer.approvePairRequest(String(requestId || '')); } catch {}
-    }
-  });
-  ipcMain.on('pair-request-deny', (_e, requestId) => {
-    if (remoteServer && typeof remoteServer.denyPairRequest === 'function') {
-      try { remoteServer.denyPairRequest(String(requestId || '')); } catch {}
-    }
-  });
-  ipcMain.on('pair-request-close-window', () => {
-    if (pairRequestPopoutWin && !pairRequestPopoutWin.isDestroyed()) pairRequestPopoutWin.close();
-  });
-  // Live theme relay — main window's light/dark toggle propagates
-  // immediately to an open pair popout.
-  ipcMain.on('pair-popout-theme', (_e, theme) => {
-    if (pairPopoutWin && !pairPopoutWin.isDestroyed()) {
-      pairPopoutWin.webContents.send('pair-popout-theme', theme);
-    }
-  });
+  pairWindows.register(); // the pairing window and the Approve / Deny window: main/pair-windows.js
 
   // Relay colorblind mode to pop-outs and panadapter integrations
   ipcMain.on('colorblind-mode', (_e, enabled) => {
@@ -44359,7 +43889,6 @@ function cloudShackNotice(text, kind) {
   // The state an activator's spot gives for a multi-state park ('' = ask).
   ipcMain.handle('spot-park-state', (_e, ref, call) => spotParkState(ref, call));
   counties.register(); // the county list and a park's county: main/counties.js
-  ipcMain.handle('park-county-set', (_e, o = {}) => setParkCounty(o.ref, o.state, o.county, 'activation bar'));
   ipcMain.handle('home-county-from-qrz', async () => {
     const call = String(settings.myCallsign || '').trim().toUpperCase();
     if (!call) return { ok: false, error: 'Set your callsign first' };
@@ -46300,43 +45829,7 @@ function cloudShackNotice(text, kind) {
     console.log('[JTCAT Popout] QSO cancelled');
   });
 
-  // Capture a specific rect of the main window (for inline activation map)
-  ipcMain.handle('capture-main-window-rect', async (_e, rect) => {
-    if (!win || win.isDestroyed()) return { success: false, error: 'Main window not available' };
-    try {
-      const nativeImage = await win.webContents.capturePage(rect);
-      const dataUrl = nativeImage.toDataURL();
-      return { success: true, dataUrl, width: nativeImage.getSize().width, height: nativeImage.getSize().height };
-    } catch (err) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  // Save share image JPG via save dialog
-  ipcMain.handle('save-share-image', async (event, data) => {
-    const { jpgBase64, parkRef, callsign } = data;
-    if (!jpgBase64) return { success: false, error: 'No image data' };
-    try {
-      const parentWin = BrowserWindow.fromWebContents(event.sender) || win;
-      const now = new Date();
-      const dateStr = now.toISOString().slice(0, 10).replace(/-/g, '');
-      const defaultName = `${callsign || 'POTACAT'}-${parkRef || 'activation'}-${dateStr}.jpg`;
-      const result = await dialog.showSaveDialog(parentWin, {
-        title: 'Save Share Image',
-        defaultPath: path.join(app.getPath('pictures'), defaultName),
-        filters: [
-          { name: 'JPEG Image', extensions: ['jpg', 'jpeg'] },
-          { name: 'All Files', extensions: ['*'] },
-        ],
-      });
-      if (result.canceled) return { success: false };
-      const buf = Buffer.from(jpgBase64, 'base64');
-      fs.writeFileSync(result.filePath, buf);
-      return { success: true, path: result.filePath };
-    } catch (err) {
-      return { success: false, error: err.message };
-    }
-  });
+  sharePictures.register(); // pictures of the main window, and saving one: main/share-pictures.js
 
   // Start spot fetching
   refreshSpots();
@@ -46435,113 +45928,9 @@ function cloudShackNotice(text, kind) {
   const { lotwUpload, lotwDownloadConfirmations, clublogUpload, lotwAutoTimer: autoTimer } = logbookUploads.register();
   lotwAutoTimer = autoTimer;
 
-  ipcMain.handle('get-bug-report-log', () => {
-    try {
-      let startupLines = [];
-      try {
-        if (_startupLogPath) {
-          startupLines = fs.readFileSync(_startupLogPath, 'utf8').split(/\r?\n/).filter(Boolean);
-        }
-      } catch {}
-      let sessionLines = readSessionLogLines();
-      // session.log write failed (disk trouble) — degrade to the in-memory
-      // ring so the report still carries the most recent lines.
-      if (!sessionLines.length) sessionLines = getRecentSendCatLog(400);
-      // A crash makes the CURRENT session useless as evidence: the user
-      // relaunched to file the report, so this session started AFTER the
-      // failure. Carry the tail of the dead run — that is the only place the
-      // crash actually appears.
-      let prevCrash = null;
-      if (_prevRunUnclean) {
-        const prevTail = (file, n) => {
-          try {
-            const all = fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean);
-            return all.slice(-n);
-          } catch { return []; }
-        };
-        const prevSession = _sessionLogPath ? prevTail(_sessionLogPath + '.old', 200) : [];
-        const prevStartup = _startupLogPath ? prevTail(_startupLogPath + '.old', 60) : [];
-        if (prevSession.length || prevStartup.length) {
-          prevCrash = { session: prevSession, startup: prevStartup };
-        }
-      }
-      const sel = selectReportLines(sessionLines, { marker: BUG_REPORT_MARKER, beforeMarker: BUG_REPORT_BEFORE_MARKER });
-      const home = (() => { try { return require('os').homedir(); } catch { return ''; } })();
-      const clean = (lines) => maskHomeDir(redactLogLines(lines), home);
-      return {
-        ok: true,
-        sessionLogPath: _sessionLogPath,
-        startup: clean(startupLines),
-        prevRunUnclean: _prevRunUnclean,
-        prevCrash: prevCrash
-          ? { session: clean(prevCrash.session), startup: clean(prevCrash.startup) }
-          : null,
-        head: clean(sel.head),
-        tail: clean(sel.tail),
-        skipped: sel.skipped,
-        markerFound: sel.markerFound,
-        tailTruncated: sel.tailTruncated,
-        // #463: macOS microphone permission ('' off macOS).
-        micAccess: MacMicAccess.describeMicStatus(process.platform, macMicStatus()),
-        // #295: the modem's own logs (ardopcf / Dire Wolf) and any recordings to attach.
-        winlinkModem: (() => { try { const m = winlinkModemReport(); const c = (x) => x ? { ...x, lines: clean(x.lines), ...(x.key ? { key: clean(x.key) } : {}) } : null; return { ardop: c(m.ardop), ardopSession: c(m.ardopSession), direwolf: c(m.direwolf), recordings: m.recordings, sessions: clean(m.sessions || []) }; } catch { return null; } })(),
-      };
-    } catch (err) {
-      return { ok: false, error: String((err && err.message) || err) };
-    }
-  });
+  bugReport.register(); // the log a bug report carries: main/bug-report.js
 
-  ipcMain.on('open-external', (_e, url) => { openExternalIfAllowed(url); });
-  // The one gate for a link leaving the app: the IPC above, and a link or
-  // window.open in any app window (lib/window-security.js). The allowlist
-  // itself lives in lib/external-url.js.
-  function openExternalIfAllowed(url) {
-    if (typeof url !== 'string') return false;
-    const { shell } = require('electron');
-    // A local file (the QSO log): reveal it in Explorer/Finder, only inside
-    // POTACAT's own folders (lib/external-url.js).
-    if (/^file:/i.test(url)) {
-      const filePath = ExternalUrl.fileRevealPath(url, externalRevealRoots());
-      if (filePath) { shell.showItemInFolder(filePath); return true; }
-      console.log('[open-external] refused to reveal a path outside the app folders');
-      return false;
-    }
-    // Known sites: lib/external-url.js parses the URL and compares host and
-    // path exactly; the OS gets the parsed form it checked.
-    const known = ExternalUrl.checked(url);
-    if (known) { shell.openExternal(known); return true; }
-    // Event sponsor sites (13 Colonies, Route 66, ...) come from the event
-    // definition itself — see eventUrlAllowed — rather than the list.
-    // A DXpedition's own link (DX-World, DXNews, QRZ) is allowed when the
-    // current feed names that exact URL — data-driven, like contest links.
-    const dxpLink = /^https?:\/\//i.test(url)
-      && [...expeditions.meta().values()].some((m) => m && m.link === url);
-    if (eventUrlAllowed(url) || landmarksFeed.urlAllowed(url) || dxpLink) {
-      shell.openExternal(url);
-      return true;
-    }
-    return false;
-  }
-
-  // Open a URL that came from the contests DB. The allow-list above is
-  // intentionally tight; contest sponsor sites are spread across 80+
-  // hostnames and aren't worth enumerating there. Instead we validate
-  // the URL against our own data/contests.json — if it appears as a
-  // website or rulesUrl on any contest, it's an authorized link-out.
-  // Same shell.openExternal under the hood, just with a different
-  // boundary check.
-  ipcMain.on('open-contest-url', (_e, url) => {
-    if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return;
-    try {
-      const all = contestsCatalog();
-      // Event-sourced contest rows (Phase B) carry the event's url — those
-      // must pass the same allowlist gate or their link-outs silently die.
-      const ok = all.some((c) => c.website === url || c.rulesUrl === url)
-        || eventUrlAllowed(url);
-      if (!ok) return;
-      require('electron').shell.openExternal(url);
-    } catch { /* silent — invalid URL or load failure */ }
-  });
+  openLinks.register(); // links that leave the app: main/open-links.js
 
   // Scan engine (renderer) transitions → mirror + broadcast scan-state to the
   // ECHOCAT client. The renderer only fires this on an actual on↔off change,
@@ -47917,400 +47306,11 @@ function cloudShackNotice(text, kind) {
     return { metadata, activity };
   });
 
-  ipcMain.handle('get-contests', () => {
-    const now = new Date();
-    const resolved = contestsFeed.resolvedAt(now);
-    // Unified-registry Phase B: contests superseded by a live tracked event
-    // (alias-resolved — 13 Colonies exists in both catalogs) carry the event
-    // linkage so the Contests view renders ONE connected row: tracked state,
-    // live progress, and a jump to the event board instead of a static
-    // disconnected entry.
-    const aliasByContest = new Map();
-    for (const ev of currentEvents()) {
-      const cid = EventRegistry.contestIdForEvent(ev);
-      if (cid) aliasByContest.set(cid, ev.id);
-    }
-    const eventStates = settings.events || {};
-    const rows = resolved.map((c) => {
-      const out = {
-        ...c,
-        kind: EventRegistry.kindForContest(c),
-        start: c.start ? c.start.toISOString() : null,
-        end: c.end ? c.end.toISOString() : null,
-      };
-      const evId = aliasByContest.get(c.id);
-      if (evId) {
-        const ev = currentEvents().find((e) => e.id === evId);
-        const st = eventStates[evId];
-        out.supersededBy = evId;
-        out.eventTracked = !!(st && st.optedIn);
-        Object.assign(out, eventRowCounts(ev, st));
-      }
-      return out;
-    });
-    // Phase B, the server-drivable half: scheduled events with NO catalog
-    // counterpart (WRTC 2026) render as contest rows too — push a definition
-    // to events/active.json and it appears in this view within the 4-hour
-    // refetch, no release. `supersededBy` here points at the event itself so
-    // the existing tracked-chip renderer links the row to the event board.
-    for (const ev of currentEvents()) {
-      const synth = EventRegistry.synthesizeContestEntry(ev, resolved);
-      if (!synth) continue;
-      const st = eventStates[ev.id];
-      synth.supersededBy = ev.id;
-      synth.eventTracked = !!(st && st.optedIn);
-      Object.assign(synth, eventRowCounts(ev, st));
-      rows.push(synth);
-    }
-    return { now: now.toISOString(), contests: rows };
-  });
+  eventMessages.registerContests(); // the Contests list: main/event-messages.js
 
-  // Ensure ECHOCAT is serving a Tailscale-issued LE cert before we
-  // hand a pair URL to the user. iOS rejects self-signed certs at
-  // the trust evaluation (NSAllowsLocalNetworking neuters
-  // NSAllowsArbitraryLoads in the current iOS app build), so any
-  // pair attempt against self-signed dies with "network request
-  // failed". This makes the cert step transparent: first pair
-  // click on a Tailscale-enabled machine issues the cert + restarts
-  // the server in-line; subsequent clicks are instant because the
-  // cached cert is reused.
-  //
-  // progressCb is invoked with short status strings so the popout
-  // can show what's happening during the (potentially 10-60s) cert
-  // issuance. Returns {error} on hard failure, {warn} on a soft
-  // problem (e.g. Tailscale missing — pair will likely fail but we
-  // still show the QR), or null on success.
-  // The last reason `tailscale cert` failed ('' once one is issued), so the
-  // Settings card can say why phones cannot connect over the tailnet.
-  let _tailscaleCertError = '';
-  async function ensureTailscaleCertReady(progressCb) {
-    const { refreshTailscaleStatus, loadCachedTailscaleCert, issueTailscaleCert, describeTailscaleNotReady } = require('./lib/remote-server');
-    const certDir = app.getPath('userData');
-    const ts = await refreshTailscaleStatus();
-    // Only "already set up" if the cached cert matches the machine's
-    // CURRENT tailnet hostname — a tailnet/device rename leaves a
-    // long-valid cert for a dead name that iOS rejects on every leg.
-    const expectedHost = ts && ts.loggedIn && ts.hostname ? ts.hostname : null;
-    if (loadCachedTailscaleCert(certDir, expectedHost)) return null; // already set up
-    if (!ts) {
-      return { warn: 'Tailscale not detected. iOS pair will likely fail. Install Tailscale to fix.' };
-    }
-    if (!ts.loggedIn || ts.state !== 'running') { // Starting is signed in, but certs need Running
-      return { warn: describeTailscaleNotReady(ts) + ' Then try again.' };
-    }
-    if (!ts.magicDNS) {
-      return { warn: 'Tailscale MagicDNS is disabled in your tailnet. Enable it at https://login.tailscale.com/admin/dns (DNS → MagicDNS) and try again.' };
-    }
-    progressCb(`Issuing TLS cert for ${ts.hostname} (first time can take ~30s)…`);
-    try {
-      await issueTailscaleCert(certDir, ts.hostname);
-    } catch (err) {
-      // Without a Tailscale cert the phone's tailnet leg meets the
-      // self-signed cert and iOS refuses it, so this must reach the log.
-      sendCatLog(`[Tailscale] Cert for ${ts.hostname} not issued — phones cannot connect over Tailscale until it is: ${err.message}`);
-      _tailscaleCertError = err.message;
-      return { error: err.message };
-    }
-    _tailscaleCertError = '';
-    progressCb('Reloading ECHOCAT with new cert…');
-    if (remoteServer && remoteServer.running) {
-      try { await remoteServer.stop(); } catch {}
-      connectRemote();
-      // connectRemote starts the server async via .listen() callback;
-      // wait briefly for it to come up so the next createPairingToken
-      // call hits the new instance.
-      for (let i = 0; i < 50; i++) {
-        if (remoteServer && remoteServer.running) break;
-        await new Promise(r => setTimeout(r, 100));
-      }
-    }
-    return null;
-  }
+  tailscaleCerts.register(); // Tailscale status and certificate: main/tailscale-certs.js
 
-  // --- Tailscale TLS cert IPC ---
-  // Status query and (legacy) explicit-issue handler. The pair-QR
-  // flow now does the cert setup automatically, but the IPCs stay
-  // for the Settings UI status display and as a manual "renew"
-  // hook when a user wants to force a refresh.
-  ipcMain.handle('echocat-tailscale-status', async () => {
-    const { refreshTailscaleStatus, tailscaleProbeState, tailnetIpFromInterfaces, loadCachedTailscaleCert, describeTailscaleNotReady, summarizeTailscaleProbe, describeTailscaleFallback } = require('./lib/remote-server');
-    const certDir = app.getPath('userData');
-    const ts = await refreshTailscaleStatus();
-    const probe = tailscaleProbeState();
-    const ipFromInterfaces = tailnetIpFromInterfaces();
-    // Pass the current hostname so a cert left over from a renamed
-    // tailnet/device reads as "not set up" in the Settings UI.
-    const cached = loadCachedTailscaleCert(certDir, ts && ts.loggedIn && ts.hostname ? ts.hostname : null);
-    return {
-      installed: !!ts,
-      loggedIn: ts ? !!ts.loggedIn : false,
-      magicDNS: ts ? !!ts.magicDNS : false,
-      hostname: ts && ts.hostname ? ts.hostname : null,
-      backendState: ts ? ts.backendState : null,
-      state: ts ? ts.state : null,
-      notReady: describeTailscaleNotReady(ts),
-      certCached: !!cached,
-      certExpiresAt: cached ? cached.validTo.toISOString() : null,
-      daysLeft: cached ? Math.floor(cached.daysLeft) : null,
-      // The tailnet address seen on this PC's interfaces (null = none), and
-      // why the CLI gave nothing: the card tells the operator which it is.
-      ipFromInterfaces: ipFromInterfaces || null,
-      cliError: ts ? '' : (summarizeTailscaleProbe(probe) || probe.error || ''),
-      // #313: the card's status line when the address is there but the
-      // command gave no signed-in answer ('' otherwise).
-      fallbackNote: describeTailscaleFallback(ts, probe, ipFromInterfaces),
-      certError: cached ? '' : _tailscaleCertError,
-      platform: process.platform,
-    };
-  });
-
-  ipcMain.handle('echocat-issue-tailscale-cert', async () => {
-    const { refreshTailscaleStatus, issueTailscaleCert, describeTailscaleNotReady } = require('./lib/remote-server');
-    const certDir = app.getPath('userData');
-    const ts = await refreshTailscaleStatus();
-    if (!ts) {
-      return { ok: false, error: 'Tailscale CLI not found. Install Tailscale and sign in, then try again.' };
-    }
-    if (!ts.loggedIn || ts.state !== 'running') {
-      return { ok: false, error: describeTailscaleNotReady(ts) + ' Then try again.' };
-    }
-    if (!ts.magicDNS) {
-      return { ok: false, error: 'MagicDNS is disabled in your tailnet. Enable it at admin/dns, then try again.' };
-    }
-    sendCatLog(`[Tailscale] Issuing cert for ${ts.hostname}…`);
-    try {
-      await issueTailscaleCert(certDir, ts.hostname);
-    } catch (err) {
-      sendCatLog(`[Tailscale] Cert issuance failed: ${err.message}`);
-      _tailscaleCertError = err.message;
-      return { ok: false, error: err.message };
-    }
-    _tailscaleCertError = '';
-    sendCatLog(`[Tailscale] Cert issued for ${ts.hostname}.`);
-    // Restart ECHOCAT so the new cert is loaded. If it wasn't
-    // running, this is a no-op the next time the user enables it.
-    if (remoteServer && remoteServer.running) {
-      sendCatLog('[Tailscale] Restarting ECHOCAT to load new cert…');
-      try { await remoteServer.stop(); } catch {}
-      connectRemote();
-    }
-    return { ok: true, hostname: ts.hostname };
-  });
-
-  // --- Mobile-app pairing IPC ---
-  // The desktop UI calls these from the Settings → ECHOCAT → "Pair
-  // Mobile App" section. The QR is generated server-side so the
-  // renderer doesn't need to pull a QR lib.
-  ipcMain.handle('echocat-create-pairing-qr', async (_e, opts = {}) => {
-    sendCatLog('[Pair QR] Generating pairing token + QR…');
-    if (!remoteServer || !remoteServer.running) {
-      sendCatLog('[Pair QR] FAILED — ECHOCAT server is not running. User needs to enable it in Settings → ECHOCAT.');
-      return { error: 'ECHOCAT server is not running. Enable it in Settings first.' };
-    }
-
-    // Make sure we have a Tailscale-issued LE cert before showing
-    // the QR. Sends progress to the popout so the user sees a
-    // status line during cert issuance.
-    const sendProgress = (msg) => {
-      sendCatLog('[Pair QR] ' + msg);
-      if (pairPopoutWin && !pairPopoutWin.isDestroyed()) {
-        try { pairPopoutWin.webContents.send('pair-qr-progress', msg); } catch {}
-      }
-    };
-    let softWarn = '';
-    try {
-      const certResult = await ensureTailscaleCertReady(sendProgress);
-      // A cert failure only costs the tailnet leg; the QR still pairs on the
-      // home network, so show the reason beside it instead of no QR at all.
-      if (certResult && certResult.error) softWarn = 'Pairs on your home network only. Over Tailscale: ' + certResult.error;
-      else if (certResult && certResult.warn) softWarn = certResult.warn;
-    } catch (err) {
-      sendCatLog('[Pair QR] Cert setup threw: ' + (err.message || err));
-      // Continue with whatever cert we have — don't block pair-QR generation.
-    }
-
-    // Refresh alt-hosts NOW so the tsHost/cloudHost baked into this QR reflect
-    // the CURRENT network, not the last periodic tick. getAltHosts() below
-    // reads a cache that's otherwise only refreshed at startup / cloud-tunnel
-    // change / every 10 min, which fails two common cases:
-    //   1. The operator signed into Tailscale AFTER launch (or since the last
-    //      tick) — the cached tsHost is still empty, so a Tailscale-only phone
-    //      scanning this QR would have nothing to dial.
-    //   2. ensureTailscaleCertReady() just restarted ECHOCAT for a first-time
-    //      cert — a fresh RemoteServer starts with empty _altHosts.
-    // (K3SBP 2026-07-15 — "turn on Tailscale, then scan" must embed tsHost.)
-    try { await _refreshAltHosts(); } catch {}
-
-    let qrcode;
-    try { qrcode = require('qrcode'); }
-    catch (err) {
-      // Wording matters here — earlier copy ("Run npm install in the
-      // POTACAT repo") led at least one user (Mallory 2026-05-05) to
-      // type literal extra arguments ("npm install qrcode module"),
-      // which on a too-old Node downgraded a bunch of dependencies and
-      // bricked the install. Spell out the exact command and what it
-      // does. If you hit this, you almost certainly downloaded the
-      // packaged .dmg/.exe — which already bundles qrcode — so the
-      // safer suggestion is to use the installer.
-      sendCatLog('[Pair QR] FAILED — qrcode module missing: ' + (err.message || err));
-      return { error: 'Pairing QR generator missing. If you\'re running POTACAT from source, run exactly: npm install (no other arguments) in the POTACAT directory. If you installed via .dmg / .exe / .AppImage, this should never happen — please file a bug report.' };
-    }
-    let pairingToken;
-    // Friend-share callers ask for a longer TTL so the recipient
-    // has time to act on the link from messaging without it
-    // expiring while the message sits in their notifications.
-    const tokenTtlMs = opts.share ? 60 * 60 * 1000 : undefined;
-    try {
-      pairingToken = remoteServer.createPairingToken({
-        deviceLabel: opts.deviceLabel || '',
-        ttlMs: tokenTtlMs,
-      });
-    } catch (err) {
-      console.error('[Echo CAT] createPairingToken failed:', err.message);
-      sendCatLog('[Pair QR] FAILED — createPairingToken threw: ' + (err.message || err));
-      return { error: 'Could not mint a pairing token: ' + (err.message || 'unknown error') + '. Try restarting POTACAT.' };
-    }
-    if (!pairingToken) {
-      sendCatLog('[Pair QR] FAILED — createPairingToken returned empty.');
-      return { error: 'Pairing token came back empty. ECHOCAT may not be fully started yet — wait a moment and tap Regenerate.' };
-    }
-    const { qrParamsObj, fingerprint, wsUrl, hostname, cloudHost, tsHost, tsIp, effectiveMode } = _pairQrParamsFor(pairingToken, opts);
-    const qrParams = new URLSearchParams(qrParamsObj);
-    const qrText = `potacat://pair?${qrParams.toString()}`;
-    // Generate BOTH formats best-effort. The QR is a convenience: the
-    // pairing data (qrText / pairingToken / fingerprint / host) is the
-    // source of truth and is ALWAYS returned, even if both QR rendering
-    // paths fail on this platform. KD2TJU on Linux Mint 22.3 hit a case
-    // where qrcode's PNG output was an unreadable payload AND the SVG
-    // path also failed — the renderer was emptying the manual fields
-    // on the resulting error and leaving the user with no path to pair.
-    // Now we surface a non-fatal `qrError` instead so the UI can still
-    // populate the fields.
-    let svg = '';
-    let dataUrl = '';
-    let qrError = '';
-    try {
-      svg = await qrcode.toString(qrText, { type: 'svg', errorCorrectionLevel: 'M', margin: 2 });
-    } catch (err) {
-      console.error('[Echo CAT] QR SVG generation failed:', err.message);
-      sendCatLog('[Pair QR] SVG render failed: ' + err.message);
-      qrError = err.message;
-    }
-    try {
-      dataUrl = await qrcode.toDataURL(qrText, { errorCorrectionLevel: 'M', width: 320, margin: 2 });
-    } catch (err) {
-      console.error('[Echo CAT] QR PNG generation failed:', err.message);
-      sendCatLog('[Pair QR] PNG render failed: ' + err.message);
-      if (!qrError) qrError = err.message;
-    }
-    // Every leg the QR carries: a phone pairing away from the LAN can only
-    // use what is listed here, so a bug report shows what it had.
-    sendCatLog(`[Pair QR] OK — mode=${effectiveMode} lan=${effectiveMode === 'cloud' ? 'none' : wsUrl} tailscale=${tsHost || tsIp ? [tsHost, tsIp].filter(Boolean).join(' / ') : 'none'} cloud=${cloudHost || 'none'} fp=${fingerprint ? fingerprint.slice(0, 16) + '…' : 'none'} svg=${svg ? 'yes' : 'no'} png=${dataUrl ? 'yes' : 'no'}${qrError && !(svg || dataUrl) ? ' qrError=' + qrError : ''}`);
-    return {
-      qrText,
-      dataUrl,
-      svg,
-      qrError: (svg || dataUrl) ? '' : qrError, // only surface when BOTH formats failed
-      pairingToken,
-      fingerprint,
-      host: wsUrl,
-      cloudHost,
-      hostname,
-      ttlSeconds: tokenTtlMs ? Math.floor(tokenTtlMs / 1000) : 5 * 60,
-      shareMode: !!opts.share,
-      warn: softWarn || '',
-    };
-  });
-
-  // The potacat://pair parameters for one pairing token: host, fingerprint,
-  // name and the Tailscale / Cloud legs. Shared by the older QR window and
-  // the simpler-pairing screen (lib/pairing-screen.js builds the link).
-  function _pairQrParamsFor(pairingToken, opts = {}) {
-    let fingerprint = '';
-    try {
-      if (remoteServer._tlsCertPem) {
-        const x509 = new (require('crypto').X509Certificate)(remoteServer._tlsCertPem);
-        fingerprint = x509.fingerprint256 || '';
-      }
-    } catch {}
-    // Pick the host for the QR. Reuses RemoteServer.getLocalIPs() so the
-    // pairing flow stays in sync with the network UI in Settings.
-    // PRIMARY host = LAN address: the Tailscale MagicDNS name only
-    // resolves for phones already ON the tailnet, and most phones
-    // pairing for the first time aren't — leading with the ts.net name
-    // dead-ended pairing entirely with "no server found with the
-    // specified hostname" (HI3NLER 2026-06-11; the getLocalIPs sort
-    // puts Tailscale first, so ips[0] was the MagicDNS name on every
-    // Tailscale-equipped desktop). Tailnet reachability is preserved
-    // via the separate tsHost param embedded below. Falls back to the
-    // Tailscale name only when there is no LAN interface at all, and
-    // to 127.0.0.1 only with no non-internal IPv4 interfaces.
-    const os = require('os');
-    const ips = RemoteServer.getLocalIPs();
-    let host = '127.0.0.1';
-    if (ips.length > 0) {
-      // Shared with the cloud heartbeat via RemoteServer.lanAddress(). The
-      // tailnet FALLBACK below is deliberate and QR-only: a pairing QR with
-      // no host at all is useless, so a tailnet-only desktop still gets a
-      // dialable name. The heartbeat has no such fallback (tsHost carries it).
-      const lanAddr = RemoteServer.lanAddress(ips);
-      host = lanAddr || (ips[0].tailscaleHostname || ips[0].address);
-    }
-    const port = remoteServer._port || 7300;
-    const wsUrl = `wss://${host}:${port}`;
-    const hostname = (() => { try { return os.hostname(); } catch { return 'POTACAT'; } })();
-    // POTACAT Cloud Tunnel — when the tunnel is provisioned + live,
-    // default to a CLOUD-ONLY QR (no host, no fingerprint). The phone
-    // connects directly via the cloud hostname — no Tailscale needed.
-    // Phase 1 #40 LAN-first fallback only kicks in when both are
-    // present, which we no longer want for entitled users (Tailscale
-    // setup is the whole friction we built CF Tunnel to skip).
-    // Free / signed-out users see only the LAN+Tailscale fields in
-    // the QR — they don't have a cloud hostname.
-    // Opt-in override: opts.mode = 'lan' forces the legacy LAN+cloud
-    // combo even when the tunnel is up (useful for testing on home WiFi).
-    const cloudHost = cloudTunnel ? cloudTunnel.getCloudHost() : '';
-    // Tailscale fallback host. If the desktop is on a tailnet, embed
-    // it in the QR so a phone pairing today can connect over the
-    // tailnet tomorrow — without having to re-pair from a new
-    // network. Same cert pin (fingerprint) covers it.
-    const altHosts = (remoteServer && typeof remoteServer.getAltHosts === 'function')
-      ? remoteServer.getAltHosts() : { tsHost: '', tsIp: '', cloudHost: '' };
-    const tsHost = altHosts.tsHost || '';
-    // Raw tailnet address, carried beside the MagicDNS name so the
-    // Tailscale leg survives a phone that isn't resolving tailnet DNS.
-    const tsIp = altHosts.tsIp || '';
-    const effectiveMode = (opts.mode === 'lan') ? 'lan' : (cloudHost ? 'cloud' : 'lan');
-    const qrParamsObj = { token: pairingToken, name: hostname };
-    if (effectiveMode === 'cloud') {
-      qrParamsObj.cloudHost = cloudHost;
-      if (tsHost) qrParamsObj.tsHost = tsHost;
-      if (tsIp) qrParamsObj.tsIp = tsIp;
-      // Cloud-mode QRs used to omit the fingerprint entirely, which
-      // permanently stripped the pinned-Tailscale option from that pairing
-      // (LZ3AW 2026-08-03 — no fp means the ts leg can never validate a
-      // self-signed cert). Embed it whenever a cert is being served; the
-      // phone ignores it when tsCertPublic says no pin is needed.
-      if (fingerprint) qrParamsObj.fp = fingerprint;
-      // SPKI pin beside the cert fingerprint (cert-pin Phase 2a). Old
-      // phones ignore unknown params; new ones store it on the pairing.
-      try {
-        const spki = remoteServer && typeof remoteServer.certSpkiPin === 'function' ? remoteServer.certSpkiPin() : '';
-        if (spki) qrParamsObj.spki = spki;
-      } catch {}
-    } else {
-      qrParamsObj.host = wsUrl;
-      qrParamsObj.fp = fingerprint;
-      if (cloudHost) qrParamsObj.cloudHost = cloudHost;
-      if (tsHost) qrParamsObj.tsHost = tsHost;
-      if (tsIp) qrParamsObj.tsIp = tsIp;
-    }
-    // Cert trust mode for the ts leg: '1' = the served cert is a
-    // Tailscale-issued LE cert that validates publicly (dial tsHost with
-    // standard TLS, no pin). Absent = self-signed or unknown → pin `fp`.
-    if (altHosts.tsCertPublic) qrParamsObj.tsCertPublic = '1';
-    return { qrParamsObj, fingerprint, wsUrl, hostname, cloudHost, tsHost, tsIp, effectiveMode };
-  }
+  pairingCodes.register(_refreshAltHosts); // the pairing QR code: main/pairing-codes.js
 
   // ─── Simpler pairing: the "Pair my device" screen (2026-11-25) ─────────
   // lib/pairing-session.js keeps one fresh single-use code on screen and
@@ -48464,124 +47464,7 @@ function cloudShackNotice(text, kind) {
     return remoteServer.listPairedDevices();
   });
 
-  // ─── Persistent share-link IPC (v1.9 Share Access dialog) ─────────────
-  //
-  // The renderer side (Settings → Remote Access) calls these from the
-  // Share Access dialog. Unlike echocat-create-pairing-qr which mints
-  // an in-memory token for in-person QR scans, these mint persistent
-  // tokens that survive a restart so the operator can email a link to
-  // their own laptop and redeem it later. See
-  // docs/remote-desktop-plan.md > "Share-link (QR + URL + email)".
-
-  ipcMain.handle('pair-link-create', async (_e, opts = {}) => {
-    if (!remoteServer || !remoteServer.running) {
-      return { error: 'ECHOCAT server is not running. Enable it in Settings first.' };
-    }
-    let certWarning = '';
-    // Best-effort Tailscale cert nudge — same as the QR flow. If the
-    // operator hasn't issued a cert yet and is sharing a Tailscale-
-    // capable link, this gets them an LE cert before the recipient
-    // tries to pin a self-signed fingerprint.
-    try {
-      const certResult = await ensureTailscaleCertReady((msg) => sendCatLog('[Pair-Link] ' + msg));
-      if (certResult && certResult.error) certWarning = 'Pairs on your home network only. Over Tailscale: ' + certResult.error;
-      if (certResult && certResult.warn) sendCatLog('[Pair-Link] ' + certResult.warn);
-    } catch (err) {
-      sendCatLog('[Pair-Link] Cert setup threw: ' + (err.message || err));
-    }
-    // Refresh alt-hosts so a link minted right after enabling Tailscale (or
-    // after a first-time cert restart) actually carries the tailnet/cloud host.
-    // Same staleness reasoning as echocat-create-pairing-qr above.
-    try { await _refreshAltHosts(); } catch {}
-    let row;
-    try {
-      row = remoteServer.createPairLink({
-        ttlMs: Number(opts.ttlMs) > 0 ? Number(opts.ttlMs) : (24 * 60 * 60 * 1000),
-        label: opts.label || '',
-        // 'owned' (default) → the paired device gets trusted:true,
-        // expiresAt:null (operator pairing their own laptop).
-        // 'guest' → standard sliding 180d, revokable any time.
-        trust: opts.trust === 'guest' ? 'guest' : 'owned',
-      });
-    } catch (err) {
-      sendCatLog('[Pair-Link] createPairLink failed: ' + (err.message || err));
-      return { error: 'Could not mint share link: ' + (err.message || 'unknown error') };
-    }
-
-    // Build the redemption URL. Same shape as the QR flow so the
-    // mobile + desktop redemption handlers stay path-uniform.
-    let fingerprint = '';
-    try {
-      if (remoteServer._tlsCertPem) {
-        const x509 = new (require('crypto').X509Certificate)(remoteServer._tlsCertPem);
-        fingerprint = x509.fingerprint256 || '';
-      }
-    } catch {}
-    const ips = RemoteServer.getLocalIPs();
-    let host = '127.0.0.1';
-    if (ips.length > 0) {
-      // LAN-first, same reasoning as the QR flow above — the ts.net
-      // name is unresolvable for phones not on the tailnet (HI3NLER
-      // 2026-06-11); tsHost below carries the tailnet dial.
-      const lan = ips.find((ip) => !ip.tailscale);
-      host = lan ? lan.address : (ips[0].tailscaleHostname || ips[0].address);
-    }
-    const port = remoteServer._port || 7300;
-    const wsUrl = `wss://${host}:${port}`;
-    const hostname = (() => { try { return require('os').hostname(); } catch { return 'POTACAT'; } })();
-    const altHosts = (typeof remoteServer.getAltHosts === 'function')
-      ? remoteServer.getAltHosts() : { tsHost: '', cloudHost: '' };
-    const tsHost = altHosts.tsHost || '';
-    const cloudHost = cloudTunnel ? cloudTunnel.getCloudHost() : '';
-    const qrParamsObj = { token: row.token, name: hostname, exp: String(row.expiresAt) };
-    qrParamsObj.host = wsUrl;
-    qrParamsObj.fp = fingerprint;
-    if (tsHost) qrParamsObj.tsHost = tsHost;
-    if (cloudHost) qrParamsObj.cloudHost = cloudHost;
-    if (altHosts.tsCertPublic) qrParamsObj.tsCertPublic = '1'; // ts leg: public cert, no pin needed
-    const url = `potacat://pair?${new URLSearchParams(qrParamsObj).toString()}`;
-
-    // Optional QR for the same link — same dual-format dance as
-    // echocat-create-pairing-qr in case one renderer fails.
-    let qrSvg = '';
-    let qrDataUrl = '';
-    try {
-      const qrcode = require('qrcode');
-      try { qrSvg = await qrcode.toString(url, { type: 'svg', errorCorrectionLevel: 'M', margin: 2 }); } catch {}
-      try { qrDataUrl = await qrcode.toDataURL(url, { errorCorrectionLevel: 'M', width: 320, margin: 2 }); } catch {}
-    } catch {}
-
-    sendCatLog(`[Pair-Link] OK ttl=${Math.floor((row.expiresAt - row.createdAt) / 1000)}s label="${row.label || ''}" reach=lan${tsHost ? '+ts' : ''}${cloudHost ? '+cloud' : ''}`);
-    return {
-      token: row.token,
-      label: row.label,
-      createdAt: row.createdAt,
-      expiresAt: row.expiresAt,
-      url,
-      qrSvg,
-      qrDataUrl,
-      // Reachability disclosure for the Share Access dialog so the
-      // operator knows whether a coffee-shop laptop can use the link.
-      reachability: {
-        lan: !!wsUrl,
-        tailscale: !!tsHost,
-        cloud: !!cloudHost,
-      },
-      hostname,
-      certWarning,
-    };
-  });
-
-  ipcMain.handle('pair-link-list', () => {
-    if (!remoteServer) return [];
-    return remoteServer.listPendingPairLinks();
-  });
-
-  ipcMain.handle('pair-link-revoke', (_e, token) => {
-    if (!remoteServer) return { ok: false, reason: 'no server' };
-    const ok = remoteServer.revokePairLink(String(token || ''));
-    return { ok };
-  });
+  pairingCodes.registerLinks();
 
   // ─── Laptop side: connectionTargets (paired shacks this desktop dials) ─
   //
@@ -48592,32 +47475,7 @@ function cloudShackNotice(text, kind) {
   // this list. The deviceToken is sensitive — we never send it over
   // the wire and never expose it back to the renderer.
 
-  ipcMain.handle('connection-targets-list', () => {
-    // Strip deviceToken before handing to the renderer — same hygiene
-    // pattern remoteServer.listPairedDevices uses for the shack side.
-    const list = Array.isArray(settings.connectionTargets) ? settings.connectionTargets : [];
-    return list.map(t => ({
-      id: t.id,
-      kind: t.kind || 'paired',
-      name: t.name,
-      serviceName: t.serviceName || t.name,
-      rigModel: t.rigModel || '',
-      fingerprint: t.fingerprint || '',
-      lanHost: t.lanHost || '',
-      tsHost: t.tsHost || '',
-      cloudHost: t.cloudHost || '',
-      pairedAt: t.pairedAt || null,
-      expiresAt: t.expiresAt || null,
-      trust: t.trust || 'guest',
-      trusted: !!t.trusted,
-      accountLinked: !!t.accountLinked,
-      ownerCallsign: t.ownerCallsign || '',
-      maxPowerW: t.maxPowerW || null,
-      privilegeClass: t.privilegeClass || null,
-      lastConnectedAt: t.lastConnectedAt || null,
-      lastReachableLeg: t.lastReachableLeg || null,
-    }));
-  });
+  shackList.registerList(); // main/shack-list.js
 
   // Redeem a pasted potacat://pair?… link DIRECTLY — no OS protocol handler.
   // The paste box used to bounce the URL through shell.openExternal, which
@@ -48768,167 +47626,8 @@ function cloudShackNotice(text, kind) {
     };
   });
 
-  // mDNS discovery of nearby POTACAT shacks. Powers the welcome
-  // screen's "we found a shack on your network" path and the Remote
-  // Radios → "+ Add new" same-network add. Returns an array of
-  // {name, host, port, fingerprint, version, rigModel} parsed from
-  // the _potacat._tcp service's TXT record (published by every
-  // POTACAT instance with ECHOCAT enabled — see lib/remote-server.js
-  // _publishMdns). Uses a 3-second browse window: long enough to
-  // catch the typical announce on iOS NSNetServiceBrowser pacing,
-  // short enough to feel responsive in the welcome flow.
-  ipcMain.handle('discover-shacks', async () => {
-    let Bonjour;
-    try { Bonjour = require('bonjour-service').default; }
-    catch { return []; }
-    // Error callback is mandatory: bonjour-service's default is
-    // `(err) => { throw err; }`, so an async 5353 bind error (macOS
-    // mDNSResponder, another scanner) would crash the whole app. Browsing
-    // is best-effort — log and return whatever was found.
-    const onMdnsError = (err) => sendCatLog('[discover-shacks] mDNS error: ' + (err && err.message || err));
-    const bonjour = new Bonjour(undefined, onMdnsError);
-    try { if (bonjour.server && bonjour.server.mdns) bonjour.server.mdns.on('error', onMdnsError); } catch {}
-    const found = new Map(); // host:port → record
-    const browser = bonjour.find({ type: 'potacat' });
-    browser.on('up', (svc) => {
-      try {
-        const txt = svc.txt || {};
-        const host = (svc.addresses && svc.addresses.find(a => /^\d+\.\d+\.\d+\.\d+$/.test(a))) || svc.referer?.address || '';
-        if (!host) return;
-        const key = host + ':' + svc.port;
-        // Self-skip: if our own ECHOCAT server is running and this
-        // record's fingerprint matches our cert, don't surface our
-        // own shack to ourselves. (Two POTACATs on one box is a
-        // valid testing setup but on first-launch the operator is
-        // pairing to a SEPARATE machine.)
-        if (remoteServer && remoteServer.running && remoteServer._tlsCertPem) {
-          try {
-            const ours = (new (require('crypto').X509Certificate)(remoteServer._tlsCertPem)).fingerprint256;
-            if (ours && txt.fingerprint && String(txt.fingerprint).toUpperCase().replace(/:/g, '') === String(ours).toUpperCase().replace(/:/g, '')) {
-              return;
-            }
-          } catch {}
-        }
-        found.set(key, {
-          name: txt.name || svc.name || 'POTACAT',
-          serviceName: svc.name || '',
-          host,
-          port: svc.port,
-          wssUrl: `wss://${host}:${svc.port}`,
-          fingerprint: txt.fingerprint || '',
-          version: txt.version || '',
-          rigModel: txt.rigModel || txt.rig || '',
-        });
-      } catch {}
-    });
-    await new Promise(r => setTimeout(r, 3000));
-    try { browser.stop && browser.stop(); } catch {}
-    try { bonjour.destroy(); } catch {}
-    return Array.from(found.values());
-  });
-
-  // Tap-to-pair against a discovered shack — the welcome screen and
-  // Remote Radios "+ Add new" both call this after the user picks
-  // a row from the mDNS list. Mirrors what the mobile app's pair-
-  // request flow does: POST /api/pair-request, then the shack pops
-  // an Approve modal on its own screen, then we receive the device
-  // token in the response (or a 403 if denied / timed out).
-  ipcMain.handle('pair-request-discovered', async (_e, target) => {
-    if (!target || !target.host || !target.port) return { error: 'invalid target' };
-    let res;
-    try {
-      res = await new Promise((resolve, reject) => {
-        const https = require('https');
-        const os = require('os');
-        const payload = JSON.stringify({
-          deviceName: os.hostname() + ' (POTACAT Desktop)',
-          devicePlatform: 'desktop-' + process.platform,
-          requestId: 'rq_' + Date.now().toString(36),
-        });
-        const req = https.request({
-          hostname: target.host,
-          port: target.port,
-          path: '/api/pair-request',
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Content-Length': Buffer.byteLength(payload),
-          },
-          rejectUnauthorized: false, // pin-verified below
-          timeout: 75000, // shack has 60s to approve + a buffer
-        }, (response) => {
-          // Fingerprint pin against the TXT-record fingerprint from
-          // mDNS. Same trust model the mobile app uses.
-          if (target.fingerprint) {
-            const cert = response.socket && response.socket.getPeerCertificate ? response.socket.getPeerCertificate() : null;
-            const got = ((cert && cert.fingerprint256) || '').toUpperCase().replace(/:/g, '');
-            const want = String(target.fingerprint).toUpperCase().replace(/:/g, '');
-            if (!got || got !== want) {
-              req.destroy();
-              return reject(new Error('fingerprint mismatch'));
-            }
-          }
-          let body = '';
-          response.on('data', d => { body += d; if (body.length > 16 * 1024) req.destroy(); });
-          response.on('end', () => {
-            try {
-              const parsed = JSON.parse(body);
-              resolve({ status: response.statusCode, body: parsed });
-            } catch (err) {
-              reject(new Error('invalid response body'));
-            }
-          });
-        });
-        req.on('timeout', () => { req.destroy(); reject(new Error('shack did not respond in time')); });
-        req.on('error', reject);
-        req.write(payload);
-        req.end();
-      });
-    } catch (err) {
-      return { error: err.message || String(err) };
-    }
-    if (res.status !== 200) {
-      return { error: res.body.message || res.body.error || ('HTTP ' + res.status) };
-    }
-    // Success — body has the same PairResponse shape /api/pair returns.
-    // Persist the connection target so the user lands in the Remote
-    // Radios panel with the shack already paired.
-    const dev = res.body;
-    if (!Array.isArray(settings.connectionTargets)) settings.connectionTargets = [];
-    const row = {
-      id: dev.deviceId || ('ct_' + Date.now().toString(36)),
-      name: target.name || 'Remote shack',
-      serviceName: target.serviceName || target.name || '',
-      rigModel: target.rigModel || '',
-      fingerprint: dev.fingerprint || target.fingerprint || '',
-      deviceToken: dev.deviceToken,
-      lanHost: target.wssUrl || '',
-      tsHost: dev.tsHost || '',
-      cloudHost: dev.cloudHost || '',
-      pairedAt: Date.now(),
-      expiresAt: null, // tap-to-pair via in-person Approve — server sets sliding 180d on its side
-      trust: 'guest',
-      lastConnectedAt: null,
-      lastReachableLeg: 'lan',
-    };
-    settings.connectionTargets = settings.connectionTargets.filter(t => t.id !== row.id);
-    settings.connectionTargets.push(row);
-    saveSettings(settings);
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('connection-targets-updated', settings.connectionTargets);
-    }
-    sendCatLog(`[Pair-Request] OK — ${row.name} stored as ${row.id}`);
-    return { ok: true, targetId: row.id, name: row.name };
-  });
-
-  // Operator-managed trust toggle on a paired device (v1.9). Flips the
-  // "no expiry" flag at the shack without involving the cloud — used
-  // by Tailscale-only operators who don't want to sign in.
-  ipcMain.handle('echocat-set-device-trusted', (_e, deviceId, trusted) => {
-    if (!remoteServer) return { ok: false };
-    const ok = remoteServer.setDeviceTrusted(String(deviceId || ''), !!trusted);
-    return { ok };
-  });
+  shackList.registerFinding(); // finding a shack on this network: main/shack-list.js
+  shackList.registerAsking(); // asking it to pair
 
   // ─── Cloud-attested pair flow (Path 1, v1.9) ───────────────────────
   //
@@ -49612,75 +48311,7 @@ function cloudShackNotice(text, kind) {
   channelFiles.register(); // CHIRP import and export: main/channel-files.js
 
   // --- Events IPC ---
-  ipcMain.handle('get-active-events', () => {
-    const eventStates = settings.events || {};
-    return currentEvents().map(ev => ({
-      ...ev,
-      optedIn: !!(eventStates[ev.id] && eventStates[ev.id].optedIn),
-      dismissed: !!(eventStates[ev.id] && eventStates[ev.id].dismissed),
-      watchlistOn: !!(eventStates[ev.id] && eventStates[ev.id].watchlistOn),
-      snoozeUntil: (eventStates[ev.id] && eventStates[ev.id].snoozeUntil) || 0,
-      bannerHidden: !!(eventStates[ev.id] && eventStates[ev.id].bannerHidden),
-      progress: mergedEventProgress(eventStates[ev.id]),
-    }));
-  });
-
-  ipcMain.handle('set-event-optin', (_e, { eventId, optedIn, dismissed }) => {
-    setEventOptIn(eventId, optedIn, dismissed);
-    // Scan existing log for matching QSOs when user opts in
-    if (optedIn) scanLogForEvents();
-    return true;
-  });
-
-  ipcMain.handle('set-event-watchlist', (_e, { eventId, on }) => {
-    setEventWatchlist(eventId, on);
-    return true;
-  });
-
-  ipcMain.handle('set-event-snooze', (_e, { eventId, snoozeUntil }) => {
-    setEventSnooze(eventId, snoozeUntil);
-    return true;
-  });
-
-  // "Not now" on the wolf meter (shown: false), or "Show the meter" on the board.
-  ipcMain.handle('set-event-meter', (_e, { eventId, shown } = {}) => {
-    setEventMeter(String(eventId || ''), !!shown);
-    return true;
-  });
-
-  // The announcement dialog's answer: 'cta' or 'later'. Both mark it seen.
-  ipcMain.handle('event-announce-answer', (_e, { id, answer } = {}) => {
-    return answerEventAnnouncement(String(id || ''), answer === 'cta' ? 'cta' : 'later');
-  });
-
-  ipcMain.handle('set-event-banner', (_e, { eventId, shown } = {}) => {
-    setEventBanner(String(eventId || ''), !!shown);
-    return true;
-  });
-
-  ipcMain.handle('get-event-progress', (_e, eventId) => {
-    return getEventProgress(eventId);
-  });
-
-  ipcMain.handle('mark-event-region', (_e, { eventId, region, qsoData }) => {
-    markEventRegion(eventId, region, qsoData);
-    return true;
-  });
-
-  // Manual checklist toggle from the desktop board (station worked outside POTACAT).
-  ipcMain.handle('set-event-item', (_e, { eventId, itemId, worked }) => {
-    setEventItemManual(eventId, itemId, !!worked);
-    return true;
-  });
-
-  ipcMain.handle('reset-event-progress', (_e, eventId) => {
-    if (settings.events && settings.events[eventId]) {
-      settings.events[eventId].progress = {};
-      saveSettings(settings);
-      pushEventsToRenderer();
-    }
-    return true;
-  });
+  eventMessages.registerBoards(); // event boards and their progress: main/event-messages.js
 
   // Retro-stamp (events-roadmap #3): write an event into matching PAST log
   // records — explicit button, never automatic (silent bulk edits to a
@@ -49747,87 +48378,7 @@ function cloudShackNotice(text, kind) {
     }
   });
 
-  ipcMain.handle('export-event-adif', async (_e, { eventId }) => {
-    const state = settings.events && settings.events[eventId];
-    const event = currentEvents().find(ev => ev.id === eventId);
-    if (!event) return { success: false, error: 'Event not found' };
-
-    // Preferred source: log records stamped with this event at save time
-    // (APP_POTACAT_EVENT) — the COMPLETE set with full fidelity, including
-    // repeat contacts with the same station on other bands/modes (a WRTC
-    // chaser can work each of the 50 stations up to 10 times; the progress
-    // board keeps one per checklist item). Falls back to progress-derived
-    // records for events/QSOs that predate stamping.
-    let records = [];
-    try {
-      const logPath = settings.adifLogPath || path.join(app.getPath('userData'), 'potacat_qso_log.adi');
-      if (fs.existsSync(logPath)) {
-        records = parseAllRawQsos(logPath)
-          .filter((r) => String(r.APP_POTACAT_EVENT || '').trim() === eventId)
-          .map((r) => {
-            // Strip app-internal bookkeeping from the share copy.
-            const { APP_POTACAT_UUID, APP_POTACAT_VERSION, APP_POTACAT_MERGED_UUIDS, ...out } = r;
-            return out;
-          });
-      }
-    } catch { /* fall through to progress-derived records */ }
-
-    if (!records.length) {
-      if (!state || !state.progress) return { success: false, error: 'No progress data' };
-      // Build ADIF records from progress entries (legacy pre-stamping path)
-      for (const [region, qso] of Object.entries(state.progress)) {
-        const entry = (event.schedule || []).find(s => s.region === region);
-        // The progress entry keeps the app mode; ADIF wants MFSK/JS8 etc.
-        const ms = adifModeSubmode(qso.mode, '');
-        records.push({
-          CALL: qso.call,
-          QSO_DATE: (qso.date || '').replace(/-/g, ''),
-          TIME_ON: qso.time || '0000',
-          BAND: qso.band,
-          MODE: ms.mode,
-          SUBMODE: ms.submode || '',
-          FREQ: qso.freq ? (parseFloat(qso.freq) / 1000).toFixed(6) : '',
-          RST_SENT: qso.rstSent || '59',
-          RST_RCVD: qso.rstRcvd || '59',
-          STATE: region,
-          COMMENT: `${event.name} - ${entry ? entry.regionName : region}`,
-          STATION_CALLSIGN: settings.myCallsign || '',
-          OPERATOR: settings.myCallsign || '',
-        });
-      }
-    }
-
-    const parentWin = win;
-    const startDir = (settings.lastAdifExportDir && fs.existsSync(settings.lastAdifExportDir))
-      ? settings.lastAdifExportDir
-      : app.getPath('documents');
-    const result = await dialog.showSaveDialog(parentWin, {
-      title: `Export ${event.name} ADIF for LOTW`,
-      defaultPath: path.join(startDir, `potacat_${eventId}.adi`),
-      filters: [
-        { name: 'ADIF Files', extensions: ['adi', 'adif'] },
-        { name: 'All Files', extensions: ['*'] },
-      ],
-    });
-    if (result.canceled) return null;
-
-    let content = ADIF_HEADER;
-    for (const rec of records) {
-      const parts = [];
-      for (const [key, value] of Object.entries(rec)) {
-        if (value != null && value !== '') parts.push(adifField(key, value));
-      }
-      content += '\n' + parts.join(' ') + ' <EOR>\n';
-    }
-    fs.writeFileSync(result.filePath, content, 'utf-8');
-    // Remember folder for the next export
-    const dir = path.dirname(result.filePath);
-    if (dir && dir !== settings.lastAdifExportDir) {
-      settings.lastAdifExportDir = dir;
-      saveSettings(settings);
-    }
-    return { success: true, filePath: result.filePath, count: records.length };
-  });
+  eventMessages.registerExport(); // an event's contacts as an ADIF file: main/event-messages.js
 
   // Hamlib rotor models for the Settings picker ("rotctld -l").
   ipcMain.handle('rotctld-list-models', () => new Promise((resolve) => {
