@@ -10296,6 +10296,20 @@ body.activator-rbn-on #rbn-view {
 .bl-resize-handle:hover { background: rgba(78, 204, 163, 0.35); }
 .bl-resize-handle.dragging { background: rgba(78, 204, 163, 0.55); }
 
+/* The park was another station's, so it was cleared (#1431). */
+.log-park-note { flex-basis: 100%; margin: 4px 0; font-size: 14px; line-height: 1.5; color: var(--text-primary); }
+.log-park-note.hidden { display: none; }
+.log-park-note button {
+  margin-left: 6px;
+  padding: 3px 10px;
+  font-size: 14px;
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+  border: 1px solid var(--warn);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
 /* Push overlays above the banner logger when it's visible */
 main.banner-logger-active #parks-stats-overlay,
 main.banner-logger-active #event-progress-overlay {
