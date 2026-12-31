@@ -30726,20 +30726,6 @@ function connectRemote() {
     try { remoteServer.broadcastTuneSnap(settings.tuneSnap === true); } catch { /* ignore */ }
   });
 
-  // A device's measurement of the shack clock. The reply goes to the asker,
-  // synchronously, while its message is being handled.
-  remoteServer.on('clock-apply', (m) => {
-    const d = StationClock.decideClockApply(m, { guest: m.guest, ntpLevel: stationClockNtpRawLevel() });
-    if (!d.ok) {
-      const message = StationClock.describeApplyError(d.error);
-      sendCatLog(`[Clock] Time from ${m.device || 'an ECHOCAT device'} not used: ${message}`);
-      remoteServer.sendToAsker({ type: 'clock-apply-result', ok: false, error: d.error, message, correctionMs: StationClock.aheadMs() });
-      return;
-    }
-    stationClockApply(d.aheadMs, { source: 'device', device: m.device || 'an ECHOCAT device', rttMs: Math.round(Number(m.rttMs)), samples: Number(m.samples) || 0 });
-    remoteServer.sendToAsker({ type: 'clock-apply-result', ok: true, correctionMs: StationClock.aheadMs() });
-  });
-
   remoteServer.on('tx-eq-set', (eqConfig) => {
     // Funnel through the same IPC path the desktop UIs use so settings
     // persistence + bridge update + VFO update + broadcastTxEqState
@@ -31045,23 +31031,6 @@ function connectRemote() {
     } catch (err) {
       console.error('[Echo CAT] Past activations error:', err.message);
       remoteServer.sendPastActivations([]);
-    }
-  });
-
-  // Unified Bug Report: the mobile app requests a desktop snapshot to fill
-  // the DESKTOP section of a shared report (see work/.../desktop-request-
-  // diagnostic-responder.md). Guest gating already happened in the server;
-  // here we gather live state and reply. ALWAYS reply (even on error) so the
-  // phone doesn't strand on its 5s timeout.
-  remoteServer.on('request-diagnostic', ({ requestId, redact }) => {
-    try {
-      remoteServer.sendDiagnosticSnapshot(gatherDesktopDiagnostic(requestId, redact));
-    } catch (err) {
-      try { appendDiagnosticLog('diagnostic.log', `[diag] gather failed: ${err.message || err}`); } catch {}
-      remoteServer.sendDiagnosticSnapshot({
-        type: 'diagnostic-snapshot', requestId: requestId || '', source: 'desktop',
-        error: String((err && err.message) || err),
-      });
     }
   });
 
@@ -32752,39 +32721,10 @@ function connectRemote() {
   scheduleCloudDeviceReRegister('echocat-start', 6000);
 
   // KiwiSDR bridge — must be inside connectRemote() so listeners survive reconnect
-  remoteServer.on('kiwi-connect', (msg) => {
-    // Fallback chain ends at the full list's first entry — belt-and-braces
-    // for any pre-reconcile settings.json where the phone-synced kiwiSdrList
-    // exists but the legacy slot keys were never mirrored.
-    const listFirst = (Array.isArray(settings.kiwiSdrList) && settings.kiwiSdrList[0]
-      && settings.kiwiSdrList[0].host) || '';
-    const raw = msg.host || settings.kiwiSdrHost1 || settings.kiwiSdrHost || listFirst;
-    const clean = raw.replace(/^https?:\/\//, '').replace(/\/+$/, '');
-    // An inline station password ("pw@host" or "user:pw@host") is split off
-    // before the host:port split, and never written to the log.
-    const inlinePw = sdrUserinfo(clean);
-    const hostPort = stripSdrUserinfo(clean);
-    sendCatLog(`[WebSDR] ECHOCAT connect: "${hostPort}"`);
-    const parts = hostPort.split(':');
-    if (parts[0]) {
-      require('electron').ipcMain.emit('kiwi-connect', { sender: { send: () => {} } }, { host: parts[0], port: parseInt(parts[1], 10) || 8073, password: msg.password || inlinePw || undefined });
-    }
-  });
   remoteServer.on('kiwi-disconnect', () => {
     kiwiAttempt = null; // closed by choice, not a failure
     if (kiwiClient) { kiwiClient.disconnect(); kiwiClient = null; }
     kiwiActive = false;
-  });
-  // QSY the SDR receiver mid-session. (Gap 20b.)
-  remoteServer.on('kiwi-tune', ({ freqKhz, mode }) => {
-    if (!kiwiClient || !kiwiActive) return;
-    const fKhz = parseFloat(freqKhz);
-    if (!isFinite(fKhz) || fKhz <= 0) return;
-    const m = (mode || _currentMode || 'usb').toLowerCase()
-      .replace('digu', 'usb').replace('digl', 'lsb')
-      .replace('pktusb', 'usb').replace('pktlsb', 'lsb');
-    kiwiClient.tune(fKhz, m);
-    sendCatLog(`[WebSDR] ECHOCAT QSY: ${fKhz} kHz ${m.toUpperCase()}`);
   });
   remoteServer.on('save-settings', (partial) => {
     // SDR list sync (desktop-ask sdr-list-full-sync): sanitize + reconcile
@@ -35375,6 +35315,9 @@ const { refreshSpots, currentPotaSotaSpots } = spotFetch;
 const echocatSpotFilters = require('./main/echocat-spot-filters')({ onRemoteServer, getSettings: () => settings, saveSettings, getWin: () => win, activeRigBands, changeSpotHides, changeSpotSkips });
 const echocatWatchlist = require('./main/echocat-watchlist')({ onRemoteServer, getSettings: () => settings, saveSettings, getWin: () => win, markUserActive, sendCatLog, updateRemoteSettings });
 const echocatSpotSources = require('./main/echocat-spot-sources')({ onRemoteServer, getSettings: () => settings, saveSettings, getWin: () => win, connectCluster, disconnectCluster, refreshSpots, applyClusterNodeChoice });
+const echocatClock = require('./main/echocat-clock')({ onRemoteServer, stationClockNtpRawLevel, stationClockApply, sendCatLog });
+const echocatDiagnostics = require('./main/echocat-diagnostics')({ onRemoteServer, gatherDesktopDiagnostic, appendDiagnosticLog });
+const echocatKiwi = require('./main/echocat-kiwi')({ onRemoteServer, getSettings: () => settings, sendCatLog, getKiwiClient: () => kiwiClient, isKiwiActive: () => kiwiActive, dialMode: () => _currentMode });
 
 const dxcc = require('./main/dxcc')({
   path, app, fs, isSqliteFile, parseSqliteConfirmed, parseAdifFile, resolveCallsign,

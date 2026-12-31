@@ -41,15 +41,20 @@ function station() {
   require('../main/echocat-spot-filters')({ onRemoteServer, getSettings, saveSettings, getWin, activeRigBands: () => ['20m', '40m'], changeSpotHides: call('changeSpotHides'), changeSpotSkips: call('changeSpotSkips') });
   require('../main/echocat-watchlist')({ onRemoteServer, getSettings, saveSettings, getWin, markUserActive: call('markUserActive'), sendCatLog: call('sendCatLog'), updateRemoteSettings: call('updateRemoteSettings') });
   require('../main/echocat-spot-sources')({ onRemoteServer, getSettings, saveSettings, getWin, connectCluster: call('connectCluster'), disconnectCluster: call('disconnectCluster'), refreshSpots: call('refreshSpots'), applyClusterNodeChoice: call('applyClusterNodeChoice', { ok: true }) });
+  require('../main/echocat-clock')({ onRemoteServer, stationClockNtpRawLevel: () => 0, stationClockApply: call('stationClockApply'), sendCatLog: call('sendCatLog') });
+  require('../main/echocat-diagnostics')({ onRemoteServer, gatherDesktopDiagnostic: (requestId, redact) => { calls.push(['gatherDesktopDiagnostic', requestId, redact]); if (s.diagnosticFails) throw new Error('no disk'); return { type: 'diagnostic-snapshot', requestId, source: 'desktop' }; }, appendDiagnosticLog: call('appendDiagnosticLog') });
+  s.kiwi = { client: null, active: false, mode: '' };
+  require('../main/echocat-kiwi')({ onRemoteServer, getSettings, sendCatLog: call('sendCatLog'), getKiwiClient: () => s.kiwi.client, isKiwiActive: () => s.kiwi.active, dialMode: () => s.kiwi.mode });
   s.wire = (rs) => { for (const h of hooks) h(rs); };
   return s;
 }
-const MOVED = ['set-echo-filters', 'hide-spot', 'unhide-spot', 'skip-spot', 'set-spot-mute-rules', 'watchlist-edit', 'set-sources', 'set-cluster-node'];
+const MOVED = ['set-echo-filters', 'hide-spot', 'unhide-spot', 'skip-spot', 'set-spot-mute-rules', 'watchlist-edit', 'set-sources', 'set-cluster-node',
+  'clock-apply', 'request-diagnostic', 'kiwi-connect', 'kiwi-tune'];
 
 console.log('ECHOCAT messages in main/echocat-*.js');
 test('each file adds one hook, and a new server gets every handler once', () => {
   const s = station();
-  assert.strictEqual(s.hooks.length, 3);
+  assert.strictEqual(s.hooks.length, 6);
   for (let i = 0; i < 2; i++) { // a server, then the one that replaces it
     const rs = serverWith(fakeWs());
     s.wire(rs);
@@ -107,6 +112,40 @@ test('the cluster node answer carries the request id', () => {
   assert.ok(reply && reply.ok === true && reply.reqId === 'r9', JSON.stringify(reply));
 });
 
+test('a bug report request is always answered, also when gathering fails', () => {
+  const s = station(), ws = fakeWs(), rs = serverWith(ws);
+  s.wire(rs);
+  rs._handleMessage(ws, { type: 'request-diagnostic', requestId: 'd1' }, null);
+  s.diagnosticFails = true;
+  rs._handleMessage(ws, { type: 'request-diagnostic', requestId: 'd2' }, null);
+  const got = ws.sent.filter((m) => m.type === 'diagnostic-snapshot');
+  assert.deepStrictEqual(got.map((m) => [m.requestId, m.error]), [['d1', undefined], ['d2', 'no disk']]);
+  assert.deepStrictEqual(s.calls.map((c) => c[0]), ['gatherDesktopDiagnostic', 'gatherDesktopDiagnostic', 'appendDiagnosticLog']);
+});
+
+test('the SDR receiver is tuned with the radio mode of that moment, and only while one is connected', () => {
+  const s = station(), ws = fakeWs(), rs = serverWith(ws);
+  s.wire(rs);
+  const tuned = [];
+  rs._handleMessage(ws, { type: 'kiwi-tune', freqKhz: 7074 }, null);
+  assert.deepStrictEqual(s.calls, [], 'no receiver: nothing');
+  s.kiwi = { client: { tune: (f, m) => tuned.push([f, m]) }, active: true, mode: 'DIGU' };
+  rs._handleMessage(ws, { type: 'kiwi-tune', freqKhz: 7074 }, null);
+  s.kiwi.mode = 'CW';
+  rs._handleMessage(ws, { type: 'kiwi-tune', freqKhz: '7030.5' }, null);
+  rs._handleMessage(ws, { type: 'kiwi-tune', freqKhz: 14200, mode: 'LSB' }, null);
+  assert.deepStrictEqual(tuned, [[7074, 'usb'], [7030.5, 'cw'], [14200, 'lsb']]);
+});
+
+test('a clock measurement is answered to the device that sent it', () => {
+  const s = station(), ws = fakeWs(), rs = serverWith(ws);
+  s.wire(rs);
+  rs._handleMessage(ws, { type: 'clock-apply', offsetMs: 'x' }, null);
+  const reply = ws.sent.find((m) => m.type === 'clock-apply-result');
+  assert.ok(reply && reply.ok === false && typeof reply.message === 'string', JSON.stringify(ws.sent));
+  assert.deepStrictEqual(s.calls.map((c) => c[0]), ['sendCatLog'], 'a measurement that is not used changes nothing');
+});
+
 test('a Guest Pass: what the server refuses never reaches a handler', () => {
   const A = require('../lib/guest-pass-authority');
   const s = station(), ws = fakeWs({ guest: true }), rs = serverWith(ws);
@@ -115,7 +154,9 @@ test('a Guest Pass: what the server refuses never reaches a handler', () => {
     'set-echo-filters': { filters: { bands: ['20m'] } }, 'hide-spot': { call: 'K2XYZ', key: '*' }, 'unhide-spot': { call: 'K2XYZ', key: '*' },
     'skip-spot': { call: 'K2XYZ', frequency: '7030.0', skipped: true }, 'set-spot-mute-rules': { rules: [] },
     'watchlist-edit': { add: ['W1AW'] }, 'set-sources': { sources: { pota: false } }, 'set-cluster-node': { id: 'n1', enabled: true },
+    'clock-apply': { offsetMs: 500, rttMs: 20, samples: 5 }, 'request-diagnostic': { requestId: 'g1' }, 'kiwi-connect': { host: '127.0.0.1:8073' }, 'kiwi-tune': { freqKhz: 7074 },
   };
+  s.kiwi = { client: { tune: (f, m) => s.calls.push(['kiwi.tune', f, m]) }, active: true, mode: 'USB' };
   const emitted = [];
   const emit = rs.emit.bind(rs);
   rs.emit = (ev, ...args) => { if (MOVED.includes(ev)) emitted.push(ev); return emit(ev, ...args); };
@@ -128,8 +169,12 @@ test('a Guest Pass: what the server refuses never reaches a handler', () => {
   // Who may send what is decided in the server before it emits (lib/guest-pass-authority.js and the
   // server's own cases). A handler runs when the server emits, and only then.
   assert.deepStrictEqual(handled, emitted, 'a handler ran for exactly what the server let through');
-  for (const type of ['set-spot-mute-rules', 'watchlist-edit', 'set-cluster-node', 'hide-spot', 'unhide-spot', 'skip-spot']) assert.ok(!handled.includes(type), type + ' reached a handler for a guest');
+  for (const type of ['set-spot-mute-rules', 'watchlist-edit', 'set-cluster-node', 'hide-spot', 'unhide-spot', 'skip-spot', 'request-diagnostic']) assert.ok(!handled.includes(type), type + ' reached a handler for a guest');
   for (const type of MOVED) if (!A.isGuestAllowed(type)) assert.ok(!handled.includes(type), type);
+  // The one check that lives in a moved handler: a guest's clock measurement is refused there, as before.
+  assert.ok(!s.calls.some((c) => c[0] === 'stationClockApply'), 'a guest set the station clock');
+  const clock = ws.sent.find((m) => m.type === 'clock-apply-result');
+  assert.ok(clock && clock.ok === false, JSON.stringify(clock));
   assert.strictEqual(s.settings.spotMuteRules, undefined);
   assert.strictEqual(s.settings.watchlist, '');
 });
