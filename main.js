@@ -339,8 +339,8 @@ if (process.env.POTACAT_NO_PREFETCH !== '1') {
   } catch {}
 }
 const { execFile, execFileSync, spawn } = require('child_process');
-const { fetchSpots: fetchPotaSpots, fetchSpotHistory: fetchPotaSpotHistory, parkStatesFromLocation } = require('./lib/pota');
-const { fetchSpots: fetchSotaSpots, latestSpotPerActivator: latestSotaSpotPerActivator, fetchSummitCoordsBatch, summitCache, loadAssociations, getAssociationName, sotaChaseSummits, chaseNotUploadedNotice } = require('./lib/sota');
+const { fetchSpotHistory: fetchPotaSpotHistory, parkStatesFromLocation } = require('./lib/pota');
+const { loadAssociations, sotaChaseSummits, chaseNotUploadedNotice } = require('./lib/sota');
 const { CatClient, RigctldClient, CivClient, listSerialPorts } = require('./lib/cat');
 // New rig abstraction layer
 const { RigController } = require('./lib/rig-controller');
@@ -359,7 +359,6 @@ const LogbookResendLog = require('./lib/logbook-resend-log'); // session-log lin
 const LogbookSend = require('./lib/logbook-send'); // the Logbook's Send menu (#155)
 const LotwAuto = require('./lib/lotw-auto-upload'); // automatic LoTW upload after logging, unsent only (#155)
 const JtcatLatencyLog = require('./lib/jtcat-latency-log'); // session-log lines for JTCAT audio latency (#1232)
-const WatchlistGroups = require('./lib/watchlist-groups'); // state tokens in the watchlist (N0KAH)
 const { normalizeSerialPath, normalizeSettingsSerialPaths } = require('./lib/serial-path'); // "COM Port 10" -> COM10 (KF0TDB)
 const { TcpTransport, SerialTransport, calloutTwin } = require('./lib/transport');
 const SerialQuit = require('./lib/serial-quit'); // every serial port closed and its native calls done before exit (#657)
@@ -445,7 +444,6 @@ function resolveCallsign(call, db) {
   return op ? op.entity : resolveCallsignByPrefix(call, db);
 }
 const CallZones = require('./lib/call-zones'); // CQ/ITU zones for spots + logbook rows (LZ3AW item 30)
-const DxRule = require('./lib/dx-rule'); // what counts as DX: another entity, or the operator's distance (G4BFG)
 const ParkEntity = require('./lib/park-entity'); // a POTA park's DXCC entity, for a home call signed abroad (#662)
 const { createLaunchPing } = require('./lib/launch-ping'); // launch statistics ping held until Welcome is done (#1073)
 const OnboardingEvents = require('./lib/onboarding-events'); // anonymous first-run / Cloud step events
@@ -490,9 +488,6 @@ const contestsDb = require('./lib/contests-db');
 const { ContestsFeed } = require('./lib/contests-feed');
 const { SstvPackStore } = require('./lib/sstv-packs');
 const { eventDecodeMatch, eventHuntAvailability } = require('./lib/event-decode-match');
-const { eventStationGeo } = require('./lib/event-geo');
-const { DxClusterClient, looksLikeCallsign: clusterCallsignOk } = require('./lib/dxcluster');
-const { RbnClient } = require('./lib/rbn');
 const mercuryProcess = require('./lib/mercury-process');
 const { MercuryClient } = require('./lib/mercury-client');
 const MercuryOffer = require('./lib/mercury-offer');
@@ -633,7 +628,6 @@ const EventMeter = require('./lib/event-meter'); // counter events with a target
 const { SstvManager } = require('./lib/sstv-manager');
 const { stopSstvAtQuit } = require('./lib/sstv-at-quit');
 const sstvPost = require('./lib/sstv-post');
-const { FreedvReporterClient } = require('./lib/freedv-reporter');
 const FreedvSpotMerge = require('./lib/freedv-spot-merge'); // #742: one row per FreeDV station across PSKReporter + FreeDV Reporter
 const { IambicKeyer } = require('./lib/keyer');
 const { setPreciseTimeout, clearPreciseTimeout } = require('./lib/precise-timer'); // CW key edges on time (Windows timers can be 15 ms late)
@@ -641,7 +635,6 @@ const { WinKeyer } = require('./lib/winkeyer');
 const { parsePotaParksCSV, parsePotaActivationsCSV } = require('./lib/pota-parks');
 const { PotaSync } = require('./lib/pota-sync');
 const { WsjtxClient, extractCallsigns, encodeHeartbeat, encodeStatus, bridgeStatusFields, encodeLoggedAdif, encodeQsoLogged, encodeDecode, decodeFromJtcat, parseBridgeInbound, replySlot } = require('./lib/wsjtx');
-const { PskrClient } = require('./lib/pskreporter');
 const PskrTx = require('./lib/pskreporter-tx');
 const { Ft8Engine, freqsForMode } = require('./lib/ft8-engine');
 const DialSnap = require('./lib/dial-snap');
@@ -663,7 +656,6 @@ const Msk144Dials = require('./lib/msk144-dials'); // MSK144 (#685): dials per I
 const JtcatRxSource = require('./lib/jtcat-rx-source'); // #243: JTCAT can hear a WebSDR instead of the radio
 const { StreamResampler } = require('./lib/stream-resampler');
 const { isWinlinkSessionFault } = require('./lib/winlink-fault');
-const { createSpotSourceCache } = require('./lib/spot-source-cache');
 const WorkedMatrix = require('./lib/worked-matrix');
 const { jtcatDxpeditionDials } = require('./lib/dxpedition-dials');
 const { HeardGrids, enrichDecodeGrid } = require('./lib/heard-grids');
@@ -766,17 +758,14 @@ const RigPower = require('./lib/rig-power');
 // Linux-only ALSA bridge. On non-Linux, alsa.isAvailable() returns false
 // and every other call is a stable no-op — safe to require unconditionally.
 const alsa = require('./lib/alsa');
-const { fetchSpots: fetchWwffSpots } = require('./lib/wwff');
-const { fetchSpots: fetchTilesSpots, parseFreqKhz: parseTilesFreqKhz, TilesRateLimitError } = require('./lib/tiles');
-const { fetchSpots: fetchLlotaSpots } = require('./lib/llota');
-const { fetchSpots: fetchWwbotaSpots, postSpot: postWwbotaSpot, disconnect: wwbotaDisconnect, setLogger: wwbotaSetLogger } = require('./lib/wwbota');
+const { TilesRateLimitError } = require('./lib/tiles');
+const { postSpot: postWwbotaSpot, disconnect: wwbotaDisconnect, setLogger: wwbotaSetLogger } = require('./lib/wwbota');
 wwbotaSetLogger(sendCatLog); // surface WWBOTA SSE reconnects/errors in the CAT log (sendCatLog is hoisted)
 const { postWwffRespot } = require('./lib/wwff-respot');
-const { fetchSpots: fetchGmaSpots, postGmaRespot, setLogger: gmaSetLogger } = require('./lib/gma');
+const { postGmaRespot, setLogger: gmaSetLogger } = require('./lib/gma');
 gmaSetLogger(sendCatLog); // surface GMA fetch errors in the CAT log (sendCatLog is hoisted)
-const { fetchSpots: fetchParcSpots, setLogger: parcSetLogger } = require('./lib/parc');
+const { setLogger: parcSetLogger } = require('./lib/parc');
 parcSetLogger(sendCatLog); // PARC (Protected Area Radio Community) — N3FMC request 2026-08-17
-const { fetchNets: fetchDirectoryNets, fetchSwl: fetchDirectorySwl } = require('./lib/directory');
 const { QrzClient } = require('./lib/qrz');
 const ParksDb = require('./lib/pota-parks-db');
 const { searchParks: searchParksDb, nearbyParks: nearbyParksDb, getPark: getParkDb } = ParksDb;
@@ -2380,9 +2369,7 @@ const landmarksFeed = new (require('./lib/landmarks-feed').LandmarksFeed)({
   log: (line) => { try { sendCatLog(line); } catch { console.log(line); } },
 });
 landmarksFeed.load();
-const LandmarksLib = require('./lib/landmarks');
 const Channels = require('./lib/channels');
-const Favorites = require('./lib/favorites');
 const VfoCompact = require('./lib/vfo-compact');
 let _vfoCompactNow = false; // the VFO window is the mini strip right now
 let _vfoMiniSizedAt = 0;    // when we last resized it ourselves (a resize after that is the operator's)
@@ -4250,7 +4237,7 @@ function _rigCapabilitiesForType(rigType) {
 }
 
 const watchlist = require('./main/watchlist')({
-  WatchlistGroups, FreqDots, Notification, updateRemoteSettings, saveSettings, sendCatLog,
+  Notification, updateRemoteSettings, saveSettings, sendCatLog,
 });
 const {
   parseWatchlist, watchlistMatch, notifyWatchlistSpot, fetchAllWatchlistGroupsRemote, fetchWatchlistGroupUrl,
@@ -10178,9 +10165,9 @@ async function connectCat() {
 
 // --- DX cluster, CW club spots, Reverse Beacon Network: main/spot-feeds.js ---
 const spotFeeds = require('./main/spot-feeds')({
-  eventStationGeo, currentEvents: () => currentEvents(), resolveCallsign, haversineDistanceMiles, bearing, gridToLatLon, qrz, ClusterNodeChoice,
-  clusterCallsignOk, DxClusterClient, RbnClient, InstallDefaults, cwSpeeds, _SPOT_HISTORY_CAP, onAirCall, panadapterWantsSource,
-  parseWatchlist, watchlistMatch, notifyWatchlistSpot, sendMergedSpots, sendPropStatus, updateRemoteSettings, saveSettings, sendCatLog,
+  currentEvents: () => currentEvents(), resolveCallsign, qrz, cwSpeeds, _SPOT_HISTORY_CAP, onAirCall, panadapterWantsSource,
+  parseWatchlist, watchlistMatch, notifyWatchlistSpot, sendMergedSpots, sendPropStatus, updateRemoteSettings, saveSettings,
+  sendCatLog,
 });
 const {
   CLUSTER_PRESETS, clusterClients, cwSpotsClients, sendClusterStatus, getClusterNodeList, clusterNodeConnected, pushClusterNodeChoices,
@@ -17150,8 +17137,8 @@ function pushJs8Tail(entry) {
 
 // --- PSK Reporter and FreeDV Reporter: main/reporter-feeds.js ---
 const reporterFeeds = require('./main/reporter-feeds')({
-  PskrClient, FreedvReporterClient, FreedvSpotMerge, freqToBand, gridToLatLon, haversineDistanceMiles, bearing, resolveCallsign,
-  parseWatchlist, watchlistMatch, notifyWatchlistSpot, panadapterWantsSource, onAirCall, sendMergedSpots, sendPropStatus, sendCatLog,
+  resolveCallsign, parseWatchlist, watchlistMatch, notifyWatchlistSpot, panadapterWantsSource, onAirCall, sendMergedSpots,
+  sendPropStatus, sendCatLog,
 });
 const {
   sendPskrStatus, connectPskr, disconnectPskr, connectFreedvReporter, disconnectFreedvReporter, pskrMapPollState, sendPskrMapStatus,
@@ -29044,7 +29031,7 @@ async function probeOriginForTunnel() {
 
 // --- Hidden spots: main/spot-hides.js ---
 const hiddenSpots = require('./main/spot-hides')({
-  SpotHides, saveSettings,
+  saveSettings,
 });
 const {
   spotHidesNow, spotSkipsNow, changeSpotSkips, changeSpotHides,
@@ -34428,7 +34415,7 @@ function pushSpotsToTci(spots) {
 
 // --- Merging the spot sources: main/spot-merge.js ---
 const spotMerge = require('./main/spot-merge')({
-  resolveCallsign, DxRule,
+  resolveCallsign,
 });
 const {
   ctyEntityByName, dedupeCrossSource, stampSpotDx, stampParkEntityZones,
@@ -34529,10 +34516,7 @@ const {
 } = solar;
 
 const spotProcessing = require('./main/spot-processing')({
-  _potaSpotIds, _potaSpotHistory, _SPOT_HISTORY_CAP, gridToLatLon, haversineDistanceMiles, resolveCallsign,
-  ParkEntity, dxccCodeForEntity, ctyEntityByName, bearing, freqToBand, fetchSummitCoordsBatch,
-  latestSotaSpotPerActivator, LogFreqField, summitCache, getAssociationName, _wwffSpotIds, _wwffSpotHistory,
-  parseTilesFreqKhz,
+  _potaSpotIds, _potaSpotHistory, _SPOT_HISTORY_CAP, resolveCallsign, ctyEntityByName, _wwffSpotIds, _wwffSpotHistory,
 });
 const {
   processPotaSpots, processSotaSpots, processWwffSpots, processLlotaSpots, processWwbotaSpots, processGmaSpots,
@@ -34728,10 +34712,9 @@ function sendMergedSpots() {
 
 // --- Fetching the program spots: main/spot-fetch.js ---
 const spotFetch = require('./main/spot-fetch')({
-  sendCatLog, createSpotSourceCache, panadapterWantsSource, fetchPotaSpots, processPotaSpots, fetchSotaSpots, processSotaSpots,
-  fetchWwffSpots, processWwffSpots, fetchLlotaSpots, processLlotaSpots, fetchWwbotaSpots, processWwbotaSpots, wwbotaDisconnect,
-  fetchGmaSpots, processGmaSpots, fetchParcSpots, processParcSpots, fetchTilesSpots, processTilesSpots, sendMergedSpots,
-  currentWsjtx: () => wsjtx, scheduleWsjtxHighlights, parseWatchlist, watchlistMatch, notifyWatchlistSpot,
+  sendCatLog, panadapterWantsSource, processPotaSpots, processSotaSpots, processWwffSpots, processLlotaSpots, processWwbotaSpots,
+  processGmaSpots, processParcSpots, processTilesSpots, sendMergedSpots, currentWsjtx: () => wsjtx, scheduleWsjtxHighlights,
+  parseWatchlist, watchlistMatch, notifyWatchlistSpot,
 });
 const { refreshSpots, currentPotaSotaSpots } = spotFetch;
 
@@ -37974,8 +37957,7 @@ const { fetchDonorList, fetchExpeditions, fetchDxpeditionActivity, getClublogApi
 
 // --- Directory, channels and favourites: main/directory.js ---
 const directory = require('./main/directory')({
-  app, fs, path, sendCatLog, saveSettings, fetchDirectoryNets, fetchDirectorySwl, landmarksFeed, LandmarksLib,
-  Channels, CHANNELS_CATALOG, Favorites,
+  app, sendCatLog, saveSettings, landmarksFeed, CHANNELS_CATALOG,
 });
 const {
   loadDirectoryCache, fetchDirectory, pushDirectoryToRenderer, buildUserNetsForBroadcast, landmarksPayload,

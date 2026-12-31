@@ -1,9 +1,18 @@
 // The program spots (POTA, SOTA, WWFF, LLOTA, WWBOTA, Tiles, GMA, PARC): fetch them all, fold one operator's several programs into one row.
+const { createSpotSourceCache } = require('../lib/spot-source-cache');
+const { fetchSpots: fetchPotaSpots } = require('../lib/pota');
+const { fetchSpots: fetchSotaSpots } = require('../lib/sota');
+const { fetchSpots: fetchWwffSpots } = require('../lib/wwff');
+const { fetchSpots: fetchLlotaSpots } = require('../lib/llota');
+const { fetchSpots: fetchWwbotaSpots, disconnect: wwbotaDisconnect } = require('../lib/wwbota');
+const { fetchSpots: fetchGmaSpots } = require('../lib/gma');
+const { fetchSpots: fetchParcSpots } = require('../lib/parc');
+const { fetchSpots: fetchTilesSpots } = require('../lib/tiles');
+
 module.exports = function startSpotFetch({
-  sendCatLog, createSpotSourceCache, panadapterWantsSource, fetchPotaSpots, processPotaSpots, fetchSotaSpots, processSotaSpots,
-  fetchWwffSpots, processWwffSpots, fetchLlotaSpots, processLlotaSpots, fetchWwbotaSpots, processWwbotaSpots, wwbotaDisconnect,
-  fetchGmaSpots, processGmaSpots, fetchParcSpots, processParcSpots, fetchTilesSpots, processTilesSpots, sendMergedSpots,
-  currentWsjtx, scheduleWsjtxHighlights, parseWatchlist, watchlistMatch, notifyWatchlistSpot,
+  sendCatLog, panadapterWantsSource, processPotaSpots, processSotaSpots, processWwffSpots, processLlotaSpots, processWwbotaSpots,
+  processGmaSpots, processParcSpots, processTilesSpots, sendMergedSpots, currentWsjtx, scheduleWsjtxHighlights, parseWatchlist,
+  watchlistMatch, notifyWatchlistSpot,
 }) {
 let win = null;
 let settings = null;
