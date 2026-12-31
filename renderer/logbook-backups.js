@@ -75,8 +75,9 @@
     for (const r of receipts) {
       const row = document.createElement('article');
       const title = document.createElement('strong');
-      title.textContent = date(r.completed) + ' · ' + r.before.toLocaleString() + ' existing + ' +
-        r.added.toLocaleString() + ' recovered = ' + (r.before + r.added).toLocaleString();
+      title.textContent = date(r.completed) + ' · ' + (r.filled
+        ? r.filled + (r.filled === 1 ? ' blank field filled' : ' blank fields filled') + ' · Log count unchanged (' + r.before.toLocaleString() + ')'
+        : r.before.toLocaleString() + ' existing + ' + r.added.toLocaleString() + ' recovered = ' + (r.before + r.added).toLocaleString());
       row.append(title);
       for (const [label, time, id] of [['Source backup', r.sourceTime, r.source], ['Protected copy', r.safetyTime, r.safety]]) {
         const detail = document.createElement('p');
@@ -191,14 +192,13 @@
 
   const groups = {
     missing: ['Missing from active log', 'No matching UUID, merged ID or likely duplicate was found.'],
-    changed: ['Changed', 'Read-only review. Expand a contact to inspect differences. Blank fields may have been cleared intentionally. Checkboxes export whole backup contacts.'],
+    changed: ['Changed', 'Expand a contact to choose blanks to fill. A blank may be intentional. The checkbox beside the callsign selects the whole backup contact for export.'],
     review: ['Needs review', 'Identity is uncertain. Check station details and possible duplicates before using an export.'],
     merged: ['Merged', 'These contacts share a merged ID. They may already be represented in the active log.'],
     current: ['Active only', 'These contacts have no backup match. Only backup contacts can be exported here.'],
     unchanged: ['Unchanged', 'These contacts share an ID and have the same data apart from any version number.'],
   };
   const fieldLabels = {
-    blank: 'Blank in active log · Review backup value',
     conflict: 'Conflicting values · Keep active',
     keep: 'Blank in backup · Keep active',
     protected: 'Protected · Keep active',
@@ -217,10 +217,14 @@
     for (const control of el('compare').querySelectorAll('button, select, input')) control.disabled = value;
     el('close').disabled = value;
     if (!value && summary) {
+      for (const button of el('rows').querySelectorAll('.lb-fill')) {
+        button.disabled = !button.closest('details').querySelector('input:checked');
+      }
       el('prev').disabled = !offset;
       el('next').disabled = offset + summary.pageSize >= summary.counts[el('group').value];
       const recovering = selected === recovery;
       el('group').disabled = recovering;
+      el('clear').textContent = el('group').value === 'changed' ? 'Clear export selection' : 'Clear selection';
       el('mode').hidden = el('group').value !== 'missing' || !summary.localPlan.eligible;
       el('mode').textContent = recovering ? 'Back to export' : 'Choose contacts to recover…';
       el('purpose').textContent = recovering ? 'Local recovery · Existing contacts will stay unchanged.'
@@ -268,6 +272,7 @@
     if (row.index !== null && (selected === exports || (row.recovery && !row.recovery.reason))) {
       const box = document.createElement('input');
       box.type = 'checkbox';
+      box.className = 'lb-contact';
       box.setAttribute('aria-label', 'Select backup contact ' + title.textContent);
       box.checked = selected.has(row.index);
       box.onchange = () => {
@@ -292,13 +297,27 @@
       line(['Field', 'Backup', 'Active log'], true);
       const names = row.changes.length ? row.changes : Object.keys(f);
       const display = value => row.review && value != null && !value.trim() ? '(blank)' : value;
+      const blanks = new Set();
       for (const [i, name] of names.entries()) {
         line([name, display(row.backup?.[name]), display(row.live?.[name])]);
         if (row.review) {
           const note = table.insertRow().insertCell();
           note.colSpan = 3;
           note.className = 'lb-field-note';
-          note.textContent = fieldLabels[row.review.fields[i]];
+          const kind = row.review.fields[i];
+          if (kind === 'blank') {
+            const label = document.createElement('label');
+            const box = document.createElement('input');
+            box.type = 'checkbox';
+            box.disabled = loading;
+            box.onchange = () => {
+              if (box.checked) blanks.add(name);
+              else blanks.delete(name);
+              lock(false);
+            };
+            label.append(box, 'Fill blank ' + name + ' from backup');
+            note.append(label);
+          } else note.textContent = fieldLabels[kind];
         }
       }
       if (row.candidates) {
@@ -320,6 +339,15 @@
         detail.append(next);
       }
       detail.append(table);
+      if (row.review?.blanks) {
+        const fill = document.createElement('button');
+        fill.type = 'button';
+        fill.className = 'btn lb-fill';
+        fill.textContent = 'Review selected fields…';
+        fill.disabled = true;
+        fill.onclick = () => recover('compare-fill', { index: row.index, names: [...blanks] });
+        detail.append(fill);
+      }
     };
     article.append(detail);
     return article;
@@ -396,7 +424,7 @@
   el('next').onclick = () => showPage(offset + summary.pageSize);
   el('clear').onclick = () => {
     selected.clear();
-    for (const box of el('rows').querySelectorAll('input')) box.checked = false;
+    for (const box of el('rows').querySelectorAll('.lb-contact')) box.checked = false;
     lock(false);
   };
   el('mode').onclick = () => {
@@ -413,12 +441,13 @@
     } catch (err) { message(err.message, true); }
     finally { lock(false); }
   };
-  el('recover').onclick = async () => {
+  el('recover').onclick = () => recover('compare-recover', { indices: [...recovery] });
+  async function recover(action, args) {
     lock(true);
     message('Checking the selection and preparing local recovery…');
     try {
-      const result = await request('compare-recover', { indices: [...recovery] });
-      if (result.canceled) return message('Recovery canceled. No contacts added.');
+      const result = await request(action, args);
+      if (result.canceled) return message('Recovery canceled. The active log is unchanged.');
       lock(false);
       await leave(false);
       await perform('status');
@@ -427,7 +456,7 @@
       message([result.message, warning].filter(Boolean).join(' '), !!(result.warning || result.interrupted || warning));
     } catch (err) { message(err.message, true); }
     finally { lock(false); }
-  };
+  }
   el('selected').onclick = async () => {
     lock(true);
     message('');

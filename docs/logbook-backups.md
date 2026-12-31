@@ -33,29 +33,34 @@ Each backup contact appears once. A possible match can involve several active co
 
 Nothing is selected automatically. Check the backup contacts you want across pages and groups, then choose **Export selected ADIF** and an unused filename. This writes a new ADIF header and the selected original backup records in backup order, including custom fields. Use **Clear selection** to uncheck everything. Leaving the preview clears the selection and releases the in-memory snapshot. Comparison and export do not restore, upload, journal or change any contacts.
 
-### Phase 4E · Review changes to existing contacts
+### Fill blank fields on an existing contact
 
-Choose **Changed** and expand a contact. The preview compares fields for a shared UUID. The field guidance is read-only. Checkboxes still export complete backup contacts. The recovery command accepts only eligible missing contacts.
+1. Choose **Changed** and expand a contact. The preview compares records with the same unique UUID. The checkbox beside the callsign selects the whole backup contact for ADIF export.
+2. Inside the contact, check only the blanks you want to fill from the backup. The available fields are **NAME**, **QTH**, **COMMENT** and **NOTES**. Missing, empty and whitespace-only values count as blank. An operator may have cleared a value intentionally.
+3. Choose **Review selected fields…** for that contact. Review the callsign, UTC time, active file and proposed values. **Cancel** is the default. **Fill blanks locally** applies the selected fields to this contact only.
+4. Check the receipt for the number of fields filled and the unchanged contact count. Compare again to work on another contact. The change preserves the UUID and increments the active version once, independent of how many fields you select.
 
 | What the preview shows | What to check |
 | --- | --- |
-| Blank in active log | The backup has a name, QTH, comment or notes value. Check whether the operator intentionally cleared it. |
+| Fill blank field from backup | The backup has a name, QTH, comment or notes value. Check whether the operator intentionally cleared it. |
 | Conflicting values | Both values are populated. The backup date and version alone cannot tell which is correct. |
 | Blank in backup | Keep the current value. |
 | Protected | Keep the current value. This covers confirmations, sent flags, station and contact details, award references, custom tags and international text variants. |
 
 A changed call, start time, band, frequency, mode or listed award reference blocks suggestions for the whole contact. So do uncertain ownership, incomplete details, Guest Pass records, merge history and a UUID used as an alias elsewhere in the backup. A dash indicates an absent field. **(blank)** indicates an existing empty or whitespace-only field.
 
-**Design review before editing.** The current recovery writer preserves the original file bytes and only appends contacts. Filling a blank in an existing contact would require a separate, narrowly scoped edit through `mutateLog`. The proposed first edit would require explicit selection of each blank field, a preview of the resulting contact, fresh verification of both snapshots, and a protected copy. It must preserve the contact UUID, apply normal version increments, verify unrelated records and custom fields, and address upload holds and interruption handling for edits. Overwriting a populated value, clearing fields and replacing a whole record remain outside this proposal.
+The desktop resolves field names against the verified comparison. It refuses mixed or invalid selections as a whole. The same local operator, idle radio, snapshot verification, protected copy, interruption handling and upload holds apply to field recovery and missing contacts. A field edit places the entire contact on automatic upload hold. A later manual upload or edit while signed in can still sync the contact.
+
+The edit goes through `mutateLog`. The writer updates only the selected tags and contact version in the original ADIF. It checks the staged contact against the intended result and all other parsed records against the comparison before replacing the file. It cannot clear a value, replace a populated field or replace the whole contact.
 
 ### Hands-on validation still needed
 
-**Phase 4D needs operator testing.** Automated checks used synthetic data. A station operator has yet to exercise selection, cancellation, recovery, receipt verification and restart with a representative local logbook. Phase 4E also needs a usability check of the field guidance.
+**Phase 4D needs operator testing.** Automated checks used synthetic data. A station operator has yet to exercise selection, cancellation, recovery, receipt verification and restart with a representative local logbook. Phase 4E needs operator testing of field selection, confirmation, and preservation of newer values.
 
 For a disposable example, run `node scripts/demo-logbook-recovery.js` from the desktop checkout. The script prints a launch command for a fresh temporary profile. Keep this profile offline and separate from real station data. Use the printed command and confirm the temporary log path before testing. Do not upload synthetic contacts.
 
 1. In **Settings → Logging → Backup & Recovery**, compare the **Manual** copy. The automatic copy may already match the active log.
-2. Under **Changed**, W2ABC has blank name and QTH fields, a conflicting comment and a newer LoTW confirmation. W3ABC has a changed start time. Verify its missing notes receive no suggestion.
+2. Under **Changed**, W2ABC has blank name and QTH fields, a conflicting comment and a newer LoTW confirmation. W3ABC has a changed start time. Verify its missing notes receive no suggestion. On W2ABC select only NAME, cancel once, then confirm. Check that NAME is Pat, QTH stays blank, the newer comment and confirmation survive and the contact count stays at four. Compare the manual copy again.
 3. Under **Missing from active log**, select W1ABC for local recovery. Cancel once and verify four contacts remain. Confirm once and check that the receipt reports five contacts and matches the active log. W4ABC and the newer W5ABC should remain intact.
 4. Reopen with the same launch command and verify the receipt is still available. Retire the disposable profile after testing.
 
@@ -78,7 +83,7 @@ The worker can calculate a proposed total for distinct selected candidate indice
 
 ### Local recovery receipts
 
-After a successful recovery, **Local recovery receipts** opens in Backup & Recovery. Each entry shows the completion time, the original and recovered contact counts, the resulting total, and the times of the source backup and protected copy. **Outside current history** means the version is absent from the current folder listing. This can happen after cleanup, deletion or a drive change.
+After a successful recovery, **Local recovery receipts** opens in Backup & Recovery. Each entry shows the completion time and the times of the source backup and protected copy. It shows either the original, added and resulting contact counts or the number of fields filled and the unchanged contact count. **Outside current history** means the version is absent from the current folder listing. This can happen after cleanup, deletion or a drive change.
 
 Choose **Check active log** to compare the current ADIF file byte for byte using the SHA-256 digest saved at completion. The check reads the log without changing it. Even one new contact, an edit or a change in line endings produces a different result. Use **Compare** in backup history to investigate differences. If the file changes during the check, wait for logging to finish and check again.
 
@@ -101,7 +106,7 @@ Comparison and export remain available while the radio is in use.
 - Missing-contact recovery can only append new contacts with distinct, valid UUIDs. A UUID that matches a live record or merge alias is refused. The writer copies the original ADIF bytes into the stage, preserving custom headers, field types, empty fields, whitespace and line endings. It reads back the staged file and checks the original contacts and every added field before publication. If a field cannot round-trip, the active file stays unchanged.
 - A recovered contact keeps its real confirmation and sent flags. Automatic LoTW uploads skip held IDs and their merged aliases, including when a later contact starts the quiet timer. The Logbook's manual **Send** and the whole-log Settings upload remain deliberate ways to submit contacts. Sent flags use the uploaded UUID as well as callsign, date and minute so a different contact in the same minute cannot mark a held contact sent.
 
-The local hold list lives under the default backup root in a per-logbook `.upload-holds.json` file. It stores UUIDs, a schema version and a checksum. It is independent of backup rotation and external backup drive changes. It is published before replacing the log. A failed replacement can leave a conservative hold on an absent ID. An unreadable or invalid list stops the automatic LoTW batch and reports the problem in the CAT log. Holds remain in force across restarts on this machine for the same absolute log path. They do not travel in exported ADIF files or follow a renamed logbook. Desktop skips held IDs during automatic Cloud catch-up at sign-in and startup. Recovery does not journal creates. A later manual full upload, edits made while connected, previously queued changes and incoming sync remain subject to normal Cloud rules.
+The local hold list lives under the default backup root in a per-logbook `.upload-holds.json` file. It stores UUIDs, a schema version and a checksum. It is independent of backup rotation and external backup drive changes. It is published before replacing the log. A failed replacement can leave a conservative hold on an absent ID or the original contact after an attempted field edit. An unreadable or invalid list stops the automatic LoTW batch and reports the problem in the CAT log. Holds remain in force across restarts on this machine for the same absolute log path. They do not travel in exported ADIF files or follow a renamed logbook. Desktop skips held IDs during automatic Cloud catch-up at sign-in and startup. Recovery queues no Cloud creates or updates. A later manual full upload, edits made while connected, previously queued changes and incoming sync remain subject to normal Cloud rules.
 
 ### If POTACAT reports an interrupted recovery
 
@@ -113,7 +118,7 @@ POTACAT never retries or reverses the interrupted change automatically. An unres
 
 ### Internal transaction contract
 
-- A comparison worker keeps hashes of both files and the parsed active records in the main process. The renderer receives no write authority. The main process accepts only indices from the current session. The worker revalidates them and supplies contact fields directly from the verified snapshot.
+- A comparison worker keeps hashes of both files and the parsed active records in the main process. The renderer receives no write authority. The main process accepts only contact indices and optional field names from the current session. The worker revalidates them and supplies contact fields directly from the verified snapshot.
 - The backup manager serializes recovery with backup actions and rechecks the active path, folder, session, eligibility and shutdown state. It verifies the chosen version and creates and verifies a fresh protected copy. An empty or header-only active file is permitted for this copy only. A missing live file, symlink or multiply linked file cannot be replaced.
 - All contact mutations go through `mutateLog`. Before writing, the transaction flushes a local `.recovery.json` intent under the default backup root. It holds hashes, a protected version ID, a staging suffix and a transaction ID. No contact fields are stored there.
 - The writer flushes a private file beside the active log and checks both files before a single rename. A locked destination stops recovery. The existing in-place fallback remains available for ordinary edits. The transaction verifies the replacement and requires the synchronous change sink to finish before removing the intent. An exception after intent creation leaves a notice for review.

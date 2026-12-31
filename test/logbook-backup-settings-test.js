@@ -432,3 +432,105 @@ test('receipt write failure still reports recovery, refreshes displays and permi
   assert.equal(fs.readdirSync(root).some(n => n.includes('.receipts.json')), false);
   assert.match((await call('compare-recover', { ...session, indices: [2] })).error, /expired/);
 });
+
+async function blankContact(t) {
+  const env = fixture(t);
+  const { file, launch, call } = env;
+  const state = { radioOwner: 'none', hunt: 'off', tx: false };
+  await launch(undefined, () => state).idle();
+  appendRecords(file, [{ CALL: 'W1XYZ', OPERATOR: 'K1ABC', STATION_CALLSIGN: 'K1ABC',
+    QSO_DATE: '20261231', TIME_ON: '1234', BAND: '20m', MODE: 'CW',
+    NAME: 'Renée', QTH: 'Madison', NOTES: 'Original', COMMENT: 'Earlier', LOTW_QSL_RCVD: 'N' }]);
+  const { id } = (await call('manual')).versions.find(v => v.kind === 'manual');
+  require('../lib/qso-log').mutateLog(file, rows => {
+    const r = rows[1];
+    delete r.NAME;
+    delete r.QTH;
+    delete r.NOTES;
+    r.COMMENT = 'Newer';
+    r.LOTW_QSL_RCVD = 'Y';
+  });
+  appendRecords(file, [{ CALL: 'K3NEW' }]);
+  const raw = fs.readFileSync(file, 'utf8').replace(/\n/g, '\r\n').replace('<CALL:5>W1XYZ',
+    '<CALL:5>W1XYZ <NaMe:2:S>   <QTH:0:S> <APP_OTHER:4:S>café').trimEnd();
+  fs.writeFileSync(file, raw);
+  const session = await call('compare', { id });
+  t.after(() => call('compare-close', session));
+  for (let i = 0; i < 200; i++) {
+    const status = await call('compare-status', session);
+    if (!status.stage) {
+      assert.equal(status.counts?.changed, 1, status.error);
+      const fill = (names, extra) => call('compare-fill', { ...session, index: 1, names, ...extra });
+      return { ...env, session, state, raw, fill };
+    }
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.fail('Comparison timed out');
+}
+
+test('fill only verified blanks and preserve types, other fields, contact order, UUID and newer confirmations', async t => {
+  const { fill, file, root, raw, dialog, call } = await blankContact(t);
+  let prompts = 0;
+  dialog.showMessageBox = async (_, options) => {
+    prompts++;
+    assert.equal(options.defaultId, 0);
+    assert.equal(options.cancelId, 0);
+    assert.match(options.message, /2 blank fields.*W1XYZ/);
+    assert.match(options.detail, /NAME → "Renée"/);
+    assert.match(options.detail, /Automatic LoTW uploads and Cloud catch-up/);
+    assert.doesNotMatch(options.detail, /Forged|Madison/);
+    return { response: prompts === 1 ? 0 : 1 };
+  };
+  for (const names of [[], 'all', ['NAME', 'NAME'], ['NAME', 'COMMENT'], ['CALL'], ['LOTW_QSL_RCVD'],
+    ['APP_POTACAT_VERSION'], ['APP_POTACAT_UUID'], ['APP_OTHER'], ['__proto__']]) assert.ok((await fill(names)).error);
+  assert.ok((await fill(['NAME'], { index: 0 })).error);
+  assert.equal(prompts, 0);
+  const selected = ['NAME', 'NOTES'];
+  assert.ok((await fill(selected)).canceled);
+  assert.equal(fs.readFileSync(file, 'utf8'), raw);
+  assert.equal((await call('status')).versions.filter(v => v.kind === 'safety').length, 0);
+  const result = await fill(selected, { values: { NAME: 'Forged' }, edit: { index: 0 } });
+  assert.equal(result.filled, 2, result.error);
+  const expected = raw.replace('<NaMe:2:S>  ', '<NaMe:5:S>Renée').replace('<APP_POTACAT_VERSION:1>2', '<APP_POTACAT_VERSION:1>3')
+    .replace('<APP_POTACAT_VERSION:1>3 ', '<APP_POTACAT_VERSION:1>3 <NOTES:8>Original ');
+  assert.equal(fs.readFileSync(file, 'utf8'), expected);
+  const status = await call('status');
+  assert.equal(status.interruption, null);
+  const [receipt] = status.receipts;
+  assert.equal(receipt.before, 3);
+  assert.equal(receipt.filled, 2);
+  assert.equal(receipt.added, undefined);
+  assert.match((await call('check-receipt', { id: receipt.safety })).message, /matches/);
+  const log = require('../lib/qso-log').readLog(file);
+  assert.deepEqual(require('../lib/logbook-upload-holds').automaticRecords(root, file, log).map(q => q.CALL), ['W1AW', 'K3NEW']);
+  assert.match((await fill(selected)).error, /expired/);
+});
+
+test('field recovery rechecks radio state and log changes after confirmation', async t => {
+  const { fill, state, dialog, file, raw } = await blankContact(t);
+  dialog.showMessageBox = async () => { state.tx = true; return { response: 1 }; };
+  assert.match((await fill(['QTH'])).error, /transmission/);
+  assert.equal(fs.readFileSync(file, 'utf8'), raw);
+  state.tx = false;
+  const changed = raw.replace('<QTH:0:S>', '<QTH:4:S>Home');
+  dialog.showMessageBox = async () => { fs.writeFileSync(file, changed); return { response: 1 }; };
+  assert.match((await fill(['QTH'])).error, /changed/);
+  assert.equal(fs.readFileSync(file, 'utf8'), changed);
+});
+
+test('locked log during a field fill retains the protected copy and shows an interruption without a receipt', async t => {
+  const { fill, dialog, file, raw, call, store } = await blankContact(t);
+  dialog.showMessageBox = async () => ({ response: 1 });
+  const rename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === file) throw Object.assign(new Error('locked'), { code: 'EBUSY' });
+    return rename(from, to);
+  });
+  const result = await fill(['QTH']);
+  assert.equal(result.interrupted, true);
+  assert.equal(fs.readFileSync(file, 'utf8'), raw);
+  const status = await call('status');
+  assert.equal(status.interruption.state, 'before');
+  assert.deepEqual(status.receipts, []);
+  assert.equal((await store.verify(status.interruption.safety)).contacts, 3);
+});
