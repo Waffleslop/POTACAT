@@ -38021,7 +38021,6 @@ const {
 
 // --- ECHOCAT messages about events: main/echocat-events.js ---
 const echocatEvents = require('./main/echocat-events')({ onRemoteServer, fetchActiveEvents, setEventSubscription, setEventItemManual, sendCatLog });
-const echocatParks = require('./main/echocat-parks')({ onRemoteServer, getParksArray: () => parksArray, setParkCounty, sendCatLog });
 
 // --- Update check: main/updates.js ---
 const updates = require('./main/updates')({ app, fs, path, ipcMain, sendCatLog, txAtQuit });
@@ -41280,6 +41279,7 @@ const counties = require('./main/counties')({
   parkByRef: (ref) => getParkDb(parksMap, ref), pushActivatorStateToPhone,
 });
 const { usCounties, activatorCountyState, setParkCounty } = counties;
+const echocatParks = require('./main/echocat-parks')({ onRemoteServer, getParksArray: () => parksArray, setParkCounty, sendCatLog });
 
 // --- Bug reports, saving pictures, opening links ---
 const sharePictures = require('./main/share-pictures')({ app, ipcMain, dialog, BrowserWindow, windows });
