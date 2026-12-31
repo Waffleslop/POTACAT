@@ -1,0 +1,19 @@
+{
+  "main/launcher.js": {
+    "TS2769": 1
+  },
+  "main/logbook-forwarding.js": {
+    "TS2339": 6,
+    "TS2810": 5
+  },
+  "main/logbook-uploads.js": {
+    "TS2339": 25
+  },
+  "main/sstv-sideband.js": {
+    "TS2339": 3
+  },
+  "main/winlink-vara.js": {
+    "TS2339": 9,
+    "TS2353": 1
+  }
+}
