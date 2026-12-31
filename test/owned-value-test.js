@@ -109,5 +109,41 @@ test('main/worked-parks.js sends to the main window that is open now', () => {
   assert.strictEqual(load(), '');
 });
 
+// The country database: each file that keeps a copy, started with a real owner, looks calls up in the one
+// that is loaded now. No feed connects: their connect() is replaced here.
+const stubbed = () => {};
+require('../lib/dxcluster').DxClusterClient.prototype.connect = stubbed;
+require('../lib/pskreporter').PskrClient.prototype.connect = stubbed;
+const feedSettings = { myCallsign: 'W1AW', enableCwSpots: true, enablePskr: true, spotHides: [], clusterNodes: [] };
+/** What a feed file is handed, with nothing behind it. */
+const handedNothing = (more) => ({
+  cwSpeeds: new Map(), currentEvents: () => [], qrz: {}, _SPOT_HISTORY_CAP: 5, onAirCall: () => 'W1AW', panadapterWantsSource: () => false,
+  parseWatchlist: () => [], watchlistMatch: () => false, notifyWatchlistSpot() {}, sendMergedSpots() {}, sendPropStatus() {}, updateRemoteSettings() {},
+  saveSettings() {}, sendCatLog() {}, windows: ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop']), ctyOwner: ownedValue(), ...more,
+});
+const pota = [{ activator: 'K1ABC', frequency: '14285', mode: 'SSB', reference: 'US-0001', spotTime: '2026-01-01T00:00:00' }];
+for (const [file, look] of [
+  ['spot-merge', (m) => m.ctyEntityByName('Here')],
+  ['spot-processing', (m) => m.processPotaSpots(pota)],
+  ['spot-feeds', (m) => { m.connectCwSpots(); m.disconnectCwSpots(); }],
+  ['reporter-feeds', (m) => { m.connectPskr(); m.disconnectPskr(); }],
+]) test(`main/${file}.js looks calls up in the country database that is loaded now`, () => {
+  const ctyOwner = ownedValue(), asked = [];
+  const db = (name) => ({ get entities() { asked.push(name); return [{ name: 'Here' }]; } });
+  const m = require(`../main/${file}`)(handedNothing({
+    ctyOwner, resolveCallsign: (call, d) => d.entities[0], ctyEntityByName: () => null,
+    _potaSpotIds: new Set(), _potaSpotHistory: [], _wwffSpotIds: new Set(), _wwffSpotHistory: [],
+  }));
+  m.share({ settings: feedSettings, remoteServer: null });
+  const uses = () => { asked.length = 0; look(m); return [...new Set(asked)].join(); };
+  assert.strictEqual(uses(), '', 'none loaded yet');
+  ctyOwner.set(db('old'));
+  assert.strictEqual(uses(), 'old');
+  ctyOwner.set(db('new'));
+  assert.strictEqual(uses(), 'new');
+  ctyOwner.set(null);
+  assert.strictEqual(uses(), '');
+});
+
 console.log(`\nOwned value: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

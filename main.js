@@ -1792,6 +1792,8 @@ function applyCwWpm(wpm, origin) {
 }
 // The owner of the open windows (lib/owned-value.js), by name: null when it is closed. A main/ file is handed this.
 const windows = require('./lib/owned-value').ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop', 'map', 'spots', 'actmap', 'conditions', 'logbook', 'pair', 'pairRequest']);
+// The owner of the country database (ctyDb): null until cty.dat is read at start-up.
+const ctyOwner = require('./lib/owned-value').ownedValue();
 // How a window opens: theme, frame, icon and its place (main/window-look.js).
 const windowLook = require('./main/window-look')({ appRoot: __dirname, screen, nativeTheme, getSettings: () => settings, saveSettings });
 const { isOnScreen, clampToWorkArea, rememberWindowPlace, placeWindow, getIconPath, resolveTheme, windowFrame, themeQuery, getThemeWindowBg } = windowLook;
@@ -10160,7 +10162,7 @@ async function connectCat() {
 
 // --- DX cluster, CW club spots, Reverse Beacon Network: main/spot-feeds.js ---
 const spotFeeds = require('./main/spot-feeds')({
-  currentEvents: () => currentEvents(), resolveCallsign, qrz, cwSpeeds, _SPOT_HISTORY_CAP, onAirCall, panadapterWantsSource,
+  ctyOwner, currentEvents: () => currentEvents(), resolveCallsign, qrz, cwSpeeds, _SPOT_HISTORY_CAP, onAirCall, panadapterWantsSource,
   parseWatchlist, watchlistMatch, notifyWatchlistSpot, sendMergedSpots, sendPropStatus, updateRemoteSettings, saveSettings,
   sendCatLog,
 });
@@ -17130,7 +17132,7 @@ function pushJs8Tail(entry) {
 
 // --- PSK Reporter and FreeDV Reporter: main/reporter-feeds.js ---
 const reporterFeeds = require('./main/reporter-feeds')({
-  resolveCallsign, parseWatchlist, watchlistMatch, notifyWatchlistSpot, panadapterWantsSource, onAirCall, sendMergedSpots,
+  ctyOwner, resolveCallsign, parseWatchlist, watchlistMatch, notifyWatchlistSpot, panadapterWantsSource, onAirCall, sendMergedSpots,
   sendPropStatus, sendCatLog,
 });
 const {
@@ -34408,7 +34410,7 @@ function pushSpotsToTci(spots) {
 
 // --- Merging the spot sources: main/spot-merge.js ---
 const spotMerge = require('./main/spot-merge')({
-  resolveCallsign,
+  ctyOwner, resolveCallsign,
 });
 const {
   ctyEntityByName, dedupeCrossSource, stampSpotDx, stampParkEntityZones,
@@ -34509,7 +34511,7 @@ const {
 } = solar;
 
 const spotProcessing = require('./main/spot-processing')({
-  _potaSpotIds, _potaSpotHistory, _SPOT_HISTORY_CAP, resolveCallsign, ctyEntityByName, _wwffSpotIds, _wwffSpotHistory,
+  ctyOwner, _potaSpotIds, _potaSpotHistory, _SPOT_HISTORY_CAP, resolveCallsign, ctyEntityByName, _wwffSpotIds, _wwffSpotHistory,
 });
 const {
   processPotaSpots, processSotaSpots, processWwffSpots, processLlotaSpots, processWwbotaSpots, processGmaSpots,
@@ -38005,27 +38007,27 @@ const conditionsWindow = require('./main/conditions-window')({
 /** Tells the files in main/ the new value of a variable they read. Called right
  *  after each assignment (test/main-process-names-test.js checks that). */
 function shareWithMain() {
-  windows.set('main', win); windows.set('jtcat', jtcatPopoutWin);
+  windows.set('main', win); windows.set('jtcat', jtcatPopoutWin); ctyOwner.set(ctyDb);
   sstvSideband.share({ settings });
   cwMacroVars.share({ win });
   aprsInternet.share({ win, settings });
   winlinkPosition.share({ settings });
   spotFetch.share({ win, settings });
   winlinkVara.share({ settings });
-  spotMerge.share({ settings, ctyDb });
+  spotMerge.share({ settings });
   hiddenSpots.share({ win, settings, remoteServer });
   winlinkFiles.share({ settings });
   winlinkDiagnostics.share({ settings });
-  spotFeeds.share({ win, settings, ctyDb, remoteServer, logPopoutWin, clusterPopoutWin, propPopoutWin });
+  spotFeeds.share({ win, settings, remoteServer, logPopoutWin, clusterPopoutWin, propPopoutWin });
   parksWorked.share({ settings, remoteServer });
-  reporterFeeds.share({ win, settings, ctyDb, remoteServer, propPopoutWin });
+  reporterFeeds.share({ win, settings, remoteServer, propPopoutWin });
   workedRosterMap.share({ settings, ctyDb, remoteServer });
   contactDetails.share({ settings, ctyDb });
   setupSharing.share({ settings });
   rotor.share({ settings });
   launcher.share({ settings, cloudTunnel });
   watchlist.share({ win, settings, jtcatPopoutWin });
-  spotProcessing.share({ settings, ctyDb });
+  spotProcessing.share({ settings });
   dxcc.share({ settings, ctyDb });
   solar.share({ remoteServer });
   winlinkFolders.share({ settings, patClient });

@@ -6,7 +6,7 @@ const { freqToBand } = require('../lib/bands');
 const { gridToLatLon, haversineDistanceMiles, bearing } = require('../lib/grid');
 
 module.exports = function startReporterFeeds({
-  resolveCallsign, parseWatchlist, watchlistMatch, notifyWatchlistSpot, panadapterWantsSource, onAirCall, sendMergedSpots,
+  ctyOwner, resolveCallsign, parseWatchlist, watchlistMatch, notifyWatchlistSpot, panadapterWantsSource, onAirCall, sendMergedSpots,
   sendPropStatus, sendCatLog,
 }) {
 let win = null;
@@ -14,7 +14,8 @@ let settings = null;
 let ctyDb = null;
 let remoteServer = null;
 let propPopoutWin = null;
-function share(now) { ({ win, settings, ctyDb, remoteServer, propPopoutWin } = now); }
+ctyOwner.watch((db) => { ctyDb = db; });
+function share(now) { ({ win, settings, remoteServer, propPopoutWin } = now); }
 
 let freedvReporter = null; // FreeDV Reporter (qso.freedv.org) client
 let freedvReporterSpots = []; // accumulates FreeDV spots

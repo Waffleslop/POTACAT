@@ -7,7 +7,7 @@ const { RbnClient } = require('../lib/rbn');
 const InstallDefaults = require('../lib/install-defaults');
 
 module.exports = function startSpotFeeds({
-  currentEvents, resolveCallsign, qrz, cwSpeeds, _SPOT_HISTORY_CAP, onAirCall, panadapterWantsSource, parseWatchlist,
+  ctyOwner, currentEvents, resolveCallsign, qrz, cwSpeeds, _SPOT_HISTORY_CAP, onAirCall, panadapterWantsSource, parseWatchlist,
   watchlistMatch, notifyWatchlistSpot, sendMergedSpots, sendPropStatus, updateRemoteSettings, saveSettings, sendCatLog,
 }) {
 let win = null;
@@ -17,7 +17,8 @@ let remoteServer = null;
 let logPopoutWin = null;
 let clusterPopoutWin = null;
 let propPopoutWin = null;
-function share(now) { ({ win, settings, ctyDb, remoteServer, logPopoutWin, clusterPopoutWin, propPopoutWin } = now); }
+ctyOwner.watch((db) => { ctyDb = db; });
+function share(now) { ({ win, settings, remoteServer, logPopoutWin, clusterPopoutWin, propPopoutWin } = now); }
 
 let clusterSpots = []; // streaming DX cluster spots (FIFO, max 500)
 let _dxcSpotHistory = [];
