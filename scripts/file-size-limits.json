@@ -1,6 +1,6 @@
 {
   "strict": {
-    "main.js": 52166,
+    "main.js": 52121,
     "renderer/app.js": 34350,
     "renderer/remote.js": 17996,
     "lib/remote-server.js": 9427,
