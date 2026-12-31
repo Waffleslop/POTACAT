@@ -17,9 +17,12 @@
 | Listings | `directory.js`, `events.js`, `expeditions.js` | Maintain directory data, event boards, supporter lists and DXpedition activity |
 | SSTV | `sstv-sideband.js` | Hold the sideband chosen for each band and answer every SSTV tune with it |
 | Channels, parks, counties | `channel-files.js`, `park-lists.js`, `counties.js` | CHIRP files, the POTA park lists, the county list. Choosing a park's county, and what a contact is filled with, stay in `main.js` |
+| SSTV | `sstv-gallery.js` | Hold the SSTV picture folder, read the gallery from it, and open and save the SSTV window's files. Sending a picture, template import and sync, and style packs stay in `main.js` |
 | Windows | `map-windows.js`, `spot-windows.js`, `activation-map-window.js`, `conditions-window.js` | Open the map, propagation, Spots, DX Cluster, Activation Map and Conditions windows, and pass on what the main window sends them |
 | Windows | `logbook-window.js`, `log-window.js` | Open the Logbook and Log QSO windows. Reading, writing and reviewing contacts stays in `main.js` |
 | Windows | `window-look.js` | Open every window in the theme, with its frame and icon, where it was the last time |
+| ECHOCAT messages | `echocat-spot-filters.js`, `echocat-spot-sources.js`, `echocat-watchlist.js`, `echocat-clock.js`, `echocat-diagnostics.js`, `echocat-kiwi.js`, `echocat-sstv.js`, `echocat-device-prefs.js`, `echocat-audio.js`, `echocat-preferences.js`, `echocat-lookups.js`, `echocat-awards.js`, `echocat-activation-map.js`, `echocat-pairing.js` | Answer messages from ECHOCAT devices, one file per subject: a device's spot filters, hidden and skipped spots and mute rules; the spot sources and cluster nodes; watchlist edits; the station clock measured by a device; this PC's part of a bug report; connecting and tuning the SDR receiver; opening the SSTV window and reading its gallery; a device's CW macros and preferences; the list of audio devices and the receive level; preferences set from a device; looking a station up and the Contact details card; the award tables; the data for an activation's recap map; saving the paired devices and pair links when the server changes them. The server itself, and every message that keys, tunes or writes the log, stays in `connectRemote()` in main.js |
+| ECHOCAT audio | `remote-audio-health.js` | Take the audio window's report that the radio's audio is silent or back, tell the phone, and answer the status push. Audio set-up, the TX meter and everything that keys stay in `main.js` |
 | Application | `launcher.js`, `updates.js`, `tx-at-quit.js` | Manage the remote launcher, check for updates and coordinate transmitter release at shutdown |
 
 ### Moving another feature
@@ -28,6 +31,16 @@
 2. Pass stable dependencies into a top-level factory. For replaceable objects such as settings or windows, use a getter, or for a window the owner `windows` (`lib/owned-value.js`): the file keeps a copy with `windows.watch('main', (w) => { win = w; })`. No new file joins `shareWithMain()`. Paths to bundled assets use the application root supplied by `main.js`.
 3. Preserve the original registration order. For example, `main/logbook-uploads.js` creates its timer and installs its handlers when `app.whenReady()` calls `register()`. The Logbook and Settings use the same upload functions and lock.
 4. Run `node scripts/file-size.js --lower`, `node scripts/refactor-measures.js --lower`, `node scripts/run-tests.js main-process-names main-modules refactor-measures message-names` and the feature tests. `docs/refactoring-measures.md` says what the measures are; a move changes no message name. Run `node scripts/check-packaged-start.js` against the checkout and pass the executable path to check a packaged build.
+
+### Moving an ECHOCAT message handler
+
+`connectRemote()` in main.js builds the server and attaches most handlers. A group of handlers that belongs to one subject moves to `main/echocat-<subject>.js`:
+
+1. The file is handed `onRemoteServer` and wraps its handlers in one block, `onRemoteServer((/** @type {RemoteServer} */ remoteServer) => { ... });`. The handlers keep their text and their indentation, so `remoteServer` in them is the server the block was called for.
+2. The block holds handlers only. It runs when the server is made, which is earlier than the handler's old place, so anything else (a first push such as `sendSpotHides`) stays in `connectRemote()`. A handler for an event that has a second listener stays too, and so does a listener for an event the server sends while `connectRemote()` sets it up (`log`). `test/remote-server-rewire-test.js` checks both.
+3. `settings` and the main window are replaced by main.js, so a handler asks for them when it runs: `const settings = getSettings();` as its first line. Radio state is read the same way, through a getter that only reads.
+4. The Guest Pass decision is made in `lib/remote-server.js` before the event is sent and does not move.
+5. The message list (`scripts/message-names.json`) must not change.
 
 ## Main window
 
