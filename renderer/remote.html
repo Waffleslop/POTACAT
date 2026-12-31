@@ -70,6 +70,8 @@
   <!-- rig-bands-js -->
   <!-- split-up-js -->
   <!-- vfo-layout-js -->
+  <!-- rx-dsp-js -->
+  <!-- filter-step-js -->
   <!-- rig-gain-steps-js -->
   <!-- swr-display-js -->
   <!-- supply-voltage-js -->
@@ -303,6 +305,8 @@
         <div class="vf-widget hidden" data-vf-widget="rigctl">
           <!-- Every CAT control the shack's radio takes (lib/vfo-layout.js); Settings > VFO CAT buttons hides one. -->
           <div class="vf-rig-row vf-cat-row" id="vf-cat-row"></div>
+          <!-- Contour, notch and shift on a Yaesu that has them (lib/rx-dsp.js) -->
+          <div class="rxdsp" id="vf-rx-dsp" hidden></div>
           <!-- Rig On/Off — only shown when the connected rig's capabilities.power is true -->
           <div class="vf-rig-row hidden" id="vf-power-row">
             <button type="button" id="vf-power-on-btn" class="vf-rig-btn" style="color:#4ecca3;">Rig On</button>

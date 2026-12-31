@@ -759,6 +759,8 @@ const TESTS = [
   'test/dxpedition-contests-test.js',
   'test/vfo-meters-test.js',
   'test/supply-voltage-test.js', // #763: volts only on the maker's own scale; other radios are asked nothing; the question never moves another command, nor goes out during CW
+  'test/yaesu-rx-dsp-test.js', // #570: contour, manual notch, IF shift and width readback; other radios are sent nothing new, nothing goes out while transmitting
+  'test/filter-step-test.js', // #570: filter wider/narrower, also when the radio's width is not known
   'test/dxe-remote-test.js',
   'test/oh7dsq-rx-after-tx-test.js',
   'test/trusdx-poll-test.js',
