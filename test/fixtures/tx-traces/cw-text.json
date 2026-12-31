@@ -1,0 +1,191 @@
+{
+  "Kenwood KY (TS-590S/SG): send, runs out": [
+    "+0 wire \"RX;\"",
+    "-- send \"CQ CQ DE N0CALL K\"",
+    "+20 wire \"RX;\"",
+    "+70 wire \"KY CQ CQ DE N0CALL K       ;\"",
+    "-- end: transmitting=false"
+  ],
+  "Kenwood KY (TS-590S/SG): send, stop": [
+    "+0 wire \"RX;\"",
+    "-- send \"CQ CQ DE N0CALL K\"",
+    "+20 wire \"RX;\"",
+    "+70 wire \"KY CQ CQ DE N0CALL K       ;\"",
+    "-- stop",
+    "+720 wire \"RX;\"",
+    "-- end: transmitting=false"
+  ],
+  "Elecraft KY (K3/K3S): send, stop": [
+    "+0 wire \"RX;\"",
+    "-- send \"CQ CQ DE N0CALL K\"",
+    "+20 wire \"RX;\"",
+    "+70 wire \"KY CQ CQ DE N0CALL K       ;\"",
+    "-- stop",
+    "+720 wire \"RX;\"",
+    "-- end: transmitting=false"
+  ],
+  "QRP Labs KY (QMX): send, stop": [
+    "+0 wire \"RX;\"",
+    "-- send \"CQ CQ DE N0CALL K\"",
+    "+20 wire \"RX;\"",
+    "+70 wire \"KY CQ CQ DE N0CALL K                                                               ;\"",
+    "-- stop",
+    "+720 wire \"RX;\"",
+    "-- end: transmitting=false"
+  ],
+  "Yaesu keyer memory (FT-710): send, runs out": [
+    "+0 wire \"TX0;\"",
+    "-- send \"CQ CQ DE N0CALL K\"",
+    "+20 wire \"BI;\"",
+    "+20 wire \"BI1;\"",
+    "+20 wire \"SD;\"",
+    "+20 wire \"KM1CQ CQ DE N0CALL K;\"",
+    "+20 wire \"KY01;\"",
+    "-- end: transmitting=false"
+  ],
+  "Yaesu keyer memory (FT-710): send, stop": [
+    "+0 wire \"TX0;\"",
+    "-- send \"CQ CQ DE N0CALL K\"",
+    "+20 wire \"BI;\"",
+    "+20 wire \"BI1;\"",
+    "+20 wire \"SD;\"",
+    "+20 wire \"KM1CQ CQ DE N0CALL K;\"",
+    "+20 wire \"KY01;\"",
+    "-- stop",
+    "+720 wire \"KY00;\"",
+    "+720 wire \"TX0;\"",
+    "-- end: transmitting=false"
+  ],
+  "Yaesu keyer memory with a stop command (FTX-1 Field): send, stop": [
+    "+0 wire \"TX0;\"",
+    "-- send \"CQ CQ DE N0CALL K\"",
+    "+20 wire \"BI;\"",
+    "+20 wire \"BI1;\"",
+    "+20 wire \"SD;\"",
+    "+20 wire \"KM5CQ CQ DE N0CALL K;\"",
+    "+20 wire \"KY05;\"",
+    "-- stop",
+    "+720 wire \"KY00;\"",
+    "+720 wire \"TX0;\"",
+    "-- end: transmitting=false"
+  ],
+  "Yaesu keyer memory (FT-991/991A): send, stop": [
+    "+0 wire \"TX0;\"",
+    "-- send \"CQ CQ DE N0CALL K\"",
+    "+20 wire \"BI;\"",
+    "+20 wire \"BI1;\"",
+    "+20 wire \"SD;\"",
+    "+20 wire \"KM5CQ CQ DE N0CALL K;\"",
+    "+20 wire \"KY5;\"",
+    "-- stop",
+    "+720 wire \"TX0;\"",
+    "-- end: transmitting=false"
+  ],
+  "Icom CI-V 17 (IC-7300): send, runs out": [
+    "+0 wire hex fe fe 94 e0 1c 00 00 fd",
+    "-- send \"CQ CQ DE N0CALL K\"",
+    "+20 wire hex fe fe 94 e0 1c 00 00 fd",
+    "+70 wire hex fe fe 94 e0 17 43 51 20 43 51 20 44 45 20 4e 30 43 41 4c 4c 20 4b fd",
+    "-- end: transmitting=false"
+  ],
+  "Icom CI-V 17 (IC-7300): send, stop": [
+    "+0 wire hex fe fe 94 e0 1c 00 00 fd",
+    "-- send \"CQ CQ DE N0CALL K\"",
+    "+20 wire hex fe fe 94 e0 1c 00 00 fd",
+    "+70 wire hex fe fe 94 e0 17 43 51 20 43 51 20 44 45 20 4e 30 43 41 4c 4c 20 4b fd",
+    "-- stop",
+    "+720 wire hex fe fe 94 e0 17 ff fd",
+    "+720 wire hex fe fe 94 e0 1c 00 00 fd",
+    "-- end: transmitting=false"
+  ],
+  "rigctld send_morse (generic): send, stop": [
+    "+0 wire \"\\\\dump_caps\\n\"",
+    "+0 wire \"T 0\\n\"",
+    "-- send \"CQ CQ DE N0CALL K\"",
+    "+20 wire \"T 0\\n\"",
+    "+70 wire \"b CQ CQ DE N0CALL K\\n\"",
+    "-- stop",
+    "+720 wire \"T 0\\n\"",
+    "-- end: transmitting=false"
+  ],
+  "flrig: CW text is refused, nothing keys": [
+    "+0 wire xmlrpc system.listMethods()",
+    "+0 wire xmlrpc rig.set_ptt(0)",
+    "-- send \"CQ CQ DE N0CALL K\"",
+    "+20 sendCwText refused",
+    "-- end: transmitting=false"
+  ],
+  "DXLab Commander: send, stop": [
+    "+0 wire \"<command:5>CmdRX<parameters:0>\"",
+    "-- send \"CQ CQ DE N0CALL K\"",
+    "+20 wire \"<command:5>CmdRX<parameters:0>\"",
+    "+70 wire \"<command:7>cwchars<parameters:17>CQ CQ DE N0CALL K\"",
+    "-- stop",
+    "+720 wire \"<command:5>CmdRX<parameters:0>\"",
+    "-- end: transmitting=false"
+  ],
+  "Kenwood KY (TS-590S/SG): typed live, then stop": [
+    "+0 wire \"RX;\"",
+    "-- type \"C\"",
+    "+20 wire \"KY C;\"",
+    "-- type \"Q\"",
+    "+170 wire \"KY Q;\"",
+    "-- type \" \"",
+    "+320 wire \"KY  ;\"",
+    "-- stop",
+    "+470 wire \"RX;\"",
+    "-- end: transmitting=false"
+  ],
+  "Flex SmartSDR cwx: send, stop": [
+    "-- send \"CQ CQ DE N0CALL K\" (a space goes out as byte 7F)",
+    "+0 flex \"C#|cwx send \\\"CQ\\u007fCQ\\u007fDE\\u007fN0CALL\\u007fK\\\"\\n\"",
+    "-- stop",
+    "+700 flex \"C#|cw key 0 time=# index=0\\n\""
+  ],
+  "Flex SmartSDR paddle: one dit, then silence": [
+    "-- key down",
+    "+0 flex \"C#|cw ptt 1 time=# index=0\\n\"",
+    "+0 flex \"C#|cw key 1 time=# index=1\\n\"",
+    "-- key up",
+    "+60 flex \"C#|cw key 0 time=# index=2\\n\"",
+    "+1500 flex \"C#|cw ptt 0 time=# index=3\\n\"",
+    "-- end: cwPttActive=false"
+  ],
+  "Yaesu KY through break-in (FT-450): send, runs out": [
+    "+0 wire \"TX0;\"",
+    "-- send \"CQ CQ DE N0CALL K\"",
+    "+20 wire \"BI;\"",
+    "+20 wire \"BI1;\"",
+    "+20 wire \"SD;\"",
+    "+20 wire \"KY0 CQ CQ DE N0CALL K;\"",
+    "-- end: transmitting=false"
+  ],
+  "Yaesu KY through break-in (FT-450): send, stop": [
+    "+0 wire \"TX0;\"",
+    "-- send \"CQ CQ DE N0CALL K\"",
+    "+20 wire \"BI;\"",
+    "+20 wire \"BI1;\"",
+    "+20 wire \"SD;\"",
+    "+20 wire \"KY0 CQ CQ DE N0CALL K;\"",
+    "-- stop",
+    "+720 wire \"TX0;\"",
+    "-- end: transmitting=false"
+  ],
+  "TX1 + KY + TX0 (X6100): send, runs out": [
+    "+0 wire \"RX;\"",
+    "-- send \"CQ CQ DE N0CALL K\"",
+    "+20 wire \"TX;\"",
+    "+70 wire \"KY0 CQ CQ DE N0CALL K;\"",
+    "+11270 wire \"RX;\"",
+    "-- end: transmitting=false"
+  ],
+  "TX1 + KY + TX0 (X6100): send, stop": [
+    "+0 wire \"RX;\"",
+    "-- send \"CQ CQ DE N0CALL K\"",
+    "+20 wire \"TX;\"",
+    "+70 wire \"KY0 CQ CQ DE N0CALL K;\"",
+    "-- stop",
+    "+720 wire \"RX;\"",
+    "-- end: transmitting=false"
+  ]
+}

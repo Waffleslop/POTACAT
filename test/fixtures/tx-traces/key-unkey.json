@@ -1,0 +1,225 @@
+{
+  "Kenwood CAT (TS-590S/SG): TX1; then RX;": [
+    "-- the port opens",
+    "+0 wire \"RX;\"",
+    "-- key",
+    "+20 wire \"TX1;\"",
+    "-- unkey",
+    "+2020 wire \"RX;\"",
+    "-- end: transmitting=false pttCommanded=false"
+  ],
+  "Kenwood CAT (TS-2000): TX; then RX;": [
+    "-- the port opens",
+    "+0 wire \"RX;\"",
+    "-- key",
+    "+20 wire \"TX;\"",
+    "-- unkey",
+    "+2020 wire \"RX;\"",
+    "-- end: transmitting=false pttCommanded=false"
+  ],
+  "Yaesu CAT (FT-710): TX1; then TX0;": [
+    "-- the port opens",
+    "+0 wire \"TX0;\"",
+    "-- key",
+    "+20 wire \"TX1;\"",
+    "-- unkey",
+    "+2020 wire \"TX0;\"",
+    "-- end: transmitting=false pttCommanded=false"
+  ],
+  "Elecraft CAT (K3/K3S)": [
+    "-- the port opens",
+    "+0 wire \"RX;\"",
+    "-- key",
+    "+20 wire \"TX;\"",
+    "-- unkey",
+    "+2020 wire \"RX;\"",
+    "-- end: transmitting=false pttCommanded=false"
+  ],
+  "QRP Labs CAT (QMX)": [
+    "-- the port opens",
+    "+0 wire \"RX;\"",
+    "-- key",
+    "+20 wire \"TX;\"",
+    "-- unkey",
+    "+2020 wire \"RX;\"",
+    "-- end: transmitting=false pttCommanded=false"
+  ],
+  "Yaesu five-byte CAT (FT-817/818)": [
+    "-- the port opens",
+    "+0 wire hex 00 00 00 00 88",
+    "-- key",
+    "+40 wire hex 00 00 00 00 08",
+    "-- unkey",
+    "+2060 wire hex 00 00 00 00 88",
+    "-- end: transmitting=false pttCommanded=false"
+  ],
+  "Icom CI-V (IC-7300): 1C 00 01 then 1C 00 00": [
+    "-- the port opens",
+    "+0 wire hex fe fe 94 e0 1c 00 00 fd",
+    "-- key",
+    "+20 wire hex fe fe 94 e0 1c 00 01 fd",
+    "-- unkey",
+    "+2020 wire hex fe fe 94 e0 1c 00 00 fd",
+    "-- end: transmitting=false pttCommanded=false"
+  ],
+  "Icom CI-V (IC-705)": [
+    "-- the port opens",
+    "+0 wire hex fe fe a4 e0 1c 00 00 fd",
+    "-- key",
+    "+20 wire hex fe fe a4 e0 1c 00 01 fd",
+    "-- unkey",
+    "+2020 wire hex fe fe a4 e0 1c 00 00 fd",
+    "-- end: transmitting=false pttCommanded=false"
+  ],
+  "rigctld / Hamlib (generic): T 1 then T 0": [
+    "-- the port opens",
+    "+0 wire \"\\\\dump_caps\\n\"",
+    "+0 wire \"T 0\\n\"",
+    "-- key",
+    "+20 wire \"T 1\\n\"",
+    "-- unkey",
+    "+2020 wire \"T 0\\n\"",
+    "-- end: transmitting=false pttCommanded=false"
+  ],
+  "rigctld / Hamlib (TS-590S/SG, data PTT): T 3 then T 0": [
+    "-- the port opens",
+    "+0 wire \"\\\\dump_caps\\n\"",
+    "+0 wire \"T 0\\n\"",
+    "-- key",
+    "+20 wire \"T 3\\n\"",
+    "-- unkey",
+    "+2020 wire \"T 0\\n\"",
+    "-- end: transmitting=false pttCommanded=false"
+  ],
+  "rigctld / Hamlib (G90)": [
+    "-- the port opens",
+    "+0 wire \"\\\\dump_caps\\n\"",
+    "+0 wire \"T 0\\n\"",
+    "-- key",
+    "+20 wire \"T 1\\n\"",
+    "-- unkey",
+    "+2020 wire \"T 0\\n\"",
+    "-- end: transmitting=false pttCommanded=false"
+  ],
+  "flrig: rig.set_ptt 1 then 0": [
+    "-- the port opens",
+    "+0 wire xmlrpc system.listMethods()",
+    "+0 wire xmlrpc rig.set_ptt(0)",
+    "-- key",
+    "+20 wire xmlrpc rig.set_ptt(1)",
+    "-- unkey",
+    "+2020 wire xmlrpc rig.set_ptt(0)",
+    "+3000 wire xmlrpc main.get_version()",
+    "+3000 wire xmlrpc rig.get_xcvr()",
+    "+3000 wire xmlrpc rig.get_modes()",
+    "+3000 wire xmlrpc rig.get_maxpwr()",
+    "+3000 wire xmlrpc rig.get_pwrmeter_scale()",
+    "-- end: transmitting=false pttCommanded=false"
+  ],
+  "DXLab Commander: CmdTX then CmdRX": [
+    "-- the port opens",
+    "+0 wire \"<command:5>CmdRX<parameters:0>\"",
+    "-- key",
+    "+20 wire \"<command:5>CmdTX<parameters:0>\"",
+    "-- unkey",
+    "+2020 wire \"<command:5>CmdRX<parameters:0>\"",
+    "-- end: transmitting=false pttCommanded=false"
+  ],
+  "RTS on the CAT port (IC-706MKIIG)": [
+    "-- the port opens",
+    "+0 wire hex fe fe 58 e0 1c 00 00 fd",
+    "-- key",
+    "+20 pins {\"rts\":true}",
+    "+20 done ok",
+    "-- unkey",
+    "+2020 pins {\"rts\":false}",
+    "+2020 done ok",
+    "-- end: transmitting=false pttCommanded=false"
+  ],
+  "DTR on the CAT port (IC-706MKIIG)": [
+    "-- the port opens",
+    "+0 wire hex fe fe 58 e0 1c 00 00 fd",
+    "-- key",
+    "+20 pins {\"dtr\":true}",
+    "+20 done ok",
+    "-- unkey",
+    "+2020 pins {\"dtr\":false}",
+    "+2020 done ok",
+    "-- end: transmitting=false pttCommanded=false"
+  ],
+  "Kenwood CAT: the link drops while keyed, and comes back": [
+    "+0 wire \"RX;\"",
+    "-- key",
+    "+20 wire \"TX1;\"",
+    "-- the cable comes out",
+    "-- unkey asked while the link is down (nothing can be sent)",
+    "-- the link is back",
+    "+2620 wire \"RX;\"",
+    "-- end: transmitting=true pttCommanded=true"
+  ],
+  "Icom CI-V: the link drops while keyed, and comes back": [
+    "+0 wire hex fe fe 94 e0 1c 00 00 fd",
+    "-- key",
+    "+20 wire hex fe fe 94 e0 1c 00 01 fd",
+    "-- the cable comes out",
+    "-- the link is back",
+    "+2520 wire hex fe fe 94 e0 1c 00 00 fd",
+    "-- end: transmitting=true pttCommanded=true"
+  ],
+  "Flex SmartSDR API: xmit 1 then xmit 0": [
+    "-- key",
+    "+0 flex \"C#|xmit 1\\n\"",
+    "-- unkey",
+    "+2000 flex \"C#|xmit 0\\n\""
+  ],
+  "Flex SmartSDR API: not connected, nothing is sent": [],
+  "TCI: a digital over is keyed, paced by the server, and released": [
+    "-- key: 4096 samples of audio",
+    "+0 tci \"trx:0,true,tci;\"",
+    "+0 startTx keyed",
+    "-- the server reports transmit and asks for audio twice",
+    "+100 tci audio frame, 2048 samples",
+    "+270 tci audio frame, 2048 samples",
+    "-- the audio is out: the tail, then the release",
+    "+420 tci \"trx:0,false;\"",
+    "+420 done complete",
+    "-- the server confirms receive",
+    "-- end: active=false busy=false release command is \"trx:0,false;\""
+  ],
+  "TCI: voice PTT down and up": [
+    "-- key",
+    "+0 tci \"trx:0,true,tci;\"",
+    "+0 startVoiceTx keyed",
+    "-- unkey",
+    "+300 tci \"trx:0,false;\"",
+    "+300 done PTT released",
+    "-- end: active=false busy=false"
+  ],
+  "TCI: the server never confirms the release": [
+    "-- key, then stop",
+    "+0 tci \"trx:0,true,tci;\"",
+    "+100 tci \"trx:0,false;\"",
+    "+100 done cancelled",
+    "-- no answer from the server",
+    "+600 log the radio did not confirm the release: sending it on a second TCI session",
+    "+600 tci RECOVER: the release goes out on a second session",
+    "-- end: active=false busy=false"
+  ],
+  "TCI: the server sends no audio requests after the key-down": [
+    "-- key",
+    "+0 tci \"trx:0,true,tci;\"",
+    "+800 tci \"trx:0,false;\"",
+    "+800 done no TX_CHRONO from the server",
+    "+1300 log the radio did not confirm the release: sending it on a second TCI session",
+    "+1300 tci RECOVER: the release goes out on a second session",
+    "-- end: active=false busy=false"
+  ],
+  "TCI: the socket closes while keyed": [
+    "-- key",
+    "+0 tci \"trx:0,true,tci;\"",
+    "-- the socket closes",
+    "+100 tci RECOVER: the release goes out on a second session",
+    "+100 done the TCI connection dropped",
+    "-- end: active=false busy=false"
+  ]
+}
