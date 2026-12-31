@@ -830,6 +830,7 @@ const TESTS = [
   'test/logbook-backup-test.js',
   'test/logbook-compare-test.js',
   'test/logbook-recovery-test.js',
+  'test/logbook-recovery-plan-test.js',
   'test/logbook-backup-manager-test.js',
   'test/logbook-backup-settings-test.js',
   'test/logbook-retention-test.js',
