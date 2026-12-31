@@ -1539,6 +1539,19 @@ function _applyPopoutTheme(payload) {
     myActivity.scrollTop = myActivity.scrollHeight;
   }
 
+  // The QSO board, My Activity's other view (lib/jtcat-qso-board.js). A double-click answers the
+  // station's latest message when that is a CQ or a call to us, else its last message to us.
+  var qsoBoard = JtcatQsoBoardView.attach({ api: window.api, myCall: function() { return myCallsign; }, menu: openRowMenu, answer: function(card) {
+    var s = jpStations.byCall[card.call], d = s && s.decode && inferReplyStep(s.decode, myCallsign) ? s.decode : card.decode;
+    if (d) onDecodeRowClick(d);
+  } });
+  // A VIEW action only: the log, the QSO state machine and Band Activity are untouched (LZ3AW 2026-08-29).
+  function clearMyActivity() {
+    myActivity.innerHTML = '<div class="jp-empty">No activity yet</div>';
+    qsoBoard.clear();
+  }
+  document.getElementById('jp-my-activity-clear').addEventListener('click', clearMyActivity);
+
   // --- Event handlers ---
   // A QSO was logged: decodes already drawn stop showing that station as a
   // new call / grid / DXCC (the flags are stamped once, at decode time).
@@ -2729,7 +2742,7 @@ function _applyPopoutTheme(payload) {
     // Clear decode log
     bandActivity.innerHTML = '<div class="jp-empty">Multi-slice decoding...</div>';
     jpStationsClear();
-    myActivity.innerHTML = '<div class="jp-empty">No activity yet</div>';
+    clearMyActivity();
 
     // Auto-focus first slice for waterfall
     focusedSlice = multiSliceConfigs[0].sliceId;
@@ -2923,7 +2936,7 @@ function _applyPopoutTheme(payload) {
   document.getElementById('jp-clear').addEventListener('click', function() {
     bandActivity.innerHTML = '<div class="jp-empty">Waiting for decodes...</div>';
     jpStationsClear();
-    myActivity.innerHTML = '<div class="jp-empty">No activity yet</div>';
+    clearMyActivity();
   });
 
   cqBtn.addEventListener('click', function() {
@@ -3971,7 +3984,7 @@ function _applyPopoutTheme(payload) {
     decodeLog = [];
     jpStationsClear();
     bandActivity.innerHTML = '<div class="jp-empty">Following the radio to ' + esc(d.band || FreqDots.khzMhz(khz)) + '...</div>';
-    myActivity.innerHTML = '<div class="jp-empty">No activity yet</div>';
+    clearMyActivity();
     markerLayer.clearLayers();
     arcLayer.clearLayers();
     stations = {};
@@ -4006,7 +4019,7 @@ function _applyPopoutTheme(payload) {
     decodeLog = [];
     jpStationsClear();
     bandActivity.innerHTML = '<div class="jp-empty">' + (save ? 'Switching to ' + btn.dataset.band + '...' : 'Waiting for signals...') + '</div>';
-    myActivity.innerHTML = '<div class="jp-empty">No activity yet</div>';
+    clearMyActivity();
     markerLayer.clearLayers();
     arcLayer.clearLayers();
     stations = {};
@@ -4381,7 +4394,7 @@ function _applyPopoutTheme(payload) {
       jpStationsClear();
       bandActivity.innerHTML = '<div class="jp-empty">' + (d.from || 'That mode') +
         ' was quiet — listening on ' + d.mode + '...</div>';
-      myActivity.innerHTML = '<div class="jp-empty">No activity yet</div>';
+      clearMyActivity();
       markerLayer.clearLayers();
       arcLayer.clearLayers();
       stations = {};
@@ -7870,17 +7883,4 @@ function _applyPopoutTheme(payload) {
 
   // --- Init map ---
   initMap();
-})();
-
-// My Activity clear — a VIEW action only. The log, the QSO state machine and
-// Band Activity are untouched; the next directed decode repopulates the pane
-// (LZ3AW 2026-08-29).
-(function initMyActivityClear() {
-  var btn = document.getElementById('jp-my-activity-clear');
-  var list = document.getElementById('jp-my-activity');
-  if (!btn || !list) return;
-  btn.addEventListener('click', function (e) {
-    e.stopPropagation();
-    list.innerHTML = '<div class="jp-empty">No activity yet</div>';
-  });
 })();

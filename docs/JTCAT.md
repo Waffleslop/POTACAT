@@ -24,6 +24,13 @@ lib/ft8_native, renderer/jtcat-popout.* or the ECHOCAT jtcat-* messages.
   Country and State cells (--accent-blue / --accent-green). Wanted keeps stations with a needed mark.
   The Park column is d.spotRef (main's jtcatSpotRefEnrichDecode: the spot list Hunt reads, same call,
   same band) or a reference written in a CQ ("CQ POTA US-1234").
+- The QSO board is My Activity's other view (List / QSO board in its header, localStorage jtcat-my-activity-view):
+  one card per station in Calling, Report, Both reports, Complete or Stopped (lib/jtcat-qso-board.js, pure;
+  renderer/jtcat-qso-board-view.js puts it on the page). The step is read from the messages sent and heard, never
+  from the QSO object (its sentReport is set before the report goes out, and there is only one of it). Complete is
+  a 73-family message either way; "Logged" shows only after jtcat-qso-logged. Stopped: given up, replaced by another
+  QSO, or 3 minutes with no message either way; a new message puts it back. Clear and a band or mode change empty it
+  with My Activity. A double-click is onDecodeRowClick. Display only: it never transmits or logs by itself.
 - A decode's grid and G (newGrid) come from lib/heard-grids.js `enrichDecodeGrid`: the grid in the
   message, or, for a reply, report, RR73 or 73, the grid that station sent in the last 30 minutes
   (`gridFromMemory` = minutes ago; the badge title says so). A newly decoded grid replaces it at once.
