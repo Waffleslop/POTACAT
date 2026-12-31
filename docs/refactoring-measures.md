@@ -13,12 +13,15 @@ number in a committed file, and can only go down. A test fails when the code goe
 | --- | --- | --- |
 | `topLevelVars` | Names declared with `let` or `var` at the top level of `main.js`, and of `renderer/app.js` together with `renderer/app/*.js` (those share one scope). `let { a, b } = x` is two names. Any function in the file can change them | Give the state one owner: a module in `lib/` or `main/` that holds it and offers get, set and a change notice |
 | `longFunctions` | Every function over 300 lines, by name with its length: one list for `main.js` with `main/*.js`, one for `renderer/app.js` with `renderer/app/*.js`. None may grow, and there may be no new one. A callback counts, so the start-up block in `main.js` is one function. The start function that wraps a whole file in `main/` is the file and is not listed; the functions inside it are | Move a part with one job into a function or file of its own |
-| `handed` | For each file in `main/`: the names its start function takes, plus the names `main.js` keeps sending it through `share()`. Nested names are each one. An object taken whole (`function start(deps)`) is counted by the properties of it the file uses. A new file may be handed 8 | Let the file own its state, so that it needs less from `main.js`. Bundling the same names into one object does not lower the number |
+| `handed` | For each file in `main/`: the names its start function takes, plus the names `main.js` keeps sending it through `share()`. Nested names are each one. A name that is an object whose properties the file uses is counted by those properties, not as one: `function start(deps)` with `deps.a`, a holder among the names (`{ ctx }`, then `ctx.a`), and either through another name (`const d = deps`). A rest (`...others`) fails, because it hides what is taken. A new file may be handed 8 | Let the file own its state, so that it needs less from `main.js`. Bundling the same names into one object does not lower the number. An owner with one way in (`store.get('x')`) is one thing. A module from `lib/` is better loaded by the file itself than handed in |
 | `textTests` | Test files that read source as text through `test/_src.js`. They prove the words are there, not that the code works | When a file can be loaded with fakes, test what it does and delete the text test |
 
 A function with no name of its own is listed by what it is assigned to or the call it is handed to, such as
 `ipcMain.handle('save-settings') callback`. Two with the same name in one list are `name` and `name #2`, in file
 order.
+
+What `handed` cannot see: a getter. A file handed `getRadio` and then using many properties of `getRadio()` counts
+one. Properties are read from the parameter and from plain other names for it, not from what a call returns.
 
 Two rules have no number:
 
@@ -33,13 +36,22 @@ Two rules have no number:
   `scripts/refactor-limits.json`, with a reason. A reviewer sees it there. A raise for a measure of `main.js` or
   `renderer/app.js` needs the maintainer's yes first; without it, make room by moving code out.
 - **A number is well under its limit, or a listed function is gone.** Run
-  `node scripts/refactor-measures.js --lower` and commit the file. `--lower` never raises a number and never adds
-  one.
+  `node scripts/refactor-measures.js --lower` and commit the file. `--lower` never raises a number.
+- **A listed function was renamed or moved.** By name it is a new function, and its old line is gone. `--lower`
+  carries the line over when exactly one function without a line could be the old one: it is no longer than the
+  listed length, and it has the same name or is in the same list. It prints each line it carried, so a reviewer
+  sees it. When two could be it, nothing is carried and the output says which line to add by hand. A function
+  that is longer than the old line never gets it.
 
 A number may sit a little above today's value before the test asks for `--lower`: 10 names, 50 lines of a function,
 2 things handed, 10 text tests. This only absorbs small drops. It is there so that two pull requests which each
 lower the same number do not fail on master once both are merged. If git reports a conflict in
 `scripts/refactor-limits.json` for that reason, take either side, run `--lower` and commit.
+
+The list of long functions and the message list have no slack for something that is gone: they fail until the list
+is brought down. So when two pull requests each remove a listed function or a message name and both merge, master
+can fail though each passed alone. The next pull request on master then runs
+`node scripts/refactor-measures.js --lower` (or `node scripts/message-names.js --update`) and commits the result.
 
 There is no command that raises a number. `--baseline` writes the file once, when it does not exist yet, and
 refuses after that.

@@ -13,7 +13,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { label, unique, isStartFunction } = require('./function-label');
+const { label, unique, isStartFunction, carryOver } = require('./function-label');
 
 const ROOT = path.join(__dirname, '..');
 const LIMITS = path.join(__dirname, 'refactor-limits.json');
@@ -66,31 +66,51 @@ function longFunctions(src, file = '', over = LONG) {
   return found.map((x, i) => ({ ...x, label: names[i] }));
 }
 
-/** The properties of one object a function uses: `deps.a`, `deps['b']`, `const { c, d } = deps`.
+/** The properties of one object a function uses: `deps.a`, `deps['b']`, `const { c, d } = deps`,
+ *  and the same through another name for it (`const d = deps`).
  *  Handing a file one object does not make it need less. */
 function usedProperties(body, name) {
-  const used = new Set();
+  const names = new Set([name]);
+  for (let before = 0; before !== names.size;) {
+    before = names.size;
+    each(body, (n) => { if (n.type === 'VariableDeclarator' && n.id.type === 'Identifier' && n.init && n.init.type === 'Identifier' && names.has(n.init.name)) names.add(n.id.name); });
+  }
+  const used = new Set(), is = (n) => n && n.type === 'Identifier' && names.has(n.name);
   const keys = (pattern) => { for (const p of pattern.properties) used.add(p.type === 'RestElement' ? '...' : (p.key.name != null ? p.key.name : String(p.key.value))); };
   each(body, (n) => {
-    if (n.type === 'MemberExpression' && n.object.type === 'Identifier' && n.object.name === name) {
+    if (n.type === 'MemberExpression' && is(n.object)) {
       if (!n.computed) used.add(n.property.name);
       else if (n.property.type === 'Literal') used.add(String(n.property.value));
     }
-    if (n.type === 'VariableDeclarator' && n.init && n.init.type === 'Identifier' && n.init.name === name && n.id.type === 'ObjectPattern') keys(n.id);
-    if (n.type === 'AssignmentExpression' && n.right.type === 'Identifier' && n.right.name === name && n.left.type === 'ObjectPattern') keys(n.left);
+    if (n.type === 'VariableDeclarator' && is(n.init) && n.id.type === 'ObjectPattern') keys(n.id);
+    if (n.type === 'AssignmentExpression' && is(n.right) && n.left.type === 'ObjectPattern') keys(n.left);
   });
   return used.size;
 }
 
-/** How many things a function takes: the names in its parameters, nested ones
- *  included, and for a parameter taken whole the properties of it that are used. */
+/** The names a binding pattern declares, and whether it has a rest (`...others`). */
+function leaves(p, out = { names: [], rest: false }) {
+  if (!p) return out;
+  if (p.type === 'ObjectPattern') for (const x of p.properties) { if (x.type === 'RestElement') { out.rest = true; leaves(x.argument, out); } else leaves(x.value, out); }
+  else if (p.type === 'ArrayPattern') p.elements.forEach((x) => leaves(x, out));
+  else if (p.type === 'AssignmentPattern') leaves(p.left, out);
+  else if (p.type === 'RestElement') { out.rest = true; leaves(p.argument, out); }
+  else if (p.type === 'Identifier') out.names.push(p.name);
+  return out;
+}
+
+/** How many things a function takes: every name in its parameters, nested ones
+ *  included; and where a name is an object whose properties the function uses
+ *  (`deps.a`, or `{ ctx }` and then `ctx.a`), those properties instead of the one name.
+ *  @returns {{ n: number, rest: boolean }} rest: a `...rest` hides what is taken */
 function takes(fn) {
-  let n = 0;
-  for (const p0 of fn.params) {
-    const p = p0.type === 'AssignmentPattern' ? p0.left : p0;
-    n += p.type === 'Identifier' ? Math.max(1, usedProperties(fn.body, p.name)) : patternNames(p);
+  let n = 0, rest = false;
+  for (const p of fn.params) {
+    const l = leaves(p);
+    rest = rest || l.rest;
+    for (const name of l.names) n += Math.max(1, usedProperties(fn.body, name));
   }
-  return n;
+  return { n, rest };
 }
 
 /** What one main/ file is handed: what its start function takes, and what
@@ -100,9 +120,10 @@ function handed(src) {
   const start = ast.body.map((s) => s.type === 'ExpressionStatement' && s.expression.type === 'AssignmentExpression' && s.expression.right).find((f) => f && FN.test(f.type));
   if (!start) return null; // not started the usual way: test/main-process-names-test.js says so
   let shared = 0;
-  each(ast, (n) => { if (n.type === 'FunctionDeclaration' && n.id && n.id.name === 'share') shared = Math.max(shared, takes(n)); });
-  const atStart = takes(start);
-  return { atStart, shared, total: atStart + shared };
+  let rest = false;
+  each(ast, (n) => { if (n.type === 'FunctionDeclaration' && n.id && n.id.name === 'share') { const t = takes(n); shared = Math.max(shared, t.n); rest = rest || t.rest; } });
+  const t = takes(start);
+  return { atStart: t.n, shared, total: t.n + shared, rest: rest || t.rest };
 }
 
 /** The files one main/ file loads that are themselves in main/, and any
@@ -136,7 +157,7 @@ function measure(root = ROOT) {
       'renderer/app.js': ['renderer/app.js', ...appFiles].reduce((a, f) => a + topLevelVars(read(f)), 0),
     },
     longFunctions: {}, where: {},
-    handed: {}, handedParts: {}, mainLoads: [],
+    handed: {}, handedParts: {}, handedRest: [], mainLoads: [],
   };
   // One list for main.js with main/*.js, one for app.js with renderer/app/*.js: a
   // long function that moves to another file of the group keeps its line.
@@ -148,7 +169,7 @@ function measure(root = ROOT) {
   }
   for (const f of mainFiles) {
     const src = read(f), h = handed(src);
-    if (h) { now.handed[f] = h.total; now.handedParts[f] = h; }
+    if (h) { now.handed[f] = h.total; now.handedParts[f] = h; if (h.rest) now.handedRest.push(f); }
     now.mainLoads.push(...mainLoads(src, f, root));
   }
   const list = execFileSync('git', ['ls-files', '-co', '--exclude-standard', 'test/*.js', 'lib/*test.js'], { cwd: root, encoding: 'utf8', maxBuffer: 1e8 });
@@ -203,6 +224,7 @@ function check(limits, now) {
       bad.push(`${what}${at} is ${r.now}, ${r.now - r.max} over its limit of ${r.max}${fresh}. ${HOW[r.measure]} If it cannot wait, add ${raise} to "raised" in scripts/refactor-limits.json; for main.js and renderer/app.js that needs the maintainer's yes first`);
     } else if (r.listed != null && r.now < r.max - r.slack) bad.push(`${what} is down to ${r.now} (limit ${r.max}): run ${LOWER}`);
   }
+  for (const f of now.handedRest || []) bad.push(`${f}: its start function or share() takes a rest (...name), which hides what the file is handed. Name each thing it takes`);
   for (const l of now.mainLoads || []) bad.push(`${l}: a file in main/ does not load another file in main/. main.js starts each one and hands it what it needs; shared rules go in lib/`);
   const known = new Set(all.map(keyOf));
   for (const r of limits.raised || []) {
@@ -213,7 +235,11 @@ function check(limits, now) {
 
 /** The limits with every number brought down to today; never up, and nothing new is added.
  *  Files and functions that are gone are dropped. */
-function lower(limits, now) {
+function lower(limits0, now, notes = { carried: [], unclear: [] }) {
+  // A listed function that was renamed or moved keeps its line (scripts/function-label.js carryOver).
+  const c = carryOver(limits0.longFunctions || {}, now.longFunctions || {});
+  notes.carried.push(...c.carried); notes.unclear.push(...c.unclear);
+  const limits = { ...limits0, longFunctions: c.listed };
   const out = { topLevelVars: {}, longFunctions: {}, handed: {}, textTests: limits.textTests, raised: [] };
   const over = {}; // how much of a raise is still in use
   for (const r of rows(limits, now)) {
@@ -253,7 +279,10 @@ if (require.main === module) {
   }
   let limits = JSON.parse(fs.readFileSync(LIMITS, 'utf8'));
   if (process.argv.includes('--lower')) {
-    limits = lower(limits, now);
+    const notes = { carried: [], unclear: [] };
+    limits = lower(limits, now, notes);
+    for (const n of notes.carried) console.log('carried over: ' + n);
+    for (const n of notes.unclear) console.log('not carried over: ' + n);
     fs.writeFileSync(LIMITS, JSON.stringify(limits, null, 2) + '\n');
   }
   for (const r of rows(limits, now)) {
