@@ -14,6 +14,7 @@ number in a committed file, and can only go down. A test fails when the code goe
 | `topLevelVars` | Names declared with `let` or `var` at the top level of `main.js`, and of `renderer/app.js` together with `renderer/app/*.js` (those share one scope). `let { a, b } = x` is two names. Any function in the file can change them | Give the state one owner: a module in `lib/` or `main/` that holds it and offers get, set and a change notice |
 | `longFunctions` | Every function over 300 lines, by name with its length: one list for `main.js` with `main/*.js`, one for `renderer/app.js` with `renderer/app/*.js`. None may grow, and there may be no new one. A callback counts, so the start-up block in `main.js` is one function. The start function that wraps a whole file in `main/` is the file and is not listed; the functions inside it are | Move a part with one job into a function or file of its own |
 | `handed` | For each file in `main/`: the names its start function takes, plus the names `main.js` keeps sending it through `share()`. Each name counts one, nested names too. An object taken whole (`function start(deps)`) is counted by the properties of it the file uses, also through another name for it (`const d = deps`). A rest (`...others`) fails, because it hides what is taken. A new file may be handed 8 | Let the file own its state, so that it needs less from `main.js`. Bundling the same names into one object does not lower the number. An owner with one way in (`store.get('x')`) is one thing. A module from `lib/` is better loaded by the file itself than handed in |
+| `reach` | The same count as `handed`, except that an object which comes from another file in `main/` (`windowLook`, `eventBoards`) counts by the names the file uses of it, also through another name for it or a function that gives it (`() => windowLook`). Passed on whole, it counts by all that the other file gives. `handed` counts such an object as one. An owner from `lib/owned-value.js` counts one in both. Each file is held to the value it had on 2026-12-31; a new file may reach 8 | Hand over the few functions that are needed, or move them to the file that uses them |
 | `textTests` | Test files that read source as text through `test/_src.js`. They prove the words are there, not that the code works | When a file can be loaded with fakes, test what it does and delete the text test |
 
 A function with no name of its own is listed by what it is assigned to or the call it is handed to, such as
@@ -22,7 +23,8 @@ order.
 
 What `handed` cannot see, and a reviewer looks for:
 
-- **A getter.** A file handed `getRadio` that then uses many properties of `getRadio()` counts one.
+- **A getter.** A file handed `getRadio` that then uses many properties of `getRadio()` counts one. `reach` sees it only
+  when what it gives is another file in `main/`.
 - **A holder.** A named entry counts one whatever the file uses of it, because for `fs`, `path` or a module from
   `lib/` the properties say nothing about how tangled the file is. So several things bundled into one named
   object (`ctx`, then `ctx.a`, `ctx.b`) count one as well. `main.js` cannot build such an object inside the start
@@ -50,7 +52,7 @@ Two rules have no number:
   that is longer than the old line never gets it.
 
 A number may sit a little above today's value before the test asks for `--lower`: 10 names, 50 lines of a function,
-2 things handed, 10 text tests. This only absorbs small drops. It is there so that two pull requests which each
+2 things handed, 2 reached, 10 text tests. This only absorbs small drops. It is there so that two pull requests which each
 lower the same number do not fail on master once both are merged. If git reports a conflict in
 `scripts/refactor-limits.json` for that reason, take either side, run `--lower` and commit.
 

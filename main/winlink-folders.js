@@ -1,10 +1,14 @@
+const WinlinkDeleted = require('../lib/winlink-deleted'); // POTACAT's Deleted folder inside Pat's mailbox, and its purge (#475)
+const WinlinkMailActions = require('../lib/winlink-mail-actions'); // Archive, Deleted, Reply all: which moves and buttons (#462, #475)
+const WinlinkStateLib = require('../lib/winlink-state');
+
 module.exports = function startWinlinkFolders({
-  WinlinkDeleted, winlinkPaths, winlinkLog, winlinkState, winlinkPushMailbox, WinlinkMailActions,
-  winlinkRefreshMailboxes, WinlinkStateLib, winlinkPush,
+  patOwner, settingsOwner, winlinkPaths, winlinkLog, winlinkState, winlinkPushMailbox, winlinkRefreshMailboxes, winlinkPush,
 }) {
 let settings = null;
 let patClient = null;
-function share(now) { ({ settings, patClient } = now); }
+patOwner.watch((p) => { patClient = p; });
+settingsOwner.watch((s) => { settings = s; });
 
 // ── Folders (#462, #475): Archive, the Deleted folder, Restore ───────────
 // Which moves exist is lib/winlink-mail-actions.js; the Deleted folder's
@@ -144,7 +148,7 @@ async function winlinkAttachment(box, mid, name) {
 }
 
 return {
-  share, winlinkRefreshDeleted, winlinkArmDeletedPurge, winlinkMailboxDir, winlinkAttachment, winlinkDelete,
+  winlinkRefreshDeleted, winlinkArmDeletedPurge, winlinkMailboxDir, winlinkAttachment, winlinkDelete,
   winlinkMove, winlinkPurgeDeleted,
 };
 };

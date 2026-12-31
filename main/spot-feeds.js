@@ -5,10 +5,11 @@ const ClusterNodeChoice = require('../lib/cluster-node-choice');
 const { looksLikeCallsign: clusterCallsignOk, DxClusterClient } = require('../lib/dxcluster');
 const { RbnClient } = require('../lib/rbn');
 const InstallDefaults = require('../lib/install-defaults');
+const { parseWatchlist, watchlistMatch } = require('../lib/watchlist-rules');
 
 module.exports = function startSpotFeeds({
-  currentEvents, resolveCallsign, qrz, cwSpeeds, _SPOT_HISTORY_CAP, onAirCall, panadapterWantsSource, parseWatchlist,
-  watchlistMatch, notifyWatchlistSpot, sendMergedSpots, sendPropStatus, updateRemoteSettings, saveSettings, sendCatLog,
+  windows, ctyOwner, serverOwner, settingsOwner, currentEvents, resolveCallsign, qrz, cwSpeeds, _SPOT_HISTORY_CAP, onAirCall, panadapterWantsSource,
+  notifyWatchlistSpot, sendMergedSpots, sendPropStatus, updateRemoteSettings, saveSettings, sendCatLog,
 }) {
 let win = null;
 let settings = null;
@@ -17,7 +18,13 @@ let remoteServer = null;
 let logPopoutWin = null;
 let clusterPopoutWin = null;
 let propPopoutWin = null;
-function share(now) { ({ win, settings, ctyDb, remoteServer, logPopoutWin, clusterPopoutWin, propPopoutWin } = now); }
+ctyOwner.watch((db) => { ctyDb = db; });
+windows.watch('main', (w) => { win = w; });
+windows.watch('log', (w) => { logPopoutWin = w; });
+windows.watch('cluster', (w) => { clusterPopoutWin = w; });
+windows.watch('prop', (w) => { propPopoutWin = w; });
+serverOwner.watch((rs) => { remoteServer = rs; });
+settingsOwner.watch((s) => { settings = s; });
 
 let clusterSpots = []; // streaming DX cluster spots (FIFO, max 500)
 let _dxcSpotHistory = [];
@@ -826,7 +833,6 @@ function rbnSpotHistory() { return _rbnSpotHistory; }
 function clearRbnSpots() { rbnSpots = []; }
 
 return {
-  share,
   CLUSTER_PRESETS, clusterClients, cwSpotsClients, sendClusterStatus, getClusterNodeList, clusterNodeConnected, pushClusterNodeChoices,
   applyClusterNodeChoice, connectCluster, disconnectCluster, connectCwSpots, disconnectCwSpots, migrateClusterNodes, getCallAreaCoords,
   sendRbnStatus, sendRbnSpots, connectRbn, disconnectRbn, clearRbnSpots,
