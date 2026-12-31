@@ -19,6 +19,7 @@
   <!-- cq-target-js -->
   <!-- jtcat-parser-js -->
   <!-- qrz-link-js -->
+  <!-- same-station-js -->
   <!-- tx-level-js -->
   <!-- map-arc-js -->
   <!-- qso-identity-js -->
@@ -36,6 +37,7 @@
   <!-- jtty-macros-js -->
   <!-- cw-remote-expand-js -->
   <!-- grid-macros-js -->
+  <!-- log-park-owner-js -->
   <!-- cw-sidetone-commit-js -->
   <!-- cw-paddle-memory-js -->
   <!-- cw-keyer-timing-diag-js -->
@@ -2160,6 +2162,8 @@
           <input type="text" id="log-call" autocapitalize="characters" autocorrect="off" spellcheck="false">
           <div id="log-call-info" class="ql-call-info hidden"></div>
           <div id="log-worked-matrix" class="wm-wrap"></div>
+          <!-- The park came with another station, so it was cleared (lib/log-park-owner.js, #1431) -->
+          <div id="log-park-note" class="log-park-note hidden" role="status"><span></span> <button type="button"></button></div>
         </div>
         <div id="log-ref-section" class="log-field hidden">
           <label for="log-ref-input">Reference</label>

@@ -338,6 +338,7 @@ const TESTS = [
   'test/event-phone-sync-test.js', // #1030: event tracking changes reach the phone
   'test/hunted-park-test.js',
   'test/same-station-test.js', // #1391: W1AW/4AL is not W1AW/8MI, K1ABC is K1ABC/P: Hunt, the log's park, the re-spot
+  'test/spot-click-same-station-test.js', // #1430: a click on a W1AW/2NJ spot never calls W1AW/8OH
   'test/nfer-refs-test.js', // an n-fer's other parks, read from the activator's own spot comment (#353)
   'test/js8-audio-feed-test.js',
   'test/aprs-parser-test.js', // APRS phase 1: TNC2 lines (positions, compressed, Mic-E, objects, items, status, messages, weather, third party)
@@ -613,6 +614,7 @@ const TESTS = [
   'test/js8-varicode-test.js',
   'test/js8-qso-test.js',
   'test/js8-rx-assembler-test.js',
+  'test/js8-send-waits-test.js', // #1429: Send during a transmission waits for the message going out; Halt drops both
   'test/js8-engine-test.js',
   'test/js8-remote-test.js',
   'test/js8-activity-entry-test.js',
@@ -1010,6 +1012,7 @@ const TESTS = [
   'test/civ-pacing-test.js', // one CI-V command in flight: an Icom abandons a reply when the next command arrives (NA4DQ IC-7300 Guest Pass)
   'test/guest-pass-no-power-test.js', // Guest Pass with no power report: plain refusal to the guest's windows, owner fix line, power read after the cap (NA4DQ/KF0WWL)
   'test/civ-pacing-adaptive-test.js', // CI-V pacing engages only on an Icom seen dropping replies; Auto / Always / Never per rig
+  'test/log-park-owner-test.js', // #1431: a different call clears the last station's park, with one click to keep it
   'test/log-false-p2p-test.js', // no false park-to-park: a General contact after a POTA spot or contact carries no park (web sheet, desktop banner)
   'test/n3fjp-confirm-keep-test.js', // N3FJP pull never deletes a confirmation; eQSL and ClubLog count as confirmed
   'test/n3fjp-deleted-test.js', // a contact deleted after an N3FJP pull is not brought back by the daily re-read
