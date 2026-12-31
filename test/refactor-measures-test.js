@@ -96,10 +96,22 @@ test('--lower carries a line over to a renamed or moved function, and never to a
   assert.strictEqual(carry({ 'a.js': { old: 500, old2: 300 } }, { 'a.js': { new1: 200 } })[1], 1);
   // Nothing gone, nothing carried: a new function beside the listed ones stays new.
   assert.deepStrictEqual(carry({ 'a.js': { keep: 400 } }, { 'a.js': { keep: 400, fresh: 350 } }), [{ 'a.js': { keep: 400 } }, 0, 0]);
-  // `x #2` becomes `x` when the first x is deleted: its line follows it, and the shorter line is dropped.
-  const second = F.carryOver({ 'a.js': { x: 200, 'x #2': 500 } }, { 'a.js': { x: 500 } });
-  assert.deepStrictEqual([second.listed['a.js'].x, second.carried.length], [500, 1]);
-  assert.strictEqual(F.carryOver({ 'a.js': { x: 200, 'x #2': 500 } }, { 'a.js': { x: 501 } }).carried.length, 0, 'not when it also grew');
+  // Two listed functions share a name. One is gone and the other is over the line its name has: the first
+  // deleted and the second now first, or the first grown and the second deleted. No line is written higher.
+  const twins = { 'a.js': { reg: 500, 'reg #2': 700 } };
+  const grew = F.carryOver(twins, { 'a.js': { reg: 600 } });
+  assert.deepStrictEqual([grew.listed, grew.carried], [twins, []], 'reg stays 500');
+  assert.ok(/a\.js: reg #2 \(700 lines\) is gone and reg has 600 lines, listed with 500\. If the function listed with 500 is the one that was deleted, set "reg": 600 by hand; if reg grew, shorten it/.test(grew.unclear[0]), grew.unclear[0]);
+  const lowered = M.lower({ ...L, longFunctions: twins }, now({ longFunctions: { 'a.js': { reg: 600 } } }));
+  assert.deepStrictEqual(lowered.longFunctions, { 'a.js': { reg: 500 } }, '--lower writes no number above the one that name had');
+  assert.strictEqual(M.check(lowered, now({ longFunctions: { 'a.js': { reg: 600 } } })).length, 1, 'and reg at 600 still fails');
+  // The second shorter than the first's line: nothing to decide, the name keeps its lower line.
+  assert.deepStrictEqual(M.lower({ ...L, longFunctions: twins }, now({ longFunctions: { 'a.js': { reg: 450 } } })).longFunctions, { 'a.js': { reg: 450 } });
+  // No command raises a number: for every case above, each line after --lower is at most what that scope and name had, or new.
+  for (const [was, is] of [[twins, { 'a.js': { reg: 600 } }], [twins, { 'a.js': { reg: 700 } }], [{ 'a.js': { old: 500 } }, { 'a.js': { renamed: 480 } }], [{ 'a.js': { x: 400, y: 300 } }, { 'a.js': { x: 900, z: 300 } }]]) {
+    const after = F.carryOver(was, is).listed;
+    for (const sc of Object.keys(after)) for (const [n, v] of Object.entries(after[sc])) assert.ok((was[sc] || {})[n] == null ? v <= Math.max(...Object.values(was).flatMap((o) => Object.values(o))) : v <= was[sc][n], `${sc} ${n} ${v}`);
+  }
 
   // Through --lower, end to end: the whole list never holds a larger number than before.
   const notes = { carried: [], unclear: [] };

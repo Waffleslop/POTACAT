@@ -2265,7 +2265,7 @@
       case 'tune-blocked':
         showToast(msg.reason || 'Tune blocked by license restrictions', 4000);
         break;
-
+      case 'swr-guard-state': if (msg.tripped && msg.message) showToast(msg.message, 12000, true); break;
       // The shack will not act on that message for this client — on a Guest
       // Pass, anything outside the pass (lib/guest-pass-authority.js). Said
       // out loud, never a silent dead control.
@@ -7438,9 +7438,8 @@
     return 'SSB';
   }
 
-  // Multi-OTA refs from the spot card. Held while the log sheet is open
-  // and forwarded on the log-qso payload so the desktop can populate
-  // POTA_REF / SOTA_REF / WWFF_REF / LLOTA_REF independently in ADIF.
+  // The spot card's refs in every program. Held while the sheet is open and
+  // sent with the QSO: the desktop writes each to its own ADIF field.
   let logMultiRefs = { pota: '', sota: '', wwff: '', llota: '' };
   const logMultiChipsEl = document.getElementById('log-multi-chips');
 
@@ -7512,8 +7511,7 @@
       logMultiRefs[type] = p.sigInfo.toUpperCase();
     }
     renderMultiChips();
-
-    // Reset respot
+    logParkOwner.own(p.callsign); // these came with this station
     logRespotComment.value = '';
     updateLogRespot();
 
@@ -7539,6 +7537,12 @@
     updateLogRespot();
   });
 
+  // Another station's park and refs go when the call changes (lib/log-park-owner.js, #1431).
+  const logParkNote = document.getElementById('log-park-note');
+  const logParkOwner = LogParkOwner.attachWebSheet({ call: logCall, baseCall: JtcatParser.baseCall, ref: logRefInput, refName: logRefName, sig: logSig, info: logSigInfo,
+    note: logParkNote, noteText: logParkNote.querySelector('span'), keep: logParkNote.querySelector('button'), type: () => logSelectedType, pick: selectLogType, refs: () => logMultiRefs,
+    respot: { section: logRespotSection, box: () => document.getElementById('log-respot-cb'), text: logRespotComment }, refresh: () => { renderMultiChips(); updateLogRespot(); } });
+
   logCancelBtn.addEventListener('click', closeLogSheet);
   logBackdrop.addEventListener('click', closeLogSheet);
 
@@ -7552,7 +7556,7 @@
     // Split comma-separated callsigns (pass-the-mic / multi-op)
     const calls = rawCall.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
     if (!calls.length) { logCall.focus(); return; }
-
+    if (logParkOwner.stopSave()) { logParkNote.scrollIntoView({ block: 'center' }); return; } // another station's park; Save is far below the line
     logSaveBtn.disabled = true;
     if (ws && ws.readyState === WebSocket.OPEN) {
       // Determine sig/sigInfo from type picker + ref input (comma-separated for two-fer)
@@ -7586,12 +7590,8 @@
       if (qsoAt) baseData.qsoAt = qsoAt;
       if (logSheetComment) baseData.userComment = logSheetComment;
 
-      // Multi-OTA: forward every program ref the spot was tagged with
-      // (or that the user typed into the primary input). Desktop's
-      // log-qso handler accepts these and writes them to POTA_REF /
-      // SOTA_REF / WWFF_REF / LLOTA_REF independently in ADIF. The
-      // primary type's typed ref overrides whatever came from the
-      // spot card (n-fer support: comma-separated values flow as-is).
+      // Every program ref the spot was tagged with. The typed ref overrides
+      // the spot's (n-fer: comma-separated values flow as-is).
       const liveMulti = Object.assign({}, logMultiRefs);
       if (logSelectedType && logSelectedType !== 'dx' && rawRef) {
         liveMulti[logSelectedType] = rawRef;
@@ -7989,9 +7989,7 @@
         try {
           var freqEl = document.getElementById('sstv-freq-phone');
           if (freqEl && freqEl.value) {
-            var fOpt = freqEl.options[freqEl.selectedIndex];
-            var fMode = (fOpt && fOpt.dataset.mode) || 'SSB'; // the shack picks the band's sideband
-            ws.send(JSON.stringify({ type: 'tune', freqKhz: freqEl.value, mode: fMode }));
+            ws.send(JSON.stringify({ type: 'tune', freqKhz: freqEl.value, mode: 'SSB', sstv: true })); // the shack picks the sideband
           }
         } catch (e) {}
       }
@@ -9202,11 +9200,11 @@
             call = parts[callIdx] || '';
             grid = parts[callIdx + 1] || '';
           }
-          // Compare on the base call so a portable or hash-rendered form of
-          // the hunted station still counts as the station.
+          // A portable or hash-rendered form of the hunted station still counts
+          // as the station. A call that names another place does not: W1AW/8OH
+          // is not the W1AW that was tapped (#1430).
           const sameCall = call && (call === ft8HuntCall ||
-            (typeof JtcatParser !== 'undefined' && JtcatParser.normalizeCall &&
-             JtcatParser.normalizeCall(call) === JtcatParser.normalizeCall(ft8HuntCall)));
+            (typeof SameStation !== 'undefined' && SameStation.sameStation(call, ft8HuntCall)));
           if (sameCall) {
             ft8Send({ type: 'jtcat-reply', call, grid, df: d.df || 1500, sliceId: d.sliceId,
               snr: d.db, slot: d.slot, text: text || '', nextStep: 'reply-cq' });
@@ -14904,11 +14902,8 @@ var _paddleHoldTimer = { dit: null, dah: null };
   // Frequency dropdown — QSY on change + save
   if (sstvFreqPhone) {
     sstvFreqPhone.addEventListener('change', function() {
-      var opt = sstvFreqPhone.options[sstvFreqPhone.selectedIndex];
-      // SSTV is USB on all HF bands by convention — never default to LSB here
-      // even if the option somehow lacks an explicit data-mode attribute.
-      var mode = (opt && opt.dataset.mode) || 'USB';
-      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'tune', freqKhz: sstvFreqPhone.value, mode: mode }));
+      // 'SSB': the shack picks the sideband, the band's own or the one chosen in its SSTV window.
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'tune', freqKhz: sstvFreqPhone.value, mode: 'SSB', sstv: true }));
       try { localStorage.setItem('sstv-phone-freq', sstvFreqPhone.value); } catch (e) {}
     });
   }

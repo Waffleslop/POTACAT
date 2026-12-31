@@ -47,23 +47,24 @@ const base = (name) => name.replace(/ #\d+$/, '');
  *  It could be it when it is no longer than the listed length and either has the
  *  same name (in any file: a move) or is in the same file (a rename). One with the
  *  same name is taken before the others. `name #2` is the name `name`.
+ *  A line that is already there is never written higher: no command raises a number.
  *  Both arguments are { scope: { name: lines } }; a scope is a file, or a group of files.
  *  @returns {{ listed, carried: string[], unclear: string[] }} listed with the carried lines added */
 function carryOver(listed, now) {
   const out = {}, carried = [], unclear = [];
   for (const s of Object.keys(listed)) out[s] = { ...listed[s] };
-  const gone = [], free = [];
+  const gone = [], free = [], grown = [];
   for (const s of Object.keys(listed)) for (const [name, lines] of Object.entries(listed[s])) if ((now[s] || {})[name] == null) gone.push({ scope: s, name, lines });
   for (const s of Object.keys(now)) for (const [name, lines] of Object.entries(now[s])) {
     const was = (listed[s] || {})[name];
-    if (was == null) free.push({ scope: s, name, lines, fresh: true });
-    else if (lines > was) free.push({ scope: s, name, lines, fresh: false }); // `name #2` that became `name`
+    if (was == null) free.push({ scope: s, name, lines });
+    else if (lines > was) grown.push({ scope: s, name, lines, was });
   }
   const used = new Set();
   for (const g of gone) {
     const fits = free.filter((u) => !used.has(u) && u.lines <= g.lines);
-    const sameName = fits.filter((u) => base(u.name) === base(g.name) && (u.fresh || u.scope === g.scope));
-    const sameScope = fits.filter((u) => u.fresh && u.scope === g.scope);
+    const sameName = fits.filter((u) => base(u.name) === base(g.name));
+    const sameScope = fits.filter((u) => u.scope === g.scope);
     const pick = sameName.length ? sameName : sameScope;
     if (pick.length === 1) {
       const u = pick[0];
@@ -72,6 +73,12 @@ function carryOver(listed, now) {
       carried.push(`${g.scope}: ${g.name} (${g.lines} lines) is now ${u.scope}: ${u.name} (${u.lines} lines)`);
     } else if (pick.length > 1) {
       unclear.push(`${g.scope}: ${g.name} (${g.lines} lines) is gone and ${pick.length} functions without a line could be it (${pick.map((u) => `${u.scope}: ${u.name}, ${u.lines}`).join('; ')}). Add the right one to the list by hand`);
+    } else {
+      // Two listed functions share a name (`reg`, `reg #2`), one is gone and the one left is over the line its
+      // name has. Either the first was deleted and this is the second, or the first grew and the second was
+      // deleted. The names cannot say which, and a line that already exists is never written higher: by hand.
+      const twin = grown.find((u) => u.scope === g.scope && base(u.name) === base(g.name) && u.lines <= g.lines);
+      if (twin) unclear.push(`${g.scope}: ${g.name} (${g.lines} lines) is gone and ${twin.name} has ${twin.lines} lines, listed with ${twin.was}. If the function listed with ${twin.was} is the one that was deleted, set "${twin.name}": ${twin.lines} by hand; if ${twin.name} grew, shorten it`);
     }
   }
   return { listed: out, carried, unclear };
