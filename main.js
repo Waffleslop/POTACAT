@@ -482,7 +482,7 @@ const { decideBandPowerReapply } = require('./lib/band-power-reapply');
 const AtuWizard = require('./lib/atu-wizard');
 const AppTheme = require('./lib/app-theme');
 const WindowReopen = require('./lib/window-reopen');
-const { stripSecrets, restoreSecrets, stripSdrUserinfo, sdrUserinfo } = require('./lib/settings-secrets');
+const { stripSecrets, restoreSecrets, settingsForWindow, dropMachineCredentials, stripSdrUserinfo, sdrUserinfo } = require('./lib/settings-secrets');
 const { buildContestHistory } = require('./lib/contest-history');
 const contestsDb = require('./lib/contests-db');
 const { ContestsFeed } = require('./lib/contests-feed');
@@ -8367,7 +8367,7 @@ function ensureRemoteClient() {
   if (!id) { tearDownRemoteClient(); return; }
   const target = (settings.connectionTargets || []).find(t => t.id === id);
   if (!target) {
-    sendCatLog(`[RemoteClient] activeTargetId ${id} has no matching connection target — clearing`);
+    sendCatLog(`[RemoteClient] the shack in use is no longer in the list; clearing it`);
     settings.activeTargetId = null;
     saveSettings(settings);
     tearDownRemoteClient();
@@ -8786,7 +8786,7 @@ function ensureRemoteClient() {
     connectCatSafe('guest pass ended');
     if (win && !win.isDestroyed()) {
       win.webContents.send('remote-client-status', { state: 'pass-ended', reason, passOver, targetId: target.id, name: target.name, owner: target.ownerCallsign || '', endsAt: target.expiresAt || null });
-      win.webContents.send('connection-targets-updated', settings.connectionTargets);
+      shackList.sendList();
     }
   });
   // The shack operator revoked this desktop's pairing mid-session
@@ -8805,7 +8805,7 @@ function ensureRemoteClient() {
     connectCatSafe('pairing revoked');
     if (win && !win.isDestroyed()) {
       win.webContents.send('remote-client-status', { state: 'revoked', reason });
-      win.webContents.send('connection-targets-updated', settings.connectionTargets);
+      shackList.sendList();
     }
   });
   remoteClient.connect();
@@ -40613,7 +40613,7 @@ async function redeemPairLinkUrl(rawUrl) {
       saveSettings(settings);
       sendCatLog(`[pair-link] OK via ${cand.leg}: ${friendly} stored (deviceId=${targetId})`);
       if (win && !win.isDestroyed()) {
-        win.webContents.send('connection-targets-updated', settings.connectionTargets);
+        shackList.sendList();
         win.webContents.send('pair-link-redeemed', { ok: true, name: friendly, leg: cand.leg });
       }
       return;
@@ -40642,7 +40642,7 @@ async function redeemPairLinkUrl(rawUrl) {
 // Redeem mints a 64-hex session id + the owner's tunnel host; RemoteClient
 // then auths with {mode:'pass', passCode, sessionId}. K3SBP 2026-06-11.
 
-const { extractGuestPassCode } = require('./lib/guest-pass');
+const { extractGuestPassCode, addPassRow } = require('./lib/guest-pass');
 
 /**
  * Redeem a Guest Pass against the cloud and switch this desktop into
@@ -40704,7 +40704,6 @@ async function redeemGuestPass(rawInput) {
   const expiresAtIso = pass_profile && pass_profile.expires_at;
   const expiresAt = expiresAtIso ? Date.parse(expiresAtIso) : null;
   const row = {
-    id: 'gp-' + code,
     kind: 'pass',
     name: owner + ' (Guest Pass)',
     serviceName: owner,
@@ -40724,9 +40723,7 @@ async function redeemGuestPass(rawInput) {
     lastConnectedAt: null,
     lastReachableLeg: null,
   };
-  if (!Array.isArray(settings.connectionTargets)) settings.connectionTargets = [];
-  settings.connectionTargets = settings.connectionTargets.filter(t => t.id !== row.id);
-  settings.connectionTargets.push(row);
+  settings.connectionTargets = addPassRow(settings.connectionTargets, row, () => require('crypto').randomUUID());
 
   // Auto-activate: quiesce local CAT (it's the OWNER's rig now) and dial.
   settings.activeTargetId = row.id;
@@ -40735,9 +40732,7 @@ async function redeemGuestPass(rawInput) {
   ensureRemoteClient();
 
   sendCatLog(`[guest-pass] OK: ${owner} via ${row.cloudHost} (class=${row.privilegeClass || '?'} maxW=${row.maxPowerW || '?'} expires=${expiresAtIso || '?'})`);
-  if (win && !win.isDestroyed()) {
-    win.webContents.send('connection-targets-updated', settings.connectionTargets);
-  }
+  shackList.sendList();
   return { ok: true, name: row.name, owner, expiresAt: row.expiresAt, maxPowerW: row.maxPowerW, privilegeClass: row.privilegeClass };
 }
 
@@ -47180,7 +47175,7 @@ const CloudShacks = require('./lib/cloud-shacks');
   ipcMain.handle('sound-tx-state', () => soundTxState());
   // themeNow: the theme in force (Appearance System decided here), for a
   // window that reads the theme from the settings (#376).
-  ipcMain.handle('get-settings', () => ({ ...settings, appVersion: getAppDisplayVersion(), remoteShack: isRemoteMode(), shackGrid: isRemoteMode() ? remoteShackGrid : '', themeNow: themeQuery() }));
+  ipcMain.handle('get-settings', () => ({ ...settingsForWindow(settings), appVersion: getAppDisplayVersion(), remoteShack: isRemoteMode(), shackGrid: isRemoteMode() ? remoteShackGrid : '', themeNow: themeQuery() }));
   // The rig editor's Test connection for a Zeus / Thetis TCI server: waits
   // for the server's `ready` and sends nothing (lib/tci-rig.js probeTci).
   ipcMain.handle('probe-tci-rig', async (_e, target) => {
@@ -47471,9 +47466,7 @@ const CloudShacks = require('./lib/cloud-shacks');
     if (!row) return { ok: false, reason: 'not-found' };
     row.name = String(newName || '').trim().slice(0, 60) || row.name;
     saveSettings(settings);
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('connection-targets-updated', settings.connectionTargets);
-    }
+    shackList.sendList();
     return { ok: true };
   });
 
@@ -47502,9 +47495,7 @@ const CloudShacks = require('./lib/cloud-shacks');
       } else done();
     }
     saveSettings(settings);
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('connection-targets-updated', settings.connectionTargets);
-    }
+    shackList.sendList();
     if (!unpairedAtShack) sendCatLog('[RemoteClient] Removed a remote shack while not connected to it; it still lists this desktop under My devices until removed there.');
     return { ok: true, unpairedAtShack };
   });
@@ -47658,7 +47649,7 @@ const CloudShacks = require('./lib/cloud-shacks');
     }
     saveSettings(settings);
     ensureRemoteClient();
-    if (win && !win.isDestroyed()) win.webContents.send('connection-targets-updated', settings.connectionTargets);
+    shackList.sendList();
     sendCatLog(`[RemoteClient] Re-paired with ${old.name || 'the shack'} through the Cloud account`);
     return { ok: true, targetId: r.targetId };
   });
@@ -47729,9 +47720,7 @@ const CloudShacks = require('./lib/cloud-shacks');
         settings.connectionTargets = settings.connectionTargets.filter(t => t.id !== row.id);
         settings.connectionTargets.push(row);
         saveSettings(settings);
-        if (win && !win.isDestroyed()) {
-          win.webContents.send('connection-targets-updated', settings.connectionTargets);
-        }
+        shackList.sendList();
         sendCatLog(`[cloud-pair] OK via ${cand.leg}: ${shack.name} → ${row.id}`);
         return { ok: true, targetId: row.id, leg: cand.leg, name: shack.name };
       } catch (err) {
@@ -48379,9 +48368,9 @@ const CloudShacks = require('./lib/cloud-shacks');
     // that saves back the settings copy it loaded earlier must not put an
     // old palette back under a choice made since.
     delete newSettings.waterfallPalette;
-    // JTCAT's receive audio has one writer too, jtcat-set-rx-source (#243).
-    delete newSettings.jtcatRxSource;
+    delete newSettings.jtcatRxSource; // JTCAT's receive audio has one writer too, jtcat-set-rx-source (#243)
     stampSstvTemplatesPatch(newSettings);
+    dropMachineCredentials(newSettings); // paired shacks and devices are main's alone to write
     setImmediate(() => afterSstvSettingsSaved(newSettings));
     CwKeyPortRoute.normalizeKeyPortSettings(newSettings); // #1206: a CW Key Port of "none" or "off" is saved as empty
     // The own-power tune answer has one writer too (extAtuRememberOwnPower / -forget).
@@ -49176,7 +49165,7 @@ const CloudShacks = require('./lib/cloud-shacks');
     }
 
     rigBandsBroadcast(); // rig.bands edited, or a different rig active
-    return settings;
+    return settingsForWindow(settings);
   });
 
 
