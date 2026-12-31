@@ -3687,10 +3687,10 @@ function cloudTunnelOnWithAccess(sub) {
       tunnelOn: !!(cloudTunnel && cloudTunnel.getState().enabled),
       userOff: settings.cloudTunnelUserOff === true,
     });
-    if (!d.enable || !cloudTunnel) return;
+    if (!d.enable || !cloudTunnel) { if (d.why === 'already-on') cloudTunnel.accessReturned().catch(() => {}); return; } // #1386: its address may have gone with the access
     sendCatLog(`[cloud-tunnel] the account has Cloud access now (${now}): turning the Cloud Tunnel on`);
-    cloudTunnel.enable({}).then(() => {
-      if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message: 'POTACAT Cloud is on: your phone can now reach this radio from anywhere. Turn the tunnel off in Settings > Cloud if you do not want that.', duration: 15000 });
+    cloudTunnel.enable({}).then((st) => {
+      if (st.enabled && win && !win.isDestroyed()) win.webContents.send('app-notice', { message: 'POTACAT Cloud is on: your phone can now reach this radio from anywhere. Turn the tunnel off in Settings > Cloud if you do not want that.', duration: 15000 });
     }).catch((err) => sendCatLog('[cloud-tunnel] could not turn on with the new access: ' + (err && err.message ? err.message : err)));
   } catch (err) { sendCatLog('[cloud-tunnel] access check failed: ' + (err && err.message ? err.message : err)); }
 }
@@ -3720,27 +3720,11 @@ const CwRemoteExpand = require('./lib/cw-remote-expand');
 const CwBanks = require('./lib/cw-banks'); // #741 the Run and S&P CW banks
 const GridMacros = require('./lib/grid-macros'); // re-spot {QTH} with no grid set
 const CwGreeting = require('./lib/cw-greeting'); // {greeting} = GM/GA/GE by the other station's local time
-/**
- * Fill {call}/{op_firstname}/{state} left in CW text from a device (the
- * mobile app sends macros unexpanded; ECHOCAT Web expands its own). {call} =
- * the callsign typed most recently on any surface, else the desktop's tuned
- * spot. Name and state come from the QRZ cache only, never a fresh lookup:
- * CW must not wait on the network. (N4RDX 2026-10-11)
- */
-function expandRemoteCwText(text) {
-  if (!CwRemoteExpand.hasPlaceholders(text)) return text;
-  const tuned = _lastVfoTunedSpot && Array.isArray(_lastVfoTunedSpot.ops) && _lastVfoTunedSpot.ops[0];
-  const call = typedCalls.current() || (tuned && tuned.callsign) || '';
-  let info = null;
-  try { info = call && qrz && qrz._cache ? qrz._cache.get(JtcatParser.baseCall(call)) : null; } catch {}
-  const r = CwRemoteExpand.expandRemoteCw(text, {
-    call,
-    opFirstname: info ? (info.nickname || info.fname || '') : '',
-    state: info ? (info.state || '') : '',
-  });
-  if (r.missingCall) sendCatLog('[CW] Macro {call} had no callsign: nothing typed in a callsign field and no tuned spot on the desktop. Sent without it.');
-  return r.text;
-}
+// --- CW macro variables for the VFO window and ECHOCAT devices: main/cw-macro-vars.js ---
+const cwMacroVars = require('./main/cw-macro-vars')({
+  CwMacroVars: require('./lib/cw-macro-vars'), CwRemoteExpand, JtcatParser, typedCalls, qrz, sendCatLog, sendCwTextToRadio,
+  getTunedSpot: () => _lastVfoTunedSpot,
+});
 /**
  * Fill {greeting} (LZ3AW item 10) — here, at the one place every CW send
  * passes, so desktop macros, the VFO pop-out, ECHOCAT Web and device text all
@@ -29851,6 +29835,7 @@ function cancelAllCwSends() {
   // right after Stop isn't swallowed as a "duplicate while sending".
   _lastCwSendText = '';
   _lastCwSendAt = 0;
+  cwMacroVars.stopDeviceCwText(); // ECHOCAT text still waiting for its variables (#1483)
   // 0. Persistent pyserial keyer — abort any in-flight text and key up, but
   //    keep the process alive so the paddle stays ready.
   abortCwPersistentText();
@@ -30971,7 +30956,7 @@ function connectRemote() {
     cancelAllCwSends();
   });
 
-  remoteServer.on('cw-text', ({ text, wpm, live }) => {
+  remoteServer.on('cw-text', ({ text, wpm, live, tell }) => {
     if (!text) return;
     if (!passTxAllowed('CW')) return; // the one privilege gate every transmit path uses
     // Honor the WPM the phone sends inline with the macro so a bare cw-text
@@ -30980,7 +30965,7 @@ function connectRemote() {
     // Only a real change: this ran before every message, so the radio got a
     // speed command just ahead of each macro that the VFO window never sends.
     if (typeof wpm === 'number' && !(wpm === settings.cwWpm && (!cat || cat._cwWpm === wpm))) applyCwWpm(wpm, 'remote');
-    sendCwTextToRadio(expandRemoteCwText(text), { live: !!live, fromRemote: true });
+    cwMacroVars.sendDeviceCwText(text, live, tell);
   });
 
   // Sanitize a VFO-profile list arriving from a remote client before it
@@ -31132,9 +31117,9 @@ function connectRemote() {
     if (!cloudTunnel) return { ok: false, error: 'not_ready', message: 'The Cloud Tunnel is not ready on the desktop yet.' };
     if (!settings.cloudAccessToken) return { ok: false, error: 'signed_out', message: 'Sign in to POTACAT Cloud first.' };
     if (!CloudBillingUi.hasAccess(settings.cloudSubscriptionCache)) return { ok: false, error: 'no_access', message: 'This account has no Cloud access. Start a trial or subscribe first.' };
-    if (cloudTunnel.getState().enabled) return { ok: true };
-    await cloudTunnel.enable({});
-    if (settings.cloudTunnelUserOff) { delete settings.cloudTunnelUserOff; saveSettings(settings); }
+    if (cloudTunnel.getState().enabled && !cloudTunnel.getState().addressGone) return { ok: true };
+    const st = await cloudTunnel.enable({});
+    if (st.enabled && settings.cloudTunnelUserOff) { delete settings.cloudTunnelUserOff; saveSettings(settings); }
     sendCatLog('[cloud-tunnel] turned on from an ECHOCAT device (the account has Cloud access)');
     return { ok: true };
   });
@@ -39778,6 +39763,7 @@ const { checkForUpdates } = updates;
 /** Tells the files in main/ the new value of a variable they read. Called right
  *  after each assignment (test/main-process-names-test.js checks that). */
 function shareWithMain() {
+  cwMacroVars.share({ win });
   aprsInternet.share({ win, settings });
   winlinkPosition.share({ settings });
   spotFetch.share({ win, settings });
@@ -43708,7 +43694,7 @@ function cloudShackNotice(text, kind) {
       const typed = opts && typeof opts.shackName === 'string' ? CloudShacks.sanitizeShackName(opts.shackName) : '';
       if (typed && typed !== settings.cloudShackName) { settings.cloudShackName = typed; saveSettings(settings); }
       const state = await cloudTunnel.enable(typed ? { shackName: typed } : {});
-      if (settings.cloudTunnelUserOff) { delete settings.cloudTunnelUserOff; saveSettings(settings); } // turned on again by hand
+      if (state.enabled && settings.cloudTunnelUserOff) { delete settings.cloudTunnelUserOff; saveSettings(settings); } // turned on again by hand (not turned off meanwhile, #1386)
       return { ok: true, state };
     } catch (err) {
       const msg = err.message || String(err);
@@ -51942,74 +51928,6 @@ function cloudShackNotice(text, kind) {
     if (cat) connectCatSafe('command override change');
   });
 
-  // --- Remote Launcher IPC ---
-  // Uses POTACAT.exe --launcher to run the launcher server at login.
-  // No external Node.js needed — Electron itself runs the launcher script.
-  ipcMain.handle('install-launcher', () => {
-    try {
-      const os = require('os');
-      const isWin = process.platform === 'win32';
-      const isMac = process.platform === 'darwin';
-      const configDir = app.getPath('userData');
-      const configPath = path.join(configDir, 'launcher-config.json');
-      const exePath = process.execPath; // POTACAT.exe (or electron in dev)
-
-      // Load or create config
-      let config = { port: 7301, https: true };
-      if (fs.existsSync(configPath)) {
-        try { config = { ...config, ...JSON.parse(fs.readFileSync(configPath, 'utf8')) }; } catch {}
-      }
-      delete config.token;
-      fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
-
-      // Platform-specific auto-start — all use "POTACAT.exe --launcher"
-      if (isWin) {
-        const startupDir = path.join(process.env.APPDATA || '', 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup');
-        const vbsPath = path.join(startupDir, 'POTACAT-Launcher.vbs');
-        fs.writeFileSync(vbsPath, `Set WshShell = CreateObject("WScript.Shell")\r\nWshShell.Run """${exePath}"" --launcher", 0, False\r\n`);
-      } else if (isMac) {
-        const plistDir = path.join(os.homedir(), 'Library', 'LaunchAgents');
-        fs.mkdirSync(plistDir, { recursive: true });
-        const plist = `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>Label</key><string>com.potacat.launcher</string><key>ProgramArguments</key><array><string>${exePath}</string><string>--launcher</string></array><key>RunAtLoad</key><true/><key>KeepAlive</key><true/></dict></plist>`;
-        fs.writeFileSync(path.join(plistDir, 'com.potacat.launcher.plist'), plist);
-        try { execSync(`launchctl load "${path.join(plistDir, 'com.potacat.launcher.plist')}"`, { stdio: 'pipe' }); } catch {}
-      } else {
-        const autostartDir = path.join(os.homedir(), '.config', 'autostart');
-        fs.mkdirSync(autostartDir, { recursive: true });
-        fs.writeFileSync(path.join(autostartDir, 'potacat-launcher.desktop'), `[Desktop Entry]\nType=Application\nName=POTACAT Launcher\nExec=${exePath} --launcher\nHidden=false\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n`);
-      }
-      launcherCloudSync('launcher installed');
-      return { ok: true };
-    } catch (err) {
-      return { ok: false, error: err.message };
-    }
-  });
-
-  ipcMain.handle('uninstall-launcher', () => {
-    try {
-      const os = require('os');
-      const isWin = process.platform === 'win32';
-      const isMac = process.platform === 'darwin';
-      if (isWin) {
-        const vbsPath = path.join(process.env.APPDATA || '', 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', 'POTACAT-Launcher.vbs');
-        if (fs.existsSync(vbsPath)) fs.unlinkSync(vbsPath);
-      } else if (isMac) {
-        const plistPath = path.join(os.homedir(), 'Library', 'LaunchAgents', 'com.potacat.launcher.plist');
-        if (fs.existsSync(plistPath)) {
-          try { execSync(`launchctl unload "${plistPath}"`, { stdio: 'pipe' }); } catch {}
-          fs.unlinkSync(plistPath);
-        }
-      } else {
-        const desktopPath = path.join(os.homedir(), '.config', 'autostart', 'potacat-launcher.desktop');
-        if (fs.existsSync(desktopPath)) fs.unlinkSync(desktopPath);
-      }
-      launcherCloudSync('launcher uninstalled');
-      return { ok: true };
-    } catch (err) {
-      return { ok: false, error: err.message };
-    }
-  });
-
   // --- ECHOCAT IPC ---
   ipcMain.handle('get-local-ips', () => RemoteServer.getLocalIPs());
 
@@ -56055,6 +55973,7 @@ function cloudShackNotice(text, kind) {
     notifyVfoVoiceMacros();
     return true;
   });
+  cwMacroVars.register(ipcMain);
   // Desktop CW text sending (macros)
   ipcMain.on('send-cw-text', (_e, text, opts) => {
     if (isRemoteMode()) { sendRemoteCwText(text, opts); return; }
