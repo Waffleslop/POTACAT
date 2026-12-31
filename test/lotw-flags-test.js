@@ -81,6 +81,17 @@ test('stampLotwSent: stamps snapshot QSOs, spares skips / new / already-stamped'
   assert.strictEqual(qsos[4].LOTW_QSL_SENT, undefined);
 });
 
+test('a same-minute contact outside the batch keeps its own sent flag', () => {
+  const q = { CALL: 'W1AW', QSO_DATE: '20261231', TIME_ON: '1200' };
+  const sent = { ...q, APP_POTACAT_UUID: 'abcdefab-1234-4321-afa1-123456789000' };
+  const held = { ...q, APP_POTACAT_UUID: 'abcdefab-1234-4321-afa1-123456789001', LOTW_QSL_SENT: 'N' };
+  const snapshot = [{ ...sent, APP_POTACAT_UUID: sent.APP_POTACAT_UUID.toUpperCase() }];
+  assert.strictEqual(stampLotwSent([sent, held, q], snapshot, [], '20261231').stamped, 1);
+  assert.strictEqual(sent.LOTW_QSL_SENT, 'Y');
+  assert.strictEqual(held.LOTW_QSL_SENT, 'N');
+  assert.strictEqual(q.LOTW_QSL_SENT, undefined);
+});
+
 // GitHub #92: "N skipped (see log)" and no log said why. Each skip carries
 // TQSL's headline and its specific line.
 test('each skip carries TQSL\'s reason and detail', () => {
