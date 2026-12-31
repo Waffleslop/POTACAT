@@ -145,3 +145,29 @@ test('field edits preserve typed tag spelling and skip field-shaped text inside 
     assert.throws(() => validate(q(1), { ...edit, values }));
   }
 });
+
+test('replacement binds one exact previous value and excludes conflicts on uncertain records', () => {
+  const { reviewChanges } = require('../lib/logbook-recovery-plan');
+  const { selectFields, validate } = require('../lib/logbook-field-recovery');
+  const changes = ['NAME', 'QTH', 'COMMENT', 'NOTES'];
+  const backup = q(1, { NAME: 'Pat', QTH: 'Home', COMMENT: 'Old', NOTES: 'Line one\nLine two' });
+  const live = q(1, { NAME: 'Patricia', QTH: 'Portable', COMMENT: 'Current', NOTES: 'New' });
+  const review = reviewChanges(backup, live, changes, profile, false);
+  const row = { backup, live, changes, review };
+  for (const name of changes) {
+    const edit = selectFields(row, [name], 0, true);
+    assert.deepEqual(edit.values, { [name]: backup[name] });
+    assert.deepEqual(edit.replace, { name, previous: live[name] });
+    assert.throws(() => validate({ ...live, [name]: live[name] + ' ' }, edit));
+    assert.throws(() => validate(live, { ...edit, values: { [name]: '' } }));
+    assert.throws(() => validate(live, { ...edit, values: { ...edit.values, NAME: 'A', QTH: 'B' } }));
+    assert.throws(() => selectFields(row, [name], 0));
+  }
+  assert.throws(() => selectFields(row, ['NAME', 'QTH'], 0, true));
+  for (const unsafe of [reviewChanges(backup, live, changes, profile, true),
+    reviewChanges(backup, live, [...changes, 'TIME_ON'], profile, false),
+    reviewChanges(backup, live, changes, { ...profile, operator: 'K2XYZ' }, false)]) {
+    assert.ok(!unsafe.fields.includes('conflict'));
+    assert.throws(() => selectFields({ ...row, review: unsafe }, ['NAME'], 0, true));
+  }
+});
