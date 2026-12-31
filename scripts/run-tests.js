@@ -28,6 +28,8 @@ const TESTS = [
   'test/main-modules-test.js', // main process factories, IPC registration and live station changes
   'test/ipc-messages-test.js', // every message a window sends is handled in the main process, exactly once
   'test/file-size-limit-test.js', // main.js and the other big files may not grow past scripts/file-size-limits.json; a new file has 1,500 lines at most
+  'test/refactor-measures-test.js', // top-level variables, every function over 300 lines by name, what each main/ file is handed and the count of text tests may only go down (scripts/refactor-limits.json); no main/ file loads another
+  'test/message-names-test.js', // the window and ECHOCAT message names in the code are the committed list (scripts/message-names.json)
   'test/sota-latest-spot-test.js', // #1185: a SOTA QSY to another band replaces the old row; the newest spot per activator, not the oldest per band
   'test/icom-civ-address-learn-test.js', // sweep 3c: a USB Icom at another CI-V address is found from its own replies, used and saved
   'test/icom-usb-data-mod-test.js', // sweep 1a: over USB CI-V, DATA MOD to USB for a data session and put back (IC-7300, MK II, IC-7100, IC-7610 DATA1/2/3, IC-9700 #892 with CI-V byte tests)
