@@ -56,7 +56,7 @@ test('handleRemotePtt hands its emission to both transmit gates', () => {
   assert.strictEqual((body.match(/gatedSetTransmit\(state, pttEmission\)/g) || []).length, 2, 'CAT (Flex fallback, plain)');
   // SSB-over-DATA keys after the radio reports DATA, still with the emission.
   assert.ok(/pttKeyAfterDataMode\(_dataSwapSince, _civPttDelayMs, pttEmission\)/.test(body), 'CAT after the DATA confirm');
-  const k = MAIN.indexOf('function pttKeyAfterDataMode(');
+  const k = MAIN.indexOf('function pttKeyLate('); // the key-down pttKeyAfterDataMode ends in
   assert.ok(/gatedSetTransmit\(true, emission\)/.test(MAIN.slice(k, MAIN.indexOf('\n}\n', k))), 'the confirm keys with the emission');
   assert.ok(!/gatedSetTransmit\(state\)/.test(body) && !/gatedSmartSdrTransmit\(state\)/.test(body), 'no key-down without the emission');
 });
