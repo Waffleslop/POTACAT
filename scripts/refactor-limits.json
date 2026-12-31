@@ -1,6 +1,6 @@
 {
   "topLevelVars": {
-    "main.js": 876,
+    "main.js": 865,
     "renderer/app.js": 493
   },
   "longFunctions": {
@@ -8,18 +8,19 @@
       "ensureRemoteClient": 448,
       "connectCat": 845,
       "saveQsoRecord": 565,
-      "startJtcat": 1138,
+      "startJtcat": 1143,
       "ft8Engine.on('decode') callback": 318,
-      "ft8Engine.on('tx-start') callback": 325,
+      "ft8Engine.on('tx-start') callback": 329,
       "connectSmartSdr": 507,
-      "connectRemote": 3513,
-      "handleRemotePtt": 412,
+      "connectRemote": 3525,
+      "handleRemotePtt": 417,
       "createWindow": 308,
       "tuneRadio": 454,
-      "app.whenReady().then() callback": 13013,
+      "app.whenReady().then() callback": 13038,
       "startSstv": 497,
-      "applyRigControl": 783,
-      "ipcMain.handle('save-settings') callback": 810,
+      "applyRigControl": 787,
+      "ipcMain.handle('save-settings') callback": 812,
+      "ipcMain.on('jtcat-start-multi') callback": 304,
       "register": 368
     },
     "renderer/app.js": {
@@ -39,6 +40,7 @@
     "main/dxcc.js": 10,
     "main/events.js": 31,
     "main/expeditions.js": 6,
+    "main/js8-send.js": 9,
     "main/launcher.js": 8,
     "main/log-import.js": 16,
     "main/logbook-forwarding.js": 26,
@@ -49,10 +51,12 @@
     "main/rotor.js": 9,
     "main/setup-sharing.js": 12,
     "main/solar.js": 4,
+    "main/spot-feeds.js": 31,
     "main/spot-fetch.js": 28,
     "main/spot-hides.js": 5,
     "main/spot-merge.js": 4,
     "main/spot-processing.js": 21,
+    "main/sstv-sideband.js": 13,
     "main/tx-at-quit.js": 6,
     "main/updates.js": 8,
     "main/watchlist.js": 9,
@@ -63,8 +67,9 @@
     "main/winlink-gateways.js": 16,
     "main/winlink-position.js": 6,
     "main/winlink-vara.js": 15,
+    "main/worked-parks.js": 10,
     "main/worked-roster.js": 17
   },
-  "textTests": 806,
+  "textTests": 818,
   "raised": []
 }
