@@ -193,6 +193,8 @@ test('deletes the Cloud held: "keep" clears the note, "delete" does not', async 
   s.importQsoRecords([contact('K1TST', '1200'), contact('W1AW', '1210')]);
   const [kept, gone] = s.read().map((q) => q.APP_POTACAT_UUID);
   const backup = s.read();
+  const rows = new Map();
+  push(rows, s);
   s.mutateQsoLog(() => []);
   s.cloud.journal.clear(); // sent, and held there
   const sync = s.cloud.getCloudSync();
@@ -200,10 +202,15 @@ test('deletes the Cloud held: "keep" clears the note, "delete" does not', async 
   sync.getHeld = async () => ({ held: [], total: 0 });
   assert.equal((await handlers['cloud-held-resolve'](null, 'keep', { uuids: [kept] })).resolved, 1);
   assert.equal((await handlers['cloud-held-resolve'](null, 'delete', { uuids: [gone] })).resolved, 1);
+  Object.assign(rows.get(gone), { isDeleted: true, version: 2 });
   s.importQsoRecords([], { backup });
   const ids = s.read().map((q) => q.APP_POTACAT_UUID);
   assert.equal(ids[0], kept);
   assert.notEqual(ids[1], gone);
+  push(rows, s);
+  await fullPull(rows, s);
+  assert.deepEqual(calls(s), ['K1TST', 'W1AW'], 'both stay, neither twice');
+  assert.equal([...rows.values()].filter((q) => !q.isDeleted).length, 2);
 });
 
 test('the list of deleted ids: kept over a start, taken back when the Cloud has the contact again, never in the way', () => {
