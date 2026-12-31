@@ -649,6 +649,7 @@ const DataModePicker = require('./lib/data-mode-picker'); // DIGU / DIGL in a mo
 const { FreedvDiag } = require('./lib/freedv-diag'); // #717: audio in, sync and a 30 s summary in the session log
 const FreedvLanFeed = require('./lib/freedv-lan-feed'); // #1244: FreeDV receive from SCU-LAN10 audio
 const K4JtcatTx = require('./lib/k4-jtcat-tx'); // #1283: JTCAT TX over a K4 network link, Opus frames at real-time pace
+const K4VoiceTx = require('./lib/k4-voice-tx');
 const K4Over = require('./lib/k4-over'); // #2132: an over on that link is ready before the key goes down; a fault stops it
 const { createK4TxHold } = require('./lib/k4-tx-hold'); // #2132: a K4 that POTACAT left in transmit is put in receive on connect
 const K4OpusPcm = require('./lib/k4-opus-pcm'); // #1279: K4 network RX audio, Opus decode bytes -> Int16 samples
@@ -26323,16 +26324,6 @@ function handleK4AudioFrame(frame) {
   }
 }
 
-// K4 TX accumulator: dax-tx-chunk arrives as 24 kHz mono Float32 in
-// 128-sample chunks (one VITA packet's worth). For K4 we need 12 kHz
-// mono in 720-sample frames (60 ms @ 12 kHz, matches our SL3 session
-// setup). 2:1 decimate with a simple 2-tap average, then fill 720-sample
-// frames; emit each via Opus encoder. K3SBP 2026-05-16.
-const _K4_TX_FRAME_SAMPLES = 720; // 60 ms @ 12 kHz
-let _k4TxBuf = new Float32Array(_K4_TX_FRAME_SAMPLES);
-let _k4TxBufPos = 0;
-let _k4TxFrameCount = 0;
-let _k4TxLastVoiceLogMs = 0;
 // #1283: JTCAT (FT8/FT4) over a K4 network link. Before this the over fell to
 // the renderer route (the PC's default output) while TX; keyed the radio, so
 // the K4 transmitted no audio. Frames: lib/k4-jtcat-tx.js. Only when no TX
@@ -26433,53 +26424,37 @@ function k4JtcatTx(over) {
   });
 }
 
-function _pushK4TxSamples(samples24) {
-  const enc = _getK4OpusEncoder();
-  if (!enc) return;
-  // 2:1 decimate with 2-tap average (cheap lowpass + decimate). Input is
-  // 24 kHz mono Float32 in [-1, 1]; output stays Float32 in [-1, 1].
-  const halfLen = Math.floor(samples24.length / 2);
-  for (let i = 0; i < halfLen; i++) {
-    const sample = (samples24[i * 2] + samples24[i * 2 + 1]) * 0.5;
-    _k4TxBuf[_k4TxBufPos++] = sample;
-    if (_k4TxBufPos >= _K4_TX_FRAME_SAMPLES) {
-      // Convert Float32 [-1, 1] -> Int16 for Opus encoder
-      const int16 = new Int16Array(_K4_TX_FRAME_SAMPLES);
-      let peak = 0;
-      for (let j = 0; j < _K4_TX_FRAME_SAMPLES; j++) {
-        const v = _k4TxBuf[j];
-        if (Math.abs(v) > peak) peak = Math.abs(v);
-        const clamped = Math.max(-1, Math.min(1, v));
-        int16[j] = (clamped * 32767) | 0;
-      }
-      try {
-        const opusBuf = enc.encode(Buffer.from(int16.buffer, int16.byteOffset, int16.byteLength));
-        if (cat && typeof cat.sendK4Audio === 'function') {
-          cat.sendK4Audio(opusBuf, _K4_TX_FRAME_SAMPLES);
-        }
-        _k4TxFrameCount++;
-        if (_k4TxFrameCount === 1 || _k4TxFrameCount % 50 === 0) {
-          sendCatLog(`[K4-Audio] TX frame #${_k4TxFrameCount}: encoded ${opusBuf.length} bytes, peak=${peak.toFixed(3)}`);
-        }
-        if (peak > 0.02) {
-          const now = Date.now();
-          if (now - _k4TxLastVoiceLogMs > 1000) {
-            _k4TxLastVoiceLogMs = now;
-            sendCatLog(`[K4-Audio] TX voice: peak=${peak.toFixed(3)} (${(20 * Math.log10(peak)).toFixed(0)} dBFS)`);
-          }
-        }
-      } catch (err) {
-        sendCatLog('[K4-Audio] TX encode error: ' + err.message);
-      }
-      _k4TxBufPos = 0;
-    }
-  }
+// Live voice on the K4 link (#2132, lib/k4-voice-tx.js): only the microphone of whoever keyed.
+const voiceHolder = require('./lib/voice-holder').createVoiceHolder(() => remoteServer);
+const k4VoiceTx = K4VoiceTx.createK4VoiceTx({
+  ...k4OverIo,
+  transmitting: () => _remoteTxState,
+  waiting: () => !!_pttKeyPending,
+  busy: () => k4JtcatOver.active() || k4SstvOver.active(),
+  // Until the audio link of the device that asked last is up, its audio may still be the device's before.
+  blocked: () => (_audioStartRequestedAt ? 'the ECHOCAT audio link is still being set up' : voiceHolder.mismatch()),
+  guardMs: () => _buildAudioBridgeConfig().txGuardMs,
+  onFault: (source, why) => {
+    k4PhoneVoiceStop(K4Over.stoppedText(why));
+    handleRemotePtt(false);
+  },
+});
+/** The phone's PTT ends here, or never began: its button goes back, and it and this computer are told why. */
+function k4PhoneVoiceStop(why) {
+  sendCatLog('[PTT] ECHOCAT ' + why);
+  remoteServer.forcePttRelease(why);
+  try { remoteServer.sendToClient({ type: 'tune-blocked', reason: why }); } catch { /* no phone */ }
+  if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message: why, warn: true, duration: 12000 });
 }
-function _resetK4TxBuf() {
-  _k4TxBufPos = 0;
-  _k4TxFrameCount = 0;
-  if (cat && typeof cat.resetK4TxSeq === 'function') cat.resetK4TxSeq();
+/** A press whose voice can only go over the K4 link, when that link cannot carry it. A device with no
+ *  ECHOCAT audio is never refused: the operator may be speaking into a microphone at the radio. */
+function k4PhoneVoiceRefused(pressedAt) {
+  if (!k4JtcatTxTarget() || /^CW/i.test(String(_currentMode || '')) || !remoteAudioWin || voiceHolder.mismatch() || _getK4OpusEncoder()) return false;
+  k4PhoneVoiceStop(K4VoiceTx.NO_ENCODER_TEXT);
+  try { remoteServer.sendToClient({ type: 'ptt-applied', state: false, ms: Date.now() - pressedAt }); } catch { /* no phone */ }
+  return true;
 }
+function _resetK4TxBuf() { k4VoiceTx.keyDown(); }
 
 let lastSmartSdrPush = 0;
 
@@ -29497,13 +29472,13 @@ function connectRemote() {
       sendCatLog('[PTT] Ignored remote PTT-release during engine-owned FT8 TX');
       return;
     }
-    // Refuse a latched CAT press before opening LAN audio.
-    if (state && _catTripLimit && !isRemoteMode()) {
+    if (state && _catTripLimit && !isRemoteMode()) { // a latched CAT press, before opening LAN audio
       remoteServer.forcePttRelease(_swrTripMessage);
       remoteServer.sendToClient({ type: 'tune-blocked', reason: _swrTripMessage });
       remoteServer.sendToClient({ type: 'ptt-applied', state: false, ms: Date.now() - _pttT0 });
       return;
     }
+    if (state && k4PhoneVoiceRefused(_pttT0)) return;
     // RS-BA1 streaming voice TX: the phone's mic goes to the radio over the
     // LAN, in DATA mode unless the rig says its DATA OFF MOD is LAN.
     // Driving a remote shack: the phone keys the shack, never the local
@@ -29516,7 +29491,7 @@ function connectRemote() {
     } else if (yaesuLanVoicePtt(state, 'ECHOCAT phone PTT', 'echocat')) {
       // SCU-LAN10: the phone's mic over the LAN; the radio stays in USB/LSB.
     } else {
-      handleRemotePtt(state, { voice: true }); // the phone's voice: phone, whatever DATA mode the radio is in (#1139)
+      k4VoiceTx.press('phone', state, () => handleRemotePtt(state, { voice: true })); // the phone's voice: phone, whatever DATA mode the radio is in (#1139)
     }
     // True key-up latency for the phone's Diagnostics (frame receive →
     // key command issued; excludes WS RTT and the rig's own T/R switch).
@@ -32018,7 +31993,7 @@ function connectRemote() {
       // Tailscale sessions keep starting audio with zero added latency.
       // K3SBP 2026-06-14 (cloud-audio-turn-relay, Model A).
       _sendStunConfig(); // immediate: useStun (+ iceServers if already fresh)
-      _audioStartRequestedAt = Date.now(); // → "[audio] offer sent Nms" log
+      voiceHolder.noteAudio(); _audioStartRequestedAt = Date.now(); // → "[audio] offer sent Nms" log
       // Fast path (audio-prewarm ask): when relay creds were pre-minted at
       // client connect (or this isn't a Cloud session), start the bridge
       // NOW — the pre-warmed window turns start-audio into capture+offer
@@ -34118,7 +34093,7 @@ function _buildAudioBridgeConfig() {
   const daxTxDirect =
     (settings.audioSource === 'tci' && !!tciRigTarget()) ||
     (settings.audioSource === 'smartsdr' && smartSdrAudio && smartSdrAudio.txReady) ||
-    (t.type === 'k4-network' && cat && cat.connected) ||
+    k4JtcatTxTarget() || // by route, not readiness; a chosen TX audio out carries the voice instead
     // Icom Network: the client's mic goes over RS-BA1, never to a PC sound
     // device (the legacy route played it on this computer's speakers).
     (settings.audioSource === 'icom-network' && !!(_icomNetworkTransport && _icomNetworkTransport.txReady)) ||
@@ -34141,6 +34116,7 @@ function _buildAudioBridgeConfig() {
       : undefined,
     audioSource:    settings.audioSource || 'dax',
     daxTxDirect,
+    k4: t.type === 'k4-network', // its receive audio comes over the link, whatever carries the voice
     // TX EQ + compressor — applied in the bridge renderer to the client-mic
     // audio on both routes (dax_tx worklet, or the USB CODEC's WebAudio graph).
     // Compensates for the IC-7300 / similar rigs disabling their internal
@@ -50635,6 +50611,8 @@ const CloudShacks = require('./lib/cloud-shacks');
         return;
       }
     }
+    // A K4 on its network link: the chunks of whoever keyed go over that link.
+    if (settings.catTarget && settings.catTarget.type === 'k4-network') { k4VoiceTx.chunk(vfoPopoutWin && !vfoPopoutWin.isDestroyed() && _e.sender === vfoPopoutWin.webContents ? 'vfo' : 'phone', buf); return; }
     if (!smartSdrAudio || !smartSdrAudio.txReady) return;
     // Only stream the phone's mic to the radio's dax_tx WHILE transmitting.
     // The renderer's dax_tx tap runs continuously once the iOS app's WebRTC
@@ -50693,13 +50671,6 @@ const CloudShacks = require('./lib/cloud-shacks');
       try { smartSdrAudio.pushTxAudioChunk(samples); } catch (e) {
         console.warn('[SmartSDR-Audio] pushTxAudioChunk error:', e.message);
       }
-    }
-    // K4 network audio (Phase 4): the same renderer chunks feed K4 too,
-    // but at 12 kHz mono Opus. Renderer sends 24 kHz mono Float32 in
-    // 128-sample chunks; decimate 2:1 then accumulate to 720-sample
-    // (60 ms @ 12 kHz) frames before encoding.
-    if (settings.catTarget && settings.catTarget.type === 'k4-network' && cat && cat.connected) {
-      _pushK4TxSamples(samples);
     }
   });
 
