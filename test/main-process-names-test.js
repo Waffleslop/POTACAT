@@ -11,7 +11,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const { readFileOnly, readMainProcess } = require('./_src');
-const { parse, undeclared, staleHandovers, staleReturns, starts, unshared, busyWatchers, edges, interfaceGaps, shareGaps, earlyHandovers } = require('../scripts/js-names');
+const { parse, undeclared, staleHandovers, staleReturns, starts, unshared, ownerFaults, busyWatchers, edges, interfaceGaps, shareGaps, earlyHandovers } = require('../scripts/js-names');
 const ROOT = path.join(__dirname, '..');
 
 const GLOBALS = new Set([...Object.getOwnPropertyNames(globalThis).filter((n) => !require('module').builtinModules.includes(n) || n === 'console' || n === 'process'), 'require', 'module', 'exports', 'undefined']);
@@ -54,6 +54,23 @@ test('main.js tells the main/ files each new value of a variable they read', () 
   assert.deepStrictEqual(unshared(owned('shareWithMain();')), []);
   assert.deepStrictEqual(unshared(owned("windows.set('w', w);")), ['w (line 2)']);
   assert.throws(() => unshared(src('').replace('u.share({ w })', 'go()')), /only x\.share/);
+});
+test('an owned value reaches its readers: one file sets it, main.js sees it, and a copy is written only by its watcher', () => {
+  const sources = Object.fromEntries(files.map((f) => [f, readFileOnly(path.join(ROOT, f))]));
+  assert.deepStrictEqual(ownerFaults(sources), []);
+  const main = (more = '') => `const windows = require('./lib/owned-value').ownedValues(['map', 'win']);\nlet mapWin = null, win = null;\nfunction shareWithMain() { windows.set('win', win); }\n${more}\n`;
+  const file = (set = "windows.set('map', w);", more = '') => `module.exports = function startX({ windows }) { let w = null, win = null; windows.watch('win', (x) => { win = x; }); function o() { w = 1; ${set} } ${more} return { };\n};`;
+  const watch = "windows.watch('map', (w) => { mapWin = w; shareWithMain(); });";
+  const faults = (m, f) => ownerFaults({ 'main.js': m, 'main/x.js': f });
+  assert.deepStrictEqual(faults(main(watch), file()), []);
+  assert.deepStrictEqual(faults(main("windows.get('map');"), file()), []);
+  assert.deepStrictEqual(faults(main(watch), file('')), ['map: no file sets it']);
+  assert.deepStrictEqual(faults(main(), file()), ['map: main.js neither watches it nor asks for it']);
+  assert.deepStrictEqual(faults(main("windows.watch('map', () => { go(); });"), file()), ['map: main.js neither watches it nor asks for it']);
+  assert.match(faults(main(watch + ' function q() { mapWin = null; }'), file()).join(), /^main\.js line 4: mapWin is a copy/);
+  assert.match(faults(main(watch), file(undefined, 'function q() { win = null; }')).join(), /^main\/x\.js line 1: win is a copy/);
+  assert.deepStrictEqual(faults(main(watch + ' function q(mapWin) { mapWin = 2; }'), file()), [], 'another mapWin');
+  assert.deepStrictEqual(faults(main(watch + " function q() { windows.set('map', 2); }"), file()), ['map: set by main.js and main/x.js']);
 });
 test('a variable with an owner is given to it right after each assignment; a main/ file that watches only keeps its copy', () => {
   for (const f of files) assert.deepStrictEqual(unshared(readFileOnly(path.join(ROOT, f))), [], f);
