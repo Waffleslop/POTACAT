@@ -47,7 +47,7 @@ test('the WSPR hop skips bands the radio is not used on', () => {
 
 test('main uses it for the idle start, the settings it hands out and the hop; the Settings dropdown offers 2 m', () => {
   const main = readSrc(path.join(__dirname, '..', 'main.js'));
-  assert.ok(/const band = IdleWsprBand\.pickIdleWsprBand\(saved, activeRigBands\(\)\) \|\| saved;/.test(main));
+  assert.ok(/const band = idleHfBand\.startBand\('wspr'\);/.test(main));
   assert.ok(/idleWsprBand: IdleWsprBand\.pickIdleWsprBand\(settings\.idleWsprBand, activeRigBands\(\)\)/.test(main));
   assert.ok(/const bands = IdleWsprBand\.hopBandsForRig\(jtcatWsprHopBands, activeRigBands\(\)\);/.test(main));
   const html = readSrc(path.join(__dirname, '..', 'renderer', 'index.html'));
@@ -55,16 +55,16 @@ test('main uses it for the idle start, the settings it hands out and the hop; th
   assert.ok(/value="2m"/.test(settingsSel)); // the Welcome no longer carries Idle Mode (a shorter first run)
 });
 
-// Idle JTTY and JS8 on a radio without 20 m or 40 m. This runs main.js's own idle
+// Idle JTTY, JS8, WSPR and PSK31 on a radio without their bands. This runs main.js's own idle
 // tick, start and JS8 band move, with the radio and the windows as fakes.
 const { createIdleHfBand, NOT_SET_UP } = require('../lib/idle-hf-band');
-function idleRig({ mode, bands, day = true, hz = 145500000, paused = false, winlink = false }) {
+function idleRig({ mode, bands, day = true, hz = 145500000, paused = false, winlink = false, set = {} }) {
   const main = readSrc(path.join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n');
   const cut = (from) => { const i = main.indexOf(from); assert.ok(i >= 0, from); return main.slice(i, main.indexOf('\n}\n', i) + 3); };
   const table = main.match(/const JS8_DIAL_KHZ = \{[^}]*\};/)[0];
-  const dials = main.match(/const JTTY_IDLE_DIALS = \{[^}]*\};/)[0];
+  const dials = main.match(/const JTTY_IDLE_DIALS = \{[^}]*\};/)[0] + main.match(/const PSK_IDLE_DIALS = \{[^}]*\};/)[0];
   const x = { bands, day, hz, now: 1e12, log: [], tuned: [], opened: [], begun: 0, saved: 0, resumed: 0, winlinkStarts: 0 };
-  x.settings = { enableAutoSstv: true, idleRxMode: mode, autoSstvInactivityMin: 90, jtcatLastMode: 'FT8', jtcatLastBandFreq: 14074 };
+  x.settings = { enableAutoSstv: true, idleRxMode: mode, autoSstvInactivityMin: 90, jtcatLastMode: 'FT8', jtcatLastBandFreq: 14074, ...set };
   const names = { x, createIdleHfBand, IdleHfBand: { NOT_SET_UP }, IdleRadioUse: require('../lib/idle-radio-use'), IdleWsprBand: W, wsprBands, FreqDots: require('../lib/freq-dots') };
   const src = `
     const settings = x.settings, app = { isPackaged: true }, process = { env: {} }, console = { log() {} }, Date = { now: () => x.now };
@@ -155,6 +155,59 @@ test('a mode picked while idle (Settings or the phone) is judged on the next tic
   const x = idleRig({ mode: 'jtty', bands: VHF });
   x.tick(); x.settings.idleRxMode = 'wspr'; x.tick();
   assert.deepStrictEqual(x.tuned, [144489]);
+});
+
+for (const mode of ['wspr', 'psk31']) {
+  const name = mode.toUpperCase(), key = mode === 'wspr' ? 'idleWsprBand' : 'idlePskBand';
+  const khz = mode === 'wspr' ? { d: 14096, n: 7039, m17: 18105 } : { d: 14070, n: 7070, m17: 18100 };
+  // 70 cm and 23 cm: none of the idle bands of either mode.
+  const NONE = ['70cm', '23cm'];
+  test(`idle ${mode} on a radio with none of its bands: no tune, no window, nothing saved, one line that says why`, () => {
+    const x = idleRig({ mode, bands: NONE, paused: true });
+    x.tick(); x.tick(); x.tick();
+    assert.deepStrictEqual([x.tuned, x.opened, x.begun, x.saved, x.resumed, x.active()], [[], [], 0, 0, 0, false]);
+    assert.strictEqual(x.settings.jtcatLastMode, 'FT8');
+    assert.strictEqual(x.log.length, 1, x.log.join('\n'));
+    assert.ok(x.log[0].includes(name + ' receive not started'), x.log[0]);
+  });
+  test(`idle ${mode}: a radio that has the chosen band, and one whose bands are not known, go where they always went`, () => {
+    for (const bands of [['40m', '20m', '17m'], null]) {
+      for (const [set, want] of [[{}, khz.d], [{ [key]: '17m' }, khz.m17], [{ [key]: '40m' }, khz.n]]) {
+        for (const day of [true, false]) {
+          const x = idleRig({ mode, bands, set, day });
+          x.tick();
+          assert.deepStrictEqual([x.tuned, x.begun], [[want], 1], `${bands} ${JSON.stringify(set)}`);
+          assert.ok(!x.log.some((l) => /instead/.test(l)));
+        }
+      }
+    }
+  });
+  test(`idle ${mode}: without the chosen band it uses one the radio has, says so, and keeps the choice`, () => {
+    const x = idleRig({ mode, bands: ['40m', '70cm'], set: { [key]: '17m' } });
+    x.tick();
+    assert.deepStrictEqual(x.tuned, [khz.n]);
+    assert.ok(x.log[0].includes(`${name}: 17m is not one of this radio's bands`) && x.log[0].includes('listening on 40m instead'), x.log[0]);
+    assert.strictEqual(x.settings[key], '17m');
+  });
+  test(`idle ${mode}: a change to a radio with the band while idle lets it start on the next tick`, () => {
+    const x = idleRig({ mode, bands: NONE });
+    x.tick(); x.bands = HF; x.tick();
+    assert.deepStrictEqual(x.tuned, [khz.d]);
+  });
+}
+
+test('idle psk31 on a VHF-only radio does not start; without the choice it takes 20 m by day, 40 m at night, then any it has', () => {
+  const run = (o) => { const x = idleRig({ mode: 'psk31', set: { idlePskBand: '17m' }, ...o }); x.tick(); return x.tuned; };
+  assert.deepStrictEqual(run({ bands: VHF }), []);
+  assert.deepStrictEqual([run({ bands: HF, day: true }), run({ bands: HF, day: false })], [[14070], [7070]]);
+  assert.deepStrictEqual(run({ bands: ['10m', '6m'] }), [28120]);
+});
+
+test('idle wspr with band hopping: hop bands outside its own list count, only with hopping on, only those the radio has', () => {
+  const run = (hop, bands) => { const x = idleRig({ mode: 'wspr', bands, set: { idleWsprBandHop: hop, wsprHopBands: ['20m', '80m', '6m'] } }); x.tick(); return x.tuned; };
+  assert.deepStrictEqual(run(true, ['80m', '6m']), [3569]);
+  assert.deepStrictEqual(run(false, ['80m', '6m']), []);
+  assert.deepStrictEqual(run(true, ['70cm']), []);
 });
 
 test('answering Winlink calls when idle is not held off by the JTTY check', () => {

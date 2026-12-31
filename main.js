@@ -396,7 +396,7 @@ const FilterStep = require('./lib/filter-step');
 const SplitUp = require('./lib/split-up'); // #689: split up N from the VFO window
 const SpotBandFilter = require('./lib/spot-band-filter');
 const SstvStartBand = require('./lib/sstv-start-band');
-const IdleHfBand = require('./lib/idle-hf-band'); // idle JTTY and JS8: 20 m by day, 40 m at night, only on a radio that has them
+const IdleHfBand = require('./lib/idle-hf-band'); // Idle Mode's JTTY, JS8, WSPR and PSK31: only bands the radio has
 const { activationStationFill } = require('./lib/activation-station'); // N7VBN: station side of activation records
 const { freqToBand, BANDS } = require('./lib/bands');
 const BandLastFreq = require('./lib/band-last-freq'); // a band button returns to the rig's last frequency there (#680)
@@ -482,7 +482,7 @@ const { decideBandPowerReapply } = require('./lib/band-power-reapply');
 const AtuWizard = require('./lib/atu-wizard');
 const AppTheme = require('./lib/app-theme');
 const WindowReopen = require('./lib/window-reopen');
-const { stripSecrets, restoreSecrets, stripSdrUserinfo, sdrUserinfo } = require('./lib/settings-secrets');
+const { stripSecrets, restoreSecrets, settingsForWindow, dropMachineCredentials, stripSdrUserinfo, sdrUserinfo } = require('./lib/settings-secrets');
 const { buildContestHistory } = require('./lib/contest-history');
 const contestsDb = require('./lib/contests-db');
 const { ContestsFeed } = require('./lib/contests-feed');
@@ -505,7 +505,6 @@ const WinlinkAutoControl = require('./lib/winlink-auto-control'); // answering c
 const WinlinkIdleListen = require('./lib/winlink-idle-listen');   // answering calls when idle: start/stop, the operator's limits, the transmit guards
 const WinlinkMailView = require('./lib/winlink-mail-view'); // first-run words shared with every surface (#435)
 const WinlinkDiag = require('./lib/winlink-diag');
-const WinlinkHistory = require('./lib/winlink-history');
 const WinlinkOutcome = require('./lib/winlink-outcome'); // how a session ended, in the words every surface shows (#425)
 const WinlinkAutoRetry = require('./lib/winlink-auto-retry'); // one automatic retry after a dropped link (#425)
 const WinlinkPatRecover = require('./lib/winlink-pat-recover'); // Pat still on a call nobody owns: restart it, never refuse for ever (#430)
@@ -522,7 +521,6 @@ const WinlinkStateLib = require('./lib/winlink-state');
 const WinlinkMailActions = require('./lib/winlink-mail-actions'); // Archive, Deleted, Reply all: which moves and buttons (#462, #475)
 const WinlinkDeleted = require('./lib/winlink-deleted'); // POTACAT's Deleted folder inside Pat's mailbox, and its purge (#475)
 const WinlinkSentRoutes = require('./lib/winlink-sent-routes'); // how each sent message went out: gateway, dial, mode or internet, when (#442)
-const WinlinkGpsd = require('./lib/winlink-gpsd'); // #346: the Settings grid's centre for Pat's forms, as a GPSd on 127.0.0.1
 const WinlinkForms = require('./lib/winlink-forms'); // #346: Winlink forms through Pat (1.0.1 or newer), its catalog, and what the form window may load
 const { createRigctldServer } = require('./lib/rigctld-server');
 const { RIGCTLD_HOST, rigctldListenArgs } = require('./lib/rigctld-bind'); // POTACAT's own rigctld: loopback only (Casey 2026-11-22)
@@ -822,7 +820,7 @@ function parkInfoFor(ref) {
 // the community feed served by worker/dxpeditions — aggregated DX-World +
 // DXNews + NG3K, refreshed server-side every 6h. See README in that
 // worker for the schema served at /feeds/dxpeditions.json.
-const { getModel, getModelList, hamlibTwinQuirks, RIG_MODELS, migrateRigModelNames, modelFromYaesuId } = require('./lib/rig-models');
+const { getModel, getModelList, hamlibTwinQuirks, RIG_MODELS, modelFromYaesuId } = require('./lib/rig-models');
 const { resolveSetupNotes, radioTypeFromCatTarget, icomScopeBaudAction } = require('./lib/rig-setup-notes');
 const StationSetup = require('./lib/station-setup');
 const ReviewAsk = require('./lib/review-ask'); // one-time "Rate ECHOCAT" card
@@ -1208,7 +1206,6 @@ function _noteSettingsMtime(p) {
 // GitHub #344: once an operator switch has moved the profile pointer, no
 // settings file is written until the restart (lib/profile-switch-guard.js).
 const ProfileSwitchGuard = require('./lib/profile-switch-guard');
-const RigMigration = require('./lib/rig-migration'); // #314: when a catTarget becomes a rig
 const QsosToday = require('./lib/qsos-today'); // #1239: QSOs today in the main toolbar (the phone's count rules)
 const _settingsWriteGate = ProfileSwitchGuard.createSettingsWriteGate({
   log: (line) => { console.log(line); try { sendCatLog(line); } catch { /* log not up */ } },
@@ -1797,8 +1794,10 @@ function applyCwWpm(wpm, origin) {
   // unicast ack in remote-server) so we don't hand it back a "desktop change".
   if (origin !== 'remote' && remoteServer) remoteServer.broadcastCwConfig({ wpm: v });
 }
-// The owner of the open windows (lib/owned-value.js), by name: null when it is closed. A main/ file is handed this.
-const windows = require('./lib/owned-value').ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop', 'map', 'spots', 'actmap', 'conditions', 'logbook', 'pair', 'pairRequest']);
+const { ownedValue, ownedValues } = require('./lib/owned-value');
+// The owner of the open windows, by name: null when it is closed. A main/ file is handed this.
+const windows = ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop', 'map', 'spots', 'actmap', 'conditions', 'logbook', 'pair', 'pairRequest']);
+const ctyOwner = ownedValue(), serverOwner = ownedValue(), patOwner = ownedValue(), patCodesOwner = ownedValue(), settingsOwner = ownedValue(); // for ctyDb, remoteServer, patClient (Winlink), _patServiceCodes and settings: null when there is none
 // How a window opens: theme, frame, icon and its place (main/window-look.js).
 const windowLook = require('./main/window-look')({ appRoot: __dirname, screen, nativeTheme, getSettings: () => settings, saveSettings });
 const { isOnScreen, clampToWorkArea, rememberWindowPlace, placeWindow, getIconPath, resolveTheme, windowFrame, themeQuery, getThemeWindowBg } = windowLook;
@@ -4240,10 +4239,10 @@ function _rigCapabilitiesForType(rigType) {
 }
 
 const watchlist = require('./main/watchlist')({
-  Notification, updateRemoteSettings, saveSettings, sendCatLog,
+  windows, settingsOwner, Notification, updateRemoteSettings, saveSettings, sendCatLog,
 });
 const {
-  parseWatchlist, watchlistMatch, notifyWatchlistSpot, fetchAllWatchlistGroupsRemote, fetchWatchlistGroupUrl,
+  notifyWatchlistSpot, fetchAllWatchlistGroupsRemote, fetchWatchlistGroupUrl,
   _broadcastWatchlistGroups,
 } = watchlist;
 
@@ -6885,8 +6884,7 @@ function stationSetupReconcilePower(watts) {
 }
 
 const setupSharing = require('./main/setup-sharing')({
-  stationSetupRigById, stationSetupPayload, SetupShare, saveSettings, getAppDisplayVersion,
-  radioTypeFromCatTarget, RigFamily, getModel, stationSetupLive, sendCatLog, sleepMs,
+  settingsOwner, stationSetupRigById, stationSetupPayload, saveSettings, getAppDisplayVersion, stationSetupLive, sendCatLog, sleepMs,
 });
 const {
   flushPendingSetupShares, stationSetupShareBuild, stationSetupShareSend,
@@ -7390,7 +7388,7 @@ async function restoreIcomNetworkDataMod(reason = 'disconnect') {
 const dgram = require('dgram');
 const { parseRotorList } = require('./lib/rotctld-client');
 const rotor = require('./main/rotor')({
-  appRoot: __dirname, app, path, fs, sendCatLog, calloutTwin, spawn, dgram,
+  settingsOwner, appRoot: __dirname, app, sendCatLog, dgram,
 });
 const {
   syncRotorEz, syncRotctld, sendRotorBearing, findRotctld, rotctldInstallHint, stopRotctld,
@@ -8372,7 +8370,7 @@ function ensureRemoteClient() {
   if (!id) { tearDownRemoteClient(); return; }
   const target = (settings.connectionTargets || []).find(t => t.id === id);
   if (!target) {
-    sendCatLog(`[RemoteClient] activeTargetId ${id} has no matching connection target — clearing`);
+    sendCatLog(`[RemoteClient] the shack in use is no longer in the list; clearing it`);
     settings.activeTargetId = null;
     saveSettings(settings);
     tearDownRemoteClient();
@@ -8791,7 +8789,7 @@ function ensureRemoteClient() {
     connectCatSafe('guest pass ended');
     if (win && !win.isDestroyed()) {
       win.webContents.send('remote-client-status', { state: 'pass-ended', reason, passOver, targetId: target.id, name: target.name, owner: target.ownerCallsign || '', endsAt: target.expiresAt || null });
-      win.webContents.send('connection-targets-updated', settings.connectionTargets);
+      shackList.sendList();
     }
   });
   // The shack operator revoked this desktop's pairing mid-session
@@ -8810,7 +8808,7 @@ function ensureRemoteClient() {
     connectCatSafe('pairing revoked');
     if (win && !win.isDestroyed()) {
       win.webContents.send('remote-client-status', { state: 'revoked', reason });
-      win.webContents.send('connection-targets-updated', settings.connectionTargets);
+      shackList.sendList();
     }
   });
   remoteClient.connect();
@@ -10168,8 +10166,8 @@ async function connectCat() {
 
 // --- DX cluster, CW club spots, Reverse Beacon Network: main/spot-feeds.js ---
 const spotFeeds = require('./main/spot-feeds')({
-  currentEvents: () => currentEvents(), resolveCallsign, qrz, cwSpeeds, _SPOT_HISTORY_CAP, onAirCall, panadapterWantsSource,
-  parseWatchlist, watchlistMatch, notifyWatchlistSpot, sendMergedSpots, sendPropStatus, updateRemoteSettings, saveSettings,
+  windows, ctyOwner, serverOwner, settingsOwner, currentEvents: () => currentEvents(), resolveCallsign, qrz, cwSpeeds, _SPOT_HISTORY_CAP, onAirCall, panadapterWantsSource,
+  notifyWatchlistSpot, sendMergedSpots, sendPropStatus, updateRemoteSettings, saveSettings,
   sendCatLog,
 });
 const {
@@ -10715,7 +10713,7 @@ function winlinkLog(msg) { sendCatLog(`[Winlink] ${msg}`); }
 
 // --- Winlink's folders and helper programs: main/winlink-files.js ---
 const winlinkFiles = require('./main/winlink-files')({
-  app, fs, path, appRoot: __dirname, profileDir, WinlinkPat, DirewolfProcess, ArdopProcess, _wlNet,
+  settingsOwner, app, appRoot: __dirname, profileDir,
 });
 const {
   winlinkDir, winlinkPaths, _findBinary, findPat, findDirewolf, _winlinkAgwPort, findArdop, winlinkFreePort,
@@ -11127,7 +11125,7 @@ async function winlinkRefreshMailboxes(boxes = WinlinkStateLib.FOLDERS) {
 
 // --- Winlink propagation and position: main/winlink-position.js ---
 const winlinkPosition = require('./main/winlink-position')({
-  fs, path, WinlinkPat, WinlinkGpsd, winlinkLog,
+  settingsOwner, winlinkLog,
 });
 const {
   winlinkPredictionConfig, _voacapService, winlinkCheckVoacapService, currentWinlinkGpsd, startWinlinkGpsd, stopWinlinkGpsd,
@@ -11846,9 +11844,9 @@ const modemBridge = {
 
 // --- Winlink diagnostics: main/winlink-diagnostics.js ---
 const winlinkDiagnostics = require('./main/winlink-diagnostics')({
-  fs, path, WinlinkDiag, WinlinkOutcome, winlinkPaths, winlinkLog, saveSettings, winlinkIpAudioRoute, winlinkAudioRouteName,
-  winlinkSummariesLoad, _winlinkSummaries, modemBridge, currentWinlinkAudio: () => winlinkAudio,
-  currentLinkStory: () => _winlinkLinkStory, keepAudioSummary: (s) => { _winlinkAudioSummary = s; },
+  settingsOwner, winlinkPaths, winlinkLog, saveSettings, winlinkIpAudioRoute, winlinkAudioRouteName, winlinkSummariesLoad, _winlinkSummaries,
+  modemBridge, currentWinlinkAudio: () => winlinkAudio, currentLinkStory: () => _winlinkLinkStory,
+  keepAudioSummary: (s) => { _winlinkAudioSummary = s; },
 });
 const {
   startArdopTail, stopArdopTail, winlinkAudioDiagStart, winlinkAudioDiagEnd, direwolfRingPush, winlinkModemReport,
@@ -16003,8 +16001,7 @@ async function openWinlinkFormWindow({ url, origin, id, title, submit, fixAction
 }
 
 const winlinkFolders = require('./main/winlink-folders')({
-  WinlinkDeleted, winlinkPaths, winlinkLog, winlinkState, winlinkPushMailbox, WinlinkMailActions,
-  winlinkRefreshMailboxes, WinlinkStateLib, winlinkPush,
+  patOwner, settingsOwner, winlinkPaths, winlinkLog, winlinkState, winlinkPushMailbox, winlinkRefreshMailboxes, winlinkPush,
 });
 const {
   winlinkRefreshDeleted, winlinkArmDeletedPurge, winlinkMailboxDir, winlinkAttachment, winlinkDelete,
@@ -16012,8 +16009,7 @@ const {
 } = winlinkFolders;
 
 const gatewayLists = require('./main/winlink-gateways')({
-  WinlinkPat, winlinkLog, WinlinkModes, saveSettings, WinlinkReach, winlinkReachOpts, winlinkState,
-  WinlinkMailView, _voacapService, fs, winlinkPaths, WinlinkFav, WinlinkHistory,
+  patOwner, patCodesOwner, settingsOwner, winlinkLog, saveSettings, winlinkReachOpts, winlinkState, _voacapService, winlinkPaths,
 });
 const {
   winlinkGateways, winlinkHistoryGet,
@@ -17140,7 +17136,7 @@ function pushJs8Tail(entry) {
 
 // --- PSK Reporter and FreeDV Reporter: main/reporter-feeds.js ---
 const reporterFeeds = require('./main/reporter-feeds')({
-  resolveCallsign, parseWatchlist, watchlistMatch, notifyWatchlistSpot, panadapterWantsSource, onAirCall, sendMergedSpots,
+  windows, ctyOwner, serverOwner, settingsOwner, resolveCallsign, notifyWatchlistSpot, panadapterWantsSource, onAirCall, sendMergedSpots,
   sendPropStatus, sendCatLog,
 });
 const {
@@ -29010,7 +29006,7 @@ async function probeOriginForTunnel() {
 
 // --- Hidden spots: main/spot-hides.js ---
 const hiddenSpots = require('./main/spot-hides')({
-  saveSettings,
+  windows, serverOwner, settingsOwner, saveSettings,
 });
 const {
   spotHidesNow, spotSkipsNow, changeSpotSkips, changeSpotHides,
@@ -34395,7 +34391,7 @@ function pushSpotsToTci(spots) {
 
 // --- Merging the spot sources: main/spot-merge.js ---
 const spotMerge = require('./main/spot-merge')({
-  resolveCallsign,
+  ctyOwner, settingsOwner, resolveCallsign,
 });
 const {
   ctyEntityByName, dedupeCrossSource, stampSpotDx, stampParkEntityZones,
@@ -34487,7 +34483,7 @@ function disconnectKeyer() {
 }
 
 const solar = require('./main/solar')({
-  windows,
+  windows, serverOwner,
   getWindows: () => ({ vfoPopoutWin, conditionsPopoutWin }),
   sendCatLog,
 });
@@ -34496,7 +34492,7 @@ const {
 } = solar;
 
 const spotProcessing = require('./main/spot-processing')({
-  _potaSpotIds, _potaSpotHistory, _SPOT_HISTORY_CAP, resolveCallsign, ctyEntityByName, _wwffSpotIds, _wwffSpotHistory,
+  ctyOwner, settingsOwner, _potaSpotIds, _potaSpotHistory, _SPOT_HISTORY_CAP, resolveCallsign, ctyEntityByName, _wwffSpotIds, _wwffSpotHistory,
 });
 const {
   processPotaSpots, processSotaSpots, processWwffSpots, processLlotaSpots, processWwbotaSpots, processGmaSpots,
@@ -34692,9 +34688,9 @@ function sendMergedSpots() {
 
 // --- Fetching the program spots: main/spot-fetch.js ---
 const spotFetch = require('./main/spot-fetch')({
-  sendCatLog, panadapterWantsSource, processPotaSpots, processSotaSpots, processWwffSpots, processLlotaSpots, processWwbotaSpots,
+  windows, settingsOwner, sendCatLog, panadapterWantsSource, processPotaSpots, processSotaSpots, processWwffSpots, processLlotaSpots, processWwbotaSpots,
   processGmaSpots, processParcSpots, processTilesSpots, sendMergedSpots, currentWsjtx: () => wsjtx, scheduleWsjtxHighlights,
-  parseWatchlist, watchlistMatch, notifyWatchlistSpot,
+  notifyWatchlistSpot,
 });
 const { refreshSpots, currentPotaSotaSpots } = spotFetch;
 
@@ -37937,7 +37933,7 @@ const { fetchDonorList, fetchExpeditions, fetchDxpeditionActivity, getClublogApi
 
 // --- Directory, channels and favourites: main/directory.js ---
 const directory = require('./main/directory')({
-  app, sendCatLog, saveSettings, landmarksFeed, CHANNELS_CATALOG,
+  windows, serverOwner, settingsOwner, app, sendCatLog, saveSettings, landmarksFeed, CHANNELS_CATALOG,
 });
 const {
   loadDirectoryCache, fetchDirectory, pushDirectoryToRenderer, buildUserNetsForBroadcast, landmarksPayload,
@@ -37992,31 +37988,16 @@ const conditionsWindow = require('./main/conditions-window')({
 /** Tells the files in main/ the new value of a variable they read. Called right
  *  after each assignment (test/main-process-names-test.js checks that). */
 function shareWithMain() {
-  windows.set('main', win); windows.set('jtcat', jtcatPopoutWin);
+  windows.set('main', win); windows.set('jtcat', jtcatPopoutWin); ctyOwner.set(ctyDb); serverOwner.set(remoteServer); patOwner.set(patClient); patCodesOwner.set(_patServiceCodes); settingsOwner.set(settings);
   sstvSideband.share({ settings });
   cwMacroVars.share({ win });
   aprsInternet.share({ win, settings });
-  winlinkPosition.share({ settings });
-  spotFetch.share({ win, settings });
   winlinkVara.share({ settings });
-  spotMerge.share({ settings, ctyDb });
-  hiddenSpots.share({ win, settings, remoteServer });
-  winlinkFiles.share({ settings });
-  winlinkDiagnostics.share({ settings });
-  spotFeeds.share({ win, settings, ctyDb, remoteServer, logPopoutWin, clusterPopoutWin, propPopoutWin });
   parksWorked.share({ settings, remoteServer });
-  reporterFeeds.share({ win, settings, ctyDb, remoteServer, propPopoutWin });
   workedRosterMap.share({ settings, ctyDb, remoteServer });
   contactDetails.share({ settings, ctyDb });
-  setupSharing.share({ settings });
-  rotor.share({ settings });
   launcher.share({ settings, cloudTunnel });
-  watchlist.share({ win, settings, jtcatPopoutWin });
-  spotProcessing.share({ settings, ctyDb });
   dxcc.share({ settings, ctyDb });
-  solar.share({ remoteServer });
-  winlinkFolders.share({ settings, patClient });
-  gatewayLists.share({ settings, patClient, _patServiceCodes });
   winlinkCatalog.share({ settings, patClient });
   logbookForwarding.share({ settings });
   logbookUploads.share({ settings });
@@ -38024,7 +38005,6 @@ function shareWithMain() {
   qrzHandlers.share({ settings, ctyDb });
   updates.share({ win, cloudTunnel });
   expeditions.share({ win, settings, remoteServer, jtcatPopoutWin });
-  directory.share({ win, settings, remoteServer });
   eventBoards.share({ settings, remoteServer });
 }
 
@@ -38273,7 +38253,7 @@ function applyIdleModeChange(msg) {
 }
 
 const isDaytimeAtStation = () => isDaytimeAt(gridToLatLon(settings.grid), new Date());
-const idleHfBand = IdleHfBand.createIdleHfBand({ getBands: activeRigBands, isDaytime: isDaytimeAtStation, onJs8Dial: js8OnJs8Dial, log: sendCatLog });
+const idleHfBand = IdleHfBand.createIdleHfBand({ getSettings: () => settings, getBands: activeRigBands, isDaytime: isDaytimeAtStation, onJs8Dial: js8OnJs8Dial, pskBands: Object.keys(PSK_IDLE_DIALS), log: sendCatLog });
 
 // Idle JTTY: move to the other band at sunrise/sunset, and say so IN the feed (a marker row on every
 // surface, replayed at connect: it rides the JTTY row stream), or silence there reads as a dead band.
@@ -38469,7 +38449,7 @@ function startAutoSstvTimer() {
     const idle = Date.now() - lastActivityTime;
     if (!autoSstvActive && idle >= thresholdMs) {
       if (!isRemoteMode() && !winlinkListenSettings().on && idleHfBand.blocks(settings.idleRxMode, lastActivityTime)) {
-        _idleRxCheckingRadio = false; // JTTY or JS8 on a radio without 20 m or 40 m: nothing starts, polling stays as it is
+        _idleRxCheckingRadio = false; // a radio with none of this mode's bands: nothing starts, polling stays as it is
       } else if (idlePolePaused && cat && cat.resumePolling && !_idleRxCheckingRadio) {
         // #1051: polling paused for inactivity cannot see a knob turn, so the radio is read
         // again first: a dial that moved since is someone at the radio (idleRxNoteActivity) and
@@ -38586,9 +38566,7 @@ function triggerAutoSstv() {
     autoIdleJtcatOpenedPopout = !(jtcatPopoutWin && !jtcatPopoutWin.isDestroyed());
     if (idleMode === 'wspr') {
       // A band this radio is used on (an IC-7100 had 20 m turned off and was sent there anyway).
-      const saved = settings.idleWsprBand || '20m';
-      const band = IdleWsprBand.pickIdleWsprBand(saved, activeRigBands()) || saved;
-      if (band !== saved) sendCatLog(`[Auto-RX] WSPR: ${saved} is not one of this radio's bands — listening on ${band} instead (tick the bands under Check all bands in Settings > Radio, Edit the rig)`);
+      const band = idleHfBand.startBand('wspr');
       const dialMhz = wsprBands.dialForBand(band) || 14.0956;
       settings.jtcatLastMode = 'WSPR';
       settings.wsprHopEnabled = settings.idleWsprBandHop === true;
@@ -38618,7 +38596,7 @@ function triggerAutoSstv() {
       }
       sendCatLog('[Auto-RX] JTTY receive started — ' + band + ' (' + (dialKhz / 1000).toFixed(3) + ' MHz)' + idleHfBand.rhythm());
     } else {
-      const band = settings.idlePskBand || '20m';
+      const band = idleHfBand.startBand('psk31'); // the chosen one, if this radio has it
       const dialKhz = PSK_IDLE_DIALS[band] || 14070;
       settings.jtcatLastMode = 'PSK31';
       settings.jtcatLastBandFreq = dialKhz; // popout matches the PSK31 band button + tunes here
@@ -39296,7 +39274,7 @@ function trackQso(source) { trackTelemetryEvent('/qso', source); }
 function trackRespot(source) { trackTelemetryEvent('/respot', source); }
 
 const rigMigration = require('./main/rig-migration')({
-  CommanderSequences, RigMigration, sendCatLog, saveSettings, migrateRigModelNames, RigFamily,
+  sendCatLog, saveSettings,
 });
 const {
   migrateRigSettings,
@@ -40598,7 +40576,7 @@ async function redeemPairLinkUrl(rawUrl) {
       saveSettings(settings);
       sendCatLog(`[pair-link] OK via ${cand.leg}: ${friendly} stored (deviceId=${targetId})`);
       if (win && !win.isDestroyed()) {
-        win.webContents.send('connection-targets-updated', settings.connectionTargets);
+        shackList.sendList();
         win.webContents.send('pair-link-redeemed', { ok: true, name: friendly, leg: cand.leg });
       }
       return;
@@ -40627,7 +40605,7 @@ async function redeemPairLinkUrl(rawUrl) {
 // Redeem mints a 64-hex session id + the owner's tunnel host; RemoteClient
 // then auths with {mode:'pass', passCode, sessionId}. K3SBP 2026-06-11.
 
-const { extractGuestPassCode } = require('./lib/guest-pass');
+const { extractGuestPassCode, addPassRow } = require('./lib/guest-pass');
 
 /**
  * Redeem a Guest Pass against the cloud and switch this desktop into
@@ -40689,7 +40667,6 @@ async function redeemGuestPass(rawInput) {
   const expiresAtIso = pass_profile && pass_profile.expires_at;
   const expiresAt = expiresAtIso ? Date.parse(expiresAtIso) : null;
   const row = {
-    id: 'gp-' + code,
     kind: 'pass',
     name: owner + ' (Guest Pass)',
     serviceName: owner,
@@ -40709,9 +40686,7 @@ async function redeemGuestPass(rawInput) {
     lastConnectedAt: null,
     lastReachableLeg: null,
   };
-  if (!Array.isArray(settings.connectionTargets)) settings.connectionTargets = [];
-  settings.connectionTargets = settings.connectionTargets.filter(t => t.id !== row.id);
-  settings.connectionTargets.push(row);
+  settings.connectionTargets = addPassRow(settings.connectionTargets, row, () => require('crypto').randomUUID());
 
   // Auto-activate: quiesce local CAT (it's the OWNER's rig now) and dial.
   settings.activeTargetId = row.id;
@@ -40720,9 +40695,7 @@ async function redeemGuestPass(rawInput) {
   ensureRemoteClient();
 
   sendCatLog(`[guest-pass] OK: ${owner} via ${row.cloudHost} (class=${row.privilegeClass || '?'} maxW=${row.maxPowerW || '?'} expires=${expiresAtIso || '?'})`);
-  if (win && !win.isDestroyed()) {
-    win.webContents.send('connection-targets-updated', settings.connectionTargets);
-  }
+  shackList.sendList();
   return { ok: true, name: row.name, owner, expiresAt: row.expiresAt, maxPowerW: row.maxPowerW, privilegeClass: row.privilegeClass };
 }
 
@@ -41269,11 +41242,10 @@ const shackList = require('./main/shack-list')({
 });
 
 // The windows that files in main/ open: main.js keeps a copy of each, for what it sends them.
-// Here, after every file shareWithMain() tells has started.
-windows.watch('log', (w) => { logPopoutWin = w; shareWithMain(); });
+windows.watch('log', (w) => { logPopoutWin = w; });
 windows.watch('logbook', (w) => { qsoPopoutWin = w; });
-windows.watch('cluster', (w) => { clusterPopoutWin = w; shareWithMain(); });
-windows.watch('prop', (w) => { propPopoutWin = w; shareWithMain(); });
+windows.watch('cluster', (w) => { clusterPopoutWin = w; });
+windows.watch('prop', (w) => { propPopoutWin = w; });
 windows.watch('map', (w) => { popoutWin = w; });
 windows.watch('pair', (w) => { pairPopoutWin = w; });
 windows.watch('pairRequest', (w) => { pairRequestPopoutWin = w; });
@@ -47143,7 +47115,7 @@ const CloudShacks = require('./lib/cloud-shacks');
   ipcMain.handle('sound-tx-state', () => soundTxState());
   // themeNow: the theme in force (Appearance System decided here), for a
   // window that reads the theme from the settings (#376).
-  ipcMain.handle('get-settings', () => ({ ...settings, appVersion: getAppDisplayVersion(), remoteShack: isRemoteMode(), shackGrid: isRemoteMode() ? remoteShackGrid : '', themeNow: themeQuery() }));
+  ipcMain.handle('get-settings', () => ({ ...settingsForWindow(settings), appVersion: getAppDisplayVersion(), remoteShack: isRemoteMode(), shackGrid: isRemoteMode() ? remoteShackGrid : '', themeNow: themeQuery() }));
   // The rig editor's Test connection for a Zeus / Thetis TCI server: waits
   // for the server's `ready` and sends nothing (lib/tci-rig.js probeTci).
   ipcMain.handle('probe-tci-rig', async (_e, target) => {
@@ -47434,9 +47406,7 @@ const CloudShacks = require('./lib/cloud-shacks');
     if (!row) return { ok: false, reason: 'not-found' };
     row.name = String(newName || '').trim().slice(0, 60) || row.name;
     saveSettings(settings);
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('connection-targets-updated', settings.connectionTargets);
-    }
+    shackList.sendList();
     return { ok: true };
   });
 
@@ -47465,9 +47435,7 @@ const CloudShacks = require('./lib/cloud-shacks');
       } else done();
     }
     saveSettings(settings);
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('connection-targets-updated', settings.connectionTargets);
-    }
+    shackList.sendList();
     if (!unpairedAtShack) sendCatLog('[RemoteClient] Removed a remote shack while not connected to it; it still lists this desktop under My devices until removed there.');
     return { ok: true, unpairedAtShack };
   });
@@ -47621,7 +47589,7 @@ const CloudShacks = require('./lib/cloud-shacks');
     }
     saveSettings(settings);
     ensureRemoteClient();
-    if (win && !win.isDestroyed()) win.webContents.send('connection-targets-updated', settings.connectionTargets);
+    shackList.sendList();
     sendCatLog(`[RemoteClient] Re-paired with ${old.name || 'the shack'} through the Cloud account`);
     return { ok: true, targetId: r.targetId };
   });
@@ -47692,9 +47660,7 @@ const CloudShacks = require('./lib/cloud-shacks');
         settings.connectionTargets = settings.connectionTargets.filter(t => t.id !== row.id);
         settings.connectionTargets.push(row);
         saveSettings(settings);
-        if (win && !win.isDestroyed()) {
-          win.webContents.send('connection-targets-updated', settings.connectionTargets);
-        }
+        shackList.sendList();
         sendCatLog(`[cloud-pair] OK via ${cand.leg}: ${shack.name} → ${row.id}`);
         return { ok: true, targetId: row.id, leg: cand.leg, name: shack.name };
       } catch (err) {
@@ -48342,9 +48308,9 @@ const CloudShacks = require('./lib/cloud-shacks');
     // that saves back the settings copy it loaded earlier must not put an
     // old palette back under a choice made since.
     delete newSettings.waterfallPalette;
-    // JTCAT's receive audio has one writer too, jtcat-set-rx-source (#243).
-    delete newSettings.jtcatRxSource;
+    delete newSettings.jtcatRxSource; // JTCAT's receive audio has one writer too, jtcat-set-rx-source (#243)
     stampSstvTemplatesPatch(newSettings);
+    dropMachineCredentials(newSettings); // paired shacks and devices are main's alone to write
     setImmediate(() => afterSstvSettingsSaved(newSettings));
     CwKeyPortRoute.normalizeKeyPortSettings(newSettings); // #1206: a CW Key Port of "none" or "off" is saved as empty
     // The own-power tune answer has one writer too (extAtuRememberOwnPower / -forget).
@@ -49139,7 +49105,7 @@ const CloudShacks = require('./lib/cloud-shacks');
     }
 
     rigBandsBroadcast(); // rig.bands edited, or a different rig active
-    return settings;
+    return settingsForWindow(settings);
   });
 
 

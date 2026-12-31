@@ -1,5 +1,10 @@
+const CommanderSequences = require('../lib/commander-sequences');
+const RigMigration = require('../lib/rig-migration'); // #314: when a catTarget becomes a rig
+const { migrateRigModelNames } = require('../lib/rig-models');
+const RigFamily = require('../lib/rig-family');
+
 module.exports = function startRigMigration({
-  CommanderSequences, RigMigration, sendCatLog, saveSettings, migrateRigModelNames, RigFamily,
+  sendCatLog, saveSettings,
 }) {
 
 // --- Rig profile migration ---

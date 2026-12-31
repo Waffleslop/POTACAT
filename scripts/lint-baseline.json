@@ -21,7 +21,7 @@
       "mergePulledQsos": 153
     },
     "lib/codecs/civ-codec.js": {
-      "_handleFrame": 376
+      "_handleFrame": 369
     },
     "lib/codecs/kenwood-codec.js": {
       "_parseMessage": 622
@@ -106,7 +106,7 @@
       "_sendCwTextToRadioImpl": 203,
       "buildPaddleKeyRig": 237,
       "paddleKeyRig": 229,
-      "connectRemote": 2910,
+      "connectRemote": 2907,
       "remoteServer.on('client-connected') callback": 199,
       "remoteServer.on('log-qso') callback": 188,
       "remoteServer.on('jtcat-reply') callback": 171,
@@ -116,12 +116,12 @@
       "createWindow": 308,
       "win.webContents.on('did-finish-load') callback": 175,
       "tuneRadio": 454,
-      "app.whenReady().then() callback": 10645,
+      "app.whenReady().then() callback": 10639,
       "startSstv": 497,
       "SstvSend.guard() callback": 242,
       "ipcMain.on('jtcat-popout-reply') callback": 221,
       "ipcMain.on('kiwi-connect') callback": 207,
-      "applyRigControl": 787,
+      "applyRigControl": 786,
       "ipcMain.handle('save-settings') callback": 812,
       "handleCatTest('test-icom-network') callback": 153,
       "ipcMain.on('jtcat-start-multi') callback": 304,
