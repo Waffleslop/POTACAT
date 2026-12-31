@@ -234,3 +234,29 @@ test('a newer valid day cannot vouch for a malformed copy displacing older histo
     assert.deepEqual(bytes(store, good), original);
   }
 });
+
+test('startup and shutdown skip a large header with trailing whitespace without warning', async t => {
+  const { file, args, store, warnings } = station(t);
+  fs.writeFileSync(file, 'é'.repeat(65535) + '<EOH>\r\n' + ' \t\n'.repeat(30000));
+  const manager = startBackups(args);
+  await manager.idle();
+  await manager.shutdown();
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(await store.list(), []);
+});
+
+test('without a header, whitespace is empty but a partial record still fails verification', async t => {
+  const { file, args, store, warnings } = station(t);
+  fs.writeFileSync(file, ' '.repeat(65524));
+  const manager = startBackups(args);
+  await manager.idle();
+  assert.deepEqual(warnings, []);
+  fs.appendFileSync(file, '<CALL:4>W1AW');
+  await manager.tick('switch');
+  assert.match(manager.failure(file), /incomplete ADIF/i);
+  assert.deepEqual(await store.list(), []);
+  fs.appendFileSync(file, '<EOR>\n');
+  await manager.shutdown();
+  assert.equal(manager.failure(file), undefined);
+  assert.equal((await store.list())[0].contacts, 1);
+});

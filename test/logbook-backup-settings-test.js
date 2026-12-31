@@ -1007,3 +1007,44 @@ test('Select all skips missing contacts that cannot preserve their ADIF fields a
   assert.equal(after.interruption, null);
   assert.equal(after.receipts.length, 1);
 });
+
+for (const size of [4096, 4097, 65539]) {
+  test('resume defers cleanup for a header-only log of ' + size + ' bytes', async t => {
+    const { file, dialog, save, store, version, advance, manager } = await pausedHistory(t);
+    const header = 'H'.repeat(size - 6) + '<eOh>\n';
+    fs.writeFileSync(file, header);
+    dialog.showMessageBox = async () => ({ response: 1 });
+    const result = await save();
+    assert.ifError(result.error);
+    assert.equal(result.policy.enabled, true);
+    assert.match(result.message, /cleanup deferred/i);
+    advance(86400000);
+    await manager.tick();
+    assert.equal(manager.failure(file), undefined);
+    assert.deepEqual(await store.list(), [version]);
+    assert.equal(fs.readFileSync(file, 'utf8'), header);
+    appendRecords(file, [{ CALL: 'W2AW' }]);
+    advance(86400000);
+    await manager.tick();
+    const history = await store.list();
+    assert.deepEqual(history.map(v => v.kind), ['automatic']);
+    assert.equal((await store.verify(history[0].id)).contacts, 1);
+  });
+}
+
+test('resume checks an incomplete contact beyond a large header and accepts a complete retry', async t => {
+  const { file, dialog, save, store, version, root } = await pausedHistory(t);
+  const partial = 'é'.repeat(65535) + '<EOH>\r\n' + ' '.repeat(70000) + '<CALL:4>W1AW';
+  fs.writeFileSync(file, partial);
+  dialog.showMessageBox = async () => ({ response: 1 });
+  assert.match((await save()).error, /paused.*incomplete ADIF/i);
+  assert.equal(backupSettings(root).get(file).enabled, false);
+  assert.deepEqual(await store.list(), [version]);
+  assert.equal(fs.readFileSync(file, 'utf8'), partial);
+  fs.appendFileSync(file, '<EOR>\n');
+  const result = await save();
+  assert.ifError(result.error);
+  assert.equal(result.policy.enabled, true);
+  assert.deepEqual(result.versions.map(v => v.kind), ['automatic']);
+  assert.equal((await store.verify(result.versions[0].id)).contacts, 1);
+});

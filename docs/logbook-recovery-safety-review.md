@@ -22,7 +22,11 @@ Phase 5A.5 addresses findings 5 and 6. [Resuming backups](../lib/logbook-backup-
 
 Phase 5A.6 addresses finding 7. The [planner](../lib/logbook-recovery-plan.js) checks each otherwise eligible missing contact with the ADIF writer and active log reader in memory. Contacts that would lose or change fields remain available for exact export and still count in duplicate checks. The staged readback and interruption guard remain in place.
 
-[Desktop regression coverage](../test/logbook-backup-settings-test.js) checks both examples below, the displayed reasons, direct and mixed selection rejection before confirmation, export of both original records and successful recovery of the remaining contact with one receipt and no interruption notice. Finding 8 remains open.
+[Desktop regression coverage](../test/logbook-backup-settings-test.js) checks both examples below, the displayed reasons, direct and mixed selection rejection before confirmation, export of both original records and successful recovery of the remaining contact with one receipt and no interruption notice.
+
+Phase 5A.7 addresses finding 8. The [backup manager](../lib/logbook-backup-manager.js) checks for content after the ADIF header in bounded chunks, including when the header ends across a read boundary. Whitespace alone can resume scheduling with cleanup deferred. An incomplete contact still goes through verification and blocks cleanup.
+
+[Resume tests](../test/logbook-backup-settings-test.js) cover 4,096, 4,097 and 65,539 bytes, a later first contact, and a partial record followed by a successful retry. [Scheduler tests](../test/logbook-backup-manager-test.js) cover startup and shutdown with a large UTF-8 header, trailing whitespace and headerless input. All eight findings have fixes pending the final safety review.
 
 ## Phase 5A.4 · Follow-up safety review at `f07bbcca`
 
@@ -56,7 +60,7 @@ Verify and Compare accepted each backup. The [planner](../lib/logbook-recovery-p
 
 ### 8. Low · Header-only log behavior changes at 4,097 bytes
 
-With no automatic history and one expired recovery point, use an ASCII header ending in `<EOH>` and a newline. At 4,096 total bytes the schedule resumed with cleanup deferred. At 4,097 bytes [the size shortcut](../lib/logbook-backup-manager.js#L20) treated the header as data. The first capture failed and scheduling remained paused. Both runs preserved the recovery point.
+With no automatic history and one expired recovery point, use an ASCII header ending in `<EOH>` and a newline. At 4,096 total bytes the schedule resumed with cleanup deferred. At 4,097 bytes the size shortcut in the reviewed revision treated the header as data. The first capture failed and scheduling remained paused. Both runs preserved the recovery point.
 
 **Acceptance check.** Give header-only logs the same scheduling behavior regardless of header length. Include a large header followed by a valid contact and an incomplete record as separate controls.
 
