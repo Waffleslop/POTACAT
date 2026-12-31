@@ -92,22 +92,45 @@ function before(radioType, model) {
   const codecKnowsDigfm = ['icom', 'civ-tcp', 'icom-network', 'hamlib', 'rigctldnet'].includes(radioType);
   return icom && codecKnowsDigfm ? 'DIGFM' : null;
 }
+// #1464: the one family that gained an Automatic default since, with its source
+// (the FT-818ND and FT-857D manuals name PKT for packet on the DATA jack).
+function automaticNow(radioType, model) {
+  const info = model ? RIG_MODELS[model] : null;
+  if (info && info.protocol === 'yaesu-legacy') {
+    if (radioType === 'serialcat') return 'PKTFM';
+    if (radioType === 'hamlib' || radioType === 'rigctldnet') return 'DIGFM'; // PKTFM on Hamlib's wire
+  }
+  return before(radioType, model);
+}
 
-console.log('Automatic is today\'s behaviour, for every family');
+console.log('Automatic is what it was before the setting, except the FT-817/818/857/897 (#1464)');
 for (const [name, type, model] of RIGS) {
-  test(`${name}: Automatic sends ${before(type, model) || 'FM only'}, as before`, () => {
+  test(`${name}: Automatic sends ${automaticNow(type, model) || 'FM only'}`, () => {
     for (const choice of [undefined, null, '', 'auto', 'nonsense']) {
       const r = P.resolvePacketRigMode(rigIn(type, model, choice));
       assert.strictEqual(r.choice, 'auto');
-      assert.strictEqual(r.dataMode, before(type, model), `${name} with ${JSON.stringify(choice)}`);
-      assert.strictEqual(r.want, before(type, model) ? 'fmdata' : 'fm');
+      assert.strictEqual(r.dataMode, automaticNow(type, model), `${name} with ${JSON.stringify(choice)}`);
+      assert.strictEqual(r.want, automaticNow(type, model) ? 'fmdata' : 'fm');
       assert.strictEqual(r.byHand, false, 'Automatic never asks the operator to set a mode');
     }
   });
 }
-test('only an Icom gets FM data on Automatic: no family default was added without a source', () => {
+test('only an Icom and the FT-817 family get FM data on Automatic: no family default without a source', () => {
   const withData = RIGS.filter(([, type, model]) => P.resolvePacketRigMode(rigIn(type, model)).want === 'fmdata').map((r) => r[0]);
-  assert.deepStrictEqual(withData, ['Icom on CI-V (IC-7100)', 'Icom on CI-V, no model picked', 'Icom on a raw CI-V TCP bridge', 'Icom Network', 'Icom behind Hamlib (IC-7100)', 'Icom behind rigctld Network']);
+  assert.deepStrictEqual(withData, ['Icom on CI-V (IC-7100)', 'Icom on CI-V, no model picked', 'Icom on a raw CI-V TCP bridge', 'Icom Network', 'Icom behind Hamlib (IC-7100)', 'Icom behind rigctld Network',
+    'Yaesu FT-857 (legacy CAT)', 'Yaesu FT-817/818 (legacy CAT)', 'Yaesu FT-897 (legacy CAT)', 'Yaesu behind Hamlib (FT-857)']);
+});
+test('#1464: on Automatic an FT-817/818/857/897 is sent the PKT byte (07 with P1 = 0C), and FM on a microphone jack', () => {
+  const RigAudioJack = require('../lib/rig-audio-jack');
+  for (const model of ['FT-817/818', 'FT-857', 'FT-897']) {
+    const resolved = P.resolvePacketRigMode(rigIn('serialcat', model));
+    const out = [];
+    const c = new YaesuLegacyCodec(RIG_MODELS[model], (b) => out.push(Buffer.from(b)));
+    c.setMode(resolved.dataMode, 144390000);
+    assert.ok(out.some((b) => b.equals(Buffer.from([0x0C, 0, 0, 0, 0x07]))), `${model}: ${out.map((b) => b.toString('hex')).join(' ')}`);
+    const mic = P.resolvePacketRigMode(rigIn('serialcat', model, RigAudioJack.packetChoice(undefined, 'mic')));
+    assert.strictEqual(mic.dataMode, null, `${model}: an interface on the microphone jack stays in FM`);
+  }
 });
 
 console.log('the two explicit choices');
@@ -229,8 +252,8 @@ test('FT-857 set to FM data: PKTFM once, and the log names the choice', async ()
   assert.ok(/^FM -> PKTFM for this session, asked once before the first frame \(Packet mode on the radio: FM data \(PKT\), chosen for this rig\)$/.test(r.log[0]), r.log[0]);
   assert.strictEqual(r.unreported, 'PKTFM', 'remembered: this radio reads PKT back as FM, so the return must name the mode');
 });
-test('FT-857 on Automatic, an Icom set to FM (voice), a by-hand radio: nothing is sent', async () => {
-  for (const resolved of [P.resolvePacketRigMode(rigIn('serialcat', 'FT-857')), P.resolvePacketRigMode(rigIn('icom', 'IC-7100', 'fm')), P.resolvePacketRigMode(rigIn('serialcat', 'FT-991/991A', 'fmdata'))]) {
+test('an FT-857 and an Icom set to FM (voice), a by-hand radio: nothing is sent', async () => {
+  for (const resolved of [P.resolvePacketRigMode(rigIn('serialcat', 'FT-857', 'fm')), P.resolvePacketRigMode(rigIn('icom', 'IC-7100', 'fm')), P.resolvePacketRigMode(rigIn('serialcat', 'FT-991/991A', 'fmdata'))]) {
     const r = await runEnter({ resolved });
     assert.deepStrictEqual(r.sent, []); assert.deepStrictEqual(r.log, []);
   }
@@ -314,7 +337,7 @@ test('the summary says the choice, what was sent and what the radio reports', ()
   const ft857 = P.resolvePacketRigMode(rigIn('serialcat', 'FT-857', 'fmdata'));
   assert.strictEqual(P.sentText({ resolved: ft857, state: 'sent', sent: 'PKTFM', report: { mode: 'FM', data: false } }),
     'FM data (PKT), chosen for this rig; PKTFM sent once after the FM tune; this radio reports PKT as FM, so it is not confirmed');
-  assert.strictEqual(P.sentText({ resolved: P.resolvePacketRigMode(rigIn('serialcat', 'FT-857')) }), 'FM (voice), Automatic; FM sent with the tune');
+  assert.strictEqual(P.sentText({ resolved: P.resolvePacketRigMode(rigIn('serialcat', 'FT-710')) }), 'FM (voice), Automatic; FM sent with the tune');
   assert.strictEqual(P.sentText({ resolved: P.resolvePacketRigMode(rigIn('serialcat', 'TS-2000', 'fmdata')) }), 'FM data, set on the radio by the operator; no mode sent');
   assert.strictEqual(P.sentText({ resolved: P.resolvePacketRigMode(rigIn('nocat', '', 'fm')), noCat: true }), 'FM (voice), chosen for this rig; no CAT control, nothing sent');
   assert.strictEqual(P.sentText({ resolved: icom, state: 'link-down' }), 'FM data (FM-D), Automatic; not sent, the radio link was down; the radio reported no mode');
@@ -420,7 +443,8 @@ test('the editor asks main what the choice means for the rig being edited', () =
   assert.ok(/ipcMain\.handle\('get-packet-rig-mode'/.test(main));
   assert.ok(/window\.api\.getPacketRigMode\(\{ model: rigSetupModelName\(\), radioType: getSelectedRadioType\(\), choice: sel\.value \}\)/.test(app));
   assert.strictEqual(P.editorNote(rigIn('icom', 'IC-7100')), 'Automatic on this radio: FM data (FM-D).');
-  assert.strictEqual(P.editorNote(rigIn('serialcat', 'FT-857')), 'Automatic on this radio: FM (voice).');
+  assert.strictEqual(P.editorNote(rigIn('serialcat', 'FT-857')), 'Automatic on this radio: FM data (PKT).');
+  assert.strictEqual(P.editorNote(rigIn('serialcat', 'FT-710')), 'Automatic on this radio: FM (voice).');
   assert.strictEqual(P.editorNote(rigIn('serialcat', 'FT-857', 'fmdata')), 'This radio reports PKT as FM, so POTACAT cannot confirm it: check the radio\'s display during the session.');
   assert.strictEqual(P.editorNote(rigIn('serialcat', 'TS-2000', 'fmdata')), 'Set the radio to its FM data mode yourself: POTACAT has no command for it on this radio, and leaves the radio\'s mode alone.');
   assert.strictEqual(P.editorNote(rigIn('icom', 'IC-7100', 'fm')), '');
@@ -431,7 +455,7 @@ test('FT-817/818, FT-857 and FT-897 get the packet tip, with its source and no m
   for (const model of ['FT-817/818', 'FT-857', 'FT-897']) for (const radioType of ['serialcat', 'hamlib', 'rigctldnet']) {
     const n = resolveSetupNotes({ model, modelInfo: RIG_MODELS[model], radioType, platform: 'win32' }).find((x) => x.id === 'yaesu-legacy-packet-pkt');
     assert.ok(n, `${model}/${radioType}: rigctld users see the tip too (#300)`); assert.strictEqual(n.level, 'tip'); assert.ok(/#128/.test(n.source));
-    assert.ok(n.steps[0].includes(`"${P.SETTING_LABEL}" to ${P.LABELS.fmdata}`), 'names the setting as the editor shows it');
+    assert.ok(n.steps.some((s) => s.includes(`"${P.SETTING_LABEL}"`) && s.includes(P.LABELS.fm)), 'names the setting as the editor shows it');
     assert.ok(!n.steps.some((s) => /MENU|No\.? ?\d|→/.test(s)), 'no radio menu path: none was checked against the manual');
   }
   assert.ok(!resolveSetupNotes({ model: 'FT-710', modelInfo: RIG_MODELS['FT-710'], radioType: 'serialcat', platform: 'win32' }).some((x) => x.id === 'yaesu-legacy-packet-pkt'));
