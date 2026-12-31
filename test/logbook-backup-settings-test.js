@@ -356,6 +356,7 @@ test('local recovery checks all pages, confirms the exact selection and appends 
   for (const bad of ['all', [], [0], [2, 1], [2, 2], [29]]) assert.ok((await recover(bad)).error);
   assert.equal(prompts, 0);
   assert.ok((await recover([28, 2])).canceled);
+  assert.deepEqual((await call('status')).receipts, []);
   assert.deepEqual(fs.readFileSync(file), before);
   assert.equal((await call('status')).versions.filter(v => v.kind === 'safety').length, 0);
   const result = await recover([28, 2]);
@@ -364,7 +365,18 @@ test('local recovery checks all pages, confirms the exact selection and appends 
   const after = require('../lib/qso-log').readLog(file);
   assert.deepEqual(after, [...live, original[2], original[28]]);
   assert.deepEqual(require('../lib/logbook-upload-holds').automaticRecords(root, file, after), live);
-  assert.equal((await call('status')).versions.find(v => v.kind === 'safety').contacts, 2);
+  const history = await call('status');
+  const safety = history.versions.find(v => v.kind === 'safety');
+  assert.equal(safety.contacts, 2);
+  const [receipt] = history.receipts;
+  assert.equal(receipt.safety, safety.id);
+  assert.equal(receipt.before, 2);
+  assert.equal(receipt.added, 2);
+  assert.equal(receipt.hash, undefined);
+  assert.match((await call('check-receipt', safety)).message, /matches/);
+  appendRecords(file, [{ CALL: 'K3NEW' }]);
+  assert.match((await call('check-receipt', safety)).message, /differs/);
+  assert.match((await call('check-receipt', { id: '../unknown' })).error, /unavailable/);
   assert.match((await recover([2])).error, /expired/);
 });
 
@@ -396,4 +408,27 @@ test('a backup removed during preview leaves the live file unchanged and explain
   dialog.showMessageBox = async () => ({ response: 1 });
   assert.match((await call('compare-recover', { ...session, indices: [2] })).error, /reopen history and compare again/);
   assert.deepEqual(fs.readFileSync(file), before);
+});
+
+test('receipt write failure still reports recovery, refreshes displays and permits no replay', async t => {
+  let refreshed = 0;
+  const { call, session, dialog, file, root } = await missingContacts(t, () => refreshed++);
+  const rename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to.endsWith('.receipts.json')) throw new Error('disk full');
+    return rename(from, to);
+  });
+  dialog.showMessageBox = async () => ({ response: 1 });
+  const result = await call('compare-recover', { ...session, indices: [2] });
+  assert.equal(result.recovered, 1);
+  assert.equal(result.warning, true);
+  assert.match(result.message, /could not save the local receipt/);
+  assert.equal(refreshed, 1);
+  assert.equal(require('../lib/qso-log').readLog(file).length, 3);
+  const status = await call('status');
+  assert.deepEqual(status.receipts, []);
+  assert.equal(status.interruption, null);
+  assert.ok(status.versions.some(v => v.kind === 'safety'));
+  assert.equal(fs.readdirSync(root).some(n => n.includes('.receipts.json')), false);
+  assert.match((await call('compare-recover', { ...session, indices: [2] })).error, /expired/);
 });

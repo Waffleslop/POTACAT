@@ -50,6 +50,18 @@ The local planner applies these checks to the verified snapshot.
 
 The worker can calculate a proposed total for distinct selected candidate indices or all candidates in backup order across pages. A mixed or invalid selection fails as a whole. The recovery command revalidates the selection, operator, live log, radio and upload safeguards. See the [Cloud recovery handoff](handoffs/DESKTOP_TO_CLOUD_LOGBOOK_RECOVERY.md).
 
+### Local recovery receipts
+
+After a successful recovery, **Local recovery receipts** opens in Backup & Recovery. Each entry shows the completion time, the original and recovered contact counts, the resulting total, and the times of the source backup and protected copy. **Outside current history** means the version is absent from the current folder listing. This can happen after cleanup, deletion or a drive change.
+
+Choose **Check active log** to compare the current ADIF file byte for byte using the SHA-256 digest saved at completion. The check reads the log without changing it. Even one new contact, an edit or a change in line endings produces a different result. Use **Compare** in backup history to investigate differences. If the file changes during the check, wait for logging to finish and check again.
+
+POTACAT retains the newest 100 receipts per logbook for up to 30 days. It checks expiry on opening history, saving a receipt, startup and daily maintenance for monitored logs, even when automatic backups are paused. Receipt expiry leaves the active log, protected copies, upload holds and backup retention settings alone.
+
+The local application data folder holds a checksummed `.receipts.json` file under `backups/logbooks` for each log path. It contains version IDs, time, counts and a file digest. It omits contact fields, contact UUIDs and the log path. It stays on this computer when you change the backup drive. The checksum detects accidental damage. Anyone with write access to the file can change it and recalculate the checksum.
+
+Only completed recoveries produce receipts. Canceled or interrupted operations, exports and comparisons produce none. A failure or shutdown after the verified recovery finishes can leave a successful recovery without a receipt. If saving fails, POTACAT reports that separately. Check the active log and protected copy before taking further action.
+
 ## Recovery safeguards
 
 A **Protected · Before recovery** copy preserves the exact active file before a recovery write, even if automatic backups are off. It has its own lifetime. Rotation never removes it. After review, **Delete protected copy** requires separate confirmation. Export a copy first if you want to keep it elsewhere.
@@ -123,4 +135,4 @@ The defaults in `lib/logbook-retention.js` apply separately to each logbook.
 
 Partial UTC days can add a version. Manual backups never expire. Recovery points are exempt from thinning and the storage budget. The last automatic copy survives even when over age or budget. If the newest retained automatic copy fails verification, or none is available, deletion stops. Existing repair files and live logs are outside this store.
 
-Run `node scripts/run-tests.js logbook-backup logbook-retention logbook-compare logbook-recovery logbook-upload-holds cloud-log-sync lotw-flags cloud-pull-refresh` for the isolated tests.
+Run `node scripts/run-tests.js logbook-backup logbook-retention logbook-compare logbook-recovery logbook-receipts logbook-upload-holds cloud-log-sync lotw-flags cloud-pull-refresh` for the isolated tests.

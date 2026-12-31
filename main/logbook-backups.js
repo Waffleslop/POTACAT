@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { recoveryProfile } = require('../lib/logbook-recovery-plan');
 const { recoveryBlock } = require('../lib/logbook-recovery-guard');
+const Receipts = require('../lib/logbook-receipts');
 const Recovery = require('../lib/logbook-recovery');
 const { startComparison } = require('../lib/logbook-compare-session');
 const { startBackups } = require('../lib/logbook-backup-manager');
@@ -24,6 +25,7 @@ module.exports = function startLogbookBackups({ app, Notification, getLogPath, s
       recoveryBlock: block,
       report(action, err) {
         sendCatLog(`[Logbook backup] WARNING (${action}): ${err.message}`);
+        if (action === 'receipt cleanup') return; // Shown in history, independent of backup success.
         if (Date.now() < nextNotice || !canNotify() || !Notification.isSupported()) return;
         nextNotice = Date.now() + 3600000;
         const interrupted = action === 'interrupted recovery';
@@ -54,7 +56,10 @@ module.exports = function startLogbookBackups({ app, Notification, getLogPath, s
       warning = 'Check the backup drive or change folders. ' + err.message;
     }
     const interruption = await Recovery.interruption(root, file);
-    return { file, interruption, policy, dir: store.dir, custom: policy.location !== root,
+    let receipts = [];
+    try { receipts = Receipts.list(root, file); }
+    catch (err) { warning = [warning, err.message].filter(Boolean).join(' '); }
+    return { file, interruption, receipts, policy, dir: store.dir, custom: policy.location !== root,
       damaged: damaged.length, pending: pending.length, warning,
       versions: versions.map(({ id, created, reason, kind, contacts, compressedBytes, appVersion }) =>
         ({ id, created, reason, kind, contacts, compressedBytes, appVersion })) };
@@ -142,8 +147,9 @@ module.exports = function startLogbookBackups({ app, Notification, getLogPath, s
           // checks both file hashes again and holds the additions before rename.
           const result = await session.request({ recover: true, indices: plan.indices });
           if (result.error) return result;
+          let outcome;
           try {
-            await manager.recover({ comparison: session,
+            outcome = await manager.recover({ comparison: session,
               eligible: () => comparison === session && getWin() === win && !win.isDestroyed(),
               mutate: rows => rows.concat(result.additions),
               sink(changes) {
@@ -161,14 +167,16 @@ module.exports = function startLogbookBackups({ app, Notification, getLogPath, s
           session.close();
           comparison = null;
           const message = 'Recovered ' + count + ' locally. ' + totalText + ' in the log. Protected copy saved.';
+          const warnings = [outcome.receiptWarning];
           try {
             recount();
             await afterRecovery();
           } catch (err) {
             sendCatLog('[Logbook recovery] Refresh failed: ' + err.message);
-            return { recovered: plan.selected, warning: true, message: message + ' Restart POTACAT to refresh the displays.' };
+            warnings.push('Restart POTACAT to refresh the displays.');
           }
-          return { recovered: plan.selected, message };
+          return { recovered: plan.selected, warning: warnings.some(Boolean),
+            message: [message, ...warnings].filter(Boolean).join(' ') };
         }
         const choice = await dialog.showSaveDialog(win, { title: 'Export selected backup contacts to a new file',
           defaultPath: 'POTACAT-selected.adi', filters: [{ name: 'ADIF', extensions: ['adi', 'adif'] }] });
@@ -180,6 +188,11 @@ module.exports = function startLogbookBackups({ app, Notification, getLogPath, s
       if (action === 'manual') {
         await run(() => store.create({ kind: 'manual' }));
         message = 'Manual backup saved and verified.';
+      } else if (action === 'check-receipt') {
+        const match = await run(() => Receipts.matches(root, file, id));
+        check();
+        return { message: match ? 'The active log matches the verified recovery result exactly.' :
+          'The active log differs from the recovery result. Later contacts or edits can explain this.' };
       } else if (action === 'verify') {
         await run(() => store.verify(id));
         return { verified: true };

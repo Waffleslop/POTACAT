@@ -65,6 +65,36 @@
     return row;
   }
 
+  function showReceipts(receipts, versions) {
+    const available = new Set(versions.map(v => v.id));
+    const date = time => new Date(time).toLocaleString();
+    const list = el('receipt-list');
+    el('receipts').hidden = !receipts.length;
+    el('receipt-count').textContent = 'Local recovery receipts (' + receipts.length + ')';
+    list.replaceChildren();
+    for (const r of receipts) {
+      const row = document.createElement('article');
+      const title = document.createElement('strong');
+      title.textContent = date(r.completed) + ' · ' + r.before.toLocaleString() + ' existing + ' +
+        r.added.toLocaleString() + ' recovered = ' + (r.before + r.added).toLocaleString();
+      row.append(title);
+      for (const [label, time, id] of [['Source backup', r.sourceTime, r.source], ['Protected copy', r.safetyTime, r.safety]]) {
+        const detail = document.createElement('p');
+        detail.textContent = label + ' · ' + date(time) + (available.has(id) ? '' : ' · Outside current history');
+        row.append(detail);
+      }
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn';
+      button.dataset.backup = 'check-receipt';
+      button.dataset.id = r.safety;
+      button.textContent = 'Check active log';
+      button.setAttribute('aria-label', 'Check active log against recovery on ' + date(r.completed));
+      row.append(button);
+      list.append(row);
+    }
+  }
+
   function render(data) {
     if (document.getElementById('set-adif-log-path').value.trim() !== data.file) {
       el('panel').hidden = true;
@@ -97,6 +127,7 @@
     el('ack').hidden = !data.interruption?.token || data.interruption.state === 'unavailable';
     el('warning').hidden = !notes.length;
     el('warning').textContent = notes.join(' ');
+    showReceipts(data.receipts, versions);
     el('list').replaceChildren(...versions.map(historyRow));
     if (!last) el('list').textContent = 'No saved copies in this folder.';
     message(data.message || '');
@@ -137,7 +168,7 @@
     state = null;
     dirty = false;
     el('panel').hidden = true;
-    el('preferences').open = false;
+    el('preferences').open = el('receipts').open = false;
     el('file').textContent = 'Reading backup history…';
     dialog.showModal();
     dialog.scrollTop = 0;
@@ -373,6 +404,7 @@
       lock(false);
       await leave(false);
       await perform('status');
+      if (result.recovered) el('receipts').open = !result.warning && !el('receipts').hidden;
       const warning = el('message').textContent;
       message([result.message, warning].filter(Boolean).join(' '), !!(result.warning || result.interrupted || warning));
     } catch (err) { message(err.message, true); }

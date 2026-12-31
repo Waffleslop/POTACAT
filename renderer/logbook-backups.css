@@ -33,8 +33,8 @@
 #log-backups #lb-message { color: var(--accent-green); }
 #log-backups #lb-notice, #log-backups #lb-warning, #log-backups #lb-message.error { color: var(--accent-red-text); }
 #log-backups #lb-message:empty { display: none; }
-#lb-list { max-height: 38vh; overflow: auto; margin: 8px 0; }
-#lb-list article { border-top: 1px solid var(--border-primary); padding: 10px 0; }
+#lb-list, #lb-receipt-list { max-height: 38vh; overflow: auto; margin: 8px 0; }
+#lb-list article, #lb-receipt-list article { border-top: 1px solid var(--border-primary); padding: 10px 0; }
 #lb-list article > div:first-child { margin-right: auto; }
 #lb-list small { display: block; font-size: 14px; color: var(--text-secondary); }
 #lb-list .lb-verified { color: var(--accent-green); }
