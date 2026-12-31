@@ -854,7 +854,6 @@ let potaSync = null; // lib/pota-sync.js instance — created lazily on first ac
 // --- POTACAT Cloud (CF tunnel) — initialized in app.whenReady, after cloudIpc ---
 let cloudTunnel = null;
 let passEnforcement = null;
-let cloudTray = null;
 
 // --- Parks DB (activator mode): the operator's own list, as main/park-lists.js loaded it ---
 let parksArray = [];
@@ -41387,6 +41386,17 @@ const eventMessages = require('./main/event-messages')({
   app, ipcMain, dialog, windows, getSettings: () => settings, saveSettings, contestsFeed, eventBoards,
 });
 
+// --- POTACAT Cloud: main/cloud-tray.js, main/alt-hosts.js, main/cloud-tunnel-messages.js ---
+const { createCloudTray, refreshCloudTray, cloudTunnelAskConflict, cloudShackNotice } = require('./main/cloud-tray')({
+  appRoot: __dirname, app, dialog, windows, sendCatLog, getRemoteServer: () => remoteServer, getCloudTunnel: () => cloudTunnel,
+});
+const { _refreshAltHosts } = require('./main/alt-hosts')({
+  getSettings: () => settings, sendCatLog, getRemoteServer: () => remoteServer, getCloudTunnel: () => cloudTunnel,
+});
+const cloudTunnelMessages = require('./main/cloud-tunnel-messages')({
+  ipcMain, dialog, windows, getSettings: () => settings, saveSettings, sendCatLog, getCloudTunnel: () => cloudTunnel,
+});
+
 // The windows that files in main/ open: main.js keeps a copy of each, for what it sends them.
 // Here, after every file shareWithMain() tells has started.
 windows.watch('log', (w) => { logPopoutWin = w; shareWithMain(); });
@@ -41824,104 +41834,9 @@ app.whenReady().then(() => {
     ensureCloudDeviceRegistered();
   }
 
-  // --- POTACAT Cloud tray indicator (#36) ---
-  // Renders a small system-tray icon with a single Cloud status row.
-  // Click on the row (or the icon) opens the main window + asks the
-  // renderer to show the POTACAT Cloud settings panel (#35).
-  function createCloudTray(initialState) {
-    if (cloudTray) return; // idempotent
-    try {
-      const { Tray, Menu, nativeImage } = require('electron');
-      let trayIcon;
-      if (process.platform === 'win32') {
-        trayIcon = path.join(__dirname, 'assets', 'icon.ico');
-      } else {
-        const img = nativeImage.createFromPath(path.join(__dirname, 'assets', 'icon-256.png'));
-        trayIcon = img.resize({ width: 16, height: 16 });
-      }
-      cloudTray = new Tray(trayIcon);
-      cloudTray._Menu = Menu; // stash for refresh
-      cloudTray.on('click', () => focusMainWindowAndOpenCloudPanel());
-      refreshCloudTray(initialState);
-    } catch (err) {
-      sendCatLog('[cloud-tray] create failed: ' + (err.message || err));
-    }
-  }
-
-  function refreshCloudTray(state) {
-    if (!cloudTray || cloudTray.isDestroyed?.()) return;
-    const Menu = cloudTray._Menu;
-    let label;
-    if (!state || !state.enabled) {
-      label = '🌐 LAN only';
-    } else if (state.status === 'live' && state.origin && state.origin.state !== 'ok' && state.origin.state !== 'pending') {
-      label = '🌐 Cloud up · POTACAT not answering';
-    } else if (state.status === 'held') {
-      label = '🌐 Cloud · another shack has the address';
-    } else if (state.status === 'live') {
-      label = `🌐 Cloud · ${state.cloudHost || '(unknown host)'}${state.others ? ' (another shack too)' : ''}`;
-    } else {
-      label = '🌐 Cloud · reconnecting…';
-    }
-    cloudTray.setToolTip(`POTACAT — ${label}`);
-    // ECHOCAT Web over the tunnel: a live cloudHost is a URL any browser
-    // can open (sign-in at login.potacat.com).
-    const originOk = !(state && state.origin) || state.origin.state === 'ok';
-    const openInBrowser = (state && state.enabled && state.status === 'live' && state.cloudHost && originOk)
-      ? [{ label: 'Open in browser', click: () => { try { require('electron').shell.openExternal('https://' + state.cloudHost); } catch {} } }]
-      : [];
-    try {
-      cloudTray.setContextMenu(Menu.buildFromTemplate([
-        { label, click: () => focusMainWindowAndOpenCloudPanel() },
-        ...openInBrowser,
-        { type: 'separator' },
-        { label: 'Open POTACAT', click: () => focusMainWindowAndOpenCloudPanel(false) },
-        { label: 'Quit', click: () => app.quit() },
-      ]));
-    } catch (err) {
-      sendCatLog('[cloud-tray] refresh failed: ' + (err.message || err));
-    }
-  }
-
-  function focusMainWindowAndOpenCloudPanel(openPanel = true) {
-    if (!win || win.isDestroyed()) return;
-    if (win.isMinimized()) win.restore();
-    win.show();
-    win.focus();
-    if (openPanel) {
-      try { win.webContents.send('open-settings-panel', { panel: 'cloud-tunnel' }); } catch {}
-    }
-  }
-
-  // One shack per Cloud address: the question, and the notices on every surface.
+  // One shack per Cloud address: the question, and the notices on every surface: main/cloud-tray.js.
 const TunnelClaim = require('./lib/tunnel-claim');
 const CloudShacks = require('./lib/cloud-shacks');
-let _cloudConflictAsking = false;
-async function cloudTunnelAskConflict(c) {
-  if (!cloudTunnel || _cloudConflictAsking) return;
-  const d = TunnelClaim.conflictDialog(c.connectors, c.unclaimed, cloudTunnel.getState().cloudHost, c.ownAddress);
-  // Headless (a Pi shack) has nobody to ask: hold, and say how to choose.
-  if (!win || win.isDestroyed()) {
-    sendCatLog(`[cloud-tunnel] ${d.message} This shack's Cloud Tunnel is held; open POTACAT on this computer, or turn the tunnel off on the other one, to choose.`);
-    await cloudTunnel.resolveConflict('cancel');
-    return;
-  }
-  _cloudConflictAsking = true;
-  try {
-    const r = await dialog.showMessageBox(win, { type: 'question', title: d.title, message: d.message, detail: d.detail, buttons: d.buttons, defaultId: d.defaultId, cancelId: d.cancelId, noLink: true });
-    const after = await cloudTunnel.resolveConflict(d.choices[r.response] || 'cancel');
-    // "Give this shack its own address" with no name chosen yet: the Cloud
-    // card asks for it (lib/cloud-shacks.js).
-    if (after && after.ownAddress) focusMainWindowAndOpenCloudPanel();
-  } finally {
-    _cloudConflictAsking = false;
-  }
-}
-function cloudShackNotice(text, kind) {
-  sendCatLog('[cloud-tunnel] ' + text);
-  if (win && !win.isDestroyed()) win.webContents.send('app-notice', { text, kind: 'warn' });
-  if (remoteServer && remoteServer.hasClient && remoteServer.hasClient()) remoteServer.sendToClient({ type: 'cloud-shack-notice', kind, text });
-}
 
 // --- POTACAT Cloud (CF tunnel manager) ---
   // Owns the cloudflared child process (#35), 5-min health-check (#38),
@@ -41988,68 +41903,7 @@ function cloudShackNotice(text, kind) {
     sendCatLog('[cloud-tunnel] init failed: ' + (err.message || err));
   }
 
-  // Alternate-host fan-out (Part B of tap-to-pair + tsHost handoff).
-  // RemoteServer rides the resulting tsHost/cloudHost on every
-  // auth-ok and POST /api/pair* response, plus pushes an 'alt-hosts'
-  // typed message whenever they change. main.js is the source of
-  // truth — Tailscale state is read via lib/remote-server's
-  // tailscaleStatus() shell-out + lib/cloud-tunnel's getCloudHost().
-  // Recomputed at startup, on cloudTunnel 'change', and every 10 min.
-  let _altHostsNoteLogged = '';
-  async function _refreshAltHosts() {
-    if (!remoteServer) return;
-    let tsHost = '';
-    let tsIp = '';
-    try {
-      const { refreshTailscaleStatus, tailscaleProbeState, tailnetIpFromInterfaces, summarizeTailscaleProbe } = require('./lib/remote-server');
-      const ts = await refreshTailscaleStatus();
-      // The CLI is not the only evidence. A tailnet address on an interface
-      // means this PC is on a tailnet whatever the CLI said, and that
-      // address is what a phone dials (pinned, so no name is needed). Before
-      // this, a Linux shack whose `tailscale` command POTACAT could not run
-      // published no Tailscale leg at all: pairing worked on the LAN and
-      // nowhere else, and nothing said why.
-      if (!(ts && ts.loggedIn)) {
-        const ifIp = tailnetIpFromInterfaces();
-        if (ifIp) {
-          const port = settings.remotePort || 7300;
-          tsIp = ifIp + ':' + port;
-          const probe = tailscaleProbeState();
-          const why = ts ? `Tailscale reports ${ts.backendState || 'not running'}` : `POTACAT could not run the tailscale command (${summarizeTailscaleProbe(probe) || probe.error || 'not found'})`;
-          const line = `[alt-hosts] This PC is on a Tailscale network at ${ifIp}, but ${why}. Phones and other POTACATs will reach it at ${tsIp}; for its MagicDNS name as well, make the tailscale command available to POTACAT.`;
-          if (line !== _altHostsNoteLogged) { _altHostsNoteLogged = line; sendCatLog(line); }
-        }
-      }
-      if (ts && ts.loggedIn && ts.hostname) {
-        const port = settings.remotePort || 7300;
-        tsHost = ts.hostname.replace(/\.$/, '') + ':' + port;
-        // Ship the raw tailnet address alongside the MagicDNS name.
-        // tsHost alone made the whole Tailscale leg contingent on the
-        // PHONE resolving tailnet DNS, which it does not do when the
-        // Tailscale app isn't set to accept DNS — and the failure was
-        // indistinguishable from an offline desktop, because the phone
-        // just saw a name that went nowhere (LZ3AW, six weeks). This
-        // needs no DNS, and pinned dials skip hostname verification.
-        if (ts.ip4) tsIp = ts.ip4 + ':' + port;
-        // MagicDNS off is worth saying out loud: tsHost is then a name
-        // nothing on the tailnet can resolve. We still publish it (a
-        // phone with a hosts entry or its own resolver may cope) but
-        // tsIp is what will actually carry the connection.
-        if (!ts.magicDNS) {
-          sendCatLog('[alt-hosts] Tailscale MagicDNS is disabled in this tailnet — '
-            + (tsIp
-              ? `phones will reach this machine at ${tsIp} instead of ${tsHost}.`
-              : `${tsHost} will not resolve on your phone. Enable MagicDNS at https://login.tailscale.com/admin/dns (DNS -> MagicDNS).`));
-        }
-      }
-    } catch (err) {
-      // Tailscale CLI not present is the common case — log debug only.
-      if (err && err.message) console.log('[alt-hosts] tailscale lookup:', err.message);
-    }
-    const cloudHost = (cloudTunnel && typeof cloudTunnel.getCloudHost === 'function') ? (cloudTunnel.getCloudHost() || '') : '';
-    try { remoteServer.setAltHosts({ tsHost, tsIp, cloudHost }); } catch {}
-  }
-  _refreshAltHosts();
+  _refreshAltHosts(); // main/alt-hosts.js
   setInterval(_refreshAltHosts, 10 * 60 * 1000);
   // A rebuilt server starts with no alt hosts; don't leave it that way for 10 min.
   onRemoteServer(() => _refreshAltHosts());
@@ -42110,93 +41964,7 @@ function cloudShackNotice(text, kind) {
     return { ok: true };
   });
 
-  ipcMain.handle('cloud-tunnel-enable', async (_e, opts) => {
-    if (!cloudTunnel) return { error: 'cloud-tunnel module not initialized' };
-    try {
-      // A name typed on the Cloud card for this shack's own address is kept
-      // (machine-scoped) so a later Enable or launch asks for the same one.
-      const typed = opts && typeof opts.shackName === 'string' ? CloudShacks.sanitizeShackName(opts.shackName) : '';
-      if (typed && typed !== settings.cloudShackName) { settings.cloudShackName = typed; saveSettings(settings); }
-      const state = await cloudTunnel.enable(typed ? { shackName: typed } : {});
-      if (state.enabled && settings.cloudTunnelUserOff) { delete settings.cloudTunnelUserOff; saveSettings(settings); } // turned on again by hand (not turned off meanwhile, #1386)
-      return { ok: true, state };
-    } catch (err) {
-      const msg = err.message || String(err);
-      // The 403 body's billing object says WHY (lapsed grant, failed card)
-      // and carries the fix; the renderer shows that sentence, not ours.
-      if (msg === 'entitlement-required') return { error: 'entitlement-required', billing: (err.cause && err.cause.body && err.cause.body.billing) || null, message: (err.cause && err.cause.message) || '' };
-      if (msg === 'cloudflared-missing') return { error: 'cloudflared-missing' };
-      if (msg === 'auth-required') return { error: 'auth-required' };
-      sendCatLog('[cloud-tunnel] enable failed: ' + msg);
-      // code = the cloud's machine code (e.g. 'no_callsign') so the
-      // renderer can route to the fix instead of only printing msg.
-      return { error: msg, code: err.code || null };
-    }
-  });
-
-  // "Remove my Cloud address" (Casey 2026-11-03): the one action that deletes
-  // the account's address while other shacks are on it. Confirmed here,
-  // naming the shacks that lose it; Off (cloud-tunnel-disable) never does.
-  ipcMain.handle('cloud-tunnel-remove-address', async () => {
-    if (!cloudTunnel) return { error: 'cloud-tunnel module not initialized' };
-    const o = await cloudTunnel.otherShacks();
-    const who = (o.connectors.length || o.unclaimed) ? TunnelClaim.describeOthers(o.connectors, o.unclaimed) : '';
-    const host = cloudTunnel.getState().cloudHost || 'your Cloud address';
-    const r = await dialog.showMessageBox(win && !win.isDestroyed() ? win : undefined, {
-      type: 'warning', title: 'Remove my Cloud address', noLink: true,
-      message: `Remove ${host}?`,
-      detail: (who ? `${who} ${o.connectors.length + (o.unclaimed ? 1 : 0) > 1 ? 'are' : 'is'} using this address right now and will lose it too. ` : '')
-        + 'Your phone and browser will not reach any shack through POTACAT Cloud until a shack turns its Cloud Tunnel on again, which creates the address anew.',
-      buttons: ['Remove the address', 'Cancel'], defaultId: 1, cancelId: 1,
-    });
-    if (r.response !== 0) return { ok: false, cancelled: true };
-    try {
-      const state = await cloudTunnel.removeAddress();
-      return { ok: true, state };
-    } catch (err) {
-      return { error: err.message || String(err) };
-    }
-  });
-
-  // A Cloud address per shack (lib/cloud-shacks.js): the account's shacks
-  // and their addresses, and removing one to free a slot (confirmed here,
-  // naming the shack and its address).
-  ipcMain.handle('cloud-tunnel-shacks', async () => {
-    if (!cloudTunnel) return { supported: false, shacks: [] };
-    return cloudTunnel.listShacks();
-  });
-  ipcMain.handle('cloud-tunnel-remove-shack', async (_e, deviceId) => {
-    if (!cloudTunnel) return { error: 'cloud-tunnel module not initialized' };
-    const list = await cloudTunnel.listShacks();
-    const shack = (list.shacks || []).find((x) => x.deviceId === deviceId);
-    if (!shack) return { error: 'That shack is not on your account any more.' };
-    const r = await dialog.showMessageBox(win && !win.isDestroyed() ? win : undefined, {
-      type: 'warning', title: 'Remove a shack address', noLink: true,
-      message: `Remove ${shack.cloudHost || 'the Cloud address'} from ${shack.name}?`,
-      detail: (shack.self ? 'This is this computer. ' : '')
-        + `Your phone and browser will not reach ${shack.name} through POTACAT Cloud until it turns its Cloud Tunnel on again. Its LAN and Tailscale connections keep working.`,
-      buttons: ['Remove the address', 'Cancel'], defaultId: 1, cancelId: 1,
-    });
-    if (r.response !== 0) return { ok: false, cancelled: true };
-    try {
-      return await cloudTunnel.removeShack(deviceId);
-    } catch (err) {
-      return { error: err.message || String(err) };
-    }
-  });
-
-  ipcMain.handle('cloud-tunnel-disable', async () => {
-    if (!cloudTunnel) return { error: 'cloud-tunnel module not initialized' };
-    try {
-      // The operator's own choice: a later trial or payment never turns it back on (cloudTunnelOnWithAccess).
-      if (settings.cloudTunnelUserOff !== true) { settings.cloudTunnelUserOff = true; saveSettings(settings); }
-      const state = await cloudTunnel.disable();
-      return { ok: true, state };
-    } catch (err) {
-      sendCatLog('[cloud-tunnel] disable failed: ' + (err.message || err));
-      return { error: err.message || String(err) };
-    }
-  });
+  cloudTunnelMessages.register(); // the Cloud card's tunnel buttons: main/cloud-tunnel-messages.js
 
   // Diagnostics: hits the cloud's /v1/cloud-tunnel/diagnostics route
   // and surfaces the verbose state dump (DB row, CF tunnel + DNS
