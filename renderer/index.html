@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="landmarks.css">
   <link rel="stylesheet" href="channels.css">
+  <link rel="stylesheet" href="logbook-backups.css">
 </head>
 <body>
   <div class="titlebar">
@@ -1515,6 +1516,69 @@
     </div>
     <textarea id="cat-log-output" readonly></textarea>
   </div>
+
+  <!-- Local logbook backups -->
+  <dialog id="log-backups" aria-labelledby="lb-title">
+    <div class="lb-row">
+      <h2 id="lb-title">Backup &amp; Recovery</h2>
+      <button type="button" id="lb-close" class="btn">Close</button>
+    </div>
+    <p id="lb-file"></p>
+    <p id="lb-message" role="status" aria-live="polite"></p>
+    <div id="lb-panel" hidden>
+      <p id="lb-warning" role="alert" hidden></p>
+      <div class="lb-stats">
+        <div>Last backup<strong id="lb-latest"></strong></div>
+        <div>Contacts in last backup<strong id="lb-contacts"></strong></div>
+        <div>Backup storage<strong id="lb-size"></strong></div>
+      </div>
+      <div class="lb-row">
+        <button type="button" class="btn btn-primary" data-backup="manual">Back Up Now</button>
+        <span id="lb-schedule"></span>
+      </div>
+      <details id="lb-preferences">
+        <summary>Backup settings and folder</summary>
+        <form id="lb-options">
+          <label><input id="lb-enabled" type="checkbox"> Automatic backups and cleanup</label>
+          <div class="lb-fields">
+            <label>Check for changes
+              <select id="lb-interval">
+                <option value="15">Every 15 minutes</option>
+                <option value="30">Every 30 minutes</option>
+                <option value="60">Hourly</option>
+                <option value="360">Every 6 hours</option>
+                <option value="1440">Daily</option>
+              </select>
+            </label>
+            <label>Keep for (days)<input id="lb-days" type="number" min="1" max="36500" required></label>
+            <label>Automatic limit (MB)<input id="lb-budget" type="number" min="1" max="1000000" required></label>
+          </div>
+          <label><input id="lb-thin" type="checkbox"> After 24 hours, keep one automatic copy per UTC day</label>
+          <p>Recovery copies are made before bulk changes even when automatic backups are off. They expire by age and do not count toward the storage limit.</p>
+          <div class="lb-row">
+            <button type="submit" class="btn btn-primary" id="lb-save">Save backup settings</button>
+            <button type="reset" class="btn" id="lb-reset">Discard changes</button>
+          </div>
+        </form>
+        <h3>Backup folder</h3>
+        <p id="lb-folder"></p>
+        <div class="lb-row">
+          <button type="button" class="btn" data-backup="open">Open folder</button>
+          <button type="button" class="btn" data-backup="folder">Change folder…</button>
+          <button type="button" class="btn" id="lb-default" data-backup="default">Use default folder</button>
+        </div>
+      </details>
+      <div class="lb-row">
+        <h3 id="lb-history">Backup history</h3>
+        <button type="button" class="btn" data-backup="status">Refresh</button>
+        <button type="button" class="btn" data-backup="cleanup">Review cleanup…</button>
+      </div>
+      <p>Cleanup keeps manual backups and the last verified automatic copy. Your logged contacts stay untouched.</p>
+      <p id="lb-usage"></p>
+      <div id="lb-list" aria-labelledby="lb-history"></div>
+      <p>Each backup is verified when saved. Export ADIF creates a new file and leaves the active logbook unchanged.</p>
+    </div>
+  </dialog>
 
   <!-- Settings dialog -->
   <dialog id="settings-dialog">
@@ -3092,8 +3156,12 @@
             <input type="text" id="set-adif-log-path" readonly style="flex:1;">
             <button type="button" id="adif-log-browse-btn">Browse</button>
           </div>
-          <span class="help-text" style="display:block;margin-top:4px;">Local backup of all QSOs logged from POTACAT</span>
+          <span class="help-text" style="display:block;margin-top:4px;">The active logbook for contacts saved in POTACAT</span>
         </label>
+        <div style="margin-top:10px;">
+          <button type="button" id="log-backups-open" class="btn">Backup &amp; Recovery</button>
+          <span class="help-text">Manage local copies, retention and ADIF exports</span>
+        </div>
         <div style="margin-top:10px;">
           <strong style="display:block;margin-bottom:4px;">Import Log</strong>
           <button type="button" id="adif-import-btn">Import Log</button>
@@ -5886,6 +5954,7 @@
   <script src="../lib/sound-guard.js"></script>
   <script src="sounds.js"></script>
   <script src="app/great-circle.js"></script>
+  <script src="logbook-backups.js"></script>
   <script src="app/settings-open.js"></script>
   <script src="app/settings-save.js"></script>
   <script src="app.js"></script>

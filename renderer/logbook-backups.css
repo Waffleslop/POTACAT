@@ -1,0 +1,40 @@
+#log-backups {
+  box-sizing: border-box;
+  margin: auto;
+  inset: 0;
+  width: min(820px, 96vw);
+  max-height: 92vh;
+  overflow: auto;
+  font-size: 15px;
+  line-height: 1.45;
+}
+#log-backups [hidden] { display: none; }
+#log-backups h2, #log-backups h3 { color: var(--text-primary); margin: 0 auto 0 0; }
+#log-backups h2 { font-size: 21px; }
+#log-backups h3 { font-size: 17px; }
+#log-backups p { color: var(--text-secondary); overflow-wrap: anywhere; margin: 6px 0; }
+#log-backups .btn { font-size: 14px; padding: 6px 11px; }
+#log-backups .lb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#log-backups .lb-stats, #log-backups .lb-fields {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px;
+}
+#log-backups .lb-stats {
+  margin: 14px 0; padding: 12px; background: var(--bg-primary);
+  border-radius: 6px; font-size: 14px; color: var(--text-secondary);
+}
+#log-backups .lb-stats strong { display: block; font-size: 16px; color: var(--text-primary); }
+#log-backups details { border-block: 1px solid var(--border-primary); margin: 14px 0; }
+#log-backups summary { cursor: pointer; padding: 10px 0; color: var(--accent-blue); font-weight: 600; }
+#log-backups details[open] { padding-bottom: 14px; }
+#log-backups label, #log-backups input, #log-backups select { color: var(--text-primary); font-size: 15px; }
+#log-backups input, #log-backups select { box-sizing: border-box; padding: 5px; }
+#log-backups input[type=checkbox] { display: inline; width: 17px; height: 17px; vertical-align: middle; margin: 0 5px 0 0; }
+#lb-options .lb-row { margin: 12px 0; }
+#log-backups #lb-message { color: var(--accent-green); }
+#log-backups #lb-warning, #log-backups #lb-message.error { color: var(--accent-red-text); }
+#log-backups #lb-message:empty { display: none; }
+#lb-list { max-height: 38vh; overflow: auto; margin: 8px 0; }
+#lb-list article { border-top: 1px solid var(--border-primary); padding: 10px 0; }
+#lb-list article > div:first-child { margin-right: auto; }
+#lb-list small { display: block; font-size: 14px; color: var(--text-secondary); }
+#lb-list .lb-verified { color: var(--accent-green); }

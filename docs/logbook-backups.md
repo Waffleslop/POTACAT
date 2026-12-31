@@ -1,11 +1,23 @@
 # Local logbook backups
 
-POTACAT backs up local ADIF logbooks automatically on desktop and in headless mode. No Cloud account is required. Versions live under `backups/logbooks` in the application data directory. This protects against accidental changes. A failure of the drive containing both the log and the backups can still destroy both. Settings, backup browsing and restore controls are future work.
+POTACAT backs up local ADIF logbooks automatically on desktop and in headless mode. No Cloud account is required. By default, versions live under `backups/logbooks` in the application data directory. This protects against accidental changes. A failure of the drive containing both the log and the backups can still destroy both. Choosing an external drive gives you a separate copy.
+
+## Settings → Logging → Backup & Recovery
+
+Open the dialog for the active ADIF logbook. If you have just changed the ADIF path, save the main Settings dialog first. Each logbook has its own preferences on this computer. The desktop and headless application read the same preferences.
+
+- **Back Up Now** creates a manual copy even if nothing has changed. Manual copies stay until you select **Delete** and confirm.
+- **Backup settings and folder** lets you check for changes every 15 or 30 minutes, hourly, every six hours or daily. Enter a retention period in days and an automatic storage limit in decimal MB. Daily thinning is optional. **Save backup settings** applies these changes immediately, independently of the main Settings dialog.
+- Turning off **Automatic backups and cleanup** pauses scheduled, startup and shutdown snapshots and automatic pruning. Manual backups and pre-change recovery copies still work. Use **Review cleanup** to remove eligible versions while paused.
+- **Change folder** creates a POTACAT Backups folder inside the selected directory. Each logbook uses its own subfolder. **Open folder** opens that subfolder. Changes apply immediately after confirmation. Old versions stay at their previous location, outside the current cleanup policy. Select the original parent or **Use default folder** to see them again.
+- **Backup history** shows the newest copy first, its contact count, POTACAT version and compressed size. The storage total covers readable gzip versions in the current folder. It excludes metadata, pending files and unreadable versions.
+- **Verify** checks a saved copy again. **Export ADIF** verifies and decompresses it to a new file. Choose an unused filename. This does not replace the active log, import records or change Cloud sync. In-app restoration remains a separate phase.
+- **Review cleanup** previews eligible automatic and recovery copies and their size. Saving a policy that would remove copies also prompts for confirmation. Cancel keeps the existing policy. A changed candidate set or an unverifiable automatic survivor stops deletion.
 
 ## Automatic operation
 
-- At startup, after the active settings load, check the selected ADIF log or the default `potacat_qso_log.adi`. Check again hourly. Empty or missing files and SQLite inputs are skipped.
-- Changing the log path requests a final snapshot of the previous file and a baseline of the new one. Other operators' logbooks written through Log as are included in hourly and shutdown checks for that session.
+- At startup, after the active settings load, check the selected ADIF log or the default `potacat_qso_log.adi`. Check again at the configured interval, hourly by default. Empty or missing files and SQLite inputs are skipped.
+- Changing the log path requests a final snapshot of the previous file and a baseline of the new one. Other operators' logbooks written through Log as are included in scheduled and shutdown checks for that session.
 - Check for expired copies on startup and every 24 hours for the logbooks being monitored. Only managed versions are eligible. Unselected logbooks retain their history until monitored again.
 - On normal quit, restart, SIGINT or SIGTERM, allow up to three seconds for queued work and a final snapshot after transmit release. A forced termination or a timeout can leave recent changes without a new automatic version. Startup checks again.
 - Failures go to the CAT and session logs. On desktop, an operator who enables popup notifications also gets a silent warning at most once an hour. A failed periodic backup never blocks ordinary contact logging.

@@ -1,0 +1,197 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { backupSettings, validatePolicy } = require('../lib/logbook-backup-settings');
+const { startBackups } = require('../lib/logbook-backup-manager');
+const start = require('../main/logbook-backups');
+const { DEFAULTS } = require('../lib/logbook-retention');
+const { appendRecords } = require('../lib/qso-log');
+
+function fixture(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'backup-ui-'));
+  const root = path.join(dir, 'backups', 'logbooks');
+  const file = path.join(dir, 'station.adi');
+  appendRecords(file, [{ CALL: 'W1AW', COMMENT: 'café', MODE: 'CW' }]);
+  const win = { webContents: {}, isDestroyed: () => false };
+  const event = { sender: win.webContents };
+  let handler, manager;
+  const dialog = { showMessageBox: async () => ({ response: 0 }) };
+  const shell = { openPath: async name => { shell.opened = name; return ''; } };
+  const getLogPath = () => file;
+  const prefs = backupSettings(root);
+  const ipcMain = { handle(channel, fn) { assert.equal(channel, 'logbook-backups'); handler = fn; } };
+  function launch() {
+    manager = start({ app: { getPath: () => dir }, getLogPath, sendCatLog() {}, canNotify: () => false,
+      getWin: () => win, ipcMain, dialog, shell }).start();
+    return manager;
+  }
+  function call(action, args = {}, from = event) { return handler(from, { action, file, ...args }); }
+  t.after(async () => {
+    await manager?.shutdown();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  return { root, dir, file, prefs, launch, store: prefs.store(file), dialog, call, shell };
+}
+const defaults = { ...DEFAULTS, enabled: true };
+
+test('preferences are validated, persistent and specific to one logbook', t => {
+  const { root, file, prefs } = fixture(t);
+  const custom = { enabled: false, thin: false, days: 23, intervalMinutes: 360, maxBytes: 12000000 };
+  prefs.save(file, { ...custom, location: '/untrusted' });
+  assert.deepEqual(backupSettings(root).get(file), { ...custom, location: root });
+  assert.deepEqual(prefs.get(file + '2'), { ...defaults, location: root });
+  for (const patch of [{ days: 0 }, { days: 2.5 }, { enabled: 1 }, { thin: 'false' },
+    { intervalMinutes: 11 }, { maxBytes: -1 }, { maxBytes: Infinity }]) {
+    assert.throws(() => validatePolicy({ ...defaults, ...patch }));
+  }
+});
+
+test('the live timer follows saved preferences and pause still protects bulk changes', async t => {
+  const { root, file, prefs, store } = fixture(t);
+  let delay, tick;
+  const timers = { setTimeout, clearTimeout, clearInterval() {},
+    setInterval(fn, ms) { tick = fn; delay = ms; return { unref() {} }; } };
+  const manager = startBackups({ root, getLogPath: () => file, timers, getPolicy: prefs.get });
+  await manager.idle();
+  assert.equal(delay, 3600000);
+  prefs.save(file, { ...defaults, intervalMinutes: 15, enabled: false });
+  await manager.reconfigure(file);
+  assert.equal(delay, 900000);
+  manager.checkpoint(file, 'pre-delete');
+  appendRecords(file, [{ CALL: 'K3ABC' }]);
+  await manager.tick('switch');
+  await manager.idle();
+  assert.equal((await store.list()).length, 2);
+  prefs.save(file, { ...defaults, intervalMinutes: 1440 });
+  await manager.reconfigure(file);
+  assert.equal(delay, 86400000);
+  await tick();
+  assert.equal((await store.list()).length, 3);
+  await manager.shutdown();
+});
+
+test('manual save, verification and exact ADIF export protect the original and existing files', async t => {
+  const { dir, file, call, dialog, launch, shell } = fixture(t);
+  launch();
+  const original = fs.readFileSync(file);
+  assert.match((await call('status', {}, { sender: {} })).error, /Main window/);
+  assert.match((await call('manual', { file: 'another.adi' })).error, /changed/);
+  const state = await call('manual');
+  assert.equal(state.versions.length, 2);
+  const { id } = state.versions.find(v => v.kind === 'manual');
+  assert.equal((await call('verify', { id })).verified, true);
+  assert.match((await call('verify', { id: '../bad' })).error, /Invalid/);
+  await call('open');
+  assert.equal(shell.opened, state.dir);
+  dialog.showSaveDialog = async () => ({ canceled: true });
+  assert.ok((await call('export', { id })).canceled);
+  dialog.showSaveDialog = async () => ({ filePath: file });
+  assert.match((await call('export', { id })).error, /active logbook/);
+  const out = path.join(dir, 'export.adi');
+  dialog.showSaveDialog = async () => ({ filePath: out });
+  assert.match((await call('export', { id })).message, /exported/);
+  assert.deepEqual(fs.readFileSync(out), original);
+  assert.match((await call('export', { id })).error, /already exists/);
+  assert.deepEqual(fs.readFileSync(file), original);
+  assert.ok((await call('delete', { id })).canceled);
+  dialog.showMessageBox = async () => ({ response: 1 });
+  const after = await call('delete', { id });
+  assert.equal(after.versions.length, 1);
+  assert.match((await call('delete', { id: after.versions[0].id })).error, /Only manual/);
+});
+
+test('damaged backups cannot be exported, changed cleanup plans are refused', async t => {
+  const { file, dir, store } = fixture(t);
+  const { version } = await store.create();
+  const archive = path.join(store.dir, version.id, 'logbook.adi.gz');
+  const buffer = fs.readFileSync(archive);
+  buffer[buffer.length - 6] ^= 1;
+  fs.writeFileSync(archive, buffer);
+  const out = path.join(dir, 'corrupt.adi');
+  await assert.rejects(store.exportAdif(version.id, out));
+  assert.equal(fs.existsSync(out), false);
+  appendRecords(file, [{ CALL: 'W2AW' }]);
+  await store.create();
+  await assert.rejects(store.rotate(defaults, new Set()), /history changed/);
+  assert.ok(fs.existsSync(archive));
+});
+
+test('preview, cancel, then approve a shorter window without removing manual or live data', async t => {
+  const { call, file, root, store, launch, dialog } = fixture(t);
+  let now = Date.UTC(2026, 10, 1, 13);
+  t.mock.method(Date, 'now', () => now);
+  await store.create();
+  await store.create({ kind: 'manual' });
+  await store.create({ kind: 'recovery', reason: 'pre-delete' });
+  now += 3 * 86400000;
+  appendRecords(file, [{ CALL: 'W2AW' }]);
+  const original = fs.readFileSync(file);
+  launch();
+  assert.equal((await call('status')).versions.length, 4);
+  let accept = false;
+  dialog.showMessageBox = async (_, options) => {
+    assert.match(options.detail, /1 automatic and 1 recovery/);
+    assert.equal(options.defaultId, 0);
+    return { response: Number(accept) };
+  };
+  const policy = { ...defaults, days: 1 };
+  assert.ok((await call('save', { policy })).canceled);
+  assert.equal(backupSettings(root).get(file).days, 7);
+  assert.equal((await store.list()).length, 4);
+  accept = true;
+  const saved = await call('save', { policy });
+  assert.deepEqual(saved.versions.map(v => v.kind).sort(), ['automatic', 'manual']);
+  assert.equal(backupSettings(root).get(file).days, 1);
+  assert.deepEqual(fs.readFileSync(file), original);
+  assert.match((await call('cleanup')).message, /No backups/);
+});
+
+test('folder selection uses a native destination and leaves earlier copies alone', async t => {
+  const { call, dir, store, launch, dialog } = fixture(t);
+  const manager = launch();
+  await manager.idle();
+  dialog.showOpenDialog = async () => ({ filePaths: [path.join(dir, 'external')] });
+  assert.ok((await call('folder')).canceled);
+  dialog.showMessageBox = async () => ({ response: 1 });
+  const external = await call('folder');
+  assert.ok(external.custom);
+  assert.ok(external.dir.startsWith(path.join(dir, 'external', 'POTACAT Backups')));
+  assert.equal(external.versions.length, 1);
+  assert.equal((await store.list()).length, 1);
+  const local = await call('default');
+  assert.equal(local.dir, store.dir);
+  assert.equal(local.custom, false);
+  assert.ok(fs.existsSync(external.dir));
+});
+
+test('a disconnected archive is not recreated and the default folder remains available', async t => {
+  const { call, dir, launch, dialog } = fixture(t);
+  const manager = launch();
+  await manager.idle();
+  const drive = path.join(dir, 'drive');
+  dialog.showOpenDialog = async () => ({ filePaths: [drive] });
+  dialog.showMessageBox = async () => ({ response: 1 });
+  const external = await call('folder');
+  fs.renameSync(drive, drive + '-offline');
+  assert.match((await call('status')).warning, /backup drive/);
+  assert.ok((await call('manual')).error);
+  assert.equal(fs.existsSync(external.policy.location), false);
+  assert.equal((await call('default')).custom, false);
+});
+
+test('failed preference persistence cannot purge previously retained copies', async t => {
+  const { store } = fixture(t);
+  await store.create();
+  await store.create({ kind: 'recovery', reason: 'pre-delete' });
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now + 9 * 86400000);
+  const { remove } = await store.preview(defaults);
+  assert.equal(remove.length, 1);
+  await assert.rejects(store.rotate(defaults, new Set(remove.map(v => v.id)), () => {
+    throw new Error('Read-only disk');
+  }), /Read-only disk/);
+  assert.equal((await store.list()).length, 2);
+});
