@@ -262,6 +262,9 @@ click **Approve**. That's the entire pairing flow. Leave the house and the stati
   with uploads to LoTW, Club Log and QRZ Logbook and Cloud sync across your devices. A two-fer
   reaches your logger with every park, and the frequency is kept to the hertz. Import a POTA CSV
   for "NEW park" badges, or an ADIF log for a DXCC band/mode matrix.
+- **[Local logbook backups](docs/logbook-backups.md).** In Settings → Logging → Backup & Recovery,
+  verify a copy, compare contacts or export a separate ADIF file. Automatic checks run hourly by
+  default. Each logbook has its own retention settings.
 - **👥 Multi-operator.** Shared shack? Each operator gets their own callsign, logbook, macros and
   watchlist on one install. Ctrl-click several spots to log a multi-op activation in one go.
 - **🏁 Contest & event aware.** 13 Colonies, WRTC, America 250 — event checklists and banners show

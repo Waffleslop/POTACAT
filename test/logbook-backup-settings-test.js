@@ -349,6 +349,8 @@ test('local recovery checks all pages, confirms the exact selection and appends 
     assert.equal(options.defaultId, 0);
     assert.match(options.detail, /2 existing \+ 2 missing = 4 contacts/);
     assert.ok(options.detail.includes(file));
+    assert.match(options.detail, /Close other programs writing to this log/);
+    assert.match(options.detail, /this computer at this log path.*Existing queues/);
     return { response: prompts === 1 ? 0 : 1 };
   };
   const recover = indices => call('compare-recover', { ...session, indices, additions: [{ CALL: 'FAKE' }] });
@@ -478,6 +480,8 @@ test('fill only verified blanks and preserve types, other fields, contact order,
     assert.match(options.message, /2 blank fields.*W1XYZ/);
     assert.match(options.detail, /NAME → "Renée"/);
     assert.match(options.detail, /Automatic LoTW uploads and Cloud catch-up/);
+    assert.match(options.detail, /Close other programs writing to this log/);
+    assert.match(options.detail, /this computer at this log path.*Existing queues/);
     assert.doesNotMatch(options.detail, /Forged|Madison/);
     return { response: prompts === 1 ? 0 : 1 };
   };
@@ -544,6 +548,8 @@ test('replacement requires its own confirmation and changes just one populated f
     assert.equal(options.defaultId, 0);
     assert.equal(options.cancelId, 0);
     assert.deepEqual(options.buttons, ['Cancel', 'Replace COMMENT locally']);
+    assert.match(options.detail, /Close other programs writing to this log/);
+    assert.match(options.detail, /this computer at this log path.*Existing queues/);
     assert.match(options.message, /Replace COMMENT for W1XYZ/);
     assert.match(options.detail, /Current COMMENT\n"Newer"[\s\S]*Backup COMMENT\n"Earlier"/);
     assert.doesNotMatch(options.detail, /Forged/);

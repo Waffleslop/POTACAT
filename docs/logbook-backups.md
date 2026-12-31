@@ -2,6 +2,22 @@
 
 POTACAT backs up local ADIF logbooks automatically on desktop and in headless mode. No Cloud account is required. By default, versions live under `backups/logbooks` in the application data directory. This protects against accidental changes. A failure of the drive containing both the log and the backups can still destroy both. Choosing an external drive gives you a separate copy.
 
+## Quick start for operators
+
+Open **Settings → Logging → Backup & Recovery**. Check the active file path and operator before you start.
+
+| What you need | What to do |
+| --- | --- |
+| Protect a log before a change | Choose **Back Up Now**, then **Verify** on the new manual copy. For protection against drive failure, also export to a separate drive. |
+| Find missing contacts | Choose **Compare** on a known good copy. Open **Missing from active log**. Check whether each contact was intentionally deleted. The initial checkboxes select records for export. |
+| Inspect a missing, damaged or Cloud-connected log | Use **Export ADIF** on a saved copy and choose a new filename. Inspect it separately before importing anything. Signing out alone does not make a synced log eligible for local recovery. |
+| Recover locally | Stop logging and automatic transmissions. Close other programs that write to this file, including other POTACAT sessions. If you cannot do that, cancel and export instead. [Recover missing contacts](#recover-missing-contacts-locally) or review one contact under **Changed**. |
+| Check the result | Open **Local recovery receipts → Check active log** before logging again. A later edit changes the result. If interrupted, [review the protected copy](#if-potacat-reports-an-interrupted-recovery) before retrying. |
+
+**Default cleanup.** POTACAT checks for changes hourly and keeps seven days of automatic history. After 24 hours it keeps one automatic copy per UTC day. The 500 MB target can shorten that history. The newest automatic copy survives even if it exceeds the target. Ordinary pre-change copies expire by age. Manual and protected copies require separate deletion and can keep using space indefinitely.
+
+**Before you move the log or reconnect.** Automatic LoTW and Cloud catch-up holds belong to this computer and log path. Renaming or copying the file leaves those holds behind. Review existing queues, manual uploads and later edits before reconnecting.
+
 ## Settings → Logging → Backup & Recovery
 
 Open the dialog for the active ADIF logbook. If you have just changed the ADIF path, save the main Settings dialog first. Each logbook has its own preferences on this computer. The desktop and headless application read the same preferences.

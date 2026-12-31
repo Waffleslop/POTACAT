@@ -146,6 +146,7 @@ module.exports = function startLogbookBackups({ app, Notification, getLogPath, s
           const detail = [
             'Operator ' + session.profile.operator + ' · Backup from ' + new Date(session.status().created).toLocaleString(),
             file,
+            'Close other programs writing to this log, including other POTACAT sessions. If unsure, cancel and export instead.',
           ];
           let title, button;
           if (fieldEdit) {
@@ -163,14 +164,13 @@ module.exports = function startLogbookBackups({ app, Notification, getLogPath, s
               detail.push(names.map(name => name + ' → ' + JSON.stringify(edit.values[name])).join('\n'),
                 'POTACAT will verify a protected copy first. Only the selected blanks and the contact version will change.');
             }
-            detail.push('Automatic LoTW uploads and Cloud catch-up will skip this contact. A manual upload or later edit while signed in can still sync it.');
           } else {
             title = 'Recover ' + count + ' missing contact' + (selected === 1 ? '' : 's') + '?';
             button = 'Recover locally';
             detail.push(plan.current.toLocaleString() + ' existing + ' + count + ' missing = ' + totalText,
-              'POTACAT will verify a protected copy first. Existing contacts will stay unchanged.',
-              'Recovery stays local. A later manual upload or edit while signed in can sync these contacts.');
+              'POTACAT will verify a protected copy first. Existing contacts will stay unchanged.');
           }
+          detail.push('Automatic LoTW uploads and Cloud catch-up skip recovered contacts on this computer at this log path. Existing queues, manual uploads and later edits can still sync them.');
           if (!await confirm(title, detail.join('\n\n'), button)) return { canceled: true };
           checkProfile();
           const result = fieldEdit ? null : await session.request({ recover: true, indices: plan.indices });
