@@ -467,6 +467,7 @@ const TESTS = [
   'test/jtcat-hound-chip-test.js', // #160: HOUND chip is a two-way toggle on the main screen
   'test/jtcat-waterfall-off-test.js', // #391: Show the audio waterfall (off hides the pane and stops drawing; decoding unaffected)
   'test/qrz-login-message-test.js', // Settings > Logging QRZ line: signed in vs no subscription vs bad password (K0DHW)
+  'test/qrz-recheck-typed-test.js', // #1394: Recheck tests the QRZ details typed in Settings, at once
   'test/voice-tx-check-test.js', // 0 W / no ALC on a voice over: one hint naming the radio's audio-input menu
   'test/rig-test-saved-note-test.js', // a passing rig-editor Test says when its port is not saved yet
   'test/serial-reopen-test.js', // connectCat waits for the old port's release; Access denied on our own handle says so (KK6EZA)
@@ -613,6 +614,7 @@ const TESTS = [
   'test/js8-varicode-test.js',
   'test/js8-qso-test.js',
   'test/js8-rx-assembler-test.js',
+  'test/js8-send-waits-test.js', // #1429: Send during a transmission waits for the message going out; Halt drops both
   'test/js8-engine-test.js',
   'test/js8-remote-test.js',
   'test/js8-activity-entry-test.js',
