@@ -43,7 +43,7 @@ test('main.js rotates through the plan at launch AND at the 5 MB mid-run rotatio
   assert.ok(/function rotateSessionLog\(\) \{\n\s*const plan = sessionLogRotationMoves\(_sessionLogPath, SESSION_LOG_GENERATIONS\);/.test(main));
   assert.strictEqual((main.match(/rotateSessionLog\(\);/g) || []).length, 2, 'launch + mid-run');
   assert.ok(!/const old = _sessionLogPath \+ '\.old';\n\s*try \{ fs\.unlinkSync\(old\); \} catch \{\}\n\s*fs\.renameSync\(_sessionLogPath, old\);/.test(main), 'no hand-rolled single-generation rename left');
-  assert.ok(/prevTail\(_sessionLogPath \+ '\.old', 200\)/.test(main), 'the previous run is still .old');
+  assert.ok(/prevTail\(getSessionLogPath\(\) \+ '\.old', 200\)/.test(main), 'the previous run is still .old');
 });
 
 test('a report filed after the fact carries the lines before the marker', () => {

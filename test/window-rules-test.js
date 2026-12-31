@@ -182,7 +182,7 @@ for (const [name, key] of [['scopePopoutWin', 'scopePopoutBounds'], ['bandspread
 }
 
 // The helper itself, run against a fake window and fake monitors: the text of
-// isOnScreen, clampToWorkArea, placeWindow and rememberWindowPlace from main.js.
+// isOnScreen, clampToWorkArea, placeWindow and rememberWindowPlace from main/window-look.js.
 function placeHarness(displays, settings) {
   const src = ['isOnScreen', 'clampToWorkArea', 'placeWindow', 'rememberWindowPlace'].map((fn) => {
     const i = main.indexOf('function ' + fn + '(');
@@ -198,12 +198,12 @@ function placeHarness(displays, settings) {
   };
   const h = { writes: 0, timers: [] };
   const saveSettings = () => { h.writes++; };
-  const req = (id) => { assert.strictEqual(id, './lib/window-place'); return WP; };
+  const req = (id) => { assert.strictEqual(id, '../lib/window-place'); return WP; };
   const later = (fn, ms) => { h.timers.push({ fn, ms }); return h.timers.length; };
   const cancel = (id) => { if (id) h.timers[id - 1] = null; };
   h.runTimers = () => { const t = h.timers.filter(Boolean); h.timers = []; t.forEach((x) => x.fn()); return t.length; };
-  h.remember = new Function('screen', 'settings', 'saveSettings', 'require', 'setTimeout', 'clearTimeout',
-    src + '\nreturn rememberWindowPlace;')(screen, settings, saveSettings, req, later, cancel);
+  h.remember = new Function('screen', 'getSettings', 'saveSettings', 'require', 'setTimeout', 'clearTimeout',
+    src + '\nreturn rememberWindowPlace;')(screen, () => settings, saveSettings, req, later, cancel);
   return h;
 }
 function fakeWindow(bounds) {
