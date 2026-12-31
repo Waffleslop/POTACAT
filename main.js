@@ -2507,11 +2507,8 @@ let remoteAudioWin = null; // hidden BrowserWindow for WebRTC audio bridge
 // the WebSocket; the foreground-reconnect on unlock brings it back
 // fast enough that we shouldn't restart everything every time.
 let _clientDisconnectGraceTimer = null;
-// Audio-bridge silence tracker, fed by remote-audio-health IPC from
-// the hidden audio bridge window. Used to populate audio-health
-// pushes and the audioOk flag on the periodic status snapshot.
-let _audioBridgeSilent = false;
-let _audioBridgeSilentSince = 0;
+// Whether the audio bridge hears the radio, as its window reports it: main/remote-audio-health.js
+const remoteAudioHealth = require('./main/remote-audio-health')({ ipcMain, getRemoteServer: () => remoteServer, sendCatLog, audioSilenceIsSquelch, broadcastRemoteRadioStatus });
 let _currentFreqHz = 0;    // tracked for remote radio status
 
 // Flex Direct: the dial POTACAT's own slice was last on, remembered across
@@ -33786,7 +33783,7 @@ function broadcastRemoteRadioStatus() {
     // not TX, not FreeDV-muted, ECHOCAT enabled). iOS uses both: it
     // only auto-restarts when audioExpected && !audioOk, suppressing
     // false positives during legitimate silence (TX, codec mute, etc.).
-    audioOk: !_audioBridgeSilent,
+    audioOk: !remoteAudioHealth.isSilent(),
     audioExpected: !!(
       settings.enableRemote &&
       ((cat && cat.connected) || (smartSdr && smartSdr.connected)) &&
@@ -34177,7 +34174,6 @@ ipcMain.handle('remote-shack-switch-rig', (_e, rigId) => {
 // Silence from the radio is expected, not a dead audio link, on FM (the squelch
 // mutes the receiver completely) and on a radio with no CAT control, whose mode
 // POTACAT cannot see (handhelds and FM mobiles on a Digirig).
-let _audioSquelchNoted = false;
 function audioSilenceIsSquelch() {
   const t = settings.catTarget || {};
   if (t.type === 'none') return true;
@@ -34532,8 +34528,7 @@ function destroyRemoteAudioWindow() {
   // Reset health tracker so the rebuilt bridge starts fresh — otherwise
   // a stale "silent" from before the teardown would suppress the
   // recovered transition until the next zero-peak sample.
-  _audioBridgeSilent = false;
-  _audioBridgeSilentSince = 0;
+  remoteAudioHealth.reset();
   // After ECHOCAT releases the audio device, tell renderer to restart JTCAT
   // audio capture if it was running — the shared device may need re-acquisition
   setTimeout(() => {
@@ -49615,37 +49610,7 @@ function cloudShackNotice(text, kind) {
     }
   });
 
-  // Audio-health state from the bridge. _audioBridgeSilent reflects what
-  // the bridge's peak monitor is reporting; broadcastRemoteRadioStatus
-  // also picks this up to populate audioOk on the periodic status push.
-  ipcMain.on('remote-audio-health', (_e, state) => {
-    let newSilent = !!(state && state.silent);
-    const reason = (state && state.reason) || '';
-    // Exact digital silence is what an FM radio with its squelch closed sends
-    // a sound card (a handheld on a Digirig: no hiss at all until a signal
-    // opens it). Reported as a dead bridge, the phone rebuilt the audio every
-    // 90 s, so a reset could land on the transmission it was waiting for
-    // (KS9B, 2 m handheld on a Digirig Lite, 2026-10-24). Not a fault there.
-    if (newSilent && audioSilenceIsSquelch()) {
-      if (!_audioSquelchNoted) {
-        _audioSquelchNoted = true;
-        sendCatLog('[Echo CAT] Radio audio is silent between signals — normal for FM with the squelch closed (or a radio with no CAT control); the audio link is left running');
-      }
-      newSilent = false;
-    }
-    if (_audioBridgeSilent === newSilent) return;
-    _audioBridgeSilent = newSilent;
-    _audioBridgeSilentSince = newSilent ? Date.now() : 0;
-    sendCatLog(`[Echo CAT] Audio-bridge health: ${newSilent ? 'SILENT (' + reason + ')' : 'OK (recovered)'}`);
-    if (remoteServer && remoteServer.running) {
-      const payload = newSilent
-        ? { type: 'audio-health', ok: false, reason: reason || 'peak-zero', since: _audioBridgeSilentSince }
-        : { type: 'audio-health', ok: true };
-      remoteServer.sendToClient(payload);
-    }
-    // Refresh status so audioOk reflects the new state immediately.
-    broadcastRemoteRadioStatus();
-  });
+  remoteAudioHealth.register(); // main/remote-audio-health.js
 
   // --- Directory IPC ---
   ipcMain.on('fetch-directory', () => { fetchDirectory(); });
