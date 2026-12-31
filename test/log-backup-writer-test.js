@@ -11,6 +11,7 @@ const LogKeep = require('../lib/log-keep');
 const QsoLog = require('../lib/qso-log');
 const B = require('../lib/log-backup');
 const { rewriteAdifFile } = require('../lib/adif-writer');
+const { parseRawAdifBackup } = require('../lib/adif');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'log-keep-'));
 after(() => { LogKeep.setKeeper(null); fs.rmSync(root, { recursive: true, force: true }); });
@@ -76,7 +77,7 @@ test('a delete: the log before it is kept, and backed up without the log being r
   assert.deepEqual(fs.readFileSync(kept[0].file), was);
   const standard = path.join(root, 'b' + n);
   const a = B.runJob({ logPath: p, standard, now: Date.now(), kept: kept[0] }, LogKeep.gate);
-  if (a.result !== 'failed') { assert.match(a.name, / UTC before a change\.adi\.gz$/); assert.equal(a.contacts, 4); }
+  if (a.result !== 'failed') { assert.match(a.name, / UTC 4 contacts before a change\.adi\.gz$/); assert.equal(a.contacts, 4); }
   assert.deepEqual(beside(p), [], 'nothing stays beside the log');
 });
 
@@ -113,13 +114,72 @@ test('B: nothing the backup does can stop a delete, an import or a Cloud merge',
   assert.equal(QsoLog.readLog(p).length, 0);
 });
 
-test('a rewrite that failed, or went over the log in place, keeps no false copy', () => {
+const inPlace = (fn) => {
+  const rename = fs.renameSync;
+  fs.renameSync = (from, to) => { if (/\.tmp$/.test(from)) throw Object.assign(new Error('locked'), { code: 'EPERM' }); return rename(from, to); };
+  try { return fn(); } finally { fs.renameSync = rename; }
+};
+const roomy = { ...B.LIMITS, leaveFree: 0 };
+const copyOf = (a) => parseRawAdifBackup(path.join(a.dir, a.name));
+
+test('a change written over the log in place: the copies from before it are whole, also one made earlier', () => {
+  const kept = [];
+  LogKeep.setKeeper((k) => kept.push(k));
+  const p = log(17);
+  const before = QsoLog.readLog(p);
+  LogKeep.beforeImport(p);
+  const handed = structuredClone(kept[0]); // what the worker holds by now
+  QsoLog.appendRecords(p, Array.from({ length: 23 }, (_, i) => contact(100 + i)));
+  inPlace(() => QsoLog.mutateLog(p, (q) => { for (const r of q) r.COMMENT = 'short'; }));
+  assert.equal(QsoLog.readLog(p).length, 40);
+  const a = B.backUp({ logPath: p, standard: path.join(root, 'ip'), now: Date.now(), kept: handed }, LogKeep.gate, roomy);
+  assert.equal(a.result, 'saved');
+  assert.deepEqual(copyOf(a), before);
+  // Losing many contacts always gives a copy of its own, in place too.
+  const forty = QsoLog.readLog(p);
+  forty.forEach((r) => { r.COMMENT = 'y'.repeat(300); });
+  rewriteAdifFile(p, forty);
+  const at = kept.length;
+  inPlace(() => rewriteAdifFile(p, forty.slice(0, 3)));
+  assert.equal(kept.length, at + 1);
+  const b = B.backUp({ logPath: p, standard: path.join(root, 'ip'), now: Date.now(), kept: kept[at] }, LogKeep.gate, roomy);
+  assert.deepEqual(copyOf(b), forty);
+});
+
+test('a copy that could not be made whole before a write in place is never called good', () => {
+for (const comment of ['short', 'y'.repeat(330)]) {
+  const kept = [];
+  LogKeep.setKeeper((k) => kept.push(k));
+  const p = log(17);
+  LogKeep.beforeImport(p);
+  QsoLog.appendRecords(p, Array.from({ length: 23 }, (_, i) => contact(100 + i)));
+  const unlink = fs.unlinkSync;
+  fs.unlinkSync = (f) => { if (f === kept[0].file) throw Object.assign(new Error('held open'), { code: 'EBUSY' }); return unlink(f); };
+  try { inPlace(() => QsoLog.mutateLog(p, (q) => { for (const r of q) r.COMMENT = comment; })); } finally { fs.unlinkSync = unlink; }
+  const standard = path.join(root, 'bad');
+  const a = B.runJob({ logPath: p, standard, now: Date.now(), kept: kept[0] }, LogKeep.gate);
+  assert.equal(a.result, 'gone');
+  assert.ok(!fs.existsSync(standard));
+  assert.equal(QsoLog.readLog(p).length, 40);
+}
+});
+
+test('the live log under a leftover second name is cleared, not kept as a log from before a change', () => {
+  const p = log(5);
+  LogKeep.setKeeper(() => {});
+  LogKeep.beforeImport(p);
+  const standard = path.join(root, 'same');
+  B.runJob({ logPath: p, standard, now: Date.now() }, LogKeep.gate);
+  assert.deepEqual(beside(p), []);
+  const dir = B.folderFor(standard, p);
+  assert.ok(!fs.existsSync(dir) || B.listCopies(dir, p).every((c) => !c.beforeChange));
+  assert.equal(QsoLog.readLog(p).length, 5);
+});
+
+test('a rewrite that failed keeps no copy; the log is as it was', () => {
   const kept = [];
   LogKeep.setKeeper((k) => kept.push(k));
   const p = log(5);
-  const rename = fs.renameSync;
-  fs.renameSync = () => { throw Object.assign(new Error('locked'), { code: 'EPERM' }); };
-  try { assert.equal(rewriteAdifFile(p, []), 'copied'); } finally { fs.renameSync = rename; }
   const write = fs.writeFileSync;
   fs.writeFileSync = () => { throw Object.assign(new Error('full'), { code: 'ENOSPC' }); };
   try { assert.throws(() => rewriteAdifFile(p, []), /full/); } finally { fs.writeFileSync = write; }

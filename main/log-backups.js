@@ -61,6 +61,7 @@ module.exports = function startLogBackups({ app, ipcMain, getSettings, saveSetti
   /** What a backup's answer means for the operator. */
   function heard(job, a) {
     if (a.result === 'nothing' || a.result === 'busy') return;
+    if (a.result === 'gone') { sendCatLog('[Log backup] No copy from before this change: the log was written over in place.'); return; }
     if (a.missing && !away) sendCatLog(`[Log backup] The backup folder ${job.chosen} cannot be used. Backups go to ${standard()} until it is back.`);
     if (!a.missing && away) sendCatLog('[Log backup] The backup folder is back.');
     away = !!a.missing;

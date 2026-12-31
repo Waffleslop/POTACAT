@@ -35,7 +35,7 @@ test('a copy holds the log byte for byte, and Import Log can read it', () => {
   const a = run(s);
   assert.equal(a.result, 'saved');
   assert.equal(a.contacts, 3);
-  assert.equal(a.name, 'potacat_qso_log 2026-12-31 14-05-09 UTC.adi.gz');
+  assert.equal(a.name, 'potacat_qso_log 2026-12-31 14-05-09 UTC 3 contacts.adi.gz');
   assert.deepEqual(parseRawAdifBackup(path.join(a.dir, a.name)), QsoLog.readLog(s.logPath));
 });
 
@@ -105,7 +105,7 @@ test('a write that fails half way leaves the earlier copies and no part file', (
   assert.deepEqual(fs.readdirSync(first.dir).sort(), [B.STATE, first.name].sort());
 });
 
-const copy = (when, bytes, beforeChange = false) => ({ name: B.copyName('log.adi', when, beforeChange), when, bytes, beforeChange });
+const copy = (when, bytes, beforeChange = false, contacts = bytes) => ({ name: B.copyName('log.adi', when, contacts, beforeChange), when, bytes, contacts, beforeChange });
 const left = (all, now, l = B.LIMITS, just) => { const gone = new Set(B.planRemoval(all, now, l, just)); return all.filter((c) => !gone.has(c)); };
 
 test('C: copies made before changes count toward the limit like all others', () => {
@@ -117,16 +117,16 @@ test('C: copies made before changes count toward the limit like all others', () 
   assert.equal(Math.min(...kept.map((c) => c.when)), all[9].when, 'the oldest went');
 });
 
-test('C: a delete every minute for a day leaves one copy an hour', () => {
+test('C: a backup every minute for a day leaves one copy an hour', () => {
   const start = Math.floor(NOW / HOUR) * HOUR;
   const all = [];
-  for (let m = 0; m < 23 * 60; m++) all.push(copy(start - m * 60e3, 1000 - (m % 60), true));
+  for (let m = 0; m < 23 * 60; m++) all.push(copy(start - m * 60e3, 1000 - (m % 60)));
   assert.ok(left(all, start).length <= 25);
 });
 
 test('after a day the largest copy of each day stays: a log that lost contacts does not replace the whole one', () => {
   const day = Math.floor(NOW / DAY) * DAY - 3 * DAY;
-  const whole = copy(day + 5 * HOUR, 5000, true);
+  const whole = copy(day + 5 * HOUR, 5000);
   const all = [copy(NOW, 40), copy(day + 9 * HOUR, 40), copy(day + 7 * HOUR, 40), whole, copy(day + HOUR, 4900)];
   assert.deepEqual(left(all, NOW), [all[0], whole]);
 });
@@ -141,19 +141,66 @@ test('copies older than 30 days go, the newest ten stay whatever the clock says'
   const all = Array.from({ length: 45 }, (_, d) => copy(NOW - d * DAY, 10));
   assert.equal(left(all, NOW).length, 30);
   assert.equal(left(all, NOW + 3650 * DAY).length, 10);
-  const wrongClock = copy(0, 10); // a Pi that started without the time
+  const wrongClock = copy(0, 10, false, 5); // a Pi that started without the time
   assert.ok(left([...all, wrongClock], NOW, B.LIMITS, wrongClock.name).includes(wrongClock));
 });
 
+test('copies from before a change: all for 7 days, then one a day, and the hourly ones do not push them out', () => {
+  const all = [];
+  for (let d = 0; d < 40; d++) for (const h of [1, 1.2, 1.4, 2]) all.push(copy(NOW - d * DAY - h * HOUR, 1000 + d, true));
+  const hourly = all.map((c) => copy(c.when + 60e3, 9000));
+  const kept = left([...all, ...hourly], NOW).filter((c) => c.beforeChange);
+  const age = (c) => (NOW - c.when) / DAY;
+  assert.equal(kept.filter((c) => age(c) < 7).length, 28);
+  const later = kept.filter((c) => age(c) >= 7);
+  assert.equal(new Set(later.map((c) => Math.floor(c.when / DAY))).size, later.length);
+  assert.equal(later.length, 23);
+  assert.ok(Math.max(...kept.map(age)) < 30);
+});
+
+test('the copy with the most contacts stays, however old and however small the limit; the newest of equals', () => {
+  const best = copy(NOW - 90 * DAY, 500, false, 4000);
+  const all = [copy(NOW, 900, false, 40), ...Array.from({ length: 30 }, (_, i) => copy(NOW - (i + 1) * DAY, 900, false, 40)), best, copy(NOW - 91 * DAY, 500, false, 4000)];
+  assert.deepEqual(left(all, NOW, { ...B.LIMITS, maxBytes: 1000 }), [all[0], best]);
+  const roomy = left(all, NOW, { ...B.LIMITS, maxBytes: 3200 });
+  assert.equal(roomy.reduce((t, c) => t + c.bytes, 0), 3200, 'it counts toward the limit');
+});
+
+test('one after another through the real backup: the log before each edit outlives larger copies of the same hour', () => {
+  const s = station(3);
+  const kept = [];
+  LogKeep.setKeeper((k) => kept.push(k));
+  const hour = Math.floor(NOW / HOUR) * HOUR;
+  let a;
+  try {
+    run({ ...s, now: hour }); // the hourly copy holds the same content as the log before the edit
+    QsoLog.mutateLog(s.logPath, (q) => { q[0].CALL = 'W0RONG'; });
+    a = run({ ...s, now: hour + 60e3, kept: kept.shift() });
+    for (let i = 1; i < 6; i++) {
+      QsoLog.appendRecords(s.logPath, Array.from({ length: 20 }, (_, k) => contact(i * 100 + k)));
+      run({ ...s, now: hour + i * 300e3 });
+    }
+  } finally { LogKeep.setKeeper(null); }
+  const names = copies(a.dir, s.logPath);
+  assert.ok(names.includes(a.name), names.join());
+  assert.match(a.name, /before a change/);
+  assert.ok(parseRawAdifBackup(path.join(a.dir, a.name)).every((q) => q.CALL !== 'W0RONG'));
+  assert.equal(names.length, 2, 'the hourly ones are thinned as before');
+  // A log emptied by damage, for weeks: the full one is still there.
+  QsoLog.mutateLog(s.logPath, (q) => q.slice(0, 1));
+  for (let d = 1; d < 60; d++) { QsoLog.appendRecords(s.logPath, [contact(d)]); run({ ...s, now: hour + d * DAY }, { ...limits, atLeast: 2 }); }
+  assert.ok(copies(a.dir, s.logPath).some((x) => / 103 contacts/.test(x)), copies(a.dir, s.logPath).join());
+});
+
 test('one copy larger than the limit is still kept', () => {
-  assert.equal(left([copy(NOW, 900), copy(NOW - DAY, 900)], NOW, { ...B.LIMITS, maxBytes: 100 }).length, 1);
+  assert.equal(left([copy(NOW, 900), copy(NOW - DAY, 900, false, 800)], NOW, { ...B.LIMITS, maxBytes: 100 }).length, 1);
 });
 
 test('D: what a POTACAT that closed in the middle of a backup left is cleared', () => {
   const s = station();
   const a = run(s);
-  const old = path.join(a.dir, B.copyName(s.logPath, NOW - DAY, false) + '.part');
-  const fresh = path.join(a.dir, B.copyName(s.logPath, NOW - 60e3, false) + '.part');
+  const old = path.join(a.dir, B.copyName(s.logPath, NOW - DAY, 3, false) + '.part');
+  const fresh = path.join(a.dir, B.copyName(s.logPath, NOW - 60e3, 3, false) + '.part');
   for (const f of [old, fresh]) fs.writeFileSync(f, 'half');
   fs.utimesSync(old, (NOW - DAY) / 1000, (NOW - DAY) / 1000);
   fs.utimesSync(fresh, (NOW - 60e3) / 1000, (NOW - 60e3) / 1000);
@@ -166,16 +213,16 @@ test('only our own copies of this log are ever removed', () => {
   const s = station();
   const dir = B.folderFor(s.standard, s.logPath);
   fs.mkdirSync(dir, { recursive: true });
-  const theirs = ['notes.txt', 'potacat_qso_log.adi', 'other 2020-01-01 00-00-00 UTC.adi.gz', 'keep potacat_qso_log 2020-01-01 00-00-00 UTC.adi.gz',
-    'potacat_qso_log 2020-01-01 00-00-00 UTC - Field Day.adi.gz', 'potacat_qso_log 2020-13-45 00-00-00 UTC.adi.gz'];
+  const theirs = ['notes.txt', 'potacat_qso_log.adi', 'other 2020-01-01 00-00-00 UTC 9 contacts.adi.gz', 'keep potacat_qso_log 2020-01-01 00-00-00 UTC 9 contacts.adi.gz',
+    'potacat_qso_log 2020-01-01 00-00-00 UTC 9 contacts - Field Day.adi.gz', 'potacat_qso_log 2020-13-45 00-00-00 UTC 9 contacts.adi.gz'];
   for (const f of theirs) fs.writeFileSync(path.join(dir, f), 'x');
-  fs.mkdirSync(path.join(dir, B.copyName(s.logPath, NOW - 900 * DAY, false)));
-  const ours = B.copyName(s.logPath, NOW - 800 * DAY, false);
+  fs.mkdirSync(path.join(dir, B.copyName(s.logPath, NOW - 900 * DAY, 9, false)));
+  const ours = B.copyName(s.logPath, NOW - 800 * DAY, 2, false);
   fs.writeFileSync(path.join(dir, ours), 'x');
   run(s, { ...limits, maxBytes: 1 });
   const now = fs.readdirSync(dir);
   for (const f of theirs) assert.ok(now.includes(f), f);
-  assert.ok(now.includes(B.copyName(s.logPath, NOW - 900 * DAY, false)), 'a folder with such a name');
+  assert.ok(now.includes(B.copyName(s.logPath, NOW - 900 * DAY, 9, false)), 'a folder with such a name');
   assert.ok(!now.includes(ours));
 });
 

@@ -21,7 +21,7 @@
     problem.hidden = !trouble;
     el('log-backups-folder').textContent = s.folder;
     buttons.standard.hidden = !s.ownFolder;
-    el('log-backups-kept').textContent = `POTACAT checks every hour and saves a copy when your log has changed. Copies are kept for ${s.days} days and use at most ${s.limitMb} MB. The oldest are removed first.`;
+    el('log-backups-kept').textContent = `POTACAT checks every hour and saves a copy when your log has changed. It also keeps your log as it was before an edit, a delete or an import. Copies are kept for up to ${s.days} days and use at most ${s.limitMb} MB. The oldest are removed first. The newest copy and the one with the most contacts always stay.`;
   }
   async function ask(action) {
     for (const c of controls) c.disabled = true;
