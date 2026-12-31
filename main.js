@@ -3733,27 +3733,11 @@ const CwRemoteExpand = require('./lib/cw-remote-expand');
 const CwBanks = require('./lib/cw-banks'); // #741 the Run and S&P CW banks
 const GridMacros = require('./lib/grid-macros'); // re-spot {QTH} with no grid set
 const CwGreeting = require('./lib/cw-greeting'); // {greeting} = GM/GA/GE by the other station's local time
-/**
- * Fill {call}/{op_firstname}/{state} left in CW text from a device (the
- * mobile app sends macros unexpanded; ECHOCAT Web expands its own). {call} =
- * the callsign typed most recently on any surface, else the desktop's tuned
- * spot. Name and state come from the QRZ cache only, never a fresh lookup:
- * CW must not wait on the network. (N4RDX 2026-10-11)
- */
-function expandRemoteCwText(text) {
-  if (!CwRemoteExpand.hasPlaceholders(text)) return text;
-  const tuned = _lastVfoTunedSpot && Array.isArray(_lastVfoTunedSpot.ops) && _lastVfoTunedSpot.ops[0];
-  const call = typedCalls.current() || (tuned && tuned.callsign) || '';
-  let info = null;
-  try { info = call && qrz && qrz._cache ? qrz._cache.get(JtcatParser.baseCall(call)) : null; } catch {}
-  const r = CwRemoteExpand.expandRemoteCw(text, {
-    call,
-    opFirstname: info ? (info.nickname || info.fname || '') : '',
-    state: info ? (info.state || '') : '',
-  });
-  if (r.missingCall) sendCatLog('[CW] Macro {call} had no callsign: nothing typed in a callsign field and no tuned spot on the desktop. Sent without it.');
-  return r.text;
-}
+// --- CW macro variables for the VFO window and ECHOCAT devices: main/cw-macro-vars.js ---
+const cwMacroVars = require('./main/cw-macro-vars')({
+  CwMacroVars: require('./lib/cw-macro-vars'), CwRemoteExpand, JtcatParser, typedCalls, qrz, sendCatLog, sendCwTextToRadio,
+  getTunedSpot: () => _lastVfoTunedSpot,
+});
 /**
  * Fill {greeting} (LZ3AW item 10) — here, at the one place every CW send
  * passes, so desktop macros, the VFO pop-out, ECHOCAT Web and device text all
@@ -29788,6 +29772,7 @@ function cancelAllCwSends() {
   // right after Stop isn't swallowed as a "duplicate while sending".
   _lastCwSendText = '';
   _lastCwSendAt = 0;
+  cwMacroVars.stopDeviceCwText(); // ECHOCAT text still waiting for its variables (#1483)
   // 0. Persistent pyserial keyer — abort any in-flight text and key up, but
   //    keep the process alive so the paddle stays ready.
   abortCwPersistentText();
@@ -30915,7 +30900,7 @@ function connectRemote() {
     cancelAllCwSends();
   });
 
-  remoteServer.on('cw-text', ({ text, wpm, live }) => {
+  remoteServer.on('cw-text', ({ text, wpm, live, tell }) => {
     if (!text) return;
     if (!passTxAllowed('CW')) return; // the one privilege gate every transmit path uses
     // Honor the WPM the phone sends inline with the macro so a bare cw-text
@@ -30924,7 +30909,7 @@ function connectRemote() {
     // Only a real change: this ran before every message, so the radio got a
     // speed command just ahead of each macro that the VFO window never sends.
     if (typeof wpm === 'number' && !(wpm === settings.cwWpm && (!cat || cat._cwWpm === wpm))) applyCwWpm(wpm, 'remote');
-    sendCwTextToRadio(expandRemoteCwText(text), { live: !!live, fromRemote: true });
+    cwMacroVars.sendDeviceCwText(text, live, tell);
   });
 
   // Sanitize a VFO-profile list arriving from a remote client before it
@@ -39729,6 +39714,7 @@ const { checkForUpdates } = updates;
 /** Tells the files in main/ the new value of a variable they read. Called right
  *  after each assignment (test/main-process-names-test.js checks that). */
 function shareWithMain() {
+  cwMacroVars.share({ win });
   aprsInternet.share({ win, settings });
   winlinkPosition.share({ settings });
   spotFetch.share({ win, settings });
@@ -55946,6 +55932,7 @@ function cloudShackNotice(text, kind) {
     notifyVfoVoiceMacros();
     return true;
   });
+  cwMacroVars.register(ipcMain);
   // Desktop CW text sending (macros)
   ipcMain.on('send-cw-text', (_e, text, opts) => {
     if (isRemoteMode()) { sendRemoteCwText(text, opts); return; }

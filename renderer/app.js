@@ -24497,13 +24497,10 @@ if (window.api && window.api.onLogPopoutCallsign) {
 }
 
 function expandDesktopCwMacros(text) {
-  // {call} — the callsign being worked: whatever is typed in the in-window
-  // log dialog, else the Log POP-OUT's field (a spot's Log button routes
-  // there whenever it's open, so relying on this document alone left {call}
-  // empty for anyone using it — LZ3AW 2026-08-29), else the last tuned spot.
-  // Main's merged view first (lib/typed-call.js: the most recently changed
-  // non-empty field on ANY surface — this window's fields report there too),
-  // then this window's own fields read live, then the tuned spot.
+  // {call} is the callsign being worked: main's merged view first
+  // (lib/typed-call.js: the most recently changed non-empty field on ANY
+  // surface, the Log pop-out's too, LZ3AW 2026-08-29), then this window's own
+  // fields read live, then the last tuned spot.
   const live = ['log-callsign', 'activator-callsign', 'bl-callsign']
     .map((id) => { const el = document.getElementById(id); return el && el.value ? el.value.trim().toUpperCase() : ''; })
     .find(Boolean) || '';
@@ -24512,7 +24509,7 @@ function expandDesktopCwMacros(text) {
   // {op_firstname} and {state} from QRZ for that call; {PARK} {MYSTATE}
   // {RST} {NR} {MYGRID} from this activation (#741). An unknown {word} is
   // dropped and named, never keyed as braces (lib/cw-banks.js).
-  const ex = CwBanks.expandVars(text, cwVarContext(appMode === 'activator' ? 'run' : 'sp', call));
+  const ex = CwBanks.expandVars(text, cwMacroVars(call));
   if (ex.missing && ex.missing.length) { cwReportNoGrid(); return ''; } // {MYGRID} with no grid: nothing keyed
   if (ex.unknown.length) cwReportUnknown(ex.unknown);
   return ex.text;
@@ -30406,6 +30403,9 @@ function cwVarContext(side, call) {
     state: (qrzOp && qrzOp.state) || '',
   };
 }
+// A macro button's variables, here and (asked through main) for the VFO window and ECHOCAT (#1483).
+function cwMacroVars(call) { return cwVarContext(appMode === 'activator' ? 'run' : 'sp', call); }
+if (window.api.onCwMacroVarsAsk) window.api.onCwMacroVarsAsk(cwMacroVars);
 // {MYGRID} in a CW macro with no grid set: the macro is refused (lib/cw-banks.js).
 function cwReportNoGrid() {
   showLogToast(GridMacros.NO_GRID_TEXT, { warn: true, duration: 5000 });

@@ -12,6 +12,7 @@
 | APRS | `aprs-internet.js` | Hold the one APRS-IS connection and report what the radio hears (iGate). Listening, messages and beacons stay in main.js |
 | Winlink | `winlink-files.js`, `winlink-vara.js`, `winlink-position.js`, `winlink-folders.js`, `winlink-gateways.js`, `winlink-catalog.js`, `winlink-diagnostics.js` | Find the helper programs and folders, set up VARA, give Pat its propagation source and position, manage mail folders and attachments, serialize gateway lookups, track catalog requests and keep the modem logs and recordings |
 | Logbook | `log-import.js`, `logbook-forwarding.js`, `logbook-uploads.js`, `qrz.js`, `contact-details.js` | Import local logs, index earlier contacts and show the Contact details window, forward contacts and reconcile N3FJP edits, handle LoTW and Club Log transfers, look up calls and download QRZ records |
+| CW | `cw-macro-vars.js` | Ask the main window what a macro's variables mean, for the VFO window and for text from ECHOCAT devices |
 | Listings | `directory.js`, `events.js`, `expeditions.js` | Maintain directory data, event boards, supporter lists and DXpedition activity |
 | Application | `launcher.js`, `updates.js`, `tx-at-quit.js` | Manage the remote launcher, check for updates and coordinate transmitter release at shutdown |
 
