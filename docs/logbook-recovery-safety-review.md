@@ -1,6 +1,6 @@
 # Phase 5A · Local logbook recovery safety review
 
-Reviewed desktop revision `a001a70e`. Hold release of the recovery feature until findings 1–4 have regression coverage and fixes. Keep connected recovery disabled pending the [Cloud handoff](handoffs/DESKTOP_TO_CLOUD_LOGBOOK_RECOVERY.md).
+Reviewed desktop revision `a001a70e`. The follow-up review covers revision `f07bbcca`. Keep connected recovery disabled pending the [Cloud handoff](handoffs/DESKTOP_TO_CLOUD_LOGBOOK_RECOVERY.md).
 
 This review follows the [backup and recovery contract](logbook-backups.md) from capture and rotation through comparison, selection, confirmation, replacement, restart and upload filtering. Reproductions used disposable ADIF files. Production behavior is unchanged by this review.
 
@@ -14,9 +14,53 @@ Phase 5A.2 addresses findings 2 and 3 in [local recovery](../lib/logbook-review.
 
 Phase 5A.3 addresses finding 4. When enabling backups without automatic history, the [backup manager](../lib/logbook-backup-manager.js) checks the first snapshot before publication. After confirmation, rotation checks the removal list again and verifies the retained copy before saving settings or removing anything. An empty log can resume scheduling with cleanup deferred. Regression cases cover cancellation, changed history, an empty log, drive disconnection, a full disk during manifest creation, an incomplete or malformed first capture, and a successful retry.
 
-All four findings have fixes and regression tests. The follow-up review in Phase 5A.4 is pending.
+All four original reproductions passed at `f07bbcca`. The follow-up review uncovered additional cases when an automatic copy already exists and when a selected record cannot survive serialization. Keep the recovery feature on hold for the findings below.
 
-## Findings reproduced with synthetic records
+## Phase 5A.4 · Follow-up safety review
+
+**Recommendation.** Address finding 5 first, together with finding 6. Both concern the order of operations when resuming backups with existing history. Preserve the Phase 5A.1 checks on every copy that would justify a deletion. Require a fresh preview if a new capture changes which copies would be removed.
+
+### 5. High · Resuming can remove newer history before a current backup succeeds
+
+The [settings handler](../main/logbook-backups.js#L295) takes a first snapshot before cleanup only when the retention plan has no automatic survivor. With an older survivor, [rotation precedes reconfiguration](../main/logbook-backups.js#L326). The old automatic copy passes verification even if it predates the recovery copy and the current log has changed substantially.
+
+1. Create an automatic backup with one contact. Pause automatic backups.
+2. A day later, stage and finish a pre-import recovery copy with two contacts. Advance eight days. Use a healthy active log with three contacts.
+3. Enable the default seven-day policy and approve the proposed removal. Simulate a full disk by failing the new snapshot's manifest write with `ENOSPC`.
+
+The desktop removed the two-contact archive and its manifest before attempting the new manifest write. It returned “Backup settings saved.” with a disk warning. The only remaining backup had one contact. All three contacts remained in the active log. The removal was confirmed, but the newer recovery point was lost before replacement protection existed. A successful control followed the same order and retained the new three-contact snapshot. An incomplete active file also reproduced the loss of the newer backup.
+
+**Acceptance check.** Resume with a changed log and an older automatic survivor. Require a verified snapshot of the current source before removing history. Reuse a matching verified snapshot when possible. Test a failed manifest write, a malformed source, a disconnected drive, cancellation and a changed removal list. On failure preserve the approved candidates, report the actual schedule state and allow a retry. Verify that empty logs cannot cause loss of the last newer recovery point.
+
+### 6. Medium · A malformed automatic copy can still prevent reactivation
+
+Repeat the paused scenario with a structurally invalid but intact automatic archive, for example `<CALL:5>W3ABC <COMMENT:80>partial<EOR>`. Restore the active file to valid ADIF before enabling backups. With an expired recovery point, the existing automatic archive suppresses the first capture. Both save attempts stopped on its verification failure, retained both copies and left the schedule paused.
+
+**Acceptance check.** Permit a valid replacement capture without depending on the malformed archive. Never use an unreadable version to authorize a deletion. If cleanup remains unsafe, offer to resume scheduled protection with cleanup deferred. Test that repeating the operation cannot remove anything outside the confirmed list.
+
+### 7. Medium · Select all can offer a batch that cannot round-trip
+
+Use a two-contact backup with distinct calls and UUIDs, valid ownership, dates, times, bands and modes. Use a header-only active log. Add an explicit `<NAME:0>` field to the first record. Repeat separately with a properly length-delimited COMMENT containing the literal text `Received <NAME:3>Sam`.
+
+Verify and Compare accepted each backup. The [planner](../lib/logbook-recovery-plan.js#L85) offered both contacts. The [serializer](../lib/adif-writer.js#L18) omits empty values, and the [reader](../lib/adif.js#L36) recognizes tag-like text inside values. In both cases the [staged readback](../lib/logbook-recovery.js#L169) correctly rejected the batch before rename. The active file stayed byte-identical, no receipt was written and the interruption state was `before`. Another recovery was blocked until the notice was reviewed and dismissed. Recovering the unaffected contact alone then succeeded. The two-contact control without either special field also succeeded.
+
+**Acceptance check.** Check round-trip compatibility before offering a contact for recovery. Preserve exact field values or leave incompatible records export-only with an explanation. Select all should include the unaffected contact. Keep the final staged readback and the interruption guard intact. An existing writer test covers rejection after staging. Add coverage from comparison through selection.
+
+### 8. Low · Header-only log behavior changes at 4,097 bytes
+
+With no automatic history and one expired recovery point, use an ASCII header ending in `<EOH>` and a newline. At 4,096 total bytes the schedule resumed with cleanup deferred. At 4,097 bytes [the size shortcut](../lib/logbook-backup-manager.js#L20) treated the header as data. The first capture failed and scheduling remained paused. Both runs preserved the recovery point.
+
+**Acceptance check.** Give header-only logs the same scheduling behavior regardless of header length. Include a large header followed by a valid contact and an incomplete record as separate controls.
+
+### Verification scope
+
+- All 23 focused test files passed. The full runner reported all 1,097 files passing, with some environment-dependent checks skipped. The additional reproductions above ran separately on disposable logs using the desktop settings handler with simulated confirmation, the comparison planner and the local writer with an idle guard and no external sink.
+- 5,000 deterministic synthetic histories exercised age, interval, thinning and storage limits. The retention planner included the expected copies for verification and excluded manual and protected copies from removal.
+- 552 frequency checks at band edges covered 4,999, 5,000 and 5,001 Hz, both record orders and both MHz and kHz input. Matching and displayed distances agreed with the expected values. Bands too narrow to contain a 5,001 Hz gap were excluded.
+- The 100,000-contact worker check found both planted ambiguities and offered only the one genuinely missing contact. It took about 2.3 seconds on this host. This does not cover the dense histories described below.
+- No live station, Cloud server, physical drive failure, power cut or cross-platform hardware was used. Disk exhaustion was simulated at the file write. The review changed documentation only.
+
+## Original findings reproduced with synthetic records
 
 ### 1. High · Cleanup can delete the only comparable automatic backup
 
