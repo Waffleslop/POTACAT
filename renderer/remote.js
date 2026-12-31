@@ -9200,11 +9200,11 @@
             call = parts[callIdx] || '';
             grid = parts[callIdx + 1] || '';
           }
-          // Compare on the base call so a portable or hash-rendered form of
-          // the hunted station still counts as the station.
+          // A portable or hash-rendered form of the hunted station still counts
+          // as the station. A call that names another place does not: W1AW/8OH
+          // is not the W1AW that was tapped (#1430).
           const sameCall = call && (call === ft8HuntCall ||
-            (typeof JtcatParser !== 'undefined' && JtcatParser.normalizeCall &&
-             JtcatParser.normalizeCall(call) === JtcatParser.normalizeCall(ft8HuntCall)));
+            (typeof SameStation !== 'undefined' && SameStation.sameStation(call, ft8HuntCall)));
           if (sameCall) {
             ft8Send({ type: 'jtcat-reply', call, grid, df: d.df || 1500, sliceId: d.sliceId,
               snr: d.db, slot: d.slot, text: text || '', nextStep: 'reply-cq' });
