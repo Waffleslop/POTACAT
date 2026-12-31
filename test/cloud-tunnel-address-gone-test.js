@@ -213,7 +213,7 @@ test('main and the Cloud card use it', () => {
   const main = readSrc(path.join(__dirname, '..', 'main.js'));
   const fn = main.slice(main.indexOf('function cloudTunnelOnWithAccess(sub) {'), main.indexOf('function cloudStateNow() {'));
   assert.ok(/if \(d\.why === 'already-on'\) cloudTunnel\.accessReturned\(\)/.test(fn));
-  assert.strictEqual((main.match(/if \((state|st)\.enabled && settings\.cloudTunnelUserOff\)/g) || []).length, 2, 'an enable that ended off does not forget the operator turned it off');
+  assert.strictEqual((main.match(/if \((state|st)\.enabled && (?:settings|getSettings\(\))\.cloudTunnelUserOff\)/g) || []).length, 2, 'an enable that ended off does not forget the operator turned it off');
   assert.ok(/getState\(\)\.enabled && !cloudTunnel\.getState\(\)\.addressGone\) return \{ ok: true \}/.test(main), 'a phone can ask for the new address too');
   const ui = readSrc(path.join(__dirname, '..', 'renderer', 'cloud-ui.js'));
   assert.ok(/ctEnableBtn\.classList\.toggle\('hidden', !!state\.enabled && !state\.addressGone\)/.test(ui), 'Turn on is there to press');
