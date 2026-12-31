@@ -48,21 +48,27 @@ function recordSent(text) {
 function js8WatchWaiting(engine) {
   engine.removeAllListeners('js8-tx-waited-start');
   engine.removeAllListeners('js8-tx-dropped');
-  engine.on('js8-tx-waited-start', ({ message }) => recordSent(message));
-  engine.on('js8-tx-dropped', (d) => {
-    const { js8PopoutWin, remoteServer } = now();
-    const r = { ok: false, error: d.text };
-    sendCatLog(`[JS8] ${r.error}${d.messages.length ? ' (' + d.messages.join(' | ') + ')' : ''}`);
-    if (js8PopoutWin && !js8PopoutWin.isDestroyed()) js8PopoutWin.webContents.send('js8call-send-result', r);
-    if (remoteServer && d.phone) remoteServer.sendJs8SendResult(r);
-    js8PushStatus();
-  });
+  engine.on('js8-tx-waited-start', ({ message }) => { try { recordSent(message); } catch (err) { failed(err); } });
+  // These run inside the slot clock, Halt, the SWR guard and the end of a Guest
+  // Pass: telling the windows must never stop those.
+  engine.on('js8-tx-dropped', (d) => { try { tellDropped(d); } catch (err) { failed(err); } });
+}
+function failed(err) { sendCatLog('[JS8] a waiting message: the windows could not be told: ' + (err && err.message || err)); }
+function tellDropped(d) {
+  const { js8PopoutWin, remoteServer } = now();
+  const r = { ok: false, error: d.text };
+  sendCatLog(`[JS8] ${r.error}${d.messages.length ? ' (' + d.messages.join(' | ') + ')' : ''}`);
+  if (js8PopoutWin && !js8PopoutWin.isDestroyed()) js8PopoutWin.webContents.send('js8call-send-result', r);
+  if (remoteServer && d.phone) remoteServer.sendJs8SendResult(r);
+  js8PushStatus();
 }
 
-/** Drop what waits (lib/js8-engine.js dropTx); nothing to do when JS8 is off. */
+/** Drop what waits (lib/js8-engine.js dropTx); nothing to do when JS8 is off. Never throws. */
 function js8DropTx(reason, opts) {
-  const eng = js8Engine();
-  if (eng) eng.dropTx(reason, opts);
+  try {
+    const eng = js8Engine();
+    if (eng) eng.dropTx(reason, opts);
+  } catch (err) { failed(err); }
 }
 
 return { js8Transmit, js8WatchWaiting, js8DropTx };

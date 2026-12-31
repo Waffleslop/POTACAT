@@ -232,6 +232,32 @@ test('another callsign, or a Guest Pass starting or ending, drops them', () => {
   assert.deepStrictEqual([g.told.length, g.phone.length, g.eng.txWaitingCount], [1, 0, 0], "the guest's phone is not told of the owner's message");
 });
 
+test('telling the window fails: the drop, Halt and the end of a Guest Pass still go through', () => {
+  const boom = () => { throw new Error('window gone'); };
+  const s = busy('SNR?');
+  s.ctx.js8PopoutWin = { isDestroyed: boom };
+  s.eng._txEnabled = false; s.end();
+  assert.deepStrictEqual([s.eng.txWaitingCount, s.run()], [0, 0]);
+  assert.ok(s.log.some((l) => /window gone/.test(l)));
+  // The pass's own end, with a listener that throws straight out of the engine.
+  const p = busy('SNR?');
+  const emit = p.eng.emit; p.eng.emit = (name, d) => (name === 'js8-tx-dropped' ? boom() : emit(name, d));
+  const at = MAIN.indexOf('function passLeaseEnd() {'); const did = [];
+  const note = (n) => (...a) => { did.push(n); return a.length > 0; };
+  const owner = { own: true };
+  const ctx = {
+    settings: { myCallsign: 'N0CALL', grid: 'EM00' }, js8Threads: {}, js8Station: { call: 'KI7LIK' }, js8DropTx: p.ctx.js8DropTx, js8Engine: () => p.eng,
+    passLease: { js8Threads: owner, txDrive: 40, ownerPower: 90, txEq: null }, _currentTxPower: 5, currentTxDrive: () => 10, ipcMain: { emit: note('drive') },
+    setRadioTxPowerRaw: note('power'), remoteServer: { setLeaseCall: note('phone') }, js8PushThreads: note('threads'), connectAprsGate: note('aprs'),
+    passLeaseReconnectReporters: note('reporters'), passLeaseTellWindows: note('windows'), sendCatLog: note('log'), console,
+  };
+  vm.runInContext('(' + MAIN.slice(at, MAIN.indexOf('\n}\n', at) + 2) + ')', vm.createContext(ctx))();
+  assert.strictEqual(ctx.js8Threads, owner, "the owner's conversations are back");
+  assert.strictEqual(ctx.js8Station.call, 'N0CALL');
+  assert.strictEqual(p.eng._myCall, 'N0CALL');
+  for (const n of ['phone', 'drive', 'power', 'threads', 'aprs', 'reporters', 'windows']) assert.ok(did.includes(n), n);
+});
+
 test('transmit switched off drops what waits; switched on again, nothing old goes out', () => {
   for (const between of [false, true]) {
     const s = busy('SNR?');
