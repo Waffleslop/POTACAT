@@ -173,7 +173,7 @@ console.log('\nstates:');
   const rules = parseWatchlist(' k3sbp, K4SWL:20m ,KI6NAZ:CW,W1AW:40m:SSB,US-NJ,,WY:20m');
   check(JSON.stringify(rules[0]) === '{"callsign":"K3SBP","band":null,"mode":null}' && rules.length === 6, 'one rule for each entry, empty ones left out');
   const on = (...a) => watchlistMatch(rules, ...a);
-  check(on('K3SBP', '20m', 'FT8') && on('k3sbp') && !on('K3SB', '20m', 'CW'), 'a bare call: any band and mode, the whole call only');
+  check(on('K3SBP', '20m', 'FT8') && on('k3sbp') && !on('K3SB', '20m', 'CW') && !on('K3SBPX'), 'a bare call: any band and mode, the whole call only');
   check(on('K4SWL', '20M', 'CW') && !on('K4SWL', '40m', 'CW'), 'with a band');
   check(on('KI6NAZ', '10m', 'cw') && !on('KI6NAZ', '10m', 'SSB'), 'with a mode');
   check(on('W1AW', '40m', 'SSB') && !on('W1AW', '40m', 'CW') && !on('W1AW', '20m', 'SSB'), 'with both');
