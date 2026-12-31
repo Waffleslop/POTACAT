@@ -13,7 +13,7 @@ let cloudTray = null;
 // --- POTACAT Cloud tray indicator (#36) ---
 // Renders a small system-tray icon with a single Cloud status row.
 // Click on the row (or the icon) opens the main window + asks the
-// renderer to show the POTACAT Cloud getSettings() panel (#35).
+// renderer to show the POTACAT Cloud settings panel (#35).
 function createCloudTray(initialState) {
   if (cloudTray) return; // idempotent
   try {
