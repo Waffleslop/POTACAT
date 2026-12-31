@@ -29,6 +29,7 @@
 
 | File in `renderer/app/` | Responsibility |
 | --- | --- |
+| `great-circle.js` | The points of a great circle line, for the maps |
 | `settings-open.js` | Fill every control in Settings from the saved settings and show the dialog |
 | `settings-save.js` | Read every control in Settings, save, and apply the result to the window |
 

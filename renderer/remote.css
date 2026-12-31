@@ -1866,6 +1866,11 @@ html, body {
 }
 
 .log-toast.error {
+  width: max-content;
+  max-width: min(92vw, 32rem);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
   border-color: var(--accent);
   color: var(--accent);
 }
