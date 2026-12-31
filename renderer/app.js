@@ -23138,9 +23138,9 @@ window.api.onCatAlc((val) => {
 
 // The radio's DC supply voltage (#763). The row exists only while there is a
 // reading, so the box may grow: keep it inside the window.
-window.api.onCatSupplyVoltage((volts) => {
+window.api.onCatSupplyVoltage((volts, bound) => {
   if (volts != null) showMeterBox();
-  if (SupplyVoltage.draw(document.getElementById('supply-row'), document.getElementById('supply-text'), volts)) clampFloatingBox(meterBox, 'meterBoxPos');
+  if (SupplyVoltage.draw(document.getElementById('supply-row'), document.getElementById('supply-text'), volts, bound)) clampFloatingBox(meterBox, 'meterBoxPos');
 });
 
 window.api.onCatStatus((s) => {

@@ -2537,7 +2537,7 @@ let _remoteClientLastStatus = null; // last status snapshot from shack — for r
 // snapshots + discrete meter frames. Mirrored into the _current* rig state by
 // applyRemoteRigSnapshot(); getRigCapabilities() returns its caps in remote mode.
 const remoteRig = new RemoteRigState();
-const REMOTE_METER_FIELDS = new Set(['smeter', 'swr', 'swrRatio', 'alc', 'power', 'fwdPower', 'supplyVolts', 'freq', 'txState', 'audioOk', 'audioExpected']);
+const REMOTE_METER_FIELDS = new Set(['smeter', 'swr', 'swrRatio', 'alc', 'power', 'fwdPower', 'supplyVolts', 'supplyBound', 'freq', 'txState', 'audioOk', 'audioExpected']);
 let cwKeyPort = null;      // Dedicated SerialPort for DTR CW keying (external USB-serial adapter)
 let _cwKeyPortEverOpened = false; // Becomes true after the first successful open this session — gates startup vs reconnect auto-open
 let remoteAudioWin = null; // hidden BrowserWindow for WebRTC audio bridge
@@ -9410,7 +9410,7 @@ function serialHandshakeTrialSave(path) {
 }
 
 async function connectCat() {
-  supplyVoltage.clear(); _radioTxWatch.cat(false); // a dropped radio's last TX status is not a transmission (#200)
+  _radioTxWatch.cat(false); supplyVoltage.clear(); // a dropped radio's last TX status is not a transmission (#200)
   // A new connection (or another rig) starts with nothing seen this session;
   // what this rig reported before still comes from rig.metersSeen.
   _metersSeenSession.clear();
