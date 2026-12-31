@@ -58,6 +58,8 @@ function station() {
   require('../main/echocat-lookups')({ onRemoteServer, getSettings, getCtyDb: () => s.cty, qrz: s.qrz, resolveCallsign, contactCardData: async (req) => { calls.push(['contactCardData', req]); return { call: req.call }; }, sendCatLog: call('sendCatLog') });
   require('../main/echocat-awards')({ onRemoteServer, getSettings, buildDxccData: async () => { calls.push(['buildDxccData']); return { entities: [] }; }, currentWorkedRoster: () => { calls.push(['currentWorkedRoster']); return null; }, sendCatLog: call('sendCatLog') });
   require('../main/echocat-activation-map')({ onRemoteServer, app: { getPath: () => require('os').tmpdir() }, getSettings, getParksMap: () => { calls.push(['getParksMap']); return s.parks; }, getCtyDb: () => s.cty, resolveCallsign, getCallAreaCoords: () => null, sendCatLog: call('sendCatLog') });
+  s.files = [];
+  require('../main/echocat-pairing')({ onRemoteServer, getSettings, saveSettings, getWin, profileDir: (c) => require('path').join(require('os').tmpdir(), 'potacat-no-such-profile-' + process.pid, c), profileSettingsPath: (c) => c + '.json', _readJsonSafe: () => ({}), _writeJsonAtomic: (p, o) => s.files.push([p, o]) });
   s.wire = (rs) => { for (const h of hooks) h(rs); };
   return s;
 }
@@ -67,12 +69,13 @@ const MOVED = ['set-echo-filters', 'hide-spot', 'unhide-spot', 'skip-spot', 'set
   'get-audio-devices', 'set-rx-level', 'rx-level-refused',
   'toggle-rotor', 'set-scan-dwell', 'set-max-age', 'set-dist-unit', 'set-cw-filter', 'set-ssb-filter', 'set-digital-filter', 'set-enable-split', 'set-tune-click',
   'set-tune-step', 'set-tune-snap', 'tune-step-refused',
-  'qrz-lookup', 'get-contact-card', 'lookup-call', 'award-table-get', 'get-activation-map-data'];
+  'qrz-lookup', 'get-contact-card', 'lookup-call', 'award-table-get', 'get-activation-map-data',
+  'paired-devices-changed', 'pending-pair-links-changed'];
 
 console.log('ECHOCAT messages in main/echocat-*.js');
 test('each file adds one hook, and a new server gets every handler once', () => {
   const s = station();
-  assert.strictEqual(s.hooks.length, 13);
+  assert.strictEqual(s.hooks.length, 14);
   for (let i = 0; i < 2; i++) { // a server, then the one that replaces it
     const rs = serverWith(fakeWs());
     s.wire(rs);
@@ -255,6 +258,39 @@ test('a guest call lookup answers with the country when QRZ is not set up', asyn
   rs.emit('lookup-call', { callsign: ' k1abc ' });
   await new Promise((r) => setImmediate(r));
   assert.deepStrictEqual(sent, { callsign: 'K1ABC', name: '', location: 'United States' });
+});
+
+test('a new paired device and a new pair link are saved in the settings and shown in the window', () => {
+  const s = station(), ws = fakeWs(), rs = serverWith(ws);
+  s.settings.activeProfile = 'K1ABC';
+  s.wire(rs);
+  const dev = rs.mintPairedDevice({ name: 'Phone' });
+  assert.ok(dev, 'a device was made');
+  assert.strictEqual(s.settings.pairedDevices.length, 1, 'saved under the active operator');
+  assert.deepStrictEqual(s.settings.pairedDevices, rs.exportPairedDevices());
+  rs.createPairLink({ label: 'for a friend' });
+  assert.deepStrictEqual(s.settings.pendingPairLinks, rs.exportPendingPairLinks());
+  assert.strictEqual(s.settings.pendingPairLinks.length, 1);
+  assert.strictEqual(s.saved.length, 2);
+  assert.deepStrictEqual(s.toWindow.map((a) => a[0]), ['echocat-paired-devices', 'pair-links-updated']);
+  assert.deepStrictEqual(s.files, [], 'no other operator has a device: no other file is written');
+});
+
+// These two listeners used to be attached part of the way down connectRemote(), after the server was given its
+// lists. Attached when the server is made, they must not hear anything from that set-up, or it would be saved again.
+test('giving a new server its lists does not announce a change', () => {
+  const rs = new RemoteServer();
+  const heard = [];
+  rs.on('paired-devices-changed', () => heard.push('paired-devices-changed'));
+  rs.on('pending-pair-links-changed', () => heard.push('pending-pair-links-changed'));
+  rs.setRigModel('IC-7300');
+  rs.setPairedDevices([{ id: 'd1', name: 'Phone', tokenHash: 'x', createdAt: 1 }]);
+  if (typeof rs.setCurrentOperatorCallsign === 'function') rs.setCurrentOperatorCallsign('K1ABC');
+  rs.setPendingPairLinks([{ token: 't1', expiresAt: 1 }, { token: 't2', expiresAt: Date.now() + 60000 }]); // one already past its time
+  rs.setAllowPairRequests(true);
+  rs.setAdvertState({ pair: false, sid: '' });
+  rs.setMultiClient(false);
+  assert.deepStrictEqual(heard, []);
 });
 
 test('a Guest Pass: what the server refuses never reaches a handler', () => {
