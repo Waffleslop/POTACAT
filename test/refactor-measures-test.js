@@ -110,6 +110,8 @@ test('long functions: a callback has a name a person can find, and a main/ start
   const start = `module.exports = function startX({ a }) {\n${body(6)}function inner() {\n${body(6)}}\n};\n`;
   assert.deepStrictEqual(M.longFunctions(start, 'main/x.js', 5).map((x) => x.label), ['inner']);
   assert.deepStrictEqual(M.longFunctions(start, 'lib/x.js', 5).map((x) => x.label), ['startX', 'inner'], 'only in main/');
+  const wrapper = `(function (root, factory) {\n${body(4)}})(this, function () {\n${body(4)}});\n(() => {\n${body(4)}})();\n`;
+  assert.deepStrictEqual(M.longFunctions(wrapper, 'lib/x.js', 5).map((x) => x.label), ['(called at once)', '(called at once) callback', '(called at once) #2'], 'a module wrapper has a short name');
   assert.deepStrictEqual(F.unique(['a', 'b', 'a', 'a']), ['a', 'b', 'a #2', 'a #3']);
 });
 test('which tests read source as text', () => {

@@ -28,7 +28,7 @@ const TESTS = [
   'test/main-modules-test.js', // main process factories, IPC registration and live station changes
   'test/ipc-messages-test.js', // every message a window sends is handled in the main process, exactly once
   'test/file-size-limit-test.js', // main.js and the other big files may not grow past scripts/file-size-limits.json; a new file has 1,500 lines at most
-  'test/refactor-measures-test.js', // top-level variables, longest function, what each main/ file is handed and the count of text tests may only go down (scripts/refactor-limits.json); no main/ file loads another
+  'test/refactor-measures-test.js', // top-level variables, every function over 300 lines by name, what each main/ file is handed and the count of text tests may only go down (scripts/refactor-limits.json); no main/ file loads another
   'test/message-names-test.js', // the window and ECHOCAT message names in the code are the committed list (scripts/message-names.json)
   'test/static-checks-test.js', // ESLint (undeclared names, leaked globals, no new function over 150 lines) and the type check of main/ find no new fault; needs the dev dependencies (npm ci)
   'test/sota-latest-spot-test.js', // #1185: a SOTA QSY to another band replaces the old row; the newest spot per activator, not the oldest per band

@@ -16,7 +16,10 @@ function label(node, parent, text) {
   if (parent.type === 'VariableDeclarator' && parent.init === node && parent.id.type === 'Identifier') return parent.id.name;
   if ((parent.type === 'Property' || parent.type === 'MethodDefinition' || parent.type === 'PropertyDefinition') && parent.value === node && !parent.computed && keyName(parent.key)) return keyName(parent.key);
   if (parent.type === 'AssignmentExpression' && parent.right === node) return short(text(parent.left));
+  // (function () { ... })() and the function handed to one, as in a module wrapper
+  if (parent.type === 'CallExpression' && parent.callee === node) return '(called at once)';
   if ((parent.type === 'CallExpression' || parent.type === 'NewExpression') && parent.arguments.includes(node)) {
+    if (/Function/.test(parent.callee.type)) return '(called at once) callback';
     const first = literal(parent.arguments[0]);
     return `${short(text(parent.callee))}(${first != null ? `'${first}'` : ''}) callback`;
   }
