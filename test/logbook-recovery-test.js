@@ -12,6 +12,7 @@ const { logbookBackups } = require('../lib/logbook-backup');
 const { planRetention } = require('../lib/logbook-retention');
 const { appendRecords, readLog } = require('../lib/qso-log');
 const { ADIF_HEADER } = require('../lib/adif-writer');
+const Receipts = require('../lib/logbook-receipts');
 const Recovery = require('../lib/logbook-recovery');
 
 async function fixture(t, empty) {
@@ -51,6 +52,13 @@ test('a real comparison binds the source and live log privately, then protects a
   assert.equal(comparison.status().baseline, undefined);
   const { safety } = await f.recover({ comparison });
   assert.equal(safety.kind, 'safety');
+  const [receipt] = Receipts.list(f.root, f.file);
+  assert.equal(receipt.source, f.input.id);
+  assert.equal(receipt.safety, safety.id);
+  assert.equal(receipt.before, 1);
+  assert.equal(receipt.added, 1);
+  assert.deepEqual(Receipts.list(f.external, f.file), []);
+  assert.equal(await Receipts.matches(f.root, f.file, safety.id), true);
   const out = f.file + '.export';
   await f.store.exportAdif(safety.id, out);
   assert.deepEqual(fs.readFileSync(out), f.original);
@@ -123,6 +131,7 @@ test('locked rename refuses in-place fallback and leaves the original and a revi
   assert.deepEqual(f.changes, []);
   const notice = await f.notice();
   assert.equal(notice.state, 'before');
+  assert.deepEqual(Receipts.list(f.root, f.file), []);
   assert.ok(!fs.existsSync(f.file + '.bak-rewrite'));
   await assert.rejects(f.recover(), /interrupted/);
   await Recovery.acknowledge(f.root, f.file, f.store, notice, () => {});
@@ -134,6 +143,7 @@ test('interruption after rename survives restart, drive removal and later loggin
   const f = await fixture(t);
   await assert.rejects(f.recover({ sink() { throw new Error('journal unavailable'); } }), /journal unavailable/);
   assert.equal((await f.notice()).state, 'after');
+  assert.deepEqual(Receipts.list(f.root, f.file), []);
   await f.manager.shutdown();
   fs.renameSync(f.external, f.external + '-offline');
   await startBackups(f.args).shutdown();
@@ -284,4 +294,20 @@ test('failure to publish the upload hold refuses the log rename', async t => {
   assert.deepEqual(fs.readFileSync(f.file), f.original);
   assert.equal((await f.notice()).state, 'before');
   assert.deepEqual(f.changes, []);
+});
+
+test('receipt validation survives a disconnected backup drive and expiry only removes the receipt', async t => {
+  const f = await fixture(t);
+  const { safety } = await f.recover();
+  const original = fs.readFileSync(f.file);
+  fs.renameSync(f.external, f.external + '-offline');
+  const [receipt] = Receipts.list(f.root, f.file);
+  assert.equal(await Receipts.matches(f.root, f.file, receipt.safety), true);
+  fs.renameSync(f.external + '-offline', f.external);
+  assert.deepEqual(Receipts.list(f.root, f.file, receipt.completed + 30 * 86400000), []);
+  assert.equal((await f.store.verify(safety.id)).kind, 'safety');
+  assert.equal((await f.store.verify(receipt.source)).kind, 'manual');
+  assert.deepEqual(fs.readFileSync(f.file), original);
+  const { automaticRecords } = require('../lib/logbook-upload-holds');
+  assert.deepEqual(automaticRecords(f.root, f.file, readLog(f.file)).map(q => q.CALL), ['W1AW']);
 });
