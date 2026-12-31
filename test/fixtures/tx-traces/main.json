@@ -1,0 +1,588 @@
+{
+  "PTT, Kenwood CAT (TS-590S/SG)": [
+    "-- PTT down",
+    "+0 wire \"TX1;\"",
+    "+0 handleRemotePtt returned undefined; remoteTxState=true limit=voice",
+    "-- PTT up",
+    "+3000 wire \"RX;\"",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "PTT, Yaesu CAT (FT-710)": [
+    "-- PTT down",
+    "+0 wire \"TX1;\"",
+    "+0 handleRemotePtt returned undefined; remoteTxState=true limit=voice",
+    "-- PTT up",
+    "+3000 wire \"TX0;\"",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "PTT, Icom CI-V (IC-7300)": [
+    "-- PTT down",
+    "+0 wire hex fe fe 94 e0 1c 00 01 fd",
+    "+0 handleRemotePtt returned undefined; remoteTxState=true limit=voice",
+    "-- PTT up",
+    "+3000 wire hex fe fe 94 e0 1c 00 00 fd",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "PTT, rigctld / Hamlib": [
+    "-- PTT down",
+    "+0 wire \"T 1\\n\"",
+    "+0 handleRemotePtt returned undefined; remoteTxState=true limit=voice",
+    "-- PTT up",
+    "+3000 wire \"T 0\\n\"",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "PTT, flrig": [
+    "-- PTT down",
+    "+0 wire xmlrpc rig.set_ptt(1)",
+    "+0 handleRemotePtt returned undefined; remoteTxState=true limit=voice",
+    "+2980 wire xmlrpc main.get_version()",
+    "+2980 wire xmlrpc rig.get_xcvr()",
+    "+2980 wire xmlrpc rig.get_modes()",
+    "+2980 wire xmlrpc rig.get_maxpwr()",
+    "+2980 wire xmlrpc rig.get_pwrmeter_scale()",
+    "-- PTT up",
+    "+3000 wire xmlrpc rig.set_ptt(0)",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "PTT, RTS on the CAT port (IC-706MKIIG)": [
+    "-- PTT down",
+    "+0 pins {\"rts\":true}",
+    "+0 handleRemotePtt returned undefined; remoteTxState=true limit=voice",
+    "-- PTT up",
+    "+3000 pins {\"rts\":false}",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "PTT, DTR on the CAT port (Kenwood CAT)": [
+    "-- PTT down",
+    "+0 pins {\"dtr\":true}",
+    "+0 handleRemotePtt returned undefined; remoteTxState=true limit=voice",
+    "-- PTT up",
+    "+3000 pins {\"dtr\":false}",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "PTT, \"the interface keys it\" (VOX): CAT sends nothing": [
+    "-- PTT down",
+    "+0 handleRemotePtt returned undefined; remoteTxState=true limit=voice",
+    "-- PTT up",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "PTT, no CAT, sound-card pin (CM108)": [
+    "-- PTT down",
+    "+0 window main window <- cm108-ptt {\"state\":true,\"gpio\":3}",
+    "+0 state remoteTxState=true limit=voice",
+    "-- PTT up",
+    "+3000 window main window <- cm108-ptt {\"state\":false,\"gpio\":3}",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "PTT, no CAT, RTS on the PTT port": [
+    "-- PTT down",
+    "+0 call nocatSerialPtt(true, {\"type\":\"none\",\"ptt\":\"serial\",\"pttPort\":\"FAKE2\",\"pttLine\":\"rts\"})",
+    "+0 state remoteTxState=true limit=voice",
+    "-- PTT up",
+    "+3000 call nocatSerialPtt(false, {\"type\":\"none\",\"ptt\":\"serial\",\"pttPort\":\"FAKE2\",\"pttLine\":\"rts\"})",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "PTT, no CAT, the radio's own VOX": [
+    "-- PTT down",
+    "+0 state remoteTxState=true limit=voice",
+    "-- PTT up",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "PTT, Flex over the SmartSDR API": [
+    "-- PTT down",
+    "+0 flex setActiveSlice(0)",
+    "+0 flex setTxSlice(0)",
+    "+0 flex \"C#|xmit 1\\n\"",
+    "+0 state remoteTxState=true limit=voice",
+    "-- PTT up",
+    "+3000 flex setActiveSlice(0)",
+    "+3000 flex setTxSlice(0)",
+    "+3000 flex \"C#|xmit 0\\n\"",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "PTT while driving a remote shack: handed to the shack": [
+    "+0 call keyRemoteShack(true)",
+    "+0 call keyRemoteShack(false)",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "key-down refused: the SWR guard has tripped": [
+    "+0 handleRemotePtt returned false; remoteTxState=false limit=off"
+  ],
+  "key-down refused: the tuner memory calibration is running": [
+    "+0 handleRemotePtt returned false; remoteTxState=false limit=off"
+  ],
+  "key-down refused: outside the operator's licence class (Technician, phone on 20 m)": [
+    "+0 handleRemotePtt returned false; remoteTxState=false limit=off"
+  ],
+  "key-down refused: the SDR is what is heard on this frequency": [
+    "+0 handleRemotePtt returned false; remoteTxState=false limit=off"
+  ],
+  "key-down refused: a FreeDV mode is running (voice would go out as analog)": [
+    "+0 handleRemotePtt returned false; remoteTxState=false limit=off"
+  ],
+  "key-down refused: a Guest Pass does not allow it; the release still goes": [
+    "+0 handleRemotePtt returned false; remoteTxState=false limit=off",
+    "-- the release is never gated",
+    "+0 wire \"RX;\"",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "stuck-transmit limit: voice, Kenwood CAT": [
+    "-- key-down (voice), and nothing ever lets go",
+    "+0 wire \"TX1;\"",
+    "+0 state remoteTxState=true limit=voice",
+    "+600000 call sstvQuietCancel(\"halt\")",
+    "+600000 call k4SstvTxCancel(\"HALT\")",
+    "+600000 wire \"RX;\"",
+    "+600000 window main window <- stop-voice-macro",
+    "+600000 call aprsRfAbort(\"Transmit stopped: voice had kept the radio keyed for 10 min, longer than a voice transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
+    "+600000 call winlinkListenTxFault(\"Transmit stopped: voice had kept the radio keyed for 10 min, longer than a voice transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
+    "+600000 wire \"RX;\"",
+    "+600000 wire \"RX;\"",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "stuck-transmit limit: voice, Icom CI-V": [
+    "-- key-down (voice), and nothing ever lets go",
+    "+0 wire hex fe fe 94 e0 1c 00 01 fd",
+    "+0 state remoteTxState=true limit=voice",
+    "+600000 call sstvQuietCancel(\"halt\")",
+    "+600000 call k4SstvTxCancel(\"HALT\")",
+    "+600000 wire hex fe fe 94 e0 1c 00 00 fd",
+    "+600000 window main window <- stop-voice-macro",
+    "+600000 call aprsRfAbort(\"Transmit stopped: voice had kept the radio keyed for 10 min, longer than a voice transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
+    "+600000 call winlinkListenTxFault(\"Transmit stopped: voice had kept the radio keyed for 10 min, longer than a voice transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
+    "+600000 wire hex fe fe 94 e0 1c 00 00 fd",
+    "+600000 wire hex fe fe 94 e0 1c 00 00 fd",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "stuck-transmit limit: voice, rigctld": [
+    "-- key-down (voice), and nothing ever lets go",
+    "+0 wire \"T 1\\n\"",
+    "+0 state remoteTxState=true limit=voice",
+    "+600000 call sstvQuietCancel(\"halt\")",
+    "+600000 call k4SstvTxCancel(\"HALT\")",
+    "+600000 wire \"T 0\\n\"",
+    "+600000 window main window <- stop-voice-macro",
+    "+600000 call aprsRfAbort(\"Transmit stopped: voice had kept the radio keyed for 10 min, longer than a voice transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
+    "+600000 call winlinkListenTxFault(\"Transmit stopped: voice had kept the radio keyed for 10 min, longer than a voice transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
+    "+600000 wire \"T 0\\n\"",
+    "+600000 wire \"T 0\\n\"",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "stuck-transmit limit: voice, RTS on the CAT port": [
+    "-- key-down (voice), and nothing ever lets go",
+    "+0 pins {\"rts\":true}",
+    "+0 state remoteTxState=true limit=voice",
+    "+600000 call sstvQuietCancel(\"halt\")",
+    "+600000 call k4SstvTxCancel(\"HALT\")",
+    "+600000 pins {\"rts\":false}",
+    "+600000 window main window <- stop-voice-macro",
+    "+600000 call aprsRfAbort(\"Transmit stopped: voice had kept the radio keyed for 10 min, longer than a voice transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
+    "+600000 call winlinkListenTxFault(\"Transmit stopped: voice had kept the radio keyed for 10 min, longer than a voice transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
+    "+600000 pins {\"rts\":false}",
+    "+600000 wire hex fe fe 58 e0 1c 00 00 fd",
+    "+600000 pins {\"rts\":false}",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "stuck-transmit limit: voice, no CAT, sound-card pin": [
+    "-- key-down (voice), and nothing ever lets go",
+    "+0 window main window <- cm108-ptt {\"state\":true,\"gpio\":3}",
+    "+0 state remoteTxState=true limit=voice",
+    "+600000 call sstvQuietCancel(\"halt\")",
+    "+600000 call k4SstvTxCancel(\"HALT\")",
+    "+600000 window main window <- cm108-ptt {\"state\":false,\"gpio\":3}",
+    "+600000 window main window <- stop-voice-macro",
+    "+600000 call aprsRfAbort(\"Transmit stopped: voice had kept the radio keyed for 10 min, longer than a voice transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
+    "+600000 call winlinkListenTxFault(\"Transmit stopped: voice had kept the radio keyed for 10 min, longer than a voice transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
+    "+600000 window main window <- cm108-ptt {\"state\":false,\"gpio\":3}",
+    "+600000 window main window <- cm108-ptt {\"state\":false,\"gpio\":3}",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "stuck-transmit limit: voice, no CAT, RTS on the PTT port": [
+    "-- key-down (voice), and nothing ever lets go",
+    "+0 call nocatSerialPtt(true, {\"type\":\"none\",\"ptt\":\"serial\",\"pttPort\":\"FAKE2\"})",
+    "+0 state remoteTxState=true limit=voice",
+    "+600000 call sstvQuietCancel(\"halt\")",
+    "+600000 call k4SstvTxCancel(\"HALT\")",
+    "+600000 call nocatSerialPtt(false, {\"type\":\"none\",\"ptt\":\"serial\",\"pttPort\":\"FAKE2\"})",
+    "+600000 window main window <- stop-voice-macro",
+    "+600000 call aprsRfAbort(\"Transmit stopped: voice had kept the radio keyed for 10 min, longer than a voice transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
+    "+600000 call winlinkListenTxFault(\"Transmit stopped: voice had kept the radio keyed for 10 min, longer than a voice transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
+    "+600000 call nocatSerialPtt(false, {\"type\":\"none\",\"ptt\":\"serial\",\"pttPort\":\"FAKE2\"})",
+    "+600000 call nocatSerialPtt(false, {\"type\":\"none\",\"ptt\":\"serial\",\"pttPort\":\"FAKE2\"})",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "stuck-transmit limit: FT8, Kenwood CAT": [
+    "-- key-down (ft8), and nothing ever lets go",
+    "+0 wire \"TX1;\"",
+    "+0 state remoteTxState=true limit=ft8",
+    "+30000 call sstvQuietCancel(\"halt\")",
+    "+30000 call k4SstvTxCancel(\"HALT\")",
+    "+30000 wire \"RX;\"",
+    "+30000 window main window <- stop-voice-macro",
+    "+30000 call aprsRfAbort(\"Transmit stopped: FT8 had kept the radio keyed for 30 s, longer than a FT8 transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
+    "+30000 call winlinkListenTxFault(\"Transmit stopped: FT8 had kept the radio keyed for 30 s, longer than a FT8 transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
+    "+30000 wire \"RX;\"",
+    "+30000 wire \"RX;\"",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "stuck-transmit limit: voice, Flex": [
+    "-- key-down (voice), and nothing ever lets go",
+    "+0 flex \"C#|xmit 1\\n\"",
+    "+0 state remoteTxState=true limit=voice",
+    "+600000 call sstvQuietCancel(\"halt\")",
+    "+600000 call k4SstvTxCancel(\"HALT\")",
+    "+600000 flex \"C#|xmit 0\\n\"",
+    "+600000 window main window <- stop-voice-macro",
+    "+600000 call aprsRfAbort(\"Transmit stopped: voice had kept the radio keyed for 10 min, longer than a voice transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
+    "+600000 call winlinkListenTxFault(\"Transmit stopped: voice had kept the radio keyed for 10 min, longer than a voice transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
+    "+600000 flex \"C#|xmit 0\\n\"",
+    "+600000 flex \"C#|xmit 0\\n\"",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "stuck-transmit limit: a normal over disarms it": [
+    "+0 wire \"TX1;\"",
+    "+5000 wire \"RX;\"",
+    "+5000 state remoteTxState=false limit=off",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "rig switch while keyed: Kenwood CAT": [
+    "-- PTT down",
+    "+0 wire \"TX1;\"",
+    "-- the operator picks another radio",
+    "+2000 call sstvQuietCancel(\"halt\")",
+    "+2000 call k4SstvTxCancel(\"HALT\")",
+    "+2000 wire \"RX;\"",
+    "+2000 window main window <- stop-voice-macro",
+    "+2000 wire \"RX;\"",
+    "+2000 call cwMacroVars.stopDeviceCwText()",
+    "+2000 call abortCwPersistentText()",
+    "+2000 call dropCwKeyLine()",
+    "+2000 wire \"RX;\"",
+    "+2000 wire \"RX;\"",
+    "+2000 releaseTxBeforeRigSwitch released=true keyed=[\"PTT\",\"CAT PTT\"] failed=[]",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "rig switch while keyed: Icom CI-V": [
+    "-- PTT down",
+    "+0 wire hex fe fe 94 e0 1c 00 01 fd",
+    "-- the operator picks another radio",
+    "+2000 call sstvQuietCancel(\"halt\")",
+    "+2000 call k4SstvTxCancel(\"HALT\")",
+    "+2000 wire hex fe fe 94 e0 1c 00 00 fd",
+    "+2000 window main window <- stop-voice-macro",
+    "+2000 wire hex fe fe 94 e0 1c 00 00 fd",
+    "+2000 call cwMacroVars.stopDeviceCwText()",
+    "+2000 call abortCwPersistentText()",
+    "+2000 call dropCwKeyLine()",
+    "+2000 wire hex fe fe 94 e0 1c 00 00 fd",
+    "+2000 wire hex fe fe 94 e0 1c 00 00 fd",
+    "+2000 releaseTxBeforeRigSwitch released=true keyed=[\"PTT\",\"CAT PTT\"] failed=[]",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "rig switch while keyed: RTS on the CAT port": [
+    "-- PTT down",
+    "+0 pins {\"rts\":true}",
+    "-- the operator picks another radio",
+    "+2000 call sstvQuietCancel(\"halt\")",
+    "+2000 call k4SstvTxCancel(\"HALT\")",
+    "+2000 pins {\"rts\":false}",
+    "+2000 window main window <- stop-voice-macro",
+    "+2000 pins {\"rts\":false}",
+    "+2000 call cwMacroVars.stopDeviceCwText()",
+    "+2000 call abortCwPersistentText()",
+    "+2000 call dropCwKeyLine()",
+    "+2000 wire hex fe fe 58 e0 1c 00 00 fd",
+    "+2000 wire hex fe fe 58 e0 1c 00 00 fd",
+    "+2000 pins {\"rts\":false}",
+    "+2000 releaseTxBeforeRigSwitch released=true keyed=[\"PTT\",\"CAT PTT\"] failed=[]",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "rig switch while keyed: no CAT, sound-card pin": [
+    "-- PTT down",
+    "+0 window main window <- cm108-ptt {\"state\":true,\"gpio\":3}",
+    "-- the operator picks another radio",
+    "+2000 call sstvQuietCancel(\"halt\")",
+    "+2000 call k4SstvTxCancel(\"HALT\")",
+    "+2000 window main window <- cm108-ptt {\"state\":false,\"gpio\":3}",
+    "+2000 window main window <- stop-voice-macro",
+    "+2000 window main window <- cm108-ptt {\"state\":false,\"gpio\":3}",
+    "+2000 call cwMacroVars.stopDeviceCwText()",
+    "+2000 call abortCwPersistentText()",
+    "+2000 call dropCwKeyLine()",
+    "+2000 window main window <- cm108-ptt {\"state\":false,\"gpio\":3}",
+    "+2000 releaseTxBeforeRigSwitch released=true keyed=[\"PTT\"] failed=[]",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "rig switch while not keyed: nothing is sent to the old radio": [
+    "+0 releaseTxBeforeRigSwitch released=false"
+  ],
+  "closing while keyed: Kenwood CAT": [
+    "-- PTT down",
+    "+0 wire \"TX1;\"",
+    "-- the operator closes POTACAT",
+    "+2000 call sstvQuietCancel(\"halt\")",
+    "+2000 call k4SstvTxCancel(\"HALT\")",
+    "+2000 wire \"RX;\"",
+    "+2000 window main window <- stop-voice-macro",
+    "+2000 wire \"RX;\"",
+    "+2000 call cwMacroVars.stopDeviceCwText()",
+    "+2000 call abortCwPersistentText()",
+    "+2000 call dropCwKeyLine()",
+    "+2000 wire \"RX;\"",
+    "+2000 wire \"RX;\"",
+    "+2000 txAtQuit.hold returned true",
+    "-- a key-down during the close",
+    "+2000 handleRemotePtt returned false",
+    "+2150 app the close goes on",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "closing while keyed: no CAT, sound-card pin, the window answers": [
+    "-- PTT down",
+    "+0 window main window <- cm108-ptt {\"state\":true,\"gpio\":3}",
+    "-- the operator closes POTACAT",
+    "+2000 call sstvQuietCancel(\"halt\")",
+    "+2000 call k4SstvTxCancel(\"HALT\")",
+    "+2000 window main window <- cm108-ptt {\"state\":false,\"gpio\":3}",
+    "+2000 window main window <- stop-voice-macro",
+    "+2000 window main window <- cm108-ptt {\"state\":false,\"gpio\":3}",
+    "+2000 call cwMacroVars.stopDeviceCwText()",
+    "+2000 call abortCwPersistentText()",
+    "+2000 call dropCwKeyLine()",
+    "+2000 window main window <- cm108-ptt {\"state\":false,\"gpio\":3}",
+    "+2000 txAtQuit.hold returned true",
+    "-- the window reports the pin is off",
+    "+2225 app the close goes on"
+  ],
+  "closing while keyed: no CAT, sound-card pin, the window never answers": [
+    "+0 window main window <- cm108-ptt {\"state\":true,\"gpio\":3}",
+    "-- the operator closes POTACAT",
+    "+2000 call sstvQuietCancel(\"halt\")",
+    "+2000 call k4SstvTxCancel(\"HALT\")",
+    "+2000 window main window <- cm108-ptt {\"state\":false,\"gpio\":3}",
+    "+2000 window main window <- stop-voice-macro",
+    "+2000 window main window <- cm108-ptt {\"state\":false,\"gpio\":3}",
+    "+2000 call cwMacroVars.stopDeviceCwText()",
+    "+2000 call abortCwPersistentText()",
+    "+2000 call dropCwKeyLine()",
+    "+2000 window main window <- cm108-ptt {\"state\":false,\"gpio\":3}",
+    "+2000 txAtQuit.hold returned true",
+    "+3500 dialog \"POTACAT is closing and could not confirm that the radio stopped transmitting.\"",
+    "+3500 app the close goes on"
+  ],
+  "closing while not keyed: nothing is sent, the close is not held": [
+    "+0 txAtQuit.hold returned false"
+  ],
+  "Guest Pass ends while the guest is keyed: Kenwood CAT": [
+    "-- PTT down",
+    "+0 wire \"TX1;\"",
+    "-- the pass ends",
+    "+2000 call jtcatHaltTxNow(\"Guest Pass ended\")",
+    "+2000 call cwMacroVars.stopDeviceCwText()",
+    "+2000 call abortCwPersistentText()",
+    "+2000 call dropCwKeyLine()",
+    "+2000 wire \"RX;\"",
+    "+2000 call sstvQuietCancel(\"halt\")",
+    "+2000 call k4SstvTxCancel(\"HALT\")",
+    "+2000 wire \"RX;\"",
+    "+2000 wire \"RX;\"",
+    "+2000 wire \"RX;\"",
+    "+2000 passLeaseStopTransmitters stopped []",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "Guest Pass ends while the guest is keyed: Flex": [
+    "-- PTT down",
+    "+0 flex \"C#|xmit 1\\n\"",
+    "-- the pass ends",
+    "+2000 call jtcatHaltTxNow(\"Guest Pass ended\")",
+    "+2000 call cwMacroVars.stopDeviceCwText()",
+    "+2000 call abortCwPersistentText()",
+    "+2000 flex \"C#|cw key 0 time=# index=0\\n\"",
+    "+2000 call dropCwKeyLine()",
+    "+2000 flex \"C#|cw key 0 time=# index=1\\n\"",
+    "+2000 call sstvQuietCancel(\"halt\")",
+    "+2000 call k4SstvTxCancel(\"HALT\")",
+    "+2000 flex \"C#|xmit 0\\n\"",
+    "+2000 flex \"C#|xmit 0\\n\"",
+    "+2000 flex \"C#|xmit 0\\n\"",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "phone PTT down and up": [
+    "-- the phone presses PTT",
+    "+0 server ptt true",
+    "+0 wire \"TX1;\"",
+    "-- the phone lets go",
+    "+3000 server ptt false",
+    "+3000 wire \"RX;\"",
+    "-- end: remoteTxState=false limit=off server pttActive=false"
+  ],
+  "phone disconnects while keyed": [
+    "-- the phone presses PTT",
+    "+0 server ptt true",
+    "+0 wire \"TX1;\"",
+    "-- the phone's connection is gone",
+    "+3000 server ptt false",
+    "+3000 wire \"RX;\"",
+    "-- end: remoteTxState=false limit=off server pttActive=false"
+  ],
+  "phone disconnects while keyed: Icom CI-V": [
+    "+0 server ptt true",
+    "+0 wire hex fe fe 94 e0 1c 00 01 fd",
+    "-- the phone's connection is gone",
+    "+3000 server ptt false",
+    "+3000 wire hex fe fe 94 e0 1c 00 00 fd",
+    "-- end: remoteTxState=false limit=off server pttActive=false"
+  ],
+  "phone holds PTT past the server's safety time (180 s)": [
+    "-- the phone presses PTT and never lets go",
+    "+0 server ptt true",
+    "+0 wire \"TX1;\"",
+    "+180000 server ptt false",
+    "+180000 wire \"RX;\"",
+    "-- end: remoteTxState=false limit=off server pttActive=false"
+  ],
+  "the ECHOCAT server stops while the phone is keyed": [
+    "+0 server ptt true",
+    "+0 wire \"TX1;\"",
+    "-- the server stops",
+    "+3000 server ptt false",
+    "+3000 wire \"RX;\"",
+    "-- end: remoteTxState=false limit=off server pttActive=false"
+  ],
+  "phone emergency stop while keyed": [
+    "-- the phone presses PTT",
+    "+0 server ptt true",
+    "+0 wire \"TX1;\"",
+    "-- the phone presses the emergency stop (what the server does for an \"estop\" message)",
+    "+3000 server ptt false",
+    "+3000 wire \"RX;\"",
+    "+3000 server estop",
+    "+3000 call stopCwSidetoneCopy()",
+    "+3000 call cwMacroVars.stopDeviceCwText()",
+    "+3000 call abortCwPersistentText()",
+    "+3000 call dropCwKeyLine()",
+    "+3000 wire \"RX;\"",
+    "+3000 call sstvQuietGate.stop()",
+    "-- end: remoteTxState=false limit=off server pttActive=false"
+  ],
+  "phone PTT release during an FT8 transmission the engine owns: ignored": [
+    "+0 wire \"TX1;\"",
+    "-- the phone sends a PTT release",
+    "+1000 server ptt false",
+    "-- end: remoteTxState=true limit=ft8"
+  ],
+  "key-down refused: a Guest Pass does not allow it, Flex": [
+    "+0 handleRemotePtt returned false; remoteTxState=false limit=off"
+  ],
+  "passTxAllowed: no pass, no licence class set: allowed": [
+    "+0 passTxAllowed true"
+  ],
+  "passTxAllowed: CW outside the operator's licence class: refused": [
+    "+0 passTxAllowed false"
+  ],
+  "passTxAllowed: a Guest Pass does not allow it: refused": [
+    "+0 passTxAllowed false"
+  ],
+  "SWR guard trips while keyed: Kenwood CAT, then the next key-down": [
+    "-- PTT down",
+    "+0 wire \"TX1;\"",
+    "-- SWR 4.2:1 on three frames: the guard trips",
+    "+1500 call cwMacroVars.stopDeviceCwText()",
+    "+1500 call abortCwPersistentText()",
+    "+1500 call dropCwKeyLine()",
+    "+1500 wire \"RX;\"",
+    "+1500 call stopCwSidetoneCopy()",
+    "+1500 call winlinkListenTxFault(\"the SWR guard tripped\")",
+    "+1500 wire \"RX;\"",
+    "+1500 state remoteTxState=false limit=off swrTripped=true",
+    "-- PTT down again",
+    "+2500 handleRemotePtt returned false; remoteTxState=false limit=off"
+  ],
+  "SWR guard trips while keyed: Flex": [
+    "-- PTT down",
+    "+0 flex \"C#|xmit 1\\n\"",
+    "-- the guard trips",
+    "+1500 call cwMacroVars.stopDeviceCwText()",
+    "+1500 call abortCwPersistentText()",
+    "+1500 flex \"C#|cw key 0 time=# index=0\\n\"",
+    "+1500 call dropCwKeyLine()",
+    "+1500 call stopCwSidetoneCopy()",
+    "+1500 call winlinkListenTxFault(\"the SWR guard tripped\")",
+    "+1500 flex \"C#|xmit 0\\n\"",
+    "+1500 flex \"C#|xmit 0\\n\"",
+    "+1500 state remoteTxState=false limit=off swrTripped=true"
+  ],
+  "rig switch: the next key-down and key-up go to the new radio": [
+    "-- PTT down on the first radio",
+    "+0 wire \"TX1;\"",
+    "-- the operator picks another radio",
+    "+2000 call sstvQuietCancel(\"halt\")",
+    "+2000 call k4SstvTxCancel(\"HALT\")",
+    "+2000 wire \"RX;\"",
+    "+2000 window main window <- stop-voice-macro",
+    "+2000 wire \"RX;\"",
+    "+2000 call cwMacroVars.stopDeviceCwText()",
+    "+2000 call abortCwPersistentText()",
+    "+2000 call dropCwKeyLine()",
+    "+2000 wire \"RX;\"",
+    "+2000 wire \"RX;\"",
+    "+2000 wire(new radio) hex fe fe 94 e0 1c 00 00 fd",
+    "-- PTT down",
+    "+2020 wire(new radio) hex fe fe 94 e0 1c 00 01 fd",
+    "-- PTT up",
+    "+4020 wire(new radio) hex fe fe 94 e0 1c 00 00 fd",
+    "-- the link gate directly (the external tuner carrier's route): down, up",
+    "+4520 wire(new radio) hex fe fe 94 e0 1c 00 01 fd",
+    "+4520 gatedSetTransmit returned true",
+    "+5020 wire(new radio) hex fe fe 94 e0 1c 00 00 fd",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "closing: the link gate refuses a key-down too (the external tuner carrier)": [
+    "+0 wire \"TX1;\"",
+    "-- the operator closes POTACAT",
+    "+1000 call sstvQuietCancel(\"halt\")",
+    "+1000 call k4SstvTxCancel(\"HALT\")",
+    "+1000 wire \"RX;\"",
+    "+1000 window main window <- stop-voice-macro",
+    "+1000 wire \"RX;\"",
+    "+1000 call cwMacroVars.stopDeviceCwText()",
+    "+1000 call abortCwPersistentText()",
+    "+1000 call dropCwKeyLine()",
+    "+1000 wire \"RX;\"",
+    "+1000 wire \"RX;\"",
+    "-- a key-down at the link gate during the close",
+    "+1000 gatedSetTransmit returned false",
+    "+1150 app the close goes on"
+  ],
+  "window PTT (ipc naked-ptt): down and up, Kenwood CAT": [
+    "-- the window sends naked-ptt true",
+    "+0 wire \"TX1;\"",
+    "+0 state remoteTxState=true limit=voice",
+    "-- the window sends naked-ptt false",
+    "+3000 wire \"RX;\"",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "CW stop from a window (ipc cw-cancel): CW text on a Kenwood": [
+    "+0 wire \"RX;\"",
+    "+50 wire \"KY CQ CQ DE N0CALL K       ;\"",
+    "-- the window sends cw-cancel",
+    "+700 call stopCwSidetoneCopy()",
+    "+700 call cwMacroVars.stopDeviceCwText()",
+    "+700 call abortCwPersistentText()",
+    "+700 call dropCwKeyLine()",
+    "+700 wire \"RX;\""
+  ],
+  "voice macro (ipc voice-macro-ptt): down and up; and a refused one is stopped in its window": [
+    "+0 wire \"TX1;\"",
+    "+3000 wire \"RX;\"",
+    "-- the SWR guard has tripped; the macro is started again",
+    "+3000 window the macro's window <- stop-voice-macro",
+    "-- end: remoteTxState=false limit=off"
+  ],
+  "key-down refused: a Guest Pass does not allow it, no CAT (sound-card pin)": [
+    "+0 handleRemotePtt returned false; remoteTxState=false limit=off"
+  ],
+  "key-down refused at the link gates: a Guest Pass does not allow it (CAT, then Flex)": [
+    "+0 gatedSetTransmit returned false",
+    "+0 gatedSmartSdrTransmit returned false"
+  ]
+}

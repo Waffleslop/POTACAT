@@ -53,6 +53,10 @@ const TESTS = [
   'test/cw-live-watchdog-test.js',
   'test/yaesu-cw-text-test.js',
   'test/icom-cw-stop-test.js',
+  'test/tx-trace-key-unkey-test.js', // transmit trace (docs/transmit-paths.md): key and unkey for every rig family on a fake radio link, compared with test/fixtures/tx-traces/key-unkey.json
+  'test/tx-trace-cw-text-test.js', // transmit trace: CW text start and stop for every CW route
+  'test/tx-trace-main-test.js', // transmit trace: main.js's own dispatcher, limit, rig switch, closing, Guest Pass end, SWR trip, phone release and emergency stop, run from their text against the real lib modules
+  'test/tx-trace-harness-test.js', // the trace harness on itself: a function moved to main/ and handed the radio by value must fail the traces; a throwing scenario is a failure
   'test/cw-key-port-break-in-test.js', // #745: the CW Key Port turns BK-IN on like the CAT text path; no CAT keys as before
   'test/ftx1-cw-stuck-stop-test.js',
   'test/yaesu-audit-ft991a-test.js', // Yaesu CAT audit: FT-991A widths, AGC, ATT, PROC, power floor, CW text, RTTY-U
