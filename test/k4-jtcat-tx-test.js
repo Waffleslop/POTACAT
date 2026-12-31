@@ -132,7 +132,7 @@ test('main.js: the K4 over is prepared before the key-down, and a refusal keys n
   assert.ok(prep > 0);
   assert.ok(prep < h.indexOf('fakeItShiftForTx(data)'), 'before the dial moves');
   assert.ok(prep < h.indexOf('rigPresetFlushPending()'), 'before a pending preset goes to the radio');
-  assert.ok(h.indexOf('k4TxHold.overStarts(_remoteTxState)') < h.indexOf('jtcatRefuseTx('), 'the over begins before any refusal');
+  assert.ok(h.indexOf('k4TxHold.overStarts(_remoteTxState)') < h.indexOf('const sdrRefusal'), 'the over begins before every refusal but Mercury\'s, whose tx-end sends nothing');
   assert.ok(prep < h.indexOf('jtcatNoteTxSent('), 'an over that was not sent is not noted, or logged, as sent');
   assert.ok(prep < h.indexOf('handleRemotePtt(true'), 'before the key-down');
   const p = MAIN.slice(MAIN.indexOf('function k4JtcatPrepare('), MAIN.indexOf('function k4JtcatTx('));

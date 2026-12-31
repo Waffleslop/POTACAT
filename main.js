@@ -23269,7 +23269,6 @@ function startJtcat(mode) {
   });
 
   ft8Engine.on('tx-start', (data) => {
-    if (cat && cat.k4TxHold) cat.k4TxHold.overStarts(_remoteTxState); // jtcatUnkeyAtTxEnd
     // Radio-owner arbiter: Mercury (HF data) and JTCAT must never both key. If
     // Mercury holds the radio, refuse this transmission and unwind the engine
     // cleanly. tx-end is guarded to NOT drop Mercury's PTT in this case.
@@ -23282,6 +23281,7 @@ function startJtcat(mode) {
       jtcatRefuseTx(held.busy.replace(/\.$/, ''));
       return;
     }
+    if (cat && cat.k4TxHold) cat.k4TxHold.overStarts(_remoteTxState); // jtcatUnkeyAtTxEnd
     // Receiving from the WebSDR (#243): it cannot hear us and is not on the
     // radio's frequency, so nothing is keyed while it is the receive source.
     const sdrRefusal = JtcatRxSource.jtcatTxRefusalForSource(settings.jtcatRxSource);
@@ -33108,7 +33108,7 @@ function handleRemotePtt(state, opts = {}) {
       // out, until something else happened to send one (KF0U's FT-710 at
       // 0 W for hours, released only by closing the browser or POTACAT,
       // 2026-10-19/20). Remember it; sendCatStatus sends it on link-up.
-      _pttReleasePending = !(cat && cat.k4TxHold) || cat.k4TxHold.mayBeKeyed(target && target.host); // a K4 we never keyed is owed nothing
+      if (!(cat && cat.k4TxHold) || cat.k4TxHold.mayBeKeyed(target && target.host)) _pttReleasePending = true; // a K4 we never keyed is owed nothing
       if (_pttReleasePending) sendCatLog('[PTT] RX requested while the radio link is down — it will be sent the moment the link is back');
     }
   }
