@@ -631,6 +631,7 @@ const TESTS = [
   'test/mercury-audio-bridge-test.js',
   'test/mercury-app-protocol-test.js',
   'test/echocat-web-gate-test.js',
+  'test/cloud-tunnel-address-gone-test.js', // #1386: Cloud removed the address: the card says why, and access coming back gets a new one
   'test/tunnel-webui-gate-test.js',
   'test/cloud-session-change-test.js',
   'test/cloud-device-revoked-test.js', // a computer removed from the Cloud account is signed out: tokens cleared, loops and tunnel stopped
@@ -644,6 +645,7 @@ const TESTS = [
   'test/cloud-pair-errors-test.js', // a second desktop registers before Cloud pairing; Cloud answers in plain words; its device id never leaves in an export
   'test/cloud-pair-verify-test.js', // Cloud's message and hint reach the browser sign-in page when it refuses a pairing code; shacks not holding their Cloud address are not offered
   'test/launch-origin-test.js',
+  'test/launcher-mac-autostart-test.js',
   'test/cloud-merge-dupe-test.js',
   'test/cloud-pull-refresh-test.js', // #1311: a pull that changed the log refreshes the open Logbook window and worked parks
   'test/qso-match-refs-test.js', // a two-fer hunt (same station, same minute, another park) is two contacts, not a duplicate
