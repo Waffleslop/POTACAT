@@ -150,6 +150,15 @@ test('a key-down that is not the phone\'s PTT carries no phone voice', () => {
   assert.deepStrictEqual(k.levels, []);
 });
 
+test('an over ended by a time limit or the SWR guard, with the phone still holding PTT: no more voice', () => {
+  const k = shack();
+  k.ptt(true);
+  k.speak(0.5);
+  k.main.handleRemotePtt(false); // not the phone's own release
+  k.speak(0.5);
+  assert.deepStrictEqual(k.wire, ['TX;', 'audio', 'RX;']);
+});
+
 test('while a prepared over is on the link, or before the TX; is out, no voice is mixed in', () => {
   const k = shack();
   let sending = true;
