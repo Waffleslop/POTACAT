@@ -176,7 +176,7 @@ function _applyPopoutTheme(payload) {
   });
 
   // --- Node list updates ---
-  const announcedState = new Map(); // nodeId -> last announced connected state
+  const announcedState = new Map(); // nodeId -> last announced state: connected, not, or the login problem
   window.api.onNodes((newNodes) => {
     nodes = newNodes;
     // Auto-select first node if nothing selected or current node removed
@@ -186,9 +186,10 @@ function _applyPopoutTheme(payload) {
     // Announce connection state changes
     for (const node of nodes) {
       const prev = announcedState.get(node.id);
-      if (prev !== node.connected) {
-        announcedState.set(node.id, node.connected);
-        const msg = node.connected
+      const state = node.problem || node.connected;
+      if (prev !== state) {
+        announcedState.set(node.id, state);
+        const msg = node.problem ? `${node.name}: ${node.problem}` : node.connected
           ? `Connected to ${node.name} (${node.host})`
           : `Disconnected from ${node.name}`;
         appendLine(node.id, '--- ' + msg + ' ---', 'term-line-cmd');
