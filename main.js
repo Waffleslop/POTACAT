@@ -22338,11 +22338,11 @@ function jtcatPttRefused() {
   if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-qso-state', { phase: 'error', error: why });
   return why;
 }
-function jtcatRefuseTx(reason) {
+function jtcatRefuseTx(reason, eng = ft8Engine) {
   try {
-    if (!ft8Engine) return;
-    if (typeof ft8Engine.txRefused === 'function') ft8Engine.txRefused(reason);
-    else if (ft8Engine._txActive) ft8Engine.txComplete();
+    if (!eng) return;
+    if (typeof eng.txRefused === 'function') eng.txRefused(reason);
+    else if (eng._txActive) eng.txComplete();
   } catch {}
 }
 
@@ -26411,23 +26411,22 @@ function jtcatUnkeyAtTxEnd() {
   handleRemotePtt(false);
 }
 /** A JTCAT over, before the key. Not ok: said, the slot refused, and nothing may be keyed. */
-function k4JtcatPrepare(data, mode) {
+function k4JtcatPrepare(data, mode, eng = ft8Engine) { // eng: a slice's own, in multi-slice
   const over = k4JtcatOver.prepare(data.samples, { gain: _jtcatDirectTxGainLevel, leadMs: Math.max(0, jtcatNetworkTxStartDelayMs(mode) - (data.offsetMs || 0)) });
   if (over.ok) return over;
-  if (ft8Engine) ft8Engine._lastTxPeriodKey = jtcatPeriodUtc(mode); // counts as a try: a fault that stays must not repeat without end
+  if (eng) eng._lastTxPeriodKey = jtcatPeriodUtc(mode); // counts as a try: a fault that stays must not repeat without end
   k4JtcatSay(K4Over.notSentText(over.why));
-  jtcatRefuseTx(over.why);
+  jtcatRefuseTx(over.why, eng);
   return over;
 }
 /** The over, once the radio is keyed. */
-function k4JtcatTx(over) {
-  const eng = ft8Engine;
+function k4JtcatTx(over, eng = ft8Engine) {
   const keyed = () => !!(eng && eng._txActive);
   k4JtcatOver.send(over, {
     keyed,
     onStop: (why) => {
       if (!K4Over.stoppedByFault(why)) return;
-      if (keyed()) jtcatRefuseTx(why); // ends the over: tx-end unkeys
+      if (keyed()) jtcatRefuseTx(why, eng); // ends the over: tx-end unkeys
       k4JtcatSay(K4Over.stoppedText(why));
     },
     onDone: () => { if (keyed()) eng.txComplete(); },
@@ -50813,12 +50812,11 @@ const CloudShacks = require('./lib/cloud-shacks');
             enrichDecodeGrid(r, uc, jtcatHeardGrids, rosterWorkedGrids);
             workedOverlayEnrichDecode(r, uc, currentBand, s.mode || 'FT8');
             jtcatSpotRefEnrichDecode(r, uc, currentBand);
-                        // CQ modifier (NA/EU/POTA/TEST...) for the watchlist tag highlighter.
-        // A pure text parse - deliberately NOT gated on chase context. The
-        // original insertion inherited an if(chaseCtx) guard from the line it
-        // split (mobile review, 2026-08-28): without a chase target set, no
-        // cqTag ever rode the wire and tag highlighting was broken-by-default.
-        r.cqTag = CqTarget.cqTagOf ? CqTarget.cqTagOf(r.text || '') : '';
+            // CQ modifier (NA/EU/POTA/TEST...) for the watchlist tag highlighter.
+            // A pure text parse, deliberately NOT gated on chase context: with an
+            // if(chaseCtx) guard no cqTag rode the wire unless a chase target was
+            // set, and tag highlighting was broken by default (mobile, 2026-08-28).
+            r.cqTag = CqTarget.cqTagOf ? CqTarget.cqTagOf(r.text || '') : '';
             if (chaseCtx) r.chaseMatch = CqTarget.matchesDecode(chaseCtx.target, r, chaseCtx.helpers);
             // Tracked-event classification — same call as the single-engine
             // path, with this slice's band.
@@ -50993,8 +50991,9 @@ const CloudShacks = require('./lib/cloud-shacks');
         }
         const catState = cat ? `connected=${cat.connected}` : 'cat=null';
         nudgePskrMapAfterTx(); // early PSKR-map pull (same as single-slice)
-        // Per-TX try stamp — same contract as the single-slice tx-start
-        // handler; jtcatHandleRetryStall counts one try per stamped TX.
+        const k4Over = k4JtcatTxTarget() ? k4JtcatPrepare(data, engine._mode || 'FT8', engine) : null;
+        if (k4Over && !k4Over.ok) return; // no audio ready for the K4 link (#2132): never keyed
+        // Per-TX try stamp, as in the single-slice tx-start: jtcatHandleRetryStall counts one try per stamped TX.
         engine._lastTxPeriodKey = jtcatPeriodUtc(engine._mode || 'FT8');
         jtcatNoteTxSent(data.message, { band: jtcatSliceExchangeBand(s), mode: engine._mode || 'FT8' });
         jtcatNoteTxSlot(data.slot);
@@ -51013,8 +51012,8 @@ const CloudShacks = require('./lib/cloud-shacks');
         if (remoteServer && remoteServer.hasClient()) {
           remoteServer.broadcastJtcatTxStatus({ state: 'tx', message: data.message, slot: data.slot, txFreq: engine._txFreq, sliceId: s.sliceId });
         }
-        // Send TX audio to renderer for playback through DAX TX; the RR73's
-        // log runs after this hand-off (#1218).
+        if (k4Over) { k4JtcatTx(k4Over, engine); _jtcatTxLogGate.release('K4 link'); return; }
+        // The audio goes to the renderer, for DAX TX; the RR73's log runs after this hand-off (#1218).
         setTimeout(() => {
           if (win && !win.isDestroyed() && engine._txActive) {
             win.webContents.send('jtcat-tx-audio', jtcatRendererTxPayload(data, engine, txDispatchAt + JTCAT_RENDERER_TX_DELAY_MS));
