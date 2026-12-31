@@ -137,7 +137,8 @@ test('unkey at once when the window closes, listening stops, Winlink takes the r
   assert.ok(stop.indexOf('aprsListen.on = false;') < stop.indexOf('aprsRfAbort('), 'off first, so the listen modem does not come back');
   assert.ok(/aprsRfAbort\(/.test(fnBody(main, 'aprsListenYieldToWinlink')));
   assert.ok(/aprsRfAbort\('the band changed'\)/.test(fnBody(main, 'aprsListenSetBand')));
-  assert.ok(/aprsRfAbort\('the stuck-TX limit tripped'\)/.test(fnBody(main, 'txLimitTrip')));
+  assert.ok(fnBody(main, 'txLimitTrip').includes("stopStationTx('stuck-TX limit', t.message)"));
+  assert.ok(fnBody(main, 'stopStationTx').includes('aprsRfAbort(message)'));
 });
 
 test('listening does not restart its modem under a beacon; the modem audio carries the beacon', () => {
