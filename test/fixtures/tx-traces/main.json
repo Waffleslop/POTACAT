@@ -121,7 +121,7 @@
     "+0 handleRemotePtt returned false; remoteTxState=false limit=off"
   ],
   "key-down refused: a Guest Pass does not allow it; the release still goes": [
-    "+0 handleRemotePtt returned undefined; remoteTxState=true limit=voice",
+    "+0 handleRemotePtt returned false; remoteTxState=false limit=off",
     "-- the release is never gated",
     "+0 wire \"RX;\"",
     "-- end: remoteTxState=false limit=off"
@@ -134,8 +134,8 @@
     "+600000 call k4SstvTxCancel(\"HALT\")",
     "+600000 wire \"RX;\"",
     "+600000 window main window <- stop-voice-macro",
-    "+600000 call aprsRfAbort(\"the stuck-TX limit tripped\")",
-    "+600000 call winlinkListenTxFault(\"the stuck-TX limit tripped\")",
+    "+600000 call aprsRfAbort(\"Transmit stopped: voice had kept the radio keyed for 10 min, longer than a voice transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
+    "+600000 call winlinkListenTxFault(\"Transmit stopped: voice had kept the radio keyed for 10 min, longer than a voice transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
     "+600000 wire \"RX;\"",
     "+600000 wire \"RX;\"",
     "-- end: remoteTxState=false limit=off"
@@ -148,8 +148,8 @@
     "+600000 call k4SstvTxCancel(\"HALT\")",
     "+600000 wire hex fe fe 94 e0 1c 00 00 fd",
     "+600000 window main window <- stop-voice-macro",
-    "+600000 call aprsRfAbort(\"the stuck-TX limit tripped\")",
-    "+600000 call winlinkListenTxFault(\"the stuck-TX limit tripped\")",
+    "+600000 call aprsRfAbort(\"Transmit stopped: voice had kept the radio keyed for 10 min, longer than a voice transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
+    "+600000 call winlinkListenTxFault(\"Transmit stopped: voice had kept the radio keyed for 10 min, longer than a voice transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
     "+600000 wire hex fe fe 94 e0 1c 00 00 fd",
     "+600000 wire hex fe fe 94 e0 1c 00 00 fd",
     "-- end: remoteTxState=false limit=off"
@@ -162,8 +162,8 @@
     "+600000 call k4SstvTxCancel(\"HALT\")",
     "+600000 wire \"T 0\\n\"",
     "+600000 window main window <- stop-voice-macro",
-    "+600000 call aprsRfAbort(\"the stuck-TX limit tripped\")",
-    "+600000 call winlinkListenTxFault(\"the stuck-TX limit tripped\")",
+    "+600000 call aprsRfAbort(\"Transmit stopped: voice had kept the radio keyed for 10 min, longer than a voice transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
+    "+600000 call winlinkListenTxFault(\"Transmit stopped: voice had kept the radio keyed for 10 min, longer than a voice transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
     "+600000 wire \"T 0\\n\"",
     "+600000 wire \"T 0\\n\"",
     "-- end: remoteTxState=false limit=off"
@@ -176,8 +176,8 @@
     "+600000 call k4SstvTxCancel(\"HALT\")",
     "+600000 pins {\"rts\":false}",
     "+600000 window main window <- stop-voice-macro",
-    "+600000 call aprsRfAbort(\"the stuck-TX limit tripped\")",
-    "+600000 call winlinkListenTxFault(\"the stuck-TX limit tripped\")",
+    "+600000 call aprsRfAbort(\"Transmit stopped: voice had kept the radio keyed for 10 min, longer than a voice transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
+    "+600000 call winlinkListenTxFault(\"Transmit stopped: voice had kept the radio keyed for 10 min, longer than a voice transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
     "+600000 pins {\"rts\":false}",
     "+600000 wire hex fe fe 58 e0 1c 00 00 fd",
     "+600000 pins {\"rts\":false}",
@@ -191,8 +191,8 @@
     "+600000 call k4SstvTxCancel(\"HALT\")",
     "+600000 window main window <- cm108-ptt {\"state\":false,\"gpio\":3}",
     "+600000 window main window <- stop-voice-macro",
-    "+600000 call aprsRfAbort(\"the stuck-TX limit tripped\")",
-    "+600000 call winlinkListenTxFault(\"the stuck-TX limit tripped\")",
+    "+600000 call aprsRfAbort(\"Transmit stopped: voice had kept the radio keyed for 10 min, longer than a voice transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
+    "+600000 call winlinkListenTxFault(\"Transmit stopped: voice had kept the radio keyed for 10 min, longer than a voice transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
     "+600000 window main window <- cm108-ptt {\"state\":false,\"gpio\":3}",
     "+600000 window main window <- cm108-ptt {\"state\":false,\"gpio\":3}",
     "-- end: remoteTxState=false limit=off"
@@ -205,8 +205,8 @@
     "+600000 call k4SstvTxCancel(\"HALT\")",
     "+600000 call nocatSerialPtt(false, {\"type\":\"none\",\"ptt\":\"serial\",\"pttPort\":\"FAKE2\"})",
     "+600000 window main window <- stop-voice-macro",
-    "+600000 call aprsRfAbort(\"the stuck-TX limit tripped\")",
-    "+600000 call winlinkListenTxFault(\"the stuck-TX limit tripped\")",
+    "+600000 call aprsRfAbort(\"Transmit stopped: voice had kept the radio keyed for 10 min, longer than a voice transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
+    "+600000 call winlinkListenTxFault(\"Transmit stopped: voice had kept the radio keyed for 10 min, longer than a voice transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
     "+600000 call nocatSerialPtt(false, {\"type\":\"none\",\"ptt\":\"serial\",\"pttPort\":\"FAKE2\"})",
     "+600000 call nocatSerialPtt(false, {\"type\":\"none\",\"ptt\":\"serial\",\"pttPort\":\"FAKE2\"})",
     "-- end: remoteTxState=false limit=off"
@@ -219,8 +219,8 @@
     "+30000 call k4SstvTxCancel(\"HALT\")",
     "+30000 wire \"RX;\"",
     "+30000 window main window <- stop-voice-macro",
-    "+30000 call aprsRfAbort(\"the stuck-TX limit tripped\")",
-    "+30000 call winlinkListenTxFault(\"the stuck-TX limit tripped\")",
+    "+30000 call aprsRfAbort(\"Transmit stopped: FT8 had kept the radio keyed for 30 s, longer than a FT8 transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
+    "+30000 call winlinkListenTxFault(\"Transmit stopped: FT8 had kept the radio keyed for 30 s, longer than a FT8 transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
     "+30000 wire \"RX;\"",
     "+30000 wire \"RX;\"",
     "-- end: remoteTxState=false limit=off"
@@ -233,8 +233,8 @@
     "+600000 call k4SstvTxCancel(\"HALT\")",
     "+600000 flex \"C#|xmit 0\\n\"",
     "+600000 window main window <- stop-voice-macro",
-    "+600000 call aprsRfAbort(\"the stuck-TX limit tripped\")",
-    "+600000 call winlinkListenTxFault(\"the stuck-TX limit tripped\")",
+    "+600000 call aprsRfAbort(\"Transmit stopped: voice had kept the radio keyed for 10 min, longer than a voice transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
+    "+600000 call winlinkListenTxFault(\"Transmit stopped: voice had kept the radio keyed for 10 min, longer than a voice transmission ever needs. POTACAT released PTT (CAT, RTS/DTR and the audio). Check the radio is back on receive.\")",
     "+600000 flex \"C#|xmit 0\\n\"",
     "+600000 flex \"C#|xmit 0\\n\"",
     "-- end: remoteTxState=false limit=off"
@@ -461,6 +461,7 @@
     "+3000 call abortCwPersistentText()",
     "+3000 call dropCwKeyLine()",
     "+3000 wire \"RX;\"",
+    "+3000 call sstvQuietGate.stop()",
     "-- end: remoteTxState=false limit=off server pttActive=false"
   ],
   "phone PTT release during an FT8 transmission the engine owns: ignored": [
@@ -470,7 +471,7 @@
     "-- end: remoteTxState=true limit=ft8"
   ],
   "key-down refused: a Guest Pass does not allow it, Flex": [
-    "+0 handleRemotePtt returned undefined; remoteTxState=true limit=voice"
+    "+0 handleRemotePtt returned false; remoteTxState=false limit=off"
   ],
   "passTxAllowed: no pass, no licence class set: allowed": [
     "+0 passTxAllowed true"
@@ -485,6 +486,11 @@
     "-- PTT down",
     "+0 wire \"TX1;\"",
     "-- SWR 4.2:1 on three frames: the guard trips",
+    "+1500 call cwMacroVars.stopDeviceCwText()",
+    "+1500 call abortCwPersistentText()",
+    "+1500 call dropCwKeyLine()",
+    "+1500 wire \"RX;\"",
+    "+1500 call stopCwSidetoneCopy()",
     "+1500 call winlinkListenTxFault(\"the SWR guard tripped\")",
     "+1500 wire \"RX;\"",
     "+1500 state remoteTxState=false limit=off swrTripped=true",
@@ -495,6 +501,11 @@
     "-- PTT down",
     "+0 flex \"C#|xmit 1\\n\"",
     "-- the guard trips",
+    "+1500 call cwMacroVars.stopDeviceCwText()",
+    "+1500 call abortCwPersistentText()",
+    "+1500 flex \"C#|cw key 0 time=# index=0\\n\"",
+    "+1500 call dropCwKeyLine()",
+    "+1500 call stopCwSidetoneCopy()",
     "+1500 call winlinkListenTxFault(\"the SWR guard tripped\")",
     "+1500 flex \"C#|xmit 0\\n\"",
     "+1500 flex \"C#|xmit 0\\n\"",
@@ -566,5 +577,12 @@
     "-- the SWR guard has tripped; the macro is started again",
     "+3000 window the macro's window <- stop-voice-macro",
     "-- end: remoteTxState=false limit=off"
+  ],
+  "key-down refused: a Guest Pass does not allow it, no CAT (sound-card pin)": [
+    "+0 handleRemotePtt returned false; remoteTxState=false limit=off"
+  ],
+  "key-down refused at the link gates: a Guest Pass does not allow it (CAT, then Flex)": [
+    "+0 gatedSetTransmit returned false",
+    "+0 gatedSmartSdrTransmit returned false"
   ]
 }

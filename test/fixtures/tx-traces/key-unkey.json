@@ -155,7 +155,7 @@
     "-- unkey asked while the link is down (nothing can be sent)",
     "-- the link is back",
     "+2620 wire \"RX;\"",
-    "-- end: transmitting=true pttCommanded=true"
+    "-- end: transmitting=false pttCommanded=false"
   ],
   "Icom CI-V: the link drops while keyed, and comes back": [
     "+0 wire hex fe fe 94 e0 1c 00 00 fd",
@@ -164,7 +164,7 @@
     "-- the cable comes out",
     "-- the link is back",
     "+2520 wire hex fe fe 94 e0 1c 00 00 fd",
-    "-- end: transmitting=true pttCommanded=true"
+    "-- end: transmitting=false pttCommanded=false"
   ],
   "Flex SmartSDR API: xmit 1 then xmit 0": [
     "-- key",

@@ -140,6 +140,7 @@
     "-- send \"CQ CQ DE N0CALL K\" (a space goes out as byte 7F)",
     "+0 flex \"C#|cwx send \\\"CQ\\u007fCQ\\u007fDE\\u007fN0CALL\\u007fK\\\"\\n\"",
     "-- stop",
+    "+700 flex \"C#|cwx clear\\n\"",
     "+700 flex \"C#|cw key 0 time=# index=0\\n\""
   ],
   "Flex SmartSDR paddle: one dit, then silence": [

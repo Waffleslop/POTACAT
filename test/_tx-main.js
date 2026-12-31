@@ -109,8 +109,12 @@ function findOne(key, what) {
   if (hits.length !== 1) throw new Error(`${what}: found ${hits.length} times in main.js; the trace harness needs it exactly once`);
   return hits[0];
 }
-/** The handler in `remoteServer.on('<event>', handler)`. */
-function serverHandlerText(event) { return findOne('server ' + event, `remoteServer.on('${event}')`); }
+/** Every handler main.js attaches with `remoteServer.on('<event>', handler)`, as one function that runs them in main.js's order (an EventEmitter does the same). */
+function serverHandlerText(event) {
+  const hits = mainIndex().found.get('server ' + event) || [];
+  if (!hits.length) throw new Error(`remoteServer.on('${event}'): not found in main.js`);
+  return `(...a) => { for (const h of [${hits.map((h) => `(${h})`).join(', ')}]) h(...a); }`;
+}
 /** The handler in `ipcMain.on('<channel>', handler)`. */
 function ipcHandlerText(channel) { return findOne('ipc ' + channel, `ipcMain.on('${channel}')`); }
 /**
@@ -145,9 +149,9 @@ function realLib(name) {
 /** Run for real: from main.js's own text, or from the main/ file they moved to (see the top of this file). */
 const REAL_FUNCTIONS = [
   'handleRemotePtt', 'gatedSetTransmit', 'gatedSmartSdrTransmit',
-  'txLimit', 'txLimitNote', 'txLimitTrip', 'pttRouteLabel',
+  'txLimit', 'txLimitNote', 'txLimitTrip', 'stopStationTx', 'pttRouteLabel',
   'releaseTxBeforeRigSwitch', 'passLeaseStopTransmitters', 'tripSwrGuard', 'swrGuardMax', 'sstvHaltTxNow', 'cancelAllCwSends',
-  'passTxAllowed', 'ownTxPrivilegeRefused', 'passTxBlocked', 'passTxJustBlocked',
+  'passTxAllowed', 'passAllowsTx', 'ownTxPrivilegeRefused', 'passTxBlocked', 'passTxJustBlocked',
   '_isEffectivelyTransmitting', 'activeRigAudioJack', 'txAudioInputRefusal',
   'stopVoiceMacroIn', 'yaesuLanTxRefusal', 'yaesuLanVoiceRoute', 'pttAudioActive', 'effectiveTxFreqHz', 'passPowerState', 'detectRigType',
 ];
@@ -264,7 +268,7 @@ function makeMain(o) {
     // State, as main.js starts it.
     _currentMode: 'USB', _currentFreqHz: 14250000, _currentFreqOther: 0, _currentSplit: false, _lastPowerReadback: null,
     _remoteTxState: false, _pttReleasePending: false, _pttKeySeq: 0, _pttKeyPending: null, _pttLineError: null,
-    _swrTripped: false, _swrGuardHits: 0, _swrTrippedBand: '', _swrTripMessage: '', _swrTripSwr: 0, _swrAtuFailed: false, _swrClearOkRun: 0,
+    _swrTripped: false, _catTripLimit: null, _swrGuardHits: 0, _swrTrippedBand: '', _swrTripMessage: '', _swrTripSwr: 0, _swrAtuFailed: false, _swrClearOkRun: 0,
     _atuSweepSinceTrip: false, _swrAutoTuneFailedBand: '', _swrLastAutoTune: 0, freqToBand: () => '20m', winlinkSessionActive: () => false,
     _externalAtuActive: false, _cwTxLockoutUntilMs: 0, _cwTxLockoutTimer: null,
     _ssbModeBeforePtt: null, _ssbFreqBeforePtt: 0, _ssbOverDataYaesuWarned: false, _ssbOverDataFmAmWarned: false,
@@ -284,6 +288,7 @@ function makeMain(o) {
     _loggerCatLan: { pending: false, refused() {}, took() {} },
     voicePttRoute: () => 'local', icomNetworkVoiceTx: () => false, yaesuLanVoicePtt: () => false, icomLanVoicePttOpts: () => ({}),
     pttModeReport: () => null,
+    sstvQuietGateGet: () => ({ stop(guest) { trace.add('call', `sstvQuietGate.stop(${guest === undefined ? '' : JSON.stringify(guest)})`); } }),
     cwMacroVars: { stopDeviceCwText() { trace.add('call', 'cwMacroVars.stopDeviceCwText()'); } },
     customCatReader: { afterPress() {} },
     HEADLESS: true,

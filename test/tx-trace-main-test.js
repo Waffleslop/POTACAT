@@ -128,6 +128,25 @@ scenario('key-down refused: a Guest Pass does not allow it, Flex', (trace) => {
   const r = main.handleRemotePtt(true, { audio: false });
   trace.add('handleRemotePtt', 'returned ' + r + '; ' + state(main));
 });
+// The Guest Pass is asked in the dispatcher, whatever the radio connection is.
+scenario('key-down refused: a Guest Pass does not allow it, no CAT (sound-card pin)', (trace) => {
+  const main = makeMain({ trace, catTarget: { type: 'none', ptt: 'cm108', gpio: 3 }, set: {
+    passEnforcement: { getState: () => 'active', interceptCatCommand: (c) => (c.type === 'tx_enable' ? { allowed: false, reason: 'out_of_band', userVisible: 'Out of band' } : { allowed: true }) },
+  } });
+  const r = main.handleRemotePtt(true, { audio: false });
+  trace.add('handleRemotePtt', 'returned ' + r + '; ' + state(main));
+});
+// The link gates ask the pass too: for what keys through them and not through the dispatcher.
+scenario('key-down refused at the link gates: a Guest Pass does not allow it (CAT, then Flex)', (trace) => {
+  const { flex } = makeFlex(trace);
+  flex._guiMode = 'self'; flex._guiReady = true; flex._ourSliceIndex = 0;
+  const { main } = shack(trace, 'kenwood', 'TS-590S/SG', { set: {
+    passEnforcement: { getState: () => 'active', interceptCatCommand: (c) => (c.type === 'tx_enable' ? { allowed: false, reason: 'out_of_band', userVisible: 'Out of band' } : { allowed: true }) },
+  } });
+  main.scope.smartSdr = flex;
+  trace.add('gatedSetTransmit', 'returned ' + main.gatedSetTransmit(true));
+  trace.add('gatedSmartSdrTransmit', 'returned ' + main.gatedSmartSdrTransmit(true));
+});
 // passTxAllowed: what CW text and the paddle from a phone ask before they key.
 scenario('passTxAllowed: no pass, no licence class set: allowed', (trace) => {
   const { main } = shack(trace, 'kenwood', 'TS-590S/SG');
