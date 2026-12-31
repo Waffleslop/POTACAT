@@ -29779,7 +29779,7 @@ function cancelAllCwSends() {
   if (keyer) {
     try { keyer.stop(); } catch {}
   }
-  // 3. FlexRadio SmartSDR — "cwx clear" drops everything queued.
+  // 3. FlexRadio SmartSDR — cwStop sends "cwx clear", which drops everything queued.
   if (smartSdr && smartSdr.connected) {
     try { smartSdr.cwStop(); } catch {}
   }
