@@ -91,7 +91,6 @@ require('./lib/fetch-policy').installNoBrotliFetch(globalThis);
 const CleanExitMarker = require('./lib/clean-exit-marker');
 const FreqDots = require('./lib/freq-dots'); // display only: 14.074.00 MHz, the VFO way
 const RemoteBridge = require('./lib/remote-bridge');
-const ExternalUrl = require('./lib/external-url'); // open-external allowlist + file reveal roots
 const AprsRemoteShack = require('./lib/aprs-remote-shack'); // #868: APRS listening on the shack from this desktop
 const WinlinkRemoteShack = require('./lib/winlink-remote-shack'); // #299: the Winlink window drives the shack's Winlink
 const WaterfallPalettes = require('./lib/waterfall-palettes');
@@ -397,7 +396,6 @@ const RotorBands = require('./lib/rotor-bands'); // rotor only on chosen bands (
 const SplitUp = require('./lib/split-up'); // #689: split up N from the VFO window
 const SpotBandFilter = require('./lib/spot-band-filter');
 const SstvStartBand = require('./lib/sstv-start-band');
-const AwardTables = require('./lib/award-tables');
 const { activationStationFill } = require('./lib/activation-station'); // N7VBN: station side of activation records
 const { freqToBand, BANDS } = require('./lib/bands');
 const BandLastFreq = require('./lib/band-last-freq'); // a band button returns to the rig's last frequency there (#680)
@@ -413,7 +411,6 @@ const QsoSounds = require('./lib/qso-sounds'); // #1041: contact sounds and dail
 const LogQsoReplay = require('./lib/log-qso-replay'); // #733: log-qso is idempotent by uuid
 const QsoLogSource = require('./lib/qso-log-source'); // APP_POTACAT_LOG_SOURCE: ECHOCAT or blank (#634)
 const { dxccCodeForEntity } = require('./lib/dxcc-codes'); // cty.dat entity -> ADIF DXCC number (#554)
-const WatchlistEdit = require('./lib/watchlist-edit'); // watchlist add/remove by operation (ECHOCAT sync)
 const wsprnet = require('./lib/wspr/wsprnet');
 const PskrReportTime = require('./lib/pskr-report-time');
 const wsprBands = require('./lib/wspr/bands');
@@ -484,7 +481,6 @@ const AmpDrive = require('./lib/amp-drive-limit'); // per-rig amplifier drive li
 const { decideBandPowerReapply } = require('./lib/band-power-reapply');
 const AtuWizard = require('./lib/atu-wizard');
 const AppTheme = require('./lib/app-theme');
-const WindowFrame = require('./lib/window-frame');
 const WindowReopen = require('./lib/window-reopen');
 const { stripSecrets, restoreSecrets, stripSdrUserinfo, sdrUserinfo } = require('./lib/settings-secrets');
 const { buildContestHistory } = require('./lib/contest-history');
@@ -688,8 +684,8 @@ const JtcatSpotTarget = require('./lib/jtcat-spot-target'); // which finished QS
 const JtcatChimes = require('./lib/jtcat-chimes'); // the two JTCAT chimes: a station calls me, TX stopped by itself (sound only)
 const CqTarget = require('./renderer/cq-target'); // shared CQ "chase target" tags + decode-match (also a browser global)
 const { RemoteServer } = require('./lib/remote-server');
-const { buildDiagnosticSnapshot, redactLogLines } = require('./lib/diagnostic-snapshot');
-const { BUG_REPORT_MARKER, selectReportLines, maskHomeDir, sessionLogRotationMoves } = require('./lib/bug-report-log');
+const { buildDiagnosticSnapshot } = require('./lib/diagnostic-snapshot');
+const { BUG_REPORT_MARKER, sessionLogRotationMoves } = require('./lib/bug-report-log');
 const SettingsSaveStatus = require('./lib/settings-save-status');
 const MacMicAccess = require('./lib/mac-mic-access'); // #463: macOS microphone permission and the silence it causes
 const { healActiveRig } = require('./lib/active-rig');
@@ -760,9 +756,6 @@ function healRigAudioMirrorNow(where) {
   }
   return a;
 }
-// Lines kept before the "recording started" marker: a report is usually
-// filed AFTER the thing happened (lib/bug-report-log.js, KF0U 2026-10-20).
-const BUG_REPORT_BEFORE_MARKER = 150;
 const { RemoteClient, tsWssUrl } = require('./lib/remote-client');
 const PassWording = require('./lib/pass-wording');
 const { RemoteRigState } = require('./lib/remote-rig');
@@ -784,7 +777,7 @@ parcSetLogger(sendCatLog); // PARC (Protected Area Radio Community) — N3FMC re
 const { fetchNets: fetchDirectoryNets, fetchSwl: fetchDirectorySwl } = require('./lib/directory');
 const { QrzClient } = require('./lib/qrz');
 const ParksDb = require('./lib/pota-parks-db');
-const { callsignToProgram, fetchParksForProgram, loadParksCache, saveParksCache, isCacheStale, searchParks: searchParksDb, nearbyParks: nearbyParksDb, getPark: getParkDb, buildParksMap } = ParksDb;
+const { searchParks: searchParksDb, nearbyParks: nearbyParksDb, getPark: getParkDb } = ParksDb;
 
 // A hunted park's record for logging. The parks DB holds only the operator's
 // OWN program (a US hunter's copy has no CA-xxxx), so a park abroad came back
@@ -861,19 +854,10 @@ let potaSync = null; // lib/pota-sync.js instance — created lazily on first ac
 // --- POTACAT Cloud (CF tunnel) — initialized in app.whenReady, after cloudIpc ---
 let cloudTunnel = null;
 let passEnforcement = null;
-let cloudTray = null;
 
-// --- Parks DB (activator mode) ---
+// --- Parks DB (activator mode): the operator's own list, as main/park-lists.js loaded it ---
 let parksArray = [];
 let parksMap = new Map();
-let parksDbPrefix = '';
-let parksDbLoading = false;
-const _parksLoads = new Map();   // program -> Promise of the load in flight
-const _parksOther = new Map();   // program -> { array, map }, insertion order = age
-const PARKS_OTHER_MAX = 5;
-const _parksNoList = new Map();  // program -> { at, ms }: its list failed to load at `at`, do not ask again for `ms`
-const PARKS_NO_LIST_MS = 15 * 60 * 1000; // POTA answered: no parks for this program
-const PARKS_RETRY_MS = 90 * 1000;        // a network error
 
 // --- cty.dat database (loaded once at startup) ---
 let ctyDb = null;
@@ -1819,6 +1803,11 @@ function applyCwWpm(wpm, origin) {
   // unicast ack in remote-server) so we don't hand it back a "desktop change".
   if (origin !== 'remote' && remoteServer) remoteServer.broadcastCwConfig({ wpm: v });
 }
+// The owner of the open windows (lib/owned-value.js), by name: null when it is closed. A main/ file is handed this.
+const windows = require('./lib/owned-value').ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop', 'map', 'spots', 'actmap', 'conditions', 'logbook', 'pair', 'pairRequest']);
+// How a window opens: theme, frame, icon and its place (main/window-look.js).
+const windowLook = require('./main/window-look')({ appRoot: __dirname, screen, nativeTheme, getSettings: () => settings, saveSettings });
+const { isOnScreen, clampToWorkArea, rememberWindowPlace, placeWindow, getIconPath, resolveTheme, windowFrame, themeQuery, getThemeWindowBg } = windowLook;
 let popoutWin = null; // pop-out map window
 let qsoPopoutWin = null; // pop-out QSO log window
 let actmapPopoutWin = null; // pop-out activation map window
@@ -2055,50 +2044,9 @@ function externalRevealRoots() {
   if (settings && settings.lastAdifExportDir) add(settings.lastAdifExportDir);
   return roots;
 }
-function defaultSstvGalleryDir() {
-  return path.join(app.getPath('pictures'), 'POTACAT', 'SSTV-RX');
-}
-function legacySstvGalleryDir() {
-  return path.join(app.getPath('userData'), 'sstv-gallery');
-}
-function getSstvGalleryDir() {
-  return (settings && settings.sstvDecodedImagesPath) || defaultSstvGalleryDir();
-}
-// #123: opening the SSTV window ran existsSync + mkdirSync (and a sync legacy
-// copy) on the Pictures folder on the MAIN process; a slow or unreachable
-// Pictures folder froze every window. The window-open, ECHOCAT and decode-save
-// paths now prepare it asynchronously with a time limit (null = skipped,
-// logged); the sync helper skips the disk for a folder already prepared.
-let _sstvGalleryDirReady = null;
-let _sstvLegacyGalleryMigrated = false;
-async function ensureSstvGalleryDirAsync() {
-  const dir = getSstvGalleryDir();
-  if (_sstvGalleryDirReady === dir) return dir;
-  const legacyDir = (!_sstvLegacyGalleryMigrated && !(settings && settings.sstvDecodedImagesPath)) ? legacySstvGalleryDir() : null;
-  const r = await SstvGallery.prepareGalleryDir(dir, { fsp: fs.promises, legacyDir, timeoutMs: 3000, log: sendCatLog });
-  if (!r.ok) return null;
-  _sstvGalleryDirReady = dir;
-  if (legacyDir) _sstvLegacyGalleryMigrated = true;
-  return dir;
-}
-// The gallery's order, pages and records live in lib/sstv-gallery.js, and
-// every caller reaches them from HERE, at module scope. The record builder
-// used to be declared inside app.whenReady(), where the ECHOCAT handler in
-// connectRemote() could not see it: every app gallery request threw a
-// ReferenceError that was swallowed into an empty list, from ed309212
-// (2026-08-16) until 2026-09-30.
-const SstvGallery = require('./lib/sstv-gallery');
-const sstvGalleryDeps = () => ({ fsp: fs.promises, nativeImage });
-// ASYNC on purpose (#75): the folder is usually under OneDrive, where a
-// synchronous read can block on hydration and freeze the whole app.
-async function sstvGalleryRecordFromFile(filePath, opts) {
-  try {
-    return await SstvGallery.galleryRecord(filePath, sstvGalleryDeps(), opts);
-  } catch (err) {
-    sendCatLog('[SSTV] Gallery picture ' + path.basename(filePath) + ' unreadable: ' + err.message);
-    return null;
-  }
-}
+// The SSTV picture folder, its gallery and the template export: main/sstv-gallery.js
+const sstvGallery = require('./main/sstv-gallery')({ app, ipcMain, nativeImage, windows, getSettings: () => settings, getSstvPopoutWin: () => sstvPopoutWin, sendCatLog, openFolderLogged });
+const { defaultSstvGalleryDir, getSstvGalleryDir, ensureSstvGalleryDirAsync, sstvGalleryDeps, sstvGalleryRecordFromFile } = sstvGallery;
 let jtcatMapPopoutWin = null; // pop-out JTCAT map window
 let popoutJtcatQso = null;   // QSO state for popout (like remoteJtcatQso for ECHOCAT)
 let cat = null;
@@ -2546,11 +2494,8 @@ let remoteAudioWin = null; // hidden BrowserWindow for WebRTC audio bridge
 // the WebSocket; the foreground-reconnect on unlock brings it back
 // fast enough that we shouldn't restart everything every time.
 let _clientDisconnectGraceTimer = null;
-// Audio-bridge silence tracker, fed by remote-audio-health IPC from
-// the hidden audio bridge window. Used to populate audio-health
-// pushes and the audioOk flag on the periodic status snapshot.
-let _audioBridgeSilent = false;
-let _audioBridgeSilentSince = 0;
+// Whether the audio bridge hears the radio, as its window reports it: main/remote-audio-health.js
+const remoteAudioHealth = require('./main/remote-audio-health')({ ipcMain, getRemoteServer: () => remoteServer, sendCatLog, audioSilenceIsSquelch, broadcastRemoteRadioStatus });
 let _currentFreqHz = 0;    // tracked for remote radio status
 
 // Flex Direct: the dial POTACAT's own slice was last on, remembered across
@@ -2602,10 +2547,6 @@ let _remoteTxState = false;
 let _externalAtuActive = false;
 let _externalAtuCancel = false;
 let runExternalAtuTune = async () => false;
-// The Conditions pop-out's minimum size, which is also the smallest saved size
-// it restores (W9TEF keeps it as a narrow strip on a second screen).
-const CONDITIONS_MIN_W = 360;
-const CONDITIONS_MIN_H = 280;
 // The RF-sense tuner's carrier mode — AM, never CW (see runExternalAtuTune).
 const EXTERNAL_ATU_CARRIER_MODE = 'AM';
 const ExtAtuRestore = require('./lib/ext-atu-restore');
@@ -17415,26 +17356,6 @@ function stationLocationFillFor(rec, s = settings) {
   return { ...a, ...b };
 }
 
-// ── The county list LoTW accepts (assets/geo/us-counties.json, from TQSL) ──
-let _usCounties = null;
-function usCounties() {
-  if (_usCounties) return _usCounties;
-  try { _usCounties = JSON.parse(fs.readFileSync(path.join(__dirname, 'assets', 'geo', 'us-counties.json'), 'utf8')).states || {}; }
-  catch (err) { sendCatLog('[county] county list unavailable: ' + (err && err.message || err)); _usCounties = {}; }
-  return _usCounties;
-}
-/** A device's view of the park county: the choice, and the counties to pick from. */
-function activatorCountyState(ref) {
-  const r = String(ref || '').toUpperCase();
-  if (!r || !StationCounty.isUsParkRef(r)) return { county: null, countyChoices: null };
-  let park = null;
-  try { park = getParkDb(parksMap, r) || null; } catch {}
-  const list = usCounties();
-  const states = (park ? parkStatesFromLocation(park.locationDesc || '') : []).filter((st) => list[st]);
-  const counties = {};
-  for (const st of states) counties[st] = list[st].map((c) => c[0]);
-  return { county: (settings.parkCounties && settings.parkCounties[r]) || null, countyChoices: { states, counties } };
-}
 /**
  * The owner has the ECHOCAT app: one of their own phones or tablets connected
  * (never a Guest Pass device). Settings then drops the "Download ECHOCAT"
@@ -17449,23 +17370,6 @@ function noteOwnerPhoneApp(platform) {
   if (win && !win.isDestroyed()) win.webContents.send('echocat-app-connected');
 }
 
-/** The operator's county choice for one park, remembered per park. */
-function setParkCounty(ref, state, county, origin) {
-  const r = String(ref || '').trim().toUpperCase();
-  if (!StationCounty.isUsParkRef(r)) return { ok: false, error: 'Counties are for US parks only' };
-  const st = String(state || '').trim().toUpperCase();
-  if (!/^[A-Z]{2}$/.test(st)) return { ok: false, error: 'Pick the state first' };
-  const c = county ? StationCounty.knownCounty(usCounties(), st, county) : '';
-  if (county && !c) return { ok: false, error: `${county} is not a ${st} county LoTW knows` };
-  if (!settings.parkCounties || typeof settings.parkCounties !== 'object') settings.parkCounties = {};
-  if (c) settings.parkCounties[r] = { state: st, county: c };
-  else delete settings.parkCounties[r];
-  saveSettings(settings);
-  sendCatLog(c ? `[county] ${r}: ${c}, ${st} on every contact from this park (${origin})` : `[county] ${r}: county cleared (${origin})`);
-  try { pushActivatorStateToPhone(); } catch {}
-  if (origin !== 'activation bar' && win && !win.isDestroyed()) win.webContents.send('park-county-changed', { ref: r });
-  return { ok: true, ref: r, state: st, county: c };
-}
 function fillActivationExport(qsos) {
   return (qsos || []).map(q => ({ ...q, ...activationStationFillFor(q) }));
 }
@@ -21699,6 +21603,19 @@ function logReviewCloseSoon() {
     if (!w.isDestroyed() && !jtcatLogReviews.current) w.close();
   }, 1200);
   return true;
+}
+
+// The Log QSO window has closed (main/log-window.js).
+function logWindowClosed() {
+  setTypedCall('popout', ''); // a closed window is not holding a call
+  _logPopoutForReview = false;
+  if (win && !win.isDestroyed()) win.webContents.send('log-popout-status', false);
+  // Closing on a contact under review declines it; one the form never
+  // showed, or the next in line, comes straight back.
+  if (_appWindowsClosing) return;
+  const review = jtcatLogReviews.current;
+  if (review && review.shown) jtcatCancelLogReview(review.id);
+  jtcatShowLogReview();
 }
 
 function jtcatCancelLogReview(id) {
@@ -29458,80 +29375,7 @@ function connectRemote() {
   try { remoteServer.setAdvertState(_pairScreenAdvertState()); } catch {}
   // More than one of the owner's devices at a time (default off for one release).
   try { remoteServer.setMultiClient(settings.echocatMultiClient === true); } catch {}
-  // When the server adds or revokes a device, persist the new list.
-  remoteServer.on('paired-devices-changed', () => {
-    try {
-      const allDevices = remoteServer.exportPairedDevices();
-      // Fall back to myCallsign when the activeProfile pointer is empty/lost
-      // (ad65f71 drift class) so new pairings land in a profile file the
-      // loader reads, instead of being stranded under '' in root settings
-      // (the W7RTA "revoked after updates" mechanism).
-      const activeCall = String((settings && settings.activeProfile) || (settings && settings.myCallsign) || '').toUpperCase();
 
-      // Group by profileCallsign; unstamped legacy devices fall back to active profile
-      const byProfile = {};
-      for (const dev of allDevices) {
-        const p = String(dev.profileCallsign || activeCall || '').toUpperCase();
-        if (!byProfile[p]) byProfile[p] = [];
-        byProfile[p].push(dev);
-      }
-
-      // Save current profile's devices through the normal settings path
-      settings.pairedDevices = byProfile[activeCall] || [];
-      saveSettings(settings);
-      // Pointer-lost hardening: with activeProfile empty, `settings` IS the
-      // root file — also mirror the fallback profile's rows into its own
-      // profile file so the next healthy boot loads them from the normal path.
-      if (!(settings && settings.activeProfile) && activeCall && fs.existsSync(profileDir(activeCall))) {
-        try {
-          const pPath = profileSettingsPath(activeCall);
-          const pSettings = _readJsonSafe(pPath, fs.existsSync(pPath) ? null : {});
-          if (!pSettings) throw new Error('its settings file could not be read; not replaced'); // #1413
-          pSettings.pairedDevices = byProfile[activeCall] || [];
-          _writeJsonAtomic(pPath, pSettings);
-        } catch (err) {
-          console.error('[multi-op] pointer-lost paired-devices mirror failed:', err.message);
-        }
-      }
-
-      // Save other profiles' devices directly to their profile settings files
-      for (const [call, devices] of Object.entries(byProfile)) {
-        if (call && call !== activeCall && fs.existsSync(profileDir(call))) {
-          try {
-            const pPath = profileSettingsPath(call);
-            const pSettings = _readJsonSafe(pPath, fs.existsSync(pPath) ? null : {});
-            if (!pSettings) throw new Error('its settings file could not be read; not replaced'); // #1413
-            pSettings.pairedDevices = devices;
-            _writeJsonAtomic(pPath, pSettings);
-          } catch (err) {
-            console.error('[multi-op] paired-devices save failed for', call, err.message);
-          }
-        }
-      }
-
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('echocat-paired-devices', remoteServer.listPairedDevices());
-      }
-    } catch (err) {
-      console.error('[Echo CAT] paired-devices persist failed:', err.message);
-    }
-  });
-
-  // Mirror the same pattern for share-link state. Persisting on every
-  // change keeps the Share Access UI honest (revokes stick across crash;
-  // a redeemed link's "used" state survives a restart so the operator
-  // can audit who consumed which link).
-  remoteServer.on('pending-pair-links-changed', () => {
-    try {
-      settings.pendingPairLinks = remoteServer.exportPendingPairLinks();
-      saveSettings(settings);
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('pair-links-updated', remoteServer.listPendingPairLinks());
-      }
-    } catch (err) {
-      console.error('[Echo CAT] pending-pair-links persist failed:', err.message);
-    }
-  });
   if (settings.colorblindMode) remoteServer.setColorblindMode(true);
 
   // Cloud-attested pair verification — fires when a laptop POSTs
@@ -30413,60 +30257,8 @@ function connectRemote() {
   // moment the operator is already intentionally keying, where it
   // merges into their first dit instead of being a surprise.
 
-  remoteServer.on('set-sources', (sources) => {
-    if (!sources) return;
-    const map = { pota: 'enablePota', sota: 'enableSota', wwff: 'enableWwff', llota: 'enableLlota', wwbota: 'enableWwbota', tiles: 'enableTiles', cluster: 'enableCluster' };
-    const newSettings = {};
-    for (const [key, settingKey] of Object.entries(map)) {
-      if (key in sources) newSettings[settingKey] = !!sources[key];
-    }
-    // Save and apply — same as settings dialog save
-    Object.assign(settings, newSettings);
-    saveSettings(settings);
-    // Sync desktop UI — reload prefs so spots dropdown matches
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('reload-prefs');
-    }
-    // Reconnect cluster if toggled
-    if ('enableCluster' in newSettings) {
-      if (newSettings.enableCluster) connectCluster(); else disconnectCluster();
-    }
-    // Refresh spots with new sources
-    refreshSpots();
-    console.log('[Echo CAT] Sources updated:', newSettings);
-  });
-
-  remoteServer.on('set-echo-filters', (filters) => {
-    if (!filters) return;
-    // The client's ticked bands become the operator's off list, read against
-    // this rig, so a rig switch can re-tick them (#291, lib/spot-band-filter.js).
-    settings.echoFilters = SpotBandFilter.fromClient(filters, settings.echoFilters, activeRigBands());
-    saveSettings(settings);
-  });
-
-  // Per-band region mutes edited from a client (mobile parity for the
-  // desktop right-click flow). Sanitized, persisted, and echoed back inside
-  // echo-filters so every surface converges on the accepted set.
-  remoteServer.on('hide-spot', ({ call, key, expiresAt }) => {
-    changeSpotHides((h) => SpotHides.applyHide(h, call, key, expiresAt === undefined ? null : expiresAt));
-  });
-  remoteServer.on('unhide-spot', ({ call, key }) => {
-    changeSpotHides((h) => SpotHides.applyUnhide(h, call, key));
-  });
-  remoteServer.on('skip-spot', ({ call, frequency, skipped }) => changeSpotSkips(call, frequency, skipped));
   remoteServer.sendSpotHides(spotHidesNow(), spotSkipsNow()); // this server's hydrate copy
   remoteServer.sendOperators(operatorsPayload()); // the web client's Log-as chooser (KD9WI)
-
-  remoteServer.on('set-spot-mute-rules', (rules) => {
-    settings.spotMuteRules = normalizeMuteRules(rules);
-    saveSettings(settings);
-    // Desktop table/map/scan pick up a client-originated change live.
-    if (win && !win.isDestroyed()) win.webContents.send('spot-mute-rules', settings.spotMuteRules);
-    remoteServer.sendFiltersToClient({
-      ...(settings.echoFilters || {}),
-      muteRules: settings.spotMuteRules,
-    });
-  });
 
   remoteServer.on('rig-reconnect', () => {
     // Phone-initiated "my radio is back on, retry now" — same blessed pair
@@ -30484,21 +30276,6 @@ function connectRemote() {
     // arrives via the existing cat-status / radio-status broadcasts. With
     // WSJT-X Mode on nothing reconnects, and the ack says why (#547).
     remoteServer.sendToClient(CatGate.rigReconnectAck(settings));
-  });
-
-  remoteServer.on('refresh-events', () => {
-    // Phone-initiated event-catalog refetch — force the 4-hour active.json
-    // poll NOW (a just-published event, e.g. WRTC landing minutes before its
-    // contest, shouldn't wait out the cycle). fetchActiveEvents' success path
-    // already pushes everywhere: renderer boards, events-meta, the phone's
-    // settings blob (availableEvents/contestCatalogExtras), and the log scan.
-    // The ack means "refetch started"; the catalog itself arrives via the
-    // normal settings-update broadcast. remote-server rate-limits to 1/10s.
-    sendCatLog('[Echo CAT] Event catalog refresh requested from phone');
-    try { fetchActiveEvents(); } catch (err) {
-      sendCatLog('[Echo CAT] refresh-events fetch failed: ' + err.message);
-    }
-    remoteServer.sendToClient({ type: 'refresh-events-ack' });
   });
 
   remoteServer.on('switch-rig', ({ rigId }) => {
@@ -30672,25 +30449,6 @@ function connectRemote() {
     });
   });
 
-  // Audio device enumeration and selection from ECHOCAT
-  remoteServer.on('get-audio-devices', async () => {
-    try {
-      const devices = await win.webContents.executeJavaScript(`
-        navigator.mediaDevices.enumerateDevices().then(d =>
-          d.filter(x => x.kind === 'audioinput' || x.kind === 'audiooutput')
-           .map(x => ({ deviceId: x.deviceId, label: x.label || x.deviceId.slice(0, 20), kind: x.kind }))
-        )
-      `);
-      const current = {
-        input: settings.remoteAudioInput || '',
-        output: settings.remoteAudioOutput || '',
-      };
-      remoteServer.sendToClient({ type: 'audio-devices', devices, current });
-    } catch (err) {
-      console.error('[Echo CAT] Failed to enumerate audio devices:', err.message);
-    }
-  });
-
   remoteServer.on('set-audio-device', ({ kind, deviceId }) => {
     // remoteAudioInput/Output are SHARED with JTCAT's FT8 TX sink (the phone
     // op's audio and FT8 tones both go to the rig CODEC). Windows virtual
@@ -30719,22 +30477,6 @@ function connectRemote() {
     sendCatLog(`[Audio] ${kind} device changed to: ${deviceId || '(default)'}`);
     // Update desktop UI
     if (win && !win.isDestroyed()) win.webContents.send('reload-prefs');
-  });
-
-  // QRZ lookup from ECHOCAT (for CW macro {op_firstname})
-  remoteServer.on('qrz-lookup', async ({ callsign }) => {
-    if (!callsign || !qrz.configured || !settings.enableQrz) {
-      remoteServer.sendToClient({ type: 'qrz-result', callsign, fname: '', state: '' });
-      return;
-    }
-    try {
-      const data = await qrz.lookup(callsign);
-      const fname = data ? (data.nickname || data.fname || '') : '';
-      const state = data ? (data.state || '') : '';
-      remoteServer.sendToClient({ type: 'qrz-result', callsign, fname, state });
-    } catch {
-      remoteServer.sendToClient({ type: 'qrz-result', callsign, fname: '', state: '' });
-    }
   });
 
   // The external RF-sense tuner routine (runExternalAtuTune) lives at module
@@ -30766,36 +30508,6 @@ function connectRemote() {
     sendCatLog('[Audio] TX drive change refused — a guest without a verified callsign cannot change the TX level.');
     try { remoteServer.broadcastTxDriveState(currentTxDrive()); } catch { /* ignore */ }
   });
-  // The receive level, same shape: one choke point, guests snapped back.
-  remoteServer.on('set-rx-level', ({ value }) => {
-    ipcMain.emit('rx-level-set', null, value);
-  });
-  remoteServer.on('rx-level-refused', () => {
-    sendCatLog('[Audio] Receive level change refused — a guest without a verified callsign cannot change it.');
-    try { remoteServer.broadcastRxLevelState(currentRxLevel()); } catch { /* ignore */ }
-  });
-  // A device moved the tuning step: the same writer as the desktop windows.
-  remoteServer.on('set-tune-step', ({ hz }) => { applyTuneStep(hz, 'remote'); });
-  remoteServer.on('set-tune-snap', ({ on }) => { applyTuneSnap(on); });
-  // A guest's step is not the owner's: send the real one back.
-  remoteServer.on('tune-step-refused', () => {
-    try { remoteServer.broadcastTuneStep(currentTuneStepHz()); } catch { /* ignore */ }
-    try { remoteServer.broadcastTuneSnap(settings.tuneSnap === true); } catch { /* ignore */ }
-  });
-
-  // A device's measurement of the shack clock. The reply goes to the asker,
-  // synchronously, while its message is being handled.
-  remoteServer.on('clock-apply', (m) => {
-    const d = StationClock.decideClockApply(m, { guest: m.guest, ntpLevel: stationClockNtpRawLevel() });
-    if (!d.ok) {
-      const message = StationClock.describeApplyError(d.error);
-      sendCatLog(`[Clock] Time from ${m.device || 'an ECHOCAT device'} not used: ${message}`);
-      remoteServer.sendToAsker({ type: 'clock-apply-result', ok: false, error: d.error, message, correctionMs: StationClock.aheadMs() });
-      return;
-    }
-    stationClockApply(d.aheadMs, { source: 'device', device: m.device || 'an ECHOCAT device', rttMs: Math.round(Number(m.rttMs)), samples: Number(m.samples) || 0 });
-    remoteServer.sendToAsker({ type: 'clock-apply-result', ok: true, correctionMs: StationClock.aheadMs() });
-  });
 
   remoteServer.on('tx-eq-set', (eqConfig) => {
     // Funnel through the same IPC path the desktop UIs use so settings
@@ -30824,28 +30536,6 @@ function connectRemote() {
   // meta.guest = a Guest Pass sent it (the demux's action allowlist already
   // refused what a guest may not do; the dispatcher refuses raw CAT again).
   remoteServer.on('rig-control', (data, meta) => applyRigControl(data, 'echocat', meta));
-
-  // Phone subscribes / unsubscribes / mutes a special event. The phone half of
-  // the desktop's per-event toggle, extended with per-device mute. Only the
-  // fields present are applied; setEventSubscription re-broadcasts the updated
-  // eventSubscriptions so both devices converge. (ECHOCAT 13C contract 2026-06-29)
-  remoteServer.on('set-event-subscription', ({ eventId, tracking, mutedPhone, mutedDesktop } = {}) => {
-    if (!eventId) return;
-    setEventSubscription(eventId, { tracking, mutedPhone, mutedDesktop });
-    const changed = [['tracking', tracking], ['mutedPhone', mutedPhone], ['mutedDesktop', mutedDesktop]]
-      .filter(([, v]) => typeof v === 'boolean').map(([k, v]) => `${k}=${v}`).join(' ');
-    sendCatLog(`[events] set-event-subscription ${eventId}: ${changed || '(no-op)'}`);
-  });
-
-  // Phone manually checks/unchecks a station on the event checklist (13 Colonies
-  // et al.) — the mobile half of the desktop board's manual toggle, for QSOs
-  // logged outside POTACAT. setEventItemManual re-broadcasts eventSubscriptions
-  // (with merged progress) so both devices converge.
-  remoteServer.on('set-event-progress', ({ eventId, itemId, worked } = {}) => {
-    if (!eventId || !itemId) return;
-    setEventItemManual(eventId, itemId, !!worked);
-    sendCatLog(`[events] set-event-progress ${eventId}: ${itemId}=${!!worked}`);
-  });
 
   remoteServer.on('set-activator-park', async ({ parkRef, parkRefs, activationType, activationName: actName, sig, onAirCallsign, end, county, tuneWant, tuneAskId, clientCanAsk }) => {
     console.log('[Echo CAT] Set activator park:', parkRef || actName, 'type:', activationType, end ? '(ended)' : '');
@@ -30912,33 +30602,6 @@ function connectRemote() {
     }, 500);
   });
 
-  remoteServer.on('set-park-county', ({ ref, state, county }) => {
-    const r = setParkCounty(ref, state, county, 'ECHOCAT device');
-    if (!r.ok) sendCatLog(`[county] from the device: ${r.error}`);
-  });
-
-  remoteServer.on('search-parks', ({ query }) => {
-    try {
-      const results = searchParksDb(parksArray, query);
-      remoteServer.sendParkResults(results || []);
-    } catch (err) {
-      console.error('[Echo CAT] Park search error:', err.message);
-      remoteServer.sendParkResults([]);
-    }
-  });
-
-  // "Parks near me" for the mobile activation-start screen — distance-sorted
-  // from the phone's GPS fix (docs/mobile-handoff-activation-start.md)
-  remoteServer.on('nearby-parks', ({ lat, lon, limit }) => {
-    try {
-      const results = nearbyParksDb(parksArray, lat, lon, limit || 15);
-      remoteServer.sendNearbyParkResults(results || []);
-    } catch (err) {
-      console.error('[Echo CAT] Nearby parks error:', err.message);
-      remoteServer.sendNearbyParkResults([]);
-    }
-  });
-
   remoteServer.on('set-refresh-interval', ({ value }) => {
     const val = Math.max(15, parseInt(value, 10) || 30);
     settings.refreshInterval = val;
@@ -30961,79 +30624,12 @@ function connectRemote() {
     tuneRadio(_currentFreqHz / 1000, mode);
   });
 
-  remoteServer.on('toggle-rotor', ({ enabled }) => {
-    settings.rotorActive = enabled;
-    // ON means auto-rotate on QSY; Manual mode would silently ignore it.
-    if (enabled) settings.rotorMode = 'auto';
-    saveSettings(settings);
-    updateRemoteSettings(); // push updated state back to phone
-    console.log('[Echo CAT] Rotor ->', enabled ? 'ON' : 'OFF');
-  });
-
-  remoteServer.on('set-scan-dwell', ({ value }) => {
-    const val = Math.max(1, parseInt(value, 10) || 7);
-    settings.scanDwell = val;
-    saveSettings(settings);
-    updateRemoteSettings();
-    console.log('[Echo CAT] Scan dwell ->', val, 's');
-  });
-
-  remoteServer.on('set-max-age', ({ value }) => {
-    const val = Math.max(1, parseInt(value, 10) || 5);
-    settings.maxAgeMin = val;
-    saveSettings(settings);
-    updateRemoteSettings();
-    // The desktop table reads settings.maxAgeMin too — tell it.
-    if (win && !win.isDestroyed()) win.webContents.send('reload-prefs');
-    console.log('[Echo CAT] Max spot age ->', val, 'm');
-  });
-
-  remoteServer.on('set-dist-unit', ({ value }) => {
-    if (value === 'mi' || value === 'km') {
-      settings.distUnit = value;
-      saveSettings(settings);
-      updateRemoteSettings();
-      console.log('[Echo CAT] Distance unit ->', value);
-    }
-  });
-
   remoteServer.on('set-cw-xit', ({ value }) => {
     const val = Math.max(-999, Math.min(999, parseInt(value, 10) || 0));
     settings.cwXit = val;
     saveSettings(settings);
     updateRemoteSettings();
     console.log('[Echo CAT] CW XIT ->', val, 'Hz');
-  });
-
-  remoteServer.on('set-cw-filter', ({ value }) => {
-    const val = Math.max(0, Math.min(3000, parseInt(value, 10) || 0));
-    settings.cwFilterWidth = val;
-    saveSettings(settings);
-    updateRemoteSettings();
-    console.log('[Echo CAT] CW Filter ->', val, 'Hz');
-  });
-
-  remoteServer.on('set-ssb-filter', ({ value }) => {
-    const val = Math.max(0, Math.min(4000, parseInt(value, 10) || 0));
-    settings.ssbFilterWidth = val;
-    saveSettings(settings);
-    updateRemoteSettings();
-    console.log('[Echo CAT] SSB Filter ->', val, 'Hz');
-  });
-
-  remoteServer.on('set-digital-filter', ({ value }) => {
-    const val = Math.max(0, Math.min(5000, parseInt(value, 10) || 0));
-    settings.digitalFilterWidth = val;
-    saveSettings(settings);
-    updateRemoteSettings();
-    console.log('[Echo CAT] Digital Filter ->', val, 'Hz');
-  });
-
-  remoteServer.on('set-enable-split', ({ value }) => {
-    settings.enableSplit = !!value;
-    saveSettings(settings);
-    updateRemoteSettings();
-    console.log('[Echo CAT] Split ->', value ? 'ON' : 'OFF');
   });
 
   remoteServer.on('set-enable-atu', ({ value }) => {
@@ -31043,58 +30639,6 @@ function connectRemote() {
     console.log('[Echo CAT] ATU Auto ->', value ? 'ON' : 'OFF');
   });
 
-  remoteServer.on('set-tune-click', ({ value }) => {
-    settings.tuneClick = !!value;
-    saveSettings(settings);
-    updateRemoteSettings();
-    console.log('[Echo CAT] Tune Click ->', value ? 'ON' : 'OFF');
-  });
-
-  // QSO detail view on the phone (Casey 2026-11-27): the same model the
-  // Contact details window draws, built the same way, for one device. The
-  // phone asks Open-Meteo itself, so no weather here. Never writes the log.
-  remoteServer.on('get-contact-card', async ({ call, idx, identity, reply }) => {
-    const req = ContactCard.openRequest({ call, idx, identity });
-    if (!req) { reply({ ok: false, error: 'bad-request' }); return; }
-    try {
-      const vm = await contactCardData(req);
-      vm.weatherPending = false;
-      reply({ ok: true, vm });
-    } catch (err) {
-      sendCatLog('[Contact details] ECHOCAT: ' + ((err && err.message) || err));
-      reply({ ok: false, error: 'failed' });
-    }
-  });
-
-  remoteServer.on('lookup-call', async ({ callsign }) => {
-    const call = (callsign || '').toUpperCase().trim();
-    if (!call) return;
-    let name = '';
-    let location = '';
-    // Try QRZ first (has operator name)
-    if (qrz.configured && settings.enableQrz) {
-      try {
-        const r = await qrz.lookup(call);
-        if (r) {
-          name = r.nickname || r.fname || '';
-          if (r.name && name) name += ' ' + r.name;
-          else if (r.name) name = r.name;
-          const parts = [];
-          if (r.addr2) parts.push(r.addr2);
-          if (r.state) parts.push(r.state);
-          if (r.country && r.country !== 'United States') parts.push(r.country);
-          location = parts.join(', ');
-        }
-      } catch {}
-    }
-    // Fallback to cty.dat for country
-    if (!name && !location && ctyDb) {
-      const entity = resolveCallsign(call, ctyDb);
-      if (entity) location = entity.name || '';
-    }
-    remoteServer.sendCallLookup({ callsign: call, name, location });
-  });
-
   remoteServer.on('get-past-activations', () => {
     try {
       const activations = getPastActivations();
@@ -31102,113 +30646,6 @@ function connectRemote() {
     } catch (err) {
       console.error('[Echo CAT] Past activations error:', err.message);
       remoteServer.sendPastActivations([]);
-    }
-  });
-
-  // Unified Bug Report: the mobile app requests a desktop snapshot to fill
-  // the DESKTOP section of a shared report (see work/.../desktop-request-
-  // diagnostic-responder.md). Guest gating already happened in the server;
-  // here we gather live state and reply. ALWAYS reply (even on error) so the
-  // phone doesn't strand on its 5s timeout.
-  remoteServer.on('request-diagnostic', ({ requestId, redact }) => {
-    try {
-      remoteServer.sendDiagnosticSnapshot(gatherDesktopDiagnostic(requestId, redact));
-    } catch (err) {
-      try { appendDiagnosticLog('diagnostic.log', `[diag] gather failed: ${err.message || err}`); } catch {}
-      remoteServer.sendDiagnosticSnapshot({
-        type: 'diagnostic-snapshot', requestId: requestId || '', source: 'desktop',
-        error: String((err && err.message) || err),
-      });
-    }
-  });
-
-  // WAS / DXCC tables for a device (lib/award-tables.js): the same rows the
-  // desktop's Worked All States and DXCC views draw.
-  remoteServer.on('award-table-get', async ({ ws, table, mode, band, count, reqId }) => {
-    try {
-      let payload;
-      if (table === 'dxcc') {
-        payload = AwardTables.buildDxccTable(await buildDxccData(), AwardTables.DXCC_BANDS, { mode, band });
-        payload.enabled = settings.enableDxcc === true;
-      } else {
-        payload = AwardTables.buildWasTable(currentWorkedRoster(), { mode, count });
-        payload.enabled = true;
-      }
-      remoteServer.sendAwardTable(ws, { ...payload, reqId });
-    } catch (err) {
-      sendCatLog(`[Echo CAT] Award table (${table}) failed: ${err.message}`);
-      remoteServer.sendAwardTable(ws, { table, mode, bands: [], rows: [], summary: { error: err.message }, reqId });
-    }
-  });
-
-  remoteServer.on('get-activation-map-data', ({ parkRef, date, contacts }) => {
-    try {
-      // Look up park coordinates
-      let park = null;
-      let parkLocationDesc = '';
-      if (parkRef) {
-        const p = getParkDb(parksMap, parkRef);
-        if (p) park = { ref: parkRef, name: p.name || '', lat: parseFloat(p.latitude) || null, lon: parseFloat(p.longitude) || null };
-        if (p) parkLocationDesc = p.locationDesc || '';
-      }
-      // What the LOG holds for each contact (state, grid, band — NA4DQ
-      // 2026-10-24: a recap read off the phone's thin copies said "0 States").
-      // Taken only from saved records, never from the call area.
-      let fromLog = new Map();
-      try {
-        const logPath = settings.adifLogPath || path.join(app.getPath('userData'), 'potacat_qso_log.adi');
-        fromLog = ActivationMapData.logDetailsFor(parseAllRawQsos(logPath), (contacts || []).map((c) => c && c.callsign), parkRef);
-      } catch (err) { sendCatLog('[Echo CAT] Activation recap: log not read (' + err.message + ') — call-area placement only'); }
-      const resolvedContacts = [];
-      for (const c of (contacts || [])) {
-        let loc = null;
-        const logged = fromLog.get(String((c && c.callsign) || '').toUpperCase()) || {};
-        // A logged grid square places the contact precisely; else the call area.
-        const grid = logged.gridsquare || c.gridsquare || '';
-        if (grid) {
-          const ll = gridToLatLon(grid);
-          if (ll && Number.isFinite(ll.lat) && Number.isFinite(ll.lon)) loc = { lat: ll.lat, lon: ll.lon, name: logged.country || '', source: 'grid' };
-        }
-        // Resolve via cty.dat
-        if (!loc && ctyDb && c.callsign) {
-          const entity = resolveCallsign(c.callsign, ctyDb);
-          if (entity && entity.lat != null && entity.lon != null) {
-            const area = getCallAreaCoords(c.callsign, entity.name);
-            if (area) {
-              loc = { lat: area.lat, lon: area.lon, name: entity.name };
-            } else {
-              loc = { lat: entity.lat, lon: entity.lon, name: entity.name };
-            }
-          }
-        }
-        resolvedContacts.push({
-          callsign: c.callsign || '',
-          freq: c.freq || logged.freq || '',
-          mode: c.mode || '',
-          lat: loc ? loc.lat : null,
-          lon: loc ? loc.lon : null,
-          entityName: loc ? loc.name : '',
-          // From the saved record only (absent when the log has none):
-          ...(logged.state ? { state: logged.state } : {}),
-          ...(logged.gridsquare ? { gridsquare: logged.gridsquare } : {}),
-          ...(logged.band ? { band: logged.band } : {}),
-          ...(logged.county ? { county: logged.county } : {}),
-          // 'grid' = placed from a logged/sent grid square, 'call-area' = cty.dat guess
-          placedBy: loc ? (loc.source === 'grid' ? 'grid' : 'call-area') : '',
-        });
-      }
-      // The recap's States / Countries tile, by the share image's rule (#1220).
-      const places = ActivationMapData.placesTile({
-        locationDesc: parkLocationDesc, parkRefs: parkRef ? [parkRef] : [],
-        contacts: resolvedContacts.map((c) => {
-          const e = ctyDb && c.callsign ? resolveCallsign(c.callsign, ctyDb) : null;
-          return { state: c.state, country: (e && e.name) || c.entityName };
-        }),
-      });
-      remoteServer.sendActivationMapData({ parkRef, park, resolvedContacts, places });
-    } catch (err) {
-      console.error('[Echo CAT] Activation map data error:', err.message);
-      remoteServer.sendActivationMapData({ parkRef, park: null, resolvedContacts: [] });
     }
   });
 
@@ -32056,35 +31493,6 @@ function connectRemote() {
     sendCatLog('[JS8] heartbeat auto-reply (HB ACK) ' + (js8HbAck ? 'ON' : 'off') + ' (remote)');
     js8PushStatus();
   });
-  // Cluster node on/off from the ECHOCAT Spots Source menu (owner only —
-  // remote-server refuses a Guest Pass). Same writer as the desktop menu.
-  // Watchlist sync (capability 'watchlist-sync'): a device edits the general
-  // watchlist by operations, applied to the list as it is NOW, so the desktop
-  // and the device editing at once never overwrite each other
-  // (lib/watchlist-edit.js). Owner only — remote-server refuses a Guest Pass.
-  remoteServer.on('watchlist-edit', ({ add, remove, reqId } = {}) => {
-    markUserActive();
-    const r = WatchlistEdit.applyWatchlistEdit(settings.watchlist, { add, remove });
-    if (r.changed) {
-      settings.watchlist = r.next;
-      saveSettings(settings);
-      if (win && !win.isDestroyed()) win.webContents.send('watchlist-updated', settings.watchlist);
-      sendCatLog(`[watchlist] from ECHOCAT: ${r.added.length ? 'added ' + r.added.join(', ') : ''}${r.added.length && r.removed.length ? '; ' : ''}${r.removed.length ? 'removed ' + r.removed.join(', ') : ''}`);
-    }
-    remoteServer.sendToClient({
-      type: 'watchlist-result', ok: r.rejected.length === 0, reqId,
-      error: r.rejected.length ? `Not a watchlist entry: ${r.rejected.join(', ')}` : undefined,
-      added: r.added, removed: r.removed,
-    });
-    updateRemoteSettings(); // every client, the sender included, gets the list as it is now
-  });
-
-  remoteServer.on('set-cluster-node', ({ id, enabled, reqId } = {}) => {
-    const r = applyClusterNodeChoice(id, enabled, 'ECHOCAT');
-    // Answered every time, with the request's reqId, so two quick taps can
-    // each be matched to their own result (the blob echoes the truth too).
-    if (remoteServer.hasClient()) remoteServer.sendToClient({ type: 'cluster-node-result', ok: !!r.ok, error: r.ok ? undefined : r.error, reqId });
-  });
 
   // The whole of Idle Mode from a mobile device. Every field is optional and
   // validated on its own: a bad one is dropped (and named in the reply), the
@@ -32278,25 +31686,6 @@ function connectRemote() {
     applyJtcatTxGain(value, 'remote');
   });
 
-  // SSTV from ECHOCAT phone — open desktop SSTV popout
-  remoteServer.on('sstv-open', () => {
-    console.log('[SSTV] ECHOCAT sstv-open received, openSstvPopout=' + (typeof openSstvPopout));
-    if (openSstvPopout) openSstvPopout({ openedBy: 'app' });
-    else console.warn('[SSTV] openSstvPopout not yet assigned — second whenReady block not run?');
-    // Ask the popout to push its current compose to the phone. Popout may not
-    // exist yet on first open; the ipc handler tolerates that.
-    if (sstvPopoutWin && !sstvPopoutWin.isDestroyed()) {
-      sstvPopoutWin.webContents.send('sstv-send-compose-state');
-    }
-  });
-
-  // Phone asked for the current compose explicitly (on tab open etc.)
-  remoteServer.on('sstv-get-compose', () => {
-    if (sstvPopoutWin && !sstvPopoutWin.isDestroyed()) {
-      sstvPopoutWin.webContents.send('sstv-send-compose-state');
-    }
-  });
-
   // SSTV from ECHOCAT phone — receive photo, tune, encode, transmit. #357
   // (lib/sstv-send.js): the radio goes to the SSTV frequency before the
   // picture keys, the encoder gets its own copy of the pixels, and a failure
@@ -32449,64 +31838,6 @@ function connectRemote() {
     }
     console.log('[SSTV] ECHOCAT requested TX halt');
     sstvHaltTxNow();
-  });
-
-  // Newest first, one page at a time. A client that says thumbs:true gets
-  // 160 px JPEGs (thumb:true on each record) and fetches the full picture on
-  // tap; an older client gets full PNGs, at most 10 per page (30 were ~9 MB).
-  remoteServer.on('sstv-get-gallery', async ({ limit, offset, requestId, thumbs }) => {
-    let dir = '';
-    try {
-      dir = await ensureSstvGalleryDirAsync();
-      if (!dir) throw new Error('it did not answer');
-      const page = await SstvGallery.galleryPage(dir, { limit: thumbs ? limit : Math.min(limit || 10, 10), offset, thumbs }, sstvGalleryDeps());
-      for (const e of page.errors) sendCatLog('[SSTV] Gallery picture unreadable: ' + e);
-      remoteServer.sendSstvGallery(page.images, requestId, page.total);
-    } catch (err) {
-      // Say so, in the log a bug report carries and to the client, instead of
-      // pretending the folder is empty (the ReferenceError hid for six weeks).
-      sendCatLog('[SSTV] Gallery for ECHOCAT failed' + (dir ? ' (' + dir + ')' : '') + ': ' + err.message);
-      remoteServer.sendSstvGallery([], requestId, undefined, 'The pictures folder could not be read: ' + err.message);
-    }
-  });
-
-  remoteServer.on('sstv-get-gallery-image', async ({ filename, requestId }) => {
-    const name = SstvGallery.safeGalleryName(filename);
-    if (!name) { remoteServer.sendSstvGalleryImage({ filename, requestId, error: 'Not a gallery picture.' }); return; }
-    try {
-      const rec = await SstvGallery.galleryRecord(path.join(getSstvGalleryDir(), name), sstvGalleryDeps());
-      remoteServer.sendSstvGalleryImage({ filename: name, requestId, dataUrl: rec.dataUrl, width: rec.width, height: rec.height });
-    } catch (err) {
-      sendCatLog('[SSTV] Gallery picture ' + name + ' for ECHOCAT failed: ' + err.message);
-      remoteServer.sendSstvGalleryImage({ filename: name, requestId, error: 'That picture could not be read.' });
-    }
-  });
-
-  // CW macros pushed from ECHOCAT phone — phone localStorage gets wiped
-  // periodically by Safari ITP and similar; the desktop is the durable home.
-  // Write the CANONICAL set the desktop editor + macro bar read
-  // (settings.cwMacros) so phone edits actually SHOW on the desktop — they used
-  // to land in a separate settings.remoteCwMacros that the desktop never
-  // displayed. Drop that legacy override so cwMacros is the single source of
-  // truth and macros stay in sync both ways. Re-push to all clients and refresh
-  // the desktop macro bar (same pattern as voice-macros-updated).
-  remoteServer.on('save-cw-macros', ({ macros }) => {
-    settings.cwMacros = macros;
-    delete settings.remoteCwMacros;
-    saveSettings(settings);
-    updateRemoteSettings();
-    if (win && !win.isDestroyed()) win.webContents.send('cw-macros-updated');
-    sendCatLog(`[Echo CAT] Synced ${macros.length} CW macros from phone`);
-  });
-
-  // ECHOCAT prefs from phone (welcome-banner dismissed, etc.) — same
-  // localStorage-survivability story as the CW macros.
-  remoteServer.on('save-echo-pref', ({ key, value }) => {
-    if (!settings.echocatPrefs) settings.echocatPrefs = {};
-    settings.echocatPrefs[key] = value;
-    saveSettings(settings);
-    updateRemoteSettings();
-    sendCatLog(`[Echo CAT] Saved phone pref ${key}=${JSON.stringify(value)}`);
   });
 
   // Voice macro sync from ECHOCAT phone
@@ -32838,39 +32169,10 @@ function connectRemote() {
   scheduleCloudDeviceReRegister('echocat-start', 6000);
 
   // KiwiSDR bridge — must be inside connectRemote() so listeners survive reconnect
-  remoteServer.on('kiwi-connect', (msg) => {
-    // Fallback chain ends at the full list's first entry — belt-and-braces
-    // for any pre-reconcile settings.json where the phone-synced kiwiSdrList
-    // exists but the legacy slot keys were never mirrored.
-    const listFirst = (Array.isArray(settings.kiwiSdrList) && settings.kiwiSdrList[0]
-      && settings.kiwiSdrList[0].host) || '';
-    const raw = msg.host || settings.kiwiSdrHost1 || settings.kiwiSdrHost || listFirst;
-    const clean = raw.replace(/^https?:\/\//, '').replace(/\/+$/, '');
-    // An inline station password ("pw@host" or "user:pw@host") is split off
-    // before the host:port split, and never written to the log.
-    const inlinePw = sdrUserinfo(clean);
-    const hostPort = stripSdrUserinfo(clean);
-    sendCatLog(`[WebSDR] ECHOCAT connect: "${hostPort}"`);
-    const parts = hostPort.split(':');
-    if (parts[0]) {
-      require('electron').ipcMain.emit('kiwi-connect', { sender: { send: () => {} } }, { host: parts[0], port: parseInt(parts[1], 10) || 8073, password: msg.password || inlinePw || undefined });
-    }
-  });
   remoteServer.on('kiwi-disconnect', () => {
     kiwiAttempt = null; // closed by choice, not a failure
     if (kiwiClient) { kiwiClient.disconnect(); kiwiClient = null; }
     kiwiActive = false;
-  });
-  // QSY the SDR receiver mid-session. (Gap 20b.)
-  remoteServer.on('kiwi-tune', ({ freqKhz, mode }) => {
-    if (!kiwiClient || !kiwiActive) return;
-    const fKhz = parseFloat(freqKhz);
-    if (!isFinite(fKhz) || fKhz <= 0) return;
-    const m = (mode || _currentMode || 'usb').toLowerCase()
-      .replace('digu', 'usb').replace('digl', 'lsb')
-      .replace('pktusb', 'usb').replace('pktlsb', 'lsb');
-    kiwiClient.tune(fKhz, m);
-    sendCatLog(`[WebSDR] ECHOCAT QSY: ${fKhz} kHz ${m.toUpperCase()}`);
   });
   remoteServer.on('save-settings', (partial) => {
     // SDR list sync (desktop-ask sdr-list-full-sync): sanitize + reconcile
@@ -34371,7 +33673,7 @@ function broadcastRemoteRadioStatus() {
     // not TX, not FreeDV-muted, ECHOCAT enabled). iOS uses both: it
     // only auto-restarts when audioExpected && !audioOk, suppressing
     // false positives during legitimate silence (TX, codec mute, etc.).
-    audioOk: !_audioBridgeSilent,
+    audioOk: !remoteAudioHealth.isSilent(),
     audioExpected: !!(
       settings.enableRemote &&
       ((cat && cat.connected) || (smartSdr && smartSdr.connected)) &&
@@ -34762,7 +34064,6 @@ ipcMain.handle('remote-shack-switch-rig', (_e, rigId) => {
 // Silence from the radio is expected, not a dead audio link, on FM (the squelch
 // mutes the receiver completely) and on a radio with no CAT control, whose mode
 // POTACAT cannot see (handhelds and FM mobiles on a Digirig).
-let _audioSquelchNoted = false;
 function audioSilenceIsSquelch() {
   const t = settings.catTarget || {};
   if (t.type === 'none') return true;
@@ -35117,8 +34418,7 @@ function destroyRemoteAudioWindow() {
   // Reset health tracker so the rebuilt bridge starts fresh — otherwise
   // a stale "silent" from before the teardown would suppress the
   // recovered transition until the next zero-peak sample.
-  _audioBridgeSilent = false;
-  _audioBridgeSilentSince = 0;
+  remoteAudioHealth.reset();
   // After ECHOCAT releases the audio device, tell renderer to restart JTCAT
   // audio capture if it was running — the shared device may need re-acquisition
   setTimeout(() => {
@@ -35243,6 +34543,7 @@ function disconnectKeyer() {
 }
 
 const solar = require('./main/solar')({
+  windows,
   getWindows: () => ({ vfoPopoutWin, conditionsPopoutWin }),
   sendCatLog,
 });
@@ -35457,8 +34758,20 @@ const spotFetch = require('./main/spot-fetch')({
 });
 const { refreshSpots, currentPotaSotaSpots } = spotFetch;
 
+// --- ECHOCAT messages, one file per subject: main/echocat-*.js ---
+const echocatSpotFilters = require('./main/echocat-spot-filters')({ onRemoteServer, getSettings: () => settings, saveSettings, getWin: () => win, activeRigBands, changeSpotHides, changeSpotSkips });
+const echocatWatchlist = require('./main/echocat-watchlist')({ onRemoteServer, getSettings: () => settings, saveSettings, getWin: () => win, markUserActive, sendCatLog, updateRemoteSettings });
+const echocatSpotSources = require('./main/echocat-spot-sources')({ onRemoteServer, getSettings: () => settings, saveSettings, getWin: () => win, connectCluster, disconnectCluster, refreshSpots, applyClusterNodeChoice });
+const echocatClock = require('./main/echocat-clock')({ onRemoteServer, stationClockNtpRawLevel, stationClockApply, sendCatLog });
+const echocatDiagnostics = require('./main/echocat-diagnostics')({ onRemoteServer, gatherDesktopDiagnostic, appendDiagnosticLog });
+const echocatKiwi = require('./main/echocat-kiwi')({ onRemoteServer, getSettings: () => settings, sendCatLog, getKiwiClient: () => kiwiClient, isKiwiActive: () => kiwiActive, dialMode: () => _currentMode });
+const echocatSstv = require('./main/echocat-sstv')({ onRemoteServer, getOpenSstvPopout: () => openSstvPopout, getSstvPopoutWin: () => sstvPopoutWin, ensureSstvGalleryDirAsync, sstvGalleryDeps, getSstvGalleryDir, sendCatLog });
+const echocatDevicePrefs = require('./main/echocat-device-prefs')({ onRemoteServer, getSettings: () => settings, saveSettings, getWin: () => win, updateRemoteSettings, sendCatLog });
+const echocatAudio = require('./main/echocat-audio')({ onRemoteServer, ipcMain, getSettings: () => settings, getWin: () => win, sendCatLog, currentRxLevel });
+const echocatPreferences = require('./main/echocat-preferences')({ onRemoteServer, getSettings: () => settings, saveSettings, updateRemoteSettings, getWin: () => win, applyTuneStep, applyTuneSnap, currentTuneStepHz });
+
 const dxcc = require('./main/dxcc')({
-  path, app, fs, isSqliteFile, parseSqliteConfirmed, parseAdifFile, resolveCallsign,
+  windows, path, app, fs, isSqliteFile, parseSqliteConfirmed, parseAdifFile, resolveCallsign,
 });
 const {
   buildDxccData, sendDxccData,
@@ -35704,6 +35017,12 @@ const {
   openContactCard, contactCardWindow,
 } = contactDetails;
 
+// --- ECHOCAT messages that need the pieces started above: main/echocat-*.js ---
+const echocatLookups = require('./main/echocat-lookups')({ onRemoteServer, getSettings: () => settings, getCtyDb: () => ctyDb, qrz, resolveCallsign, contactCardData, sendCatLog });
+const echocatAwards = require('./main/echocat-awards')({ onRemoteServer, getSettings: () => settings, buildDxccData, currentWorkedRoster, sendCatLog });
+const echocatActivationMap = require('./main/echocat-activation-map')({ onRemoteServer, app, getSettings: () => settings, getParksMap: () => parksMap, getCtyDb: () => ctyDb, resolveCallsign, getCallAreaCoords, sendCatLog });
+const echocatPairing = require('./main/echocat-pairing')({ onRemoteServer, getSettings: () => settings, saveSettings, getWin: () => win, profileDir, profileSettingsPath, _readJsonSafe, _writeJsonAtomic });
+
 // --- Call Roster "needed" sets ---
 function buildRosterSets() {
   rosterWorkedDxcc.clear();
@@ -35788,7 +35107,7 @@ function notifyVfoVoiceMacros() {
 
 // --- Worked parks: main/worked-parks.js ---
 const parksWorked = require('./main/worked-parks')({
-  app, path, fs, parseAllRawQsos, ParksDb, parsePotaParksCSV, sendCatLog,
+  windows, app, path, fs, parseAllRawQsos, ParksDb, parsePotaParksCSV, sendCatLog,
 });
 const {
   saveLocalWorkedPark, loadWorkedParks, currentWorkedParks,
@@ -38339,123 +37658,6 @@ const {
 } = logbookForwarding;
 
 // --- App lifecycle ---
-function isOnScreen(saved) {
-  const displays = screen.getAllDisplays();
-  return displays.some(d => {
-    const b = d.bounds;
-    return saved.x < b.x + b.width && saved.x + saved.width > b.x &&
-           saved.y < b.y + b.height && saved.y + saved.height > b.y;
-  });
-}
-
-/** Clamp bounds so window fits within the nearest display's work area */
-function clampToWorkArea(bounds) {
-  // A window wholly on the work areas (one monitor or across two) stays exactly
-  // where it was; only one hanging off a screen is pulled onto the nearest.
-  if (require('./lib/window-place').onWorkAreas(bounds, screen.getAllDisplays().map((d) => d.workArea))) {
-    return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
-  }
-  const display = screen.getDisplayMatching(bounds) || screen.getPrimaryDisplay();
-  const wa = display.workArea;
-  const w = Math.min(bounds.width, wa.width);
-  const h = Math.min(bounds.height, wa.height);
-  const x = Math.max(wa.x, Math.min(bounds.x, wa.x + wa.width - w));
-  const y = Math.max(wa.y, Math.min(bounds.y, wa.y + wa.height - h));
-  return { x, y, width: w, height: h };
-}
-
-// Every window opens where it was, at the size it was (Casey 2026-11-11).
-// Restores settings[key] while it is on a screen, then saves it 0.7 s after
-// the operator stops moving or sizing and again at close, so a crash, an update
-// restart or a profile switch (app.exit, no 'close') keeps the last place.
-// getNormalBounds: a maximized window keeps the size it un-maximizes to.
-// New windows use this; test/window-rules-test.js holds every window to it.
-// #1159: the place carries maximized and the monitor it was on, so the window
-// comes back on that monitor (lib/window-place.js resolvePlace). opts.maximized:
-// an older separate flag for a place saved before #1159. Returns the place used.
-function rememberWindowPlace(w, key, { minWidth = 200, minHeight = 150 } = {}, opts = {}) {
-  const WindowPlace = require('./lib/window-place');
-  const place = placeWindow(w, settings[key], { minWidth, minHeight }, opts);
-  let timer = null;
-  const save = () => {
-    if (!w || w.isDestroyed() || w.isMinimized() || w.isFullScreen()) return;
-    const b = w.getNormalBounds();
-    const p = WindowPlace.toPlace(b, { display: screen.getDisplayMatching(b), maximized: w.isMaximized() });
-    if (WindowPlace.samePlace(settings[key], p)) return;
-    settings[key] = p;
-    saveSettings(settings);
-  };
-  const soon = () => { clearTimeout(timer); timer = setTimeout(save, 700); };
-  w.on('move', soon);
-  w.on('resize', soon);
-  w.on('maximize', soon);
-  w.on('unmaximize', soon);
-  w.on('close', () => { clearTimeout(timer); save(); });
-  return place;
-}
-
-// #1159: put a window at a saved place on the monitors there are now: its own
-// monitor (by id, then by that monitor's bounds, then by the rect), wholly on a
-// monitor that exists when its own is gone, and maximized if it was.
-// Mixed DPI (Windows, electron/electron#16444): a setBounds that moves a window
-// onto a monitor with another scale factor sizes it in the old monitor's scale,
-// so the size is read back and set once more when it did not land, and again
-// once the window is shown. Bounds are DIP throughout. Returns the place or null.
-function placeWindow(w, saved, { minWidth = 200, minHeight = 150 } = {}, opts = {}) {
-  const WindowPlace = require('./lib/window-place');
-  const place = WindowPlace.resolvePlace(saved, screen.getAllDisplays(), { minWidth, minHeight },
-    { primaryId: screen.getPrimaryDisplay().id, maximized: opts.maximized });
-  if (!place) return null;
-  w.setBounds(place.bounds);
-  if (WindowPlace.needsReapply(place.bounds, w.getBounds())) w.setBounds(place.bounds);
-  w.once('show', () => setTimeout(() => {
-    if (w.isDestroyed() || w.isMaximized() || w.isMinimized()) return;
-    if (WindowPlace.needsReapply(place.bounds, w.getBounds())) w.setBounds(place.bounds);
-  }, 0));
-  if (place.maximized) w.maximize();
-  return place;
-}
-
-function getIconPath() {
-  const variant = settings.lightIcon ? 'icon-light.png' : 'icon.png';
-  return path.join(__dirname, 'assets', variant);
-}
-
-// Native window surface color, matched to the active theme so a freshly-created
-// BrowserWindow doesn't paint the Electron default (white) for a frame before
-// the page CSS loads. Values mirror --bg-primary in styles.css for each theme:
-// light #f0f2f5, dark navy #1a1a2e, dark charcoal #0b0d10. (N3VD: white flash
-// opening the logbook in dark mode.)
-// The theme every window opens in: {theme, variant[, ds]} for loadFile's
-// query (popout-theme-bootstrap.js stamps it before first paint) and for the
-// live theme payloads. One place, so a design-system theme (lib/app-theme.js,
-// settings.appTheme) reaches every pop-out the classic themes reach.
-function resolveTheme() {
-  let dark = true;
-  try { dark = !!nativeTheme.shouldUseDarkColors; } catch { /* no nativeTheme in a test harness */ }
-  return AppTheme.resolveAppTheme(settings, dark);
-}
-// #345: the frame every visible window opens with (lib/window-frame.js). The
-// setting is read once, at the first window, so a change applies on restart and
-// every window of a run matches the main window.
-let _windowFrameSettings = null;
-function windowFrameSettings() {
-  if (!_windowFrameSettings && settings) _windowFrameSettings = { linuxNativeFrame: settings.linuxNativeFrame === true };
-  return _windowFrameSettings || {};
-}
-function windowFrame() {
-  return WindowFrame.windowFrameFor(process.platform, windowFrameSettings());
-}
-
-function themeQuery() {
-  const r = resolveTheme();
-  const q = { theme: r.theme, variant: r.variant };
-  if (r.ds) q.ds = r.ds;
-  // The page hides its own window buttons under the system frame (native-frame.css).
-  if (WindowFrame.usesNativeFrame(process.platform, windowFrameSettings())) q.frame = 'native';
-  return q;
-}
-
 // A theme change reaches every open window at once, the main window and every
 // pop-out alike, whichever surface made it (Settings, the quick toggle, a
 // synced setting). Each window's own theme handler may also run; both set the
@@ -38469,11 +37671,6 @@ function broadcastAppTheme() {
     if (w === winlinkFormWin) continue; // Pat's form page is not ours to restyle (#346)
     try { if (!w.isDestroyed()) w.webContents.executeJavaScript(js).catch(() => {}); } catch { /* ignore */ }
   }
-}
-
-function getThemeWindowBg() {
-  // Mirrors --ds-bg in renderer/tokens.css (lib/app-theme.js WINDOW_BG).
-  return AppTheme.WINDOW_BG[resolveTheme().ds] || AppTheme.WINDOW_BG.night;
 }
 
 function applyIconToAllWindows() {
@@ -38811,27 +38008,52 @@ const {
 
 // --- Events: main/events.js ---
 const eventBoards = require('./main/events')({
-  app, fs, path, sendCatLog, saveSettings, isRemoteMode, updateRemoteSettings, jtcatEventHuntSync, qsoLogPath,
+  windows, app, fs, path, sendCatLog, saveSettings, isRemoteMode, updateRemoteSettings, jtcatEventHuntSync, qsoLogPath,
   parseAllRawQsos, contestsCatalog, buildContestHistory, adifAppMode, EventsFeedSource, CloudAnnounce, EventAnnounce,
   EventChecklistScore, EventMeter, EventRegistry, mergeEvents, boardTouched, qsoDayInScheduleEntry, matchChecklistItem,
   matchingRegionEntry, unplacedCall, activeScheduleEntry, coveringScheduleEntries,
 });
 const {
-  BUILTIN_EVENTS, EVENTS_FEED_SOURCE, loadEventsCache, fetchActiveEvents, eventUrlAllowed, eventRowCounts,
-  pushEventsToRenderer, getEventProgress, setEventOptIn, setEventBanner, setEventWatchlist, buildEventCatalogPayload,
-  pollCloudAnnouncements, pushEventAnnouncement, answerEventAnnouncement, recountEventMeters, scheduleEventMeterRecount,
-  pollEventMeters, jtcatEventMeterLine, setEventMeter, setEventSubscription, setEventSnooze, markEventRegion,
-  mergedEventProgress, setEventItemManual, rebuildContestHistory, scheduleContestHistoryRebuild, scheduleEventBoardRescan,
+  BUILTIN_EVENTS, EVENTS_FEED_SOURCE, loadEventsCache, fetchActiveEvents, eventUrlAllowed,
+  pushEventsToRenderer, buildEventCatalogPayload,
+  pollCloudAnnouncements, pushEventAnnouncement, recountEventMeters, scheduleEventMeterRecount,
+  pollEventMeters, jtcatEventMeterLine, setEventSubscription,
+  setEventItemManual, rebuildContestHistory, scheduleContestHistoryRebuild, scheduleEventBoardRescan,
   scanLogForEvents, checkEventQso,
   currentEvents, currentContestHistory,
 } = eventBoards;
 
+// --- ECHOCAT messages about events: main/echocat-events.js ---
+const echocatEvents = require('./main/echocat-events')({ onRemoteServer, fetchActiveEvents, setEventSubscription, setEventItemManual, sendCatLog });
+
 // --- Update check: main/updates.js ---
 const updates = require('./main/updates')({ app, fs, path, ipcMain, sendCatLog, txAtQuit });
 const { checkForUpdates } = updates;
+
+// --- Pop-out windows: each file opens its own and tells the owner, `windows` ---
+const mapWindows = require('./main/map-windows')({
+  appRoot: __dirname, ipcMain, BrowserWindow, windows, windowLook, currentRbnSpots, currentPskrMapSpots, sendPropStatus,
+});
+const spotWindows = require('./main/spot-windows')({
+  appRoot: __dirname, ipcMain, BrowserWindow, windows, windowLook, getClusterNodeList,
+  spotsNow: () => spotsWithinMaxAge([...currentPotaSotaSpots(), ...currentClusterSpots(), ...currentRbnWatchSpots(), ...currentPskrSpots()]),
+});
+const activationMapWindow = require('./main/activation-map-window')({ appRoot: __dirname, ipcMain, BrowserWindow, nativeImage, windows, windowLook });
+const { renderActivationShareImage } = activationMapWindow;
+const logbookWindow = require('./main/logbook-window')({
+  appRoot: __dirname, ipcMain, BrowserWindow, windows, windowLook, getFreqHz: () => _currentFreqHz, sendCatLog,
+});
+const logWindow = require('./main/log-window')({
+  appRoot: __dirname, ipcMain, BrowserWindow, windows, windowLook, clusterClients, isQuiet: () => _logPopoutQuiet, onClosed: logWindowClosed,
+});
+const conditionsWindow = require('./main/conditions-window')({
+  appRoot: __dirname, ipcMain, BrowserWindow, windows, windowLook, getSettings: () => settings, saveSettings, showSolarConditions,
+});
+
 /** Tells the files in main/ the new value of a variable they read. Called right
  *  after each assignment (test/main-process-names-test.js checks that). */
 function shareWithMain() {
+  windows.set('main', win); windows.set('jtcat', jtcatPopoutWin);
   sstvSideband.share({ settings });
   cwMacroVars.share({ win });
   aprsInternet.share({ win, settings });
@@ -38843,7 +38065,7 @@ function shareWithMain() {
   winlinkFiles.share({ settings });
   winlinkDiagnostics.share({ settings });
   spotFeeds.share({ win, settings, ctyDb, remoteServer, logPopoutWin, clusterPopoutWin, propPopoutWin });
-  parksWorked.share({ settings, win, remoteServer });
+  parksWorked.share({ settings, remoteServer });
   reporterFeeds.share({ win, settings, ctyDb, remoteServer, propPopoutWin });
   workedRosterMap.share({ settings, ctyDb, remoteServer });
   contactDetails.share({ settings, ctyDb });
@@ -38852,8 +38074,8 @@ function shareWithMain() {
   launcher.share({ settings, cloudTunnel });
   watchlist.share({ win, settings, jtcatPopoutWin });
   spotProcessing.share({ settings, ctyDb });
-  dxcc.share({ settings, win, ctyDb });
-  solar.share({ win, remoteServer });
+  dxcc.share({ settings, ctyDb });
+  solar.share({ remoteServer });
   winlinkFolders.share({ settings, patClient });
   gatewayLists.share({ settings, patClient, _patServiceCodes });
   winlinkCatalog.share({ settings, patClient });
@@ -38864,7 +38086,7 @@ function shareWithMain() {
   updates.share({ win, cloudTunnel });
   expeditions.share({ win, settings, remoteServer, jtcatPopoutWin });
   directory.share({ win, settings, remoteServer });
-  eventBoards.share({ win, settings, remoteServer, jtcatPopoutWin });
+  eventBoards.share({ settings, remoteServer });
 }
 
 // --- Anonymous telemetry ---
@@ -42047,6 +41269,80 @@ const qrzHandlers = require('./main/qrz')({
   loadWorkedQsos, path, app, fs,
 });
 
+// --- Channel files, park lists, counties ---
+const channelFiles = require('./main/channel-files')({
+  ipcMain, dialog, windows, getSettings: () => settings, saveSettings, channelsSaved, pushDirectoryToRenderer, sendCatLog,
+});
+const parkLists = require('./main/park-lists')({
+  app, ipcMain, dialog, windows, getSettings: () => settings, sendCatLog, parkInfoFor,
+  onHomeParks: (array, map) => { parksArray = array; parksMap = map; },
+});
+const { loadParksDbForCallsign, ensureParksForRef, parksListForRef } = parkLists;
+const counties = require('./main/counties')({
+  appRoot: __dirname, ipcMain, windows, getSettings: () => settings, saveSettings, sendCatLog,
+  parkByRef: (ref) => getParkDb(parksMap, ref), pushActivatorStateToPhone,
+});
+const { usCounties, activatorCountyState, setParkCounty } = counties;
+const echocatParks = require('./main/echocat-parks')({ onRemoteServer, getParksArray: () => parksArray, setParkCounty, sendCatLog });
+
+// --- Bug reports, saving pictures, opening links ---
+const sharePictures = require('./main/share-pictures')({ app, ipcMain, dialog, BrowserWindow, windows });
+const bugReport = require('./main/bug-report')({
+  ipcMain, getStartupLogPath: () => _startupLogPath, getSessionLogPath: () => _sessionLogPath,
+  wasPrevRunUnclean: () => _prevRunUnclean, readSessionLogLines, getRecentSendCatLog, macMicStatus, winlinkModemReport,
+});
+const openLinks = require('./main/open-links')({
+  ipcMain, externalRevealRoots, expeditions, eventUrlAllowed, landmarksFeed, contestsCatalog,
+});
+const { openExternalIfAllowed } = openLinks;
+
+// --- Tailscale certificate: main/tailscale-certs.js ---
+const tailscaleCerts = require('./main/tailscale-certs')({ app, ipcMain, sendCatLog, getRemoteServer: () => remoteServer, connectRemote });
+const { ensureTailscaleCertReady } = tailscaleCerts;
+
+// --- Pairing: main/pair-windows.js, main/pairing-codes.js ---
+const pairWindows = require('./main/pair-windows')({
+  appRoot: __dirname, ipcMain, BrowserWindow, windows, windowLook, onRemoteServer, getRemoteServer: () => remoteServer, sendCatLog,
+});
+const pairingCodes = require('./main/pairing-codes')({
+  ipcMain, windows, sendCatLog, getRemoteServer: () => remoteServer, getCloudTunnel: () => cloudTunnel, ensureTailscaleCertReady,
+});
+const { _pairQrParamsFor } = pairingCodes;
+
+// --- Contests and event boards for the windows: main/event-messages.js ---
+const eventMessages = require('./main/event-messages')({
+  app, ipcMain, dialog, windows, getSettings: () => settings, saveSettings, contestsFeed, eventBoards,
+});
+
+// --- POTACAT Cloud: main/cloud-tray.js, main/alt-hosts.js, main/cloud-tunnel-messages.js ---
+const { createCloudTray, refreshCloudTray, cloudTunnelAskConflict, cloudShackNotice } = require('./main/cloud-tray')({
+  appRoot: __dirname, app, dialog, windows, sendCatLog, getRemoteServer: () => remoteServer, getCloudTunnel: () => cloudTunnel,
+});
+const { _refreshAltHosts } = require('./main/alt-hosts')({
+  getSettings: () => settings, sendCatLog, getRemoteServer: () => remoteServer, getCloudTunnel: () => cloudTunnel,
+});
+const cloudTunnelMessages = require('./main/cloud-tunnel-messages')({
+  ipcMain, dialog, windows, getSettings: () => settings, saveSettings, sendCatLog, getCloudTunnel: () => cloudTunnel,
+});
+
+// --- The shacks this computer can dial: main/shack-list.js ---
+const shackList = require('./main/shack-list')({
+  ipcMain, windows, getSettings: () => settings, saveSettings, sendCatLog, getRemoteServer: () => remoteServer,
+});
+
+// The windows that files in main/ open: main.js keeps a copy of each, for what it sends them.
+// Here, after every file shareWithMain() tells has started.
+windows.watch('log', (w) => { logPopoutWin = w; shareWithMain(); });
+windows.watch('logbook', (w) => { qsoPopoutWin = w; });
+windows.watch('cluster', (w) => { clusterPopoutWin = w; shareWithMain(); });
+windows.watch('prop', (w) => { propPopoutWin = w; shareWithMain(); });
+windows.watch('map', (w) => { popoutWin = w; });
+windows.watch('pair', (w) => { pairPopoutWin = w; });
+windows.watch('pairRequest', (w) => { pairRequestPopoutWin = w; });
+windows.watch('spots', (w) => { spotsPopoutWin = w; });
+windows.watch('actmap', (w) => { actmapPopoutWin = w; });
+windows.watch('conditions', (w) => { conditionsPopoutWin = w; });
+
 app.whenReady().then(() => {
   logStartupStage('app.whenReady fired');
   // #773: what Chromium got from the graphics driver, for "WebGL2 is not available" reports.
@@ -42471,104 +41767,9 @@ app.whenReady().then(() => {
     ensureCloudDeviceRegistered();
   }
 
-  // --- POTACAT Cloud tray indicator (#36) ---
-  // Renders a small system-tray icon with a single Cloud status row.
-  // Click on the row (or the icon) opens the main window + asks the
-  // renderer to show the POTACAT Cloud settings panel (#35).
-  function createCloudTray(initialState) {
-    if (cloudTray) return; // idempotent
-    try {
-      const { Tray, Menu, nativeImage } = require('electron');
-      let trayIcon;
-      if (process.platform === 'win32') {
-        trayIcon = path.join(__dirname, 'assets', 'icon.ico');
-      } else {
-        const img = nativeImage.createFromPath(path.join(__dirname, 'assets', 'icon-256.png'));
-        trayIcon = img.resize({ width: 16, height: 16 });
-      }
-      cloudTray = new Tray(trayIcon);
-      cloudTray._Menu = Menu; // stash for refresh
-      cloudTray.on('click', () => focusMainWindowAndOpenCloudPanel());
-      refreshCloudTray(initialState);
-    } catch (err) {
-      sendCatLog('[cloud-tray] create failed: ' + (err.message || err));
-    }
-  }
-
-  function refreshCloudTray(state) {
-    if (!cloudTray || cloudTray.isDestroyed?.()) return;
-    const Menu = cloudTray._Menu;
-    let label;
-    if (!state || !state.enabled) {
-      label = '🌐 LAN only';
-    } else if (state.status === 'live' && state.origin && state.origin.state !== 'ok' && state.origin.state !== 'pending') {
-      label = '🌐 Cloud up · POTACAT not answering';
-    } else if (state.status === 'held') {
-      label = '🌐 Cloud · another shack has the address';
-    } else if (state.status === 'live') {
-      label = `🌐 Cloud · ${state.cloudHost || '(unknown host)'}${state.others ? ' (another shack too)' : ''}`;
-    } else {
-      label = '🌐 Cloud · reconnecting…';
-    }
-    cloudTray.setToolTip(`POTACAT — ${label}`);
-    // ECHOCAT Web over the tunnel: a live cloudHost is a URL any browser
-    // can open (sign-in at login.potacat.com).
-    const originOk = !(state && state.origin) || state.origin.state === 'ok';
-    const openInBrowser = (state && state.enabled && state.status === 'live' && state.cloudHost && originOk)
-      ? [{ label: 'Open in browser', click: () => { try { require('electron').shell.openExternal('https://' + state.cloudHost); } catch {} } }]
-      : [];
-    try {
-      cloudTray.setContextMenu(Menu.buildFromTemplate([
-        { label, click: () => focusMainWindowAndOpenCloudPanel() },
-        ...openInBrowser,
-        { type: 'separator' },
-        { label: 'Open POTACAT', click: () => focusMainWindowAndOpenCloudPanel(false) },
-        { label: 'Quit', click: () => app.quit() },
-      ]));
-    } catch (err) {
-      sendCatLog('[cloud-tray] refresh failed: ' + (err.message || err));
-    }
-  }
-
-  function focusMainWindowAndOpenCloudPanel(openPanel = true) {
-    if (!win || win.isDestroyed()) return;
-    if (win.isMinimized()) win.restore();
-    win.show();
-    win.focus();
-    if (openPanel) {
-      try { win.webContents.send('open-settings-panel', { panel: 'cloud-tunnel' }); } catch {}
-    }
-  }
-
-  // One shack per Cloud address: the question, and the notices on every surface.
+  // One shack per Cloud address: the question, and the notices on every surface: main/cloud-tray.js.
 const TunnelClaim = require('./lib/tunnel-claim');
 const CloudShacks = require('./lib/cloud-shacks');
-let _cloudConflictAsking = false;
-async function cloudTunnelAskConflict(c) {
-  if (!cloudTunnel || _cloudConflictAsking) return;
-  const d = TunnelClaim.conflictDialog(c.connectors, c.unclaimed, cloudTunnel.getState().cloudHost, c.ownAddress);
-  // Headless (a Pi shack) has nobody to ask: hold, and say how to choose.
-  if (!win || win.isDestroyed()) {
-    sendCatLog(`[cloud-tunnel] ${d.message} This shack's Cloud Tunnel is held; open POTACAT on this computer, or turn the tunnel off on the other one, to choose.`);
-    await cloudTunnel.resolveConflict('cancel');
-    return;
-  }
-  _cloudConflictAsking = true;
-  try {
-    const r = await dialog.showMessageBox(win, { type: 'question', title: d.title, message: d.message, detail: d.detail, buttons: d.buttons, defaultId: d.defaultId, cancelId: d.cancelId, noLink: true });
-    const after = await cloudTunnel.resolveConflict(d.choices[r.response] || 'cancel');
-    // "Give this shack its own address" with no name chosen yet: the Cloud
-    // card asks for it (lib/cloud-shacks.js).
-    if (after && after.ownAddress) focusMainWindowAndOpenCloudPanel();
-  } finally {
-    _cloudConflictAsking = false;
-  }
-}
-function cloudShackNotice(text, kind) {
-  sendCatLog('[cloud-tunnel] ' + text);
-  if (win && !win.isDestroyed()) win.webContents.send('app-notice', { text, kind: 'warn' });
-  if (remoteServer && remoteServer.hasClient && remoteServer.hasClient()) remoteServer.sendToClient({ type: 'cloud-shack-notice', kind, text });
-}
 
 // --- POTACAT Cloud (CF tunnel manager) ---
   // Owns the cloudflared child process (#35), 5-min health-check (#38),
@@ -42635,68 +41836,7 @@ function cloudShackNotice(text, kind) {
     sendCatLog('[cloud-tunnel] init failed: ' + (err.message || err));
   }
 
-  // Alternate-host fan-out (Part B of tap-to-pair + tsHost handoff).
-  // RemoteServer rides the resulting tsHost/cloudHost on every
-  // auth-ok and POST /api/pair* response, plus pushes an 'alt-hosts'
-  // typed message whenever they change. main.js is the source of
-  // truth — Tailscale state is read via lib/remote-server's
-  // tailscaleStatus() shell-out + lib/cloud-tunnel's getCloudHost().
-  // Recomputed at startup, on cloudTunnel 'change', and every 10 min.
-  let _altHostsNoteLogged = '';
-  async function _refreshAltHosts() {
-    if (!remoteServer) return;
-    let tsHost = '';
-    let tsIp = '';
-    try {
-      const { refreshTailscaleStatus, tailscaleProbeState, tailnetIpFromInterfaces, summarizeTailscaleProbe } = require('./lib/remote-server');
-      const ts = await refreshTailscaleStatus();
-      // The CLI is not the only evidence. A tailnet address on an interface
-      // means this PC is on a tailnet whatever the CLI said, and that
-      // address is what a phone dials (pinned, so no name is needed). Before
-      // this, a Linux shack whose `tailscale` command POTACAT could not run
-      // published no Tailscale leg at all: pairing worked on the LAN and
-      // nowhere else, and nothing said why.
-      if (!(ts && ts.loggedIn)) {
-        const ifIp = tailnetIpFromInterfaces();
-        if (ifIp) {
-          const port = settings.remotePort || 7300;
-          tsIp = ifIp + ':' + port;
-          const probe = tailscaleProbeState();
-          const why = ts ? `Tailscale reports ${ts.backendState || 'not running'}` : `POTACAT could not run the tailscale command (${summarizeTailscaleProbe(probe) || probe.error || 'not found'})`;
-          const line = `[alt-hosts] This PC is on a Tailscale network at ${ifIp}, but ${why}. Phones and other POTACATs will reach it at ${tsIp}; for its MagicDNS name as well, make the tailscale command available to POTACAT.`;
-          if (line !== _altHostsNoteLogged) { _altHostsNoteLogged = line; sendCatLog(line); }
-        }
-      }
-      if (ts && ts.loggedIn && ts.hostname) {
-        const port = settings.remotePort || 7300;
-        tsHost = ts.hostname.replace(/\.$/, '') + ':' + port;
-        // Ship the raw tailnet address alongside the MagicDNS name.
-        // tsHost alone made the whole Tailscale leg contingent on the
-        // PHONE resolving tailnet DNS, which it does not do when the
-        // Tailscale app isn't set to accept DNS — and the failure was
-        // indistinguishable from an offline desktop, because the phone
-        // just saw a name that went nowhere (LZ3AW, six weeks). This
-        // needs no DNS, and pinned dials skip hostname verification.
-        if (ts.ip4) tsIp = ts.ip4 + ':' + port;
-        // MagicDNS off is worth saying out loud: tsHost is then a name
-        // nothing on the tailnet can resolve. We still publish it (a
-        // phone with a hosts entry or its own resolver may cope) but
-        // tsIp is what will actually carry the connection.
-        if (!ts.magicDNS) {
-          sendCatLog('[alt-hosts] Tailscale MagicDNS is disabled in this tailnet — '
-            + (tsIp
-              ? `phones will reach this machine at ${tsIp} instead of ${tsHost}.`
-              : `${tsHost} will not resolve on your phone. Enable MagicDNS at https://login.tailscale.com/admin/dns (DNS -> MagicDNS).`));
-        }
-      }
-    } catch (err) {
-      // Tailscale CLI not present is the common case — log debug only.
-      if (err && err.message) console.log('[alt-hosts] tailscale lookup:', err.message);
-    }
-    const cloudHost = (cloudTunnel && typeof cloudTunnel.getCloudHost === 'function') ? (cloudTunnel.getCloudHost() || '') : '';
-    try { remoteServer.setAltHosts({ tsHost, tsIp, cloudHost }); } catch {}
-  }
-  _refreshAltHosts();
+  _refreshAltHosts(); // main/alt-hosts.js
   setInterval(_refreshAltHosts, 10 * 60 * 1000);
   // A rebuilt server starts with no alt hosts; don't leave it that way for 10 min.
   onRemoteServer(() => _refreshAltHosts());
@@ -42757,93 +41897,7 @@ function cloudShackNotice(text, kind) {
     return { ok: true };
   });
 
-  ipcMain.handle('cloud-tunnel-enable', async (_e, opts) => {
-    if (!cloudTunnel) return { error: 'cloud-tunnel module not initialized' };
-    try {
-      // A name typed on the Cloud card for this shack's own address is kept
-      // (machine-scoped) so a later Enable or launch asks for the same one.
-      const typed = opts && typeof opts.shackName === 'string' ? CloudShacks.sanitizeShackName(opts.shackName) : '';
-      if (typed && typed !== settings.cloudShackName) { settings.cloudShackName = typed; saveSettings(settings); }
-      const state = await cloudTunnel.enable(typed ? { shackName: typed } : {});
-      if (state.enabled && settings.cloudTunnelUserOff) { delete settings.cloudTunnelUserOff; saveSettings(settings); } // turned on again by hand (not turned off meanwhile, #1386)
-      return { ok: true, state };
-    } catch (err) {
-      const msg = err.message || String(err);
-      // The 403 body's billing object says WHY (lapsed grant, failed card)
-      // and carries the fix; the renderer shows that sentence, not ours.
-      if (msg === 'entitlement-required') return { error: 'entitlement-required', billing: (err.cause && err.cause.body && err.cause.body.billing) || null, message: (err.cause && err.cause.message) || '' };
-      if (msg === 'cloudflared-missing') return { error: 'cloudflared-missing' };
-      if (msg === 'auth-required') return { error: 'auth-required' };
-      sendCatLog('[cloud-tunnel] enable failed: ' + msg);
-      // code = the cloud's machine code (e.g. 'no_callsign') so the
-      // renderer can route to the fix instead of only printing msg.
-      return { error: msg, code: err.code || null };
-    }
-  });
-
-  // "Remove my Cloud address" (Casey 2026-11-03): the one action that deletes
-  // the account's address while other shacks are on it. Confirmed here,
-  // naming the shacks that lose it; Off (cloud-tunnel-disable) never does.
-  ipcMain.handle('cloud-tunnel-remove-address', async () => {
-    if (!cloudTunnel) return { error: 'cloud-tunnel module not initialized' };
-    const o = await cloudTunnel.otherShacks();
-    const who = (o.connectors.length || o.unclaimed) ? TunnelClaim.describeOthers(o.connectors, o.unclaimed) : '';
-    const host = cloudTunnel.getState().cloudHost || 'your Cloud address';
-    const r = await dialog.showMessageBox(win && !win.isDestroyed() ? win : undefined, {
-      type: 'warning', title: 'Remove my Cloud address', noLink: true,
-      message: `Remove ${host}?`,
-      detail: (who ? `${who} ${o.connectors.length + (o.unclaimed ? 1 : 0) > 1 ? 'are' : 'is'} using this address right now and will lose it too. ` : '')
-        + 'Your phone and browser will not reach any shack through POTACAT Cloud until a shack turns its Cloud Tunnel on again, which creates the address anew.',
-      buttons: ['Remove the address', 'Cancel'], defaultId: 1, cancelId: 1,
-    });
-    if (r.response !== 0) return { ok: false, cancelled: true };
-    try {
-      const state = await cloudTunnel.removeAddress();
-      return { ok: true, state };
-    } catch (err) {
-      return { error: err.message || String(err) };
-    }
-  });
-
-  // A Cloud address per shack (lib/cloud-shacks.js): the account's shacks
-  // and their addresses, and removing one to free a slot (confirmed here,
-  // naming the shack and its address).
-  ipcMain.handle('cloud-tunnel-shacks', async () => {
-    if (!cloudTunnel) return { supported: false, shacks: [] };
-    return cloudTunnel.listShacks();
-  });
-  ipcMain.handle('cloud-tunnel-remove-shack', async (_e, deviceId) => {
-    if (!cloudTunnel) return { error: 'cloud-tunnel module not initialized' };
-    const list = await cloudTunnel.listShacks();
-    const shack = (list.shacks || []).find((x) => x.deviceId === deviceId);
-    if (!shack) return { error: 'That shack is not on your account any more.' };
-    const r = await dialog.showMessageBox(win && !win.isDestroyed() ? win : undefined, {
-      type: 'warning', title: 'Remove a shack address', noLink: true,
-      message: `Remove ${shack.cloudHost || 'the Cloud address'} from ${shack.name}?`,
-      detail: (shack.self ? 'This is this computer. ' : '')
-        + `Your phone and browser will not reach ${shack.name} through POTACAT Cloud until it turns its Cloud Tunnel on again. Its LAN and Tailscale connections keep working.`,
-      buttons: ['Remove the address', 'Cancel'], defaultId: 1, cancelId: 1,
-    });
-    if (r.response !== 0) return { ok: false, cancelled: true };
-    try {
-      return await cloudTunnel.removeShack(deviceId);
-    } catch (err) {
-      return { error: err.message || String(err) };
-    }
-  });
-
-  ipcMain.handle('cloud-tunnel-disable', async () => {
-    if (!cloudTunnel) return { error: 'cloud-tunnel module not initialized' };
-    try {
-      // The operator's own choice: a later trial or payment never turns it back on (cloudTunnelOnWithAccess).
-      if (settings.cloudTunnelUserOff !== true) { settings.cloudTunnelUserOff = true; saveSettings(settings); }
-      const state = await cloudTunnel.disable();
-      return { ok: true, state };
-    } catch (err) {
-      sendCatLog('[cloud-tunnel] disable failed: ' + (err.message || err));
-      return { error: err.message || String(err) };
-    }
-  });
+  cloudTunnelMessages.register(); // the Cloud card's tunnel buttons: main/cloud-tunnel-messages.js
 
   // Diagnostics: hits the cloud's /v1/cloud-tunnel/diagnostics route
   // and surfaces the verbose state dump (DB row, CF tunnel + DNS
@@ -43317,342 +42371,9 @@ function cloudShackNotice(text, kind) {
   });
   ipcMain.on('win-close', () => { if (win) win.close(); });
 
-  // --- Pop-out Map Window ---
-  ipcMain.on('popout-map-open', () => {
-    if (popoutWin && !popoutWin.isDestroyed()) {
-      popoutWin.focus();
-      return;
-    }
+  mapWindows.register(); // the map and propagation windows: main/map-windows.js
 
-    const isMac = process.platform === 'darwin';
-    popoutWin = new BrowserWindow({
-      minWidth: 360, minHeight: 300, // never smaller than its own controls (N0KAH 2026-10-24)
-      width: 800,
-      height: 600,
-      title: 'POTACAT Map',
-      backgroundColor: getThemeWindowBg(),
-      show: false,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-popout.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-
-    rememberWindowPlace(popoutWin, 'mapPopoutBounds', { minWidth: 360, minHeight: 300 });
-    popoutWin.show();
-
-    popoutWin.setMenuBarVisibility(false);
-    popoutWin.loadFile(path.join(__dirname, 'renderer', 'map-popout.html'), { query: themeQuery() });
-
-
-    popoutWin.on('closed', () => {
-      popoutWin = null;
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('popout-map-status', false);
-      }
-    });
-
-    popoutWin.webContents.on('did-finish-load', () => {
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('popout-map-status', true);
-      }
-    });
-
-    // F12 opens DevTools in pop-out
-    popoutWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') {
-        popoutWin.webContents.toggleDevTools();
-      }
-    });
-  });
-
-  ipcMain.on('popout-map-close', () => {
-    if (popoutWin && !popoutWin.isDestroyed()) popoutWin.close();
-  });
-
-  // Relay filtered spots from main renderer to pop-out
-  ipcMain.on('popout-map-spots', (_e, data) => {
-    if (popoutWin && !popoutWin.isDestroyed()) {
-      popoutWin.webContents.send('popout-spots', data);
-    }
-  });
-
-  // Relay tune arc from main renderer to pop-out
-  ipcMain.on('popout-map-tune-arc', (_e, data) => {
-    if (popoutWin && !popoutWin.isDestroyed()) {
-      popoutWin.webContents.send('popout-tune-arc', data);
-    }
-  });
-
-  // Relay home position updates to pop-out
-  ipcMain.on('popout-map-home', (_e, data) => {
-    if (popoutWin && !popoutWin.isDestroyed()) {
-      popoutWin.webContents.send('popout-home', data);
-    }
-  });
-
-  // --- Propagation map pop-out ---
-  ipcMain.on('prop-popout-open', () => {
-    if (propPopoutWin && !propPopoutWin.isDestroyed()) {
-      propPopoutWin.focus();
-      return;
-    }
-
-    const isMac = process.platform === 'darwin';
-    propPopoutWin = new BrowserWindow({
-      minWidth: 480, minHeight: 360, // never smaller than its own controls (N0KAH 2026-10-24)
-      width: 900,
-      height: 650,
-      title: 'POTACAT — Propagation',
-      backgroundColor: getThemeWindowBg(),
-      show: false,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-prop-popout.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-    shareWithMain();
-
-    rememberWindowPlace(propPopoutWin, 'propPopoutBounds', { minWidth: 480, minHeight: 360 });
-    propPopoutWin.show();
-    propPopoutWin.setMenuBarVisibility(false);
-    propPopoutWin.loadFile(path.join(__dirname, 'renderer', 'prop-popout.html'), { query: themeQuery() });
-
-
-    propPopoutWin.on('closed', () => {
-      propPopoutWin = null;
-      shareWithMain();
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('prop-popout-status', false);
-      }
-    });
-
-    propPopoutWin.webContents.on('did-finish-load', () => {
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('prop-popout-status', true);
-      }
-      // Send current data to pop-out
-      if (currentRbnSpots().length > 0) propPopoutWin.webContents.send('rbn-spots', currentRbnSpots());
-      if (currentPskrMapSpots().length > 0) propPopoutWin.webContents.send('pskr-map-spots', currentPskrMapSpots());
-      sendPropStatus();
-    });
-
-    propPopoutWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') {
-        propPopoutWin.webContents.toggleDevTools();
-      }
-    });
-  });
-
-  ipcMain.on('prop-popout-minimize', () => { if (propPopoutWin && !propPopoutWin.isDestroyed()) propPopoutWin.minimize(); });
-  ipcMain.on('prop-popout-maximize', () => {
-    if (propPopoutWin && !propPopoutWin.isDestroyed()) {
-      propPopoutWin.isMaximized() ? propPopoutWin.unmaximize() : propPopoutWin.maximize();
-    }
-  });
-  ipcMain.on('prop-popout-close', () => { if (propPopoutWin && !propPopoutWin.isDestroyed()) propPopoutWin.close(); });
-
-  // --- ECHOCAT pairing QR popout ---
-  // Settings → ECHOCAT → "Open pairing QR" opens a small dedicated window
-  // sized for the QR + URL + countdown. The Settings dialog is too cramped
-  // for a comfortable scan target. (K3SBP 2026-05-04.)
-  ipcMain.on('pair-popout-open', () => {
-    sendCatLog('[Pair QR] Opening pairing popout window…');
-    if (pairPopoutWin && !pairPopoutWin.isDestroyed()) {
-      pairPopoutWin.focus();
-      return;
-    }
-    const isMac = process.platform === 'darwin';
-    pairPopoutWin = new BrowserWindow({
-      minWidth: 360, minHeight: 420, // never smaller than its own controls (N0KAH 2026-10-24)
-      width: 500,
-      height: 600,
-      title: 'POTACAT — Pair ECHOCAT',
-      backgroundColor: getThemeWindowBg(),
-      show: false,
-      resizable: true,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-pair-popout.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-    rememberWindowPlace(pairPopoutWin, 'pairPopoutBounds', { minWidth: 360, minHeight: 420 });
-    pairPopoutWin.show();
-    pairPopoutWin.setMenuBarVisibility(false);
-    pairPopoutWin.loadFile(path.join(__dirname, 'renderer', 'pair-popout.html'), { query: themeQuery() });
-    pairPopoutWin.on('closed', () => { pairPopoutWin = null; });
-    pairPopoutWin.webContents.on('did-finish-load', () => {
-      if (!pairPopoutWin || pairPopoutWin.isDestroyed()) return;
-      pairPopoutWin.webContents.send('pair-popout-theme', themeQuery());
-    });
-    pairPopoutWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') {
-        pairPopoutWin.webContents.toggleDevTools();
-      }
-    });
-  });
-  ipcMain.on('pair-popout-close', () => { if (pairPopoutWin && !pairPopoutWin.isDestroyed()) pairPopoutWin.close(); });
-
-  // Tap-to-pair Approve/Deny popout. RemoteServer emits 'pair-request'
-  // when a phone POSTs /api/pair-request; this opens a small
-  // alwaysOnTop window with the device name + countdown + buttons.
-  // Also pulls the main window forward and fires an Electron
-  // notification as a fallback when POTACAT is minimized so the
-  // operator actually sees the request.
-  function _openPairRequestPopout(req) {
-    if (pairRequestPopoutWin && !pairRequestPopoutWin.isDestroyed()) {
-      // Same zombie-window self-heal as the Logbook pop-out: if
-      // ready-to-show never fired, the window exists but is invisible.
-      if (pairRequestPopoutWin.isMinimized()) pairRequestPopoutWin.restore();
-      if (!pairRequestPopoutWin.isVisible()) pairRequestPopoutWin.show();
-      pairRequestPopoutWin.focus();
-      pairRequestPopoutWin.webContents.send('pair-request', req);
-      return;
-    }
-    const isMac = process.platform === 'darwin';
-    pairRequestPopoutWin = new BrowserWindow({
-      minWidth: 340, minHeight: 540, // room for the six-digit number; never smaller than its own controls (N0KAH 2026-10-24)
-      width: 420,
-      height: 580,
-      title: 'POTACAT — Pair request',
-      show: false,
-      backgroundColor: getThemeWindowBg(),
-      resizable: false,
-      alwaysOnTop: true,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-pair-request-popout.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-    rememberWindowPlace(pairRequestPopoutWin, 'pairRequestPopoutBounds', { minWidth: 340, minHeight: 540 });
-    pairRequestPopoutWin.setMenuBarVisibility(false);
-    pairRequestPopoutWin.loadFile(path.join(__dirname, 'renderer', 'pair-request-popout.html'), { query: themeQuery() });
-    pairRequestPopoutWin.once('ready-to-show', () => {
-      if (!pairRequestPopoutWin || pairRequestPopoutWin.isDestroyed()) return;
-      pairRequestPopoutWin.show();
-      pairRequestPopoutWin.focus();
-    });
-    // ready-to-show is not guaranteed (see Logbook pop-out) — and a pair
-    // request the operator never sees is a hard failure, so fall back.
-    const pairShowFallback = setTimeout(() => {
-      if (pairRequestPopoutWin && !pairRequestPopoutWin.isDestroyed() && !pairRequestPopoutWin.isVisible()) {
-        pairRequestPopoutWin.show();
-        pairRequestPopoutWin.focus();
-      }
-    }, 1500);
-    pairRequestPopoutWin.on('closed', () => clearTimeout(pairShowFallback));
-    // Push the request data only AFTER the renderer has loaded and registered
-    // its onPairRequest listener. `ready-to-show` can fire BEFORE the popout's
-    // script runs — especially in packaged/asar builds, which load slower than
-    // `npm start` — so sending there dropped the message and the box rendered
-    // its blank placeholders (name "--", fingerprint "—", a frozen "Expires in
-    // 60s"). `did-finish-load` fires after the synchronous popout script, so the
-    // listener is always ready (same pattern as the QR pair popout above).
-    pairRequestPopoutWin.webContents.once('did-finish-load', () => {
-      if (!pairRequestPopoutWin || pairRequestPopoutWin.isDestroyed()) return;
-      // Capture the fingerprint so the popout can show it.
-      let fingerprint = '';
-      try {
-        if (remoteServer && remoteServer._tlsCertPem) {
-          const x509 = new (require('crypto').X509Certificate)(remoteServer._tlsCertPem);
-          fingerprint = x509.fingerprint256 || '';
-        }
-      } catch {}
-      pairRequestPopoutWin.webContents.send('pair-request', { ...req, fingerprint });
-    });
-    pairRequestPopoutWin.on('closed', () => {
-      // If the popout was closed without Approve/Deny while a
-      // request is still pending, treat it as a Deny so the held
-      // HTTP response actually resolves.
-      if (remoteServer && req && req.requestId) {
-        try { remoteServer.denyPairRequest(req.requestId); } catch {}
-      }
-      pairRequestPopoutWin = null;
-    });
-    pairRequestPopoutWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') {
-        pairRequestPopoutWin.webContents.toggleDevTools();
-      }
-    });
-
-    // Bring the main window forward + system notification as a
-    // belt-and-suspenders for the minimized / tray case.
-    try {
-      if (win && !win.isDestroyed()) {
-        if (win.isMinimized()) win.restore();
-        win.show();
-      }
-    } catch {}
-    try {
-      const { Notification } = require('electron');
-      if (Notification.isSupported()) {
-        const note = new Notification({
-          title: 'POTACAT — Pair request',
-          body: (req.deviceName || 'A device') + ' wants to pair with this station.',
-          urgency: 'critical',
-        });
-        note.on('click', () => {
-          if (pairRequestPopoutWin && !pairRequestPopoutWin.isDestroyed()) pairRequestPopoutWin.focus();
-        });
-        note.show();
-      }
-    } catch {}
-  }
-
-  onRemoteServer((rs) => {
-    rs.on('pair-request', (req) => _openPairRequestPopout(req));
-    // Note: pair-request-cancelled listener was here. Removed
-    // 2026-06-04 — the popout now stays open for the full 60-s
-    // window regardless of the phone-socket state so iOS's
-    // aggressive socket teardown doesn't close the operator's
-    // approval window before they can click. See remote-server.js
-    // `req.on('close')` comment for the full rationale.
-    rs.on('pair-request-resolved', ({ requestId, approved, reason }) => {
-      if (pairRequestPopoutWin && !pairRequestPopoutWin.isDestroyed()) {
-        // 60-second timeout auto-resolved without the popout buttons
-        // being clicked — close the now-stale window.
-        if (reason === 'timeout') {
-          pairRequestPopoutWin.webContents.send('pair-request-expired', 'timeout');
-          setTimeout(() => {
-            if (pairRequestPopoutWin && !pairRequestPopoutWin.isDestroyed()) pairRequestPopoutWin.close();
-          }, 1500);
-        }
-      }
-    });
-  });
-
-  ipcMain.on('pair-request-approve', (_e, requestId) => {
-    if (remoteServer && typeof remoteServer.approvePairRequest === 'function') {
-      try { remoteServer.approvePairRequest(String(requestId || '')); } catch {}
-    }
-  });
-  ipcMain.on('pair-request-deny', (_e, requestId) => {
-    if (remoteServer && typeof remoteServer.denyPairRequest === 'function') {
-      try { remoteServer.denyPairRequest(String(requestId || '')); } catch {}
-    }
-  });
-  ipcMain.on('pair-request-close-window', () => {
-    if (pairRequestPopoutWin && !pairRequestPopoutWin.isDestroyed()) pairRequestPopoutWin.close();
-  });
-  // Live theme relay — main window's light/dark toggle propagates
-  // immediately to an open pair popout.
-  ipcMain.on('pair-popout-theme', (_e, theme) => {
-    if (pairPopoutWin && !pairPopoutWin.isDestroyed()) {
-      pairPopoutWin.webContents.send('pair-popout-theme', theme);
-    }
-  });
+  pairWindows.register(); // the pairing window and the Approve / Deny window: main/pair-windows.js
 
   // Relay colorblind mode to pop-outs and panadapter integrations
   ipcMain.on('colorblind-mode', (_e, enabled) => {
@@ -43672,243 +42393,11 @@ function cloudShackNotice(text, kind) {
     if (actmapPopoutWin && !actmapPopoutWin.isDestroyed()) actmapPopoutWin.webContents.send('wcag-mode', enabled);
   });
 
-  // Relay theme changes to pop-out
-  ipcMain.on('popout-map-theme', (_e, theme) => {
-    if (popoutWin && !popoutWin.isDestroyed()) {
-      popoutWin.webContents.send('popout-theme', theme);
-    }
-  });
+  mapWindows.registerMapControls();
 
-  // Pop-out window controls
-  ipcMain.on('popout-minimize', () => { if (popoutWin) popoutWin.minimize(); });
-  ipcMain.on('popout-maximize', () => {
-    if (!popoutWin) return;
-    if (popoutWin.isMaximized()) popoutWin.unmaximize();
-    else popoutWin.maximize();
-  });
-  ipcMain.on('popout-close', () => { if (popoutWin) popoutWin.close(); });
+  logbookWindow.register(); // the Logbook window: main/logbook-window.js
+  logWindow.register(); // the Log QSO window: main/log-window.js
 
-  // Relay log dialog request from pop-out to main renderer
-  ipcMain.on('popout-open-log', (_e, spot) => {
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('popout-open-log', spot);
-      win.focus();
-    }
-  });
-
-  // --- QSO Pop-out window ---
-  ipcMain.on('qso-popout-open', () => {
-    if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) {
-      // Self-heal a zombie window: if ready-to-show never fired (K4PEZ
-      // v1.9.4 — Logbook button dead after a JTCAT session until app
-      // relaunch), the window exists but was never shown, and focus()
-      // alone won't surface it.
-      if (qsoPopoutWin.isMinimized()) qsoPopoutWin.restore();
-      if (!qsoPopoutWin.isVisible()) {
-        sendCatLog('[Logbook] pop-out existed but was not visible — forcing show (ready-to-show was missed)');
-        qsoPopoutWin.show();
-      }
-      qsoPopoutWin.focus();
-      return;
-    }
-
-    const isMac = process.platform === 'darwin';
-    qsoPopoutWin = new BrowserWindow({
-      minWidth: 560, minHeight: 360, // never smaller than its own controls (N0KAH 2026-10-24)
-      width: 900,
-      height: 600,
-      title: 'POTACAT Logbook',
-      show: false,
-      backgroundColor: getThemeWindowBg(),
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-qso-popout.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-
-    rememberWindowPlace(qsoPopoutWin, 'qsoPopoutBounds', { minWidth: 560, minHeight: 360 });
-
-    qsoPopoutWin.setMenuBarVisibility(false);
-    qsoPopoutWin.loadFile(path.join(__dirname, 'renderer', 'qso-popout.html'), { query: themeQuery() });
-    // Show only once the page has painted, so the user never sees the empty
-    // (white) window surface flash before the dark theme loads. Pair with the
-    // backgroundColor above as a belt-and-suspenders guard. (N3VD)
-    //
-    // ready-to-show is NOT guaranteed on Windows — after a GPU-heavy
-    // session (JTCAT waterfall/audio) the hidden window's first paint can
-    // be skipped and the event never fires, leaving an invisible zombie
-    // that eats every later Logbook click (K4PEZ v1.9.4). Fall back to a
-    // timer; backgroundColor already prevents the white flash in that path.
-    const showQsoPopout = () => {
-      if (qsoPopoutWin && !qsoPopoutWin.isDestroyed() && !qsoPopoutWin.isVisible()) qsoPopoutWin.show();
-    };
-    qsoPopoutWin.once('ready-to-show', showQsoPopout);
-    const qsoShowFallback = setTimeout(() => {
-      if (qsoPopoutWin && !qsoPopoutWin.isDestroyed() && !qsoPopoutWin.isVisible()) {
-        sendCatLog('[Logbook] ready-to-show never fired — showing pop-out via fallback timer');
-        showQsoPopout();
-      }
-    }, 1500);
-    qsoPopoutWin.on('closed', () => clearTimeout(qsoShowFallback));
-
-
-    qsoPopoutWin.on('closed', () => {
-      qsoPopoutWin = null;
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('qso-popout-status', false);
-      }
-    });
-
-    qsoPopoutWin.webContents.on('did-finish-load', () => {
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('qso-popout-status', true);
-      }
-      // Push current rig frequency immediately so "+ New QSO" can
-      // auto-fill the Freq field on the very first click — otherwise
-      // the user has to wait for the next cat-frequency tick (~1s) to
-      // populate the cache.
-      if (typeof _currentFreqHz === 'number' && _currentFreqHz > 0) {
-        qsoPopoutWin.webContents.send('cat-frequency', _currentFreqHz);
-      }
-    });
-
-    // F12 opens DevTools in pop-out
-    qsoPopoutWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') {
-        qsoPopoutWin.webContents.toggleDevTools();
-      }
-    });
-  });
-
-  // QSO pop-out window controls
-  ipcMain.on('qso-popout-minimize', () => { if (qsoPopoutWin) qsoPopoutWin.minimize(); });
-  ipcMain.on('qso-popout-maximize', () => {
-    if (!qsoPopoutWin) return;
-    if (qsoPopoutWin.isMaximized()) qsoPopoutWin.unmaximize();
-    else qsoPopoutWin.maximize();
-  });
-  ipcMain.on('qso-popout-close', () => { if (qsoPopoutWin) qsoPopoutWin.close(); });
-
-  // Open the QSO pop-out (logbook) and set its search input to a callsign.
-  // Used by "View all in Logbook →" link in the ragchew log pop-out.
-  ipcMain.on('qso-popout-search-call', (_e, call) => {
-    const search = String(call || '').trim();
-    if (!search) return;
-    const fire = () => {
-      if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) {
-        qsoPopoutWin.webContents.send('qso-popout-set-search', search);
-      }
-    };
-    if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) {
-      qsoPopoutWin.focus();
-      fire();
-    } else {
-      ipcMain.emit('qso-popout-open');
-      // Window's renderer needs to load before it can accept the search msg.
-      setTimeout(fire, 600);
-    }
-  });
-
-  // Open the Logbook filtered to a date range (#1239: "Open today in the
-  // Logbook" from the QSOs-today panel). from/to are the date inputs' YYYY-MM-DD.
-  ipcMain.on('qso-popout-open-dates', (_e, range) => {
-    const from = String((range && range.from) || '');
-    const to = String((range && range.to) || '');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return;
-    const fire = () => {
-      if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) qsoPopoutWin.webContents.send('qso-popout-set-dates', { from, to });
-    };
-    if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) {
-      ipcMain.emit('qso-popout-open'); // restores and shows it if it was hidden
-      fire();
-    } else {
-      ipcMain.emit('qso-popout-open');
-      if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) qsoPopoutWin.webContents.once('did-finish-load', fire);
-    }
-  });
-
-  // ── Ragchew log pop-out (Ctrl+L) ──────────────────────────────────────
-  ipcMain.on('log-popout-open', (_e, prefill) => {
-    const quiet = _logPopoutQuiet;
-    if (logPopoutWin && !logPopoutWin.isDestroyed()) {
-      if (quiet) { logPopoutWin.showInactive(); logPopoutWin.moveTop(); } else logPopoutWin.focus();
-      // Re-send prefill so the open form picks up the latest CAT freq/mode
-      // even if the user is reopening from a different state.
-      if (prefill) logPopoutWin.webContents.send('log-popout-prefill', prefill);
-      return;
-    }
-    const isMac = process.platform === 'darwin';
-    logPopoutWin = new BrowserWindow({
-      width: 540,
-      height: 740,
-      // Loosened min size (W9TEF 2026-05-07): the form now flex-wraps so a
-      // 360-wide column is usable. minHeight still has to clear the title bar
-      // + callsign row + a couple form rows so the user can see what they're
-      // typing.
-      minWidth: 360,
-      minHeight: 420,
-      title: 'Log QSO',
-      backgroundColor: getThemeWindowBg(),
-      show: false,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-log-popout.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-    shareWithMain();
-    rememberWindowPlace(logPopoutWin, 'logPopoutBounds', { minWidth: 360, minHeight: 420 });
-    if (quiet) logPopoutWin.showInactive(); else logPopoutWin.show();
-    logPopoutWin.setMenuBarVisibility(false);
-    logPopoutWin.loadFile(path.join(__dirname, 'renderer', 'log-popout.html'), { query: themeQuery() });
-
-    logPopoutWin.on('closed', () => {
-      logPopoutWin = null;
-      shareWithMain();
-      setTypedCall('popout', ''); // a closed window is not holding a call
-      _logPopoutForReview = false;
-      if (win && !win.isDestroyed()) win.webContents.send('log-popout-status', false);
-      // Closing on a contact under review declines it; one the form never
-      // showed, or the next in line, comes straight back.
-      if (_appWindowsClosing) return;
-      const review = jtcatLogReviews.current;
-      if (review && review.shown) jtcatCancelLogReview(review.id);
-      jtcatShowLogReview();
-    });
-
-    logPopoutWin.webContents.on('did-finish-load', () => {
-      if (!logPopoutWin || logPopoutWin.isDestroyed()) return;
-      // Tell the main window this surface exists: a spot's Log button routes
-      // here instead of opening the in-window overlay when it does (W9TEF —
-      // he keeps this window on a second screen and clicking Log gave him a
-      // second, redundant form).
-      if (win && !win.isDestroyed()) win.webContents.send('log-popout-status', true);
-      // Send theme + prefill once the renderer is ready.
-      logPopoutWin.webContents.send('log-popout-theme', themeQuery());
-      if (prefill) logPopoutWin.webContents.send('log-popout-prefill', prefill);
-      // Replay current cluster status so the DX-spot toggle hydrates on
-      // open without waiting for the next status broadcast.
-      const nodes = [];
-      for (const [id, entry] of clusterClients) {
-        nodes.push({ id, name: entry.nodeConfig.name, host: entry.nodeConfig.host, connected: entry.client.connected });
-      }
-      logPopoutWin.webContents.send('cluster-status', { nodes });
-    });
-
-    // F12 toggles DevTools, mirroring other pop-outs.
-    logPopoutWin.webContents.on('before-input-event', (_e2, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') {
-        logPopoutWin.webContents.toggleDevTools();
-      }
-    });
-  });
-
-  // Frameless window controls for the log pop-out.
   // The pop-out's typed callsign, relayed to the main window so CW macros
   // can expand {call} while the operator logs in the pop-out (see
   // preload-log-popout.js reportCallsign).
@@ -43932,8 +42421,7 @@ function cloudShackNotice(text, kind) {
     const from = source || ((win && !win.isDestroyed() && _e.sender === win.webContents) ? 'main:log' : 'popout');
     setTypedCall(from, call);
   });
-  ipcMain.on('log-popout-minimize', () => { if (logPopoutWin) logPopoutWin.minimize(); });
-  ipcMain.on('log-popout-close', () => { if (logPopoutWin) logPopoutWin.close(); });
+  logWindow.registerControls();
 
   // A JTCAT contact under review (lib/log-review.js).
   ipcMain.on('log-review-shown', (_e, id) => {
@@ -43962,170 +42450,10 @@ function cloudShackNotice(text, kind) {
     if (_logReviewCloseTimer) { clearTimeout(_logReviewCloseTimer); _logReviewCloseTimer = null; }
   });
 
-  // Theme relay — fired by app.js whenever the user toggles light mode.
-  ipcMain.on('log-popout-theme', (_e, theme) => {
-    if (logPopoutWin && !logPopoutWin.isDestroyed()) {
-      logPopoutWin.webContents.send('log-popout-theme', theme);
-    }
-  });
+  logWindow.registerTheme();
+  logbookWindow.registerTheme();
 
-  // Relay theme to QSO pop-out
-  ipcMain.on('qso-popout-theme', (_e, theme) => {
-    if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) {
-      qsoPopoutWin.webContents.send('qso-popout-theme', theme);
-    }
-  });
-
-  // --- Spots Pop-out Window ---
-  ipcMain.on('spots-popout-open', () => {
-    if (spotsPopoutWin && !spotsPopoutWin.isDestroyed()) {
-      spotsPopoutWin.focus();
-      return;
-    }
-
-    const isMac = process.platform === 'darwin';
-    spotsPopoutWin = new BrowserWindow({
-      minWidth: 480, minHeight: 300, // never smaller than its own controls (N0KAH 2026-10-24)
-      width: 900,
-      height: 500,
-      title: 'POTACAT Spots',
-      backgroundColor: getThemeWindowBg(),
-      show: false,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-spots-popout.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-
-    rememberWindowPlace(spotsPopoutWin, 'spotsPopoutBounds', { minWidth: 480, minHeight: 300 });
-    spotsPopoutWin.show();
-
-    spotsPopoutWin.setMenuBarVisibility(false);
-    spotsPopoutWin.loadFile(path.join(__dirname, 'renderer', 'spots-popout.html'), { query: themeQuery() });
-
-
-    spotsPopoutWin.on('closed', () => {
-      spotsPopoutWin = null;
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('spots-popout-status', false);
-      }
-    });
-
-    spotsPopoutWin.webContents.on('did-finish-load', () => {
-      // Send current spots immediately
-      const merged = [...currentPotaSotaSpots(), ...currentClusterSpots(), ...currentRbnWatchSpots(), ...currentPskrSpots()];
-      spotsPopoutWin.webContents.send('spots-popout-data', spotsWithinMaxAge(merged));
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('spots-popout-status', true);
-      }
-    });
-
-    // F12 opens DevTools in pop-out
-    spotsPopoutWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') {
-        spotsPopoutWin.webContents.toggleDevTools();
-      }
-    });
-  });
-
-  // Spots pop-out window controls
-  ipcMain.on('spots-popout-minimize', () => { if (spotsPopoutWin) spotsPopoutWin.minimize(); });
-  ipcMain.on('spots-popout-maximize', () => {
-    if (!spotsPopoutWin) return;
-    if (spotsPopoutWin.isMaximized()) spotsPopoutWin.unmaximize();
-    else spotsPopoutWin.maximize();
-  });
-  ipcMain.on('spots-popout-close', () => { if (spotsPopoutWin) spotsPopoutWin.close(); });
-
-  // Relay theme to spots pop-out
-  ipcMain.on('spots-popout-theme', (_e, theme) => {
-    if (spotsPopoutWin && !spotsPopoutWin.isDestroyed()) {
-      spotsPopoutWin.webContents.send('spots-popout-theme', theme);
-    }
-  });
-
-  // Relay log dialog request from spots pop-out to main renderer
-  ipcMain.on('spots-popout-open-log', (_e, spot) => {
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('popout-open-log', spot);
-      win.focus();
-    }
-  });
-
-  // --- DX Cluster Terminal Pop-out ---
-  ipcMain.on('cluster-popout-open', () => {
-    if (clusterPopoutWin && !clusterPopoutWin.isDestroyed()) {
-      clusterPopoutWin.focus();
-      return;
-    }
-
-    const isMac = process.platform === 'darwin';
-    clusterPopoutWin = new BrowserWindow({
-      minWidth: 420, minHeight: 260, // never smaller than its own controls (N0KAH 2026-10-24)
-      width: 700,
-      height: 450,
-      title: 'DX Cluster Terminal',
-      backgroundColor: getThemeWindowBg(),
-      show: false,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-cluster-popout.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-    shareWithMain();
-
-    rememberWindowPlace(clusterPopoutWin, 'clusterPopoutBounds', { minWidth: 420, minHeight: 260 });
-    clusterPopoutWin.show();
-
-    clusterPopoutWin.setMenuBarVisibility(false);
-    clusterPopoutWin.loadFile(path.join(__dirname, 'renderer', 'cluster-popout.html'), { query: themeQuery() });
-
-
-    clusterPopoutWin.on('closed', () => {
-      clusterPopoutWin = null;
-      shareWithMain();
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('cluster-popout-status', false);
-      }
-    });
-
-    clusterPopoutWin.webContents.on('did-finish-load', () => {
-      // Send current node list
-      clusterPopoutWin.webContents.send('cluster-popout-nodes', getClusterNodeList());
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('cluster-popout-status', true);
-      }
-    });
-
-    // F12 opens DevTools in pop-out
-    clusterPopoutWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') {
-        clusterPopoutWin.webContents.toggleDevTools();
-      }
-    });
-  });
-
-  // Cluster pop-out window controls
-  ipcMain.on('cluster-popout-minimize', () => { if (clusterPopoutWin) clusterPopoutWin.minimize(); });
-  ipcMain.on('cluster-popout-maximize', () => {
-    if (!clusterPopoutWin) return;
-    if (clusterPopoutWin.isMaximized()) clusterPopoutWin.unmaximize();
-    else clusterPopoutWin.maximize();
-  });
-  ipcMain.on('cluster-popout-close', () => { if (clusterPopoutWin) clusterPopoutWin.close(); });
-
-  // Relay theme to cluster pop-out
-  ipcMain.on('cluster-popout-theme', (_e, theme) => {
-    if (clusterPopoutWin && !clusterPopoutWin.isDestroyed()) {
-      clusterPopoutWin.webContents.send('cluster-popout-theme', theme);
-    }
-  });
+  spotWindows.register(); // the Spots and DX Cluster windows: main/spot-windows.js
 
   // --- Bandspread Pop-out ---
   ipcMain.on('bandspread-popout-open', () => {
@@ -44235,136 +42563,8 @@ function cloudShackNotice(text, kind) {
   });
 
 
-  // --- Activation Map Pop-out ---
-  ipcMain.on('actmap-popout-open', () => {
-    if (actmapPopoutWin && !actmapPopoutWin.isDestroyed()) {
-      actmapPopoutWin.focus();
-      return;
-    }
-
-    const isMac = process.platform === 'darwin';
-    actmapPopoutWin = new BrowserWindow({
-      minWidth: 420, minHeight: 360, // never smaller than its own controls (N0KAH 2026-10-24)
-      width: 700,
-      height: 500,
-      title: 'Activation Map',
-      backgroundColor: getThemeWindowBg(),
-      show: false,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-actmap-popout.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-
-    rememberWindowPlace(actmapPopoutWin, 'actmapPopoutBounds', { minWidth: 420, minHeight: 360 });
-    actmapPopoutWin.show();
-
-    actmapPopoutWin.setMenuBarVisibility(false);
-    actmapPopoutWin.loadFile(path.join(__dirname, 'renderer', 'actmap-popout.html'), { query: themeQuery() });
-
-
-    actmapPopoutWin.on('closed', () => {
-      actmapPopoutWin = null;
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('actmap-popout-status', false);
-      }
-    });
-
-    actmapPopoutWin.webContents.on('did-finish-load', () => {
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('actmap-popout-status', true);
-      }
-    });
-
-    actmapPopoutWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') {
-        actmapPopoutWin.webContents.toggleDevTools();
-      }
-    });
-  });
-
-  // Activation map pop-out window controls
-  ipcMain.on('actmap-popout-minimize', () => { if (actmapPopoutWin) actmapPopoutWin.minimize(); });
-  ipcMain.on('actmap-popout-maximize', () => {
-    if (!actmapPopoutWin) return;
-    if (actmapPopoutWin.isMaximized()) actmapPopoutWin.unmaximize();
-    else actmapPopoutWin.maximize();
-  });
-  ipcMain.on('actmap-popout-close', () => { if (actmapPopoutWin) actmapPopoutWin.close(); });
-
-  // Relay activation data to pop-out
-  ipcMain.on('actmap-popout-data', (_e, data) => {
-    if (actmapPopoutWin && !actmapPopoutWin.isDestroyed()) {
-      actmapPopoutWin.webContents.send('actmap-data', data);
-    }
-  });
-
-  ipcMain.on('actmap-popout-contact', (_e, data) => {
-    if (actmapPopoutWin && !actmapPopoutWin.isDestroyed()) {
-      actmapPopoutWin.webContents.send('actmap-contact-added', data);
-    }
-  });
-
-  ipcMain.on('actmap-popout-theme', (_e, theme) => {
-    if (actmapPopoutWin && !actmapPopoutWin.isDestroyed()) {
-      actmapPopoutWin.webContents.send('actmap-theme', theme);
-    }
-  });
-
-  // Capture activation map pop-out as PNG for social share image
-  // Save / Copy the activation as a social image (NO4D 2026-09-25: "is there
-  // a way to export the map of an activation?"; Casey: "an attractive image
-  // to be posted on IG/FB/TikTok ... mindful of safe zones"). Rendered
-  // off-screen at an exact size by renderer/actmap-share.html — post 4:5
-  // (1080x1350) or story 9:16 (1080x1920); the safe zones live in that page —
-  // so the result doesn't depend on how big the Activation window is.
-  const ACTMAP_SHARE_SIZES = { post: { width: 1080, height: 1350 }, story: { width: 1080, height: 1920 } };
-  async function renderActivationShareImage(share) {
-    const format = share && share.format === 'story' ? 'story' : 'post';
-    const size = ACTMAP_SHARE_SIZES[format];
-    // The window itself stays small: Windows clamps a window to the screen
-    // height even when hidden, so a 1920-tall window came out ~1000 tall and
-    // stretched. The page's viewport is set through the DevTools protocol
-    // instead, which is independent of the window, and captured from there.
-    const w = new BrowserWindow({
-      show: false, frame: false, width: 540, height: 540,
-      webPreferences: {
-        offscreen: true,
-        preload: path.join(__dirname, 'preload-actmap-share.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-    const dbg = w.webContents.debugger;
-    try {
-      dbg.attach('1.3');
-      const metrics = { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: false };
-      // Only AFTER a page has loaded: setDeviceMetricsOverride on the initial
-      // blank page crashes Electron 39 outright (the whole app). And the
-      // window must stay offscreen — a merely hidden one never paints, so the
-      // capture hangs.
-      await w.loadFile(path.join(__dirname, 'renderer', 'actmap-share.html'));
-      await dbg.sendCommand('Emulation.setDeviceMetricsOverride', metrics);
-      const ready = new Promise((resolve) => {
-        const onReady = (e) => { if (e.sender === w.webContents) { ipcMain.removeListener('actmap-share-ready', onReady); resolve(); } };
-        ipcMain.on('actmap-share-ready', onReady);
-        setTimeout(() => { ipcMain.removeListener('actmap-share-ready', onReady); resolve(); }, 15000);
-      });
-      w.webContents.send('actmap-share-data', { ...share, format });
-      await ready;
-      const shot = await dbg.sendCommand('Page.captureScreenshot', {
-        format: 'png', clip: { x: 0, y: 0, width: size.width, height: size.height, scale: 1 },
-      });
-      return nativeImage.createFromBuffer(Buffer.from(shot.data, 'base64'));
-    } finally {
-      try { dbg.detach(); } catch {}
-      if (!w.isDestroyed()) w.destroy();
-    }
-  }
-
+  activationMapWindow.register(); // the Activation Map window: main/activation-map-window.js
+  // Saving or copying its picture (drawn there) stays here: it asks for a file and looks up countries.
   ipcMain.handle('actmap-save-image', async (_e, opts) => {
     const owner = actmapPopoutWin && !actmapPopoutWin.isDestroyed() ? actmapPopoutWin : null;
     const action = opts && opts.action === 'copy' ? 'copy' : 'save';
@@ -44402,30 +42602,7 @@ function cloudShackNotice(text, kind) {
     }
   });
 
-  ipcMain.handle('capture-actmap-popout', async () => {
-    if (!actmapPopoutWin || actmapPopoutWin.isDestroyed()) {
-      return { success: false, error: 'Activation map is not open' };
-    }
-    try {
-      // Hide UI overlays before capture
-      await actmapPopoutWin.webContents.executeJavaScript(`
-        document.querySelector('.titlebar').style.display = 'none';
-        document.getElementById('qso-counter').style.display = 'none';
-      `);
-      // Wait a frame for Leaflet to reflow into the freed space
-      await new Promise(r => setTimeout(r, 200));
-      const nativeImage = await actmapPopoutWin.webContents.capturePage();
-      // Restore UI overlays
-      await actmapPopoutWin.webContents.executeJavaScript(`
-        document.querySelector('.titlebar').style.display = '';
-        document.getElementById('qso-counter').style.display = '';
-      `);
-      const dataUrl = nativeImage.toDataURL();
-      return { success: true, dataUrl, width: nativeImage.getSize().width, height: nativeImage.getSize().height };
-    } catch (err) {
-      return { success: false, error: err.message };
-    }
-  });
+  activationMapWindow.registerCapture();
 
   // --- VFO Pop-out Window ---
   ipcMain.on('vfo-popout-open', () => {
@@ -44613,95 +42790,7 @@ function cloudShackNotice(text, kind) {
     if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) vfoPopoutWin.webContents.send('vfo-popout-theme', theme);
   });
 
-  // Conditions popout — solar / propagation panel in its own window.
-  // Mirrors the VFO popout pattern: frameless on win/linux, hiddenInset
-  // titlebar on mac, bounds restored across sessions, theme propagated
-  // on open + on every theme toggle.
-  ipcMain.on('conditions-popout-open', () => {
-    if (conditionsPopoutWin && !conditionsPopoutWin.isDestroyed()) { conditionsPopoutWin.focus(); return; }
-    const isMac = process.platform === 'darwin';
-    conditionsPopoutWin = new BrowserWindow({
-      minWidth: CONDITIONS_MIN_W, minHeight: CONDITIONS_MIN_H, // never smaller than its own controls (N0KAH 2026-10-24)
-      width: 1100, height: 720, title: 'POTACAT — Conditions',
-      backgroundColor: getThemeWindowBg(),
-      show: false,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-conditions-popout.js'),
-        contextIsolation: true, nodeIntegration: false,
-      },
-    });
-    // Any saved size the window can have is restored. The old floor (wider
-    // than 400, taller than 300) threw away the narrow strip people keep on a
-    // second screen and reopened it at 1100x720 (W9TEF 2026-10-22: "remembers
-    // its open/close status, but not the size/position").
-    // #1159: the helper keeps maximized too; conditionsPopoutMaximized is the
-    // flag older versions wrote beside the bounds.
-    rememberWindowPlace(conditionsPopoutWin, 'conditionsPopoutBounds', { minWidth: CONDITIONS_MIN_W, minHeight: CONDITIONS_MIN_H },
-      { maximized: settings.conditionsPopoutMaximized });
-    conditionsPopoutWin.show();
-    conditionsPopoutWin.setMenuBarVisibility(false);
-    conditionsPopoutWin.loadFile(path.join(__dirname, 'renderer', 'conditions-popout.html'), { query: themeQuery() });
-    conditionsPopoutWin.webContents.on('did-finish-load', () => {
-      conditionsPopoutWin.webContents.send('conditions-popout-theme', themeQuery());
-      // Restore the user's last zoom level so Ctrl+ "sticks" across
-      // reopens. Default 0 = 100%. Electron clamps -8..+8 internally.
-      const savedZoom = typeof settings.conditionsPopoutZoom === 'number' ? settings.conditionsPopoutZoom : 0;
-      try { conditionsPopoutWin.webContents.setZoomLevel(savedZoom); } catch { /* ignore */ }
-      // Push whatever's in cache so the panel paints instantly. If
-      // nothing cached yet, kick a refresh — keeps cold-open from
-      // staring at "Loading…" for up to 10 minutes.
-      showSolarConditions();
-    });
-    conditionsPopoutWin.on('close', () => {
-      if (conditionsPopoutWin && !conditionsPopoutWin.isDestroyed() && !conditionsPopoutWin.isMinimized()) {
-        // The place (and maximized) is rememberWindowPlace's; this keeps the zoom.
-        settings.conditionsPopoutMaximized = conditionsPopoutWin.isMaximized();
-        try { settings.conditionsPopoutZoom = conditionsPopoutWin.webContents.getZoomLevel(); } catch { /* ignore */ }
-        saveSettings(settings);
-      }
-    });
-    conditionsPopoutWin.on('closed', () => { conditionsPopoutWin = null; });
-    // Ctrl/Cmd + = / + / - / 0 → zoom in / out / reset. Electron's
-    // built-in browser shortcuts don't fire when the menu bar is hidden,
-    // so wire them up here. Each step is 0.5 zoom-levels which roughly
-    // matches Chromium's default 110% → 125% → 150% progression.
-    conditionsPopoutWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.type !== 'keyDown') return;
-      const wc = conditionsPopoutWin.webContents;
-      if (input.key === 'F12') { wc.toggleDevTools(); return; }
-      const mod = input.control || input.meta;
-      if (!mod) return;
-      if (input.key === '=' || input.key === '+') {
-        wc.setZoomLevel(Math.min(8, wc.getZoomLevel() + 0.5));
-      } else if (input.key === '-' || input.key === '_') {
-        wc.setZoomLevel(Math.max(-3, wc.getZoomLevel() - 0.5));
-      } else if (input.key === '0') {
-        wc.setZoomLevel(0);
-      }
-    });
-  });
-  ipcMain.on('conditions-popout-minimize', () => { if (conditionsPopoutWin && !conditionsPopoutWin.isDestroyed()) conditionsPopoutWin.minimize(); });
-  ipcMain.on('conditions-popout-maximize', () => {
-    if (conditionsPopoutWin && !conditionsPopoutWin.isDestroyed()) {
-      conditionsPopoutWin.isMaximized() ? conditionsPopoutWin.unmaximize() : conditionsPopoutWin.maximize();
-    }
-  });
-  ipcMain.on('conditions-popout-close', () => { if (conditionsPopoutWin && !conditionsPopoutWin.isDestroyed()) conditionsPopoutWin.close(); });
-  ipcMain.on('conditions-popout-theme', (_e, theme) => {
-    if (conditionsPopoutWin && !conditionsPopoutWin.isDestroyed()) conditionsPopoutWin.webContents.send('conditions-popout-theme', theme);
-  });
-  // Renderer-driven zoom step (Ctrl+wheel). The renderer can't call
-  // webContents.setZoomLevel itself with contextIsolation on, so it
-  // emits a +1 / -1 hint and main applies the actual delta.
-  ipcMain.on('conditions-popout-zoom-by', (_e, delta) => {
-    if (!conditionsPopoutWin || conditionsPopoutWin.isDestroyed()) return;
-    const wc = conditionsPopoutWin.webContents;
-    const step = delta > 0 ? 0.5 : -0.5;
-    const next = Math.max(-3, Math.min(8, wc.getZoomLevel() + step));
-    wc.setZoomLevel(next);
-  });
+  conditionsWindow.register(); // the Conditions window: main/conditions-window.js
 
   ipcMain.on('vfo-tuned-spot', (_e, spot) => {
     _lastVfoTunedSpot = spot || null; // replayed when the VFO window loads
@@ -45803,17 +43892,7 @@ function cloudShackNotice(text, kind) {
   // The operator's own county (lib/station-county.js; AE5JE 2026-10-27).
   // The state an activator's spot gives for a multi-state park ('' = ask).
   ipcMain.handle('spot-park-state', (_e, ref, call) => spotParkState(ref, call));
-  ipcMain.handle('county-list', () => usCounties());
-  ipcMain.handle('park-county-get', (_e, ref) => {
-    const r = String(ref || '').trim().toUpperCase();
-    if (!StationCounty.isUsParkRef(r)) return { ref: r, us: false };
-    let park = null;
-    try { park = getParkDb(parksMap, r) || null; } catch {}
-    const states = park ? parkStatesFromLocation(park.locationDesc || '') : [];
-    const choice = (settings.parkCounties && settings.parkCounties[r]) || null;
-    return { ref: r, us: true, states, choice };
-  });
-  ipcMain.handle('park-county-set', (_e, o = {}) => setParkCounty(o.ref, o.state, o.county, 'activation bar'));
+  counties.register(); // the county list and a park's county: main/counties.js
   ipcMain.handle('home-county-from-qrz', async () => {
     const call = String(settings.myCallsign || '').trim().toUpperCase();
     if (!call) return { ok: false, error: 'Set your callsign first' };
@@ -46627,20 +44706,7 @@ function cloudShackNotice(text, kind) {
     };
   });
 
-  // Remember whose picture a gallery image is, so a later reply to it is
-  // already filled in.
-  ipcMain.handle('sstv-gallery-set-call', async (_e, { filename, call } = {}) => {
-    try {
-      if (!filename) return false;
-      // The folder the gallery was read from; no synchronous filesystem call here (#123).
-      const metaPath = path.join(getSstvGalleryDir(), path.basename(String(filename))).replace(/\.png$/i, '.json');
-      let meta = {};
-      try { meta = JSON.parse(await fs.promises.readFile(metaPath, 'utf-8')); } catch { meta = {}; }
-      meta.theirCall = String(call || '').toUpperCase().replace(/[^A-Z0-9/]/g, '').slice(0, 12);
-      await fs.promises.writeFile(metaPath, JSON.stringify(meta, null, 2));
-      return true;
-    } catch { return false; }
-  });
+  sstvGallery.registerSetCall(); // whose picture a gallery image is: main/sstv-gallery.js
 
   // Log a contact from the reply bar: the log pop-out opens with SSTV, their
   // call and the RSV sent filled in.
@@ -46668,25 +44734,7 @@ function cloudShackNotice(text, kind) {
   ipcMain.handle('sstv-templates-sync-state', () => (sstvTemplateSync ? sstvTemplateSync.state : { status: 'signed-out' }));
   ipcMain.handle('sstv-templates-sync-now', () => (sstvTemplateSync ? sstvTemplateSync.sync('button') : { status: 'signed-out' }));
 
-  ipcMain.handle('sstv-templates-export', async () => {
-    const { dialog } = require('electron');
-    const res = await dialog.showSaveDialog(sstvPopoutWin || win, {
-      title: 'Export SSTV templates', defaultPath: 'potacat-sstv-templates.json',
-      filters: [{ name: 'POTACAT SSTV templates', extensions: ['json'] }],
-    });
-    if (res.canceled || !res.filePath) return { ok: false, canceled: true };
-    const data = {
-      potacatSstvTemplates: 1, exportedAt: new Date().toISOString(),
-      templates: settings.sstvTemplates || [],
-      lookShuffle: settings.sstvLookShuffle | 0,
-      claimedPacks: settings.sstvPacksClaimed || [],
-      activePack: settings.sstvActivePack || null,
-      defaultReply: settings.sstvDefaultReply || null,
-    };
-    await fs.promises.writeFile(res.filePath, JSON.stringify(data, null, 1));
-    sendCatLog(`[SSTV] Exported ${data.templates.length} template(s) to ${path.basename(res.filePath)}`);
-    return { ok: true, count: data.templates.length };
-  });
+  sstvGallery.registerExport(); // main/sstv-gallery.js
   ipcMain.handle('sstv-templates-import', async () => {
     const { dialog } = require('electron');
     const res = await dialog.showOpenDialog(sstvPopoutWin || win, {
@@ -46723,45 +44771,7 @@ function cloudShackNotice(text, kind) {
     }
   });
 
-  ipcMain.handle('sstv-get-gallery', async () => {
-    try {
-      // The 50 most recently RECEIVED (not the alphabetically last).
-      const dir = await ensureSstvGalleryDirAsync();
-      if (!dir) return []; // logged: the folder did not answer; the window opens without it (#123)
-      const page = await SstvGallery.galleryPage(dir, { limit: 50, offset: 0 }, sstvGalleryDeps());
-      for (const e of page.errors) sendCatLog('[SSTV] Gallery picture unreadable: ' + e);
-      return page.images;
-    } catch (err) {
-      sendCatLog('[SSTV] Gallery read failed: ' + err.message);
-      return [];
-    }
-  });
-
-  ipcMain.handle('sstv-delete-image', async (_e, filename) => {
-    try {
-      const galleryDir = getSstvGalleryDir();   // no synchronous filesystem call (#123)
-      const filePath = path.join(galleryDir, path.basename(filename));
-      await fs.promises.unlink(filePath).catch(() => {});
-      await fs.promises.unlink(filePath.replace(/\.png$/i, '.json')).catch(() => {});
-      return true;
-    } catch { return false; }
-  });
-
-  ipcMain.handle('sstv-load-file', async () => {
-    const { dialog } = require('electron');
-    const result = await dialog.showOpenDialog(sstvPopoutWin || win, {
-      title: 'Select Image for SSTV',
-      filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'bmp', 'gif', 'webp'] }],
-      properties: ['openFile'],
-    });
-    if (result.canceled || !result.filePaths.length) return null;
-    const filePath = result.filePaths[0];
-    const data = await fs.promises.readFile(filePath);
-    const ext = path.extname(filePath).toLowerCase().replace('.', '');
-    const mime = ext === 'jpg' ? 'jpeg' : ext;
-    const dataUrl = `data:image/${mime};base64,${data.toString('base64')}`;
-    return { dataUrl, filePath };
-  });
+  sstvGallery.registerGallery(); // read, delete, pick a picture: main/sstv-gallery.js
 
   // Keep: the operator saves a weak decode that looks right to them. It is
   // their judgement, so it is saved as a normal picture, not "partial".
@@ -46771,13 +44781,7 @@ function cloudShackNotice(text, kind) {
     if (saved) sendCatLog(`[SSTV] Kept a weak decode at the operator's request: ${saved.filename || ''}`);
     return saved;
   });
-  ipcMain.handle('sstv-open-gallery-folder', async () => {
-    // Made off the main process with a time limit, like the gallery itself: a
-    // Pictures folder that does not answer is logged, never a frozen app (#123).
-    // Made every time, not only once: a folder deleted after the window opened
-    // made the button do nothing (#546). The window shows a failure.
-    return openFolderLogged(getSstvGalleryDir(), 'SSTV pictures folder', 'SSTV');
-  });
+  sstvGallery.registerOpenFolder(); // main/sstv-gallery.js
 
   // SSTV pop-out window
   // opts.freqKhz/mode: a frequency the window should select and tune instead
@@ -47829,43 +45833,7 @@ function cloudShackNotice(text, kind) {
     console.log('[JTCAT Popout] QSO cancelled');
   });
 
-  // Capture a specific rect of the main window (for inline activation map)
-  ipcMain.handle('capture-main-window-rect', async (_e, rect) => {
-    if (!win || win.isDestroyed()) return { success: false, error: 'Main window not available' };
-    try {
-      const nativeImage = await win.webContents.capturePage(rect);
-      const dataUrl = nativeImage.toDataURL();
-      return { success: true, dataUrl, width: nativeImage.getSize().width, height: nativeImage.getSize().height };
-    } catch (err) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  // Save share image JPG via save dialog
-  ipcMain.handle('save-share-image', async (event, data) => {
-    const { jpgBase64, parkRef, callsign } = data;
-    if (!jpgBase64) return { success: false, error: 'No image data' };
-    try {
-      const parentWin = BrowserWindow.fromWebContents(event.sender) || win;
-      const now = new Date();
-      const dateStr = now.toISOString().slice(0, 10).replace(/-/g, '');
-      const defaultName = `${callsign || 'POTACAT'}-${parkRef || 'activation'}-${dateStr}.jpg`;
-      const result = await dialog.showSaveDialog(parentWin, {
-        title: 'Save Share Image',
-        defaultPath: path.join(app.getPath('pictures'), defaultName),
-        filters: [
-          { name: 'JPEG Image', extensions: ['jpg', 'jpeg'] },
-          { name: 'All Files', extensions: ['*'] },
-        ],
-      });
-      if (result.canceled) return { success: false };
-      const buf = Buffer.from(jpgBase64, 'base64');
-      fs.writeFileSync(result.filePath, buf);
-      return { success: true, path: result.filePath };
-    } catch (err) {
-      return { success: false, error: err.message };
-    }
-  });
+  sharePictures.register(); // pictures of the main window, and saving one: main/share-pictures.js
 
   // Start spot fetching
   refreshSpots();
@@ -47964,113 +45932,9 @@ function cloudShackNotice(text, kind) {
   const { lotwUpload, lotwDownloadConfirmations, clublogUpload, lotwAutoTimer: autoTimer } = logbookUploads.register();
   lotwAutoTimer = autoTimer;
 
-  ipcMain.handle('get-bug-report-log', () => {
-    try {
-      let startupLines = [];
-      try {
-        if (_startupLogPath) {
-          startupLines = fs.readFileSync(_startupLogPath, 'utf8').split(/\r?\n/).filter(Boolean);
-        }
-      } catch {}
-      let sessionLines = readSessionLogLines();
-      // session.log write failed (disk trouble) — degrade to the in-memory
-      // ring so the report still carries the most recent lines.
-      if (!sessionLines.length) sessionLines = getRecentSendCatLog(400);
-      // A crash makes the CURRENT session useless as evidence: the user
-      // relaunched to file the report, so this session started AFTER the
-      // failure. Carry the tail of the dead run — that is the only place the
-      // crash actually appears.
-      let prevCrash = null;
-      if (_prevRunUnclean) {
-        const prevTail = (file, n) => {
-          try {
-            const all = fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean);
-            return all.slice(-n);
-          } catch { return []; }
-        };
-        const prevSession = _sessionLogPath ? prevTail(_sessionLogPath + '.old', 200) : [];
-        const prevStartup = _startupLogPath ? prevTail(_startupLogPath + '.old', 60) : [];
-        if (prevSession.length || prevStartup.length) {
-          prevCrash = { session: prevSession, startup: prevStartup };
-        }
-      }
-      const sel = selectReportLines(sessionLines, { marker: BUG_REPORT_MARKER, beforeMarker: BUG_REPORT_BEFORE_MARKER });
-      const home = (() => { try { return require('os').homedir(); } catch { return ''; } })();
-      const clean = (lines) => maskHomeDir(redactLogLines(lines), home);
-      return {
-        ok: true,
-        sessionLogPath: _sessionLogPath,
-        startup: clean(startupLines),
-        prevRunUnclean: _prevRunUnclean,
-        prevCrash: prevCrash
-          ? { session: clean(prevCrash.session), startup: clean(prevCrash.startup) }
-          : null,
-        head: clean(sel.head),
-        tail: clean(sel.tail),
-        skipped: sel.skipped,
-        markerFound: sel.markerFound,
-        tailTruncated: sel.tailTruncated,
-        // #463: macOS microphone permission ('' off macOS).
-        micAccess: MacMicAccess.describeMicStatus(process.platform, macMicStatus()),
-        // #295: the modem's own logs (ardopcf / Dire Wolf) and any recordings to attach.
-        winlinkModem: (() => { try { const m = winlinkModemReport(); const c = (x) => x ? { ...x, lines: clean(x.lines), ...(x.key ? { key: clean(x.key) } : {}) } : null; return { ardop: c(m.ardop), ardopSession: c(m.ardopSession), direwolf: c(m.direwolf), recordings: m.recordings, sessions: clean(m.sessions || []) }; } catch { return null; } })(),
-      };
-    } catch (err) {
-      return { ok: false, error: String((err && err.message) || err) };
-    }
-  });
+  bugReport.register(); // the log a bug report carries: main/bug-report.js
 
-  ipcMain.on('open-external', (_e, url) => { openExternalIfAllowed(url); });
-  // The one gate for a link leaving the app: the IPC above, and a link or
-  // window.open in any app window (lib/window-security.js). The allowlist
-  // itself lives in lib/external-url.js.
-  function openExternalIfAllowed(url) {
-    if (typeof url !== 'string') return false;
-    const { shell } = require('electron');
-    // A local file (the QSO log): reveal it in Explorer/Finder, only inside
-    // POTACAT's own folders (lib/external-url.js).
-    if (/^file:/i.test(url)) {
-      const filePath = ExternalUrl.fileRevealPath(url, externalRevealRoots());
-      if (filePath) { shell.showItemInFolder(filePath); return true; }
-      console.log('[open-external] refused to reveal a path outside the app folders');
-      return false;
-    }
-    // Known sites: lib/external-url.js parses the URL and compares host and
-    // path exactly; the OS gets the parsed form it checked.
-    const known = ExternalUrl.checked(url);
-    if (known) { shell.openExternal(known); return true; }
-    // Event sponsor sites (13 Colonies, Route 66, ...) come from the event
-    // definition itself — see eventUrlAllowed — rather than the list.
-    // A DXpedition's own link (DX-World, DXNews, QRZ) is allowed when the
-    // current feed names that exact URL — data-driven, like contest links.
-    const dxpLink = /^https?:\/\//i.test(url)
-      && [...expeditions.meta().values()].some((m) => m && m.link === url);
-    if (eventUrlAllowed(url) || landmarksFeed.urlAllowed(url) || dxpLink) {
-      shell.openExternal(url);
-      return true;
-    }
-    return false;
-  }
-
-  // Open a URL that came from the contests DB. The allow-list above is
-  // intentionally tight; contest sponsor sites are spread across 80+
-  // hostnames and aren't worth enumerating there. Instead we validate
-  // the URL against our own data/contests.json — if it appears as a
-  // website or rulesUrl on any contest, it's an authorized link-out.
-  // Same shell.openExternal under the hood, just with a different
-  // boundary check.
-  ipcMain.on('open-contest-url', (_e, url) => {
-    if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return;
-    try {
-      const all = contestsCatalog();
-      // Event-sourced contest rows (Phase B) carry the event's url — those
-      // must pass the same allowlist gate or their link-outs silently die.
-      const ok = all.some((c) => c.website === url || c.rulesUrl === url)
-        || eventUrlAllowed(url);
-      if (!ok) return;
-      require('electron').shell.openExternal(url);
-    } catch { /* silent — invalid URL or load failure */ }
-  });
+  openLinks.register(); // links that leave the app: main/open-links.js
 
   // Scan engine (renderer) transitions → mirror + broadcast scan-state to the
   // ECHOCAT client. The renderer only fires this on an actual on↔off change,
@@ -49446,400 +47310,11 @@ function cloudShackNotice(text, kind) {
     return { metadata, activity };
   });
 
-  ipcMain.handle('get-contests', () => {
-    const now = new Date();
-    const resolved = contestsFeed.resolvedAt(now);
-    // Unified-registry Phase B: contests superseded by a live tracked event
-    // (alias-resolved — 13 Colonies exists in both catalogs) carry the event
-    // linkage so the Contests view renders ONE connected row: tracked state,
-    // live progress, and a jump to the event board instead of a static
-    // disconnected entry.
-    const aliasByContest = new Map();
-    for (const ev of currentEvents()) {
-      const cid = EventRegistry.contestIdForEvent(ev);
-      if (cid) aliasByContest.set(cid, ev.id);
-    }
-    const eventStates = settings.events || {};
-    const rows = resolved.map((c) => {
-      const out = {
-        ...c,
-        kind: EventRegistry.kindForContest(c),
-        start: c.start ? c.start.toISOString() : null,
-        end: c.end ? c.end.toISOString() : null,
-      };
-      const evId = aliasByContest.get(c.id);
-      if (evId) {
-        const ev = currentEvents().find((e) => e.id === evId);
-        const st = eventStates[evId];
-        out.supersededBy = evId;
-        out.eventTracked = !!(st && st.optedIn);
-        Object.assign(out, eventRowCounts(ev, st));
-      }
-      return out;
-    });
-    // Phase B, the server-drivable half: scheduled events with NO catalog
-    // counterpart (WRTC 2026) render as contest rows too — push a definition
-    // to events/active.json and it appears in this view within the 4-hour
-    // refetch, no release. `supersededBy` here points at the event itself so
-    // the existing tracked-chip renderer links the row to the event board.
-    for (const ev of currentEvents()) {
-      const synth = EventRegistry.synthesizeContestEntry(ev, resolved);
-      if (!synth) continue;
-      const st = eventStates[ev.id];
-      synth.supersededBy = ev.id;
-      synth.eventTracked = !!(st && st.optedIn);
-      Object.assign(synth, eventRowCounts(ev, st));
-      rows.push(synth);
-    }
-    return { now: now.toISOString(), contests: rows };
-  });
+  eventMessages.registerContests(); // the Contests list: main/event-messages.js
 
-  // Ensure ECHOCAT is serving a Tailscale-issued LE cert before we
-  // hand a pair URL to the user. iOS rejects self-signed certs at
-  // the trust evaluation (NSAllowsLocalNetworking neuters
-  // NSAllowsArbitraryLoads in the current iOS app build), so any
-  // pair attempt against self-signed dies with "network request
-  // failed". This makes the cert step transparent: first pair
-  // click on a Tailscale-enabled machine issues the cert + restarts
-  // the server in-line; subsequent clicks are instant because the
-  // cached cert is reused.
-  //
-  // progressCb is invoked with short status strings so the popout
-  // can show what's happening during the (potentially 10-60s) cert
-  // issuance. Returns {error} on hard failure, {warn} on a soft
-  // problem (e.g. Tailscale missing — pair will likely fail but we
-  // still show the QR), or null on success.
-  // The last reason `tailscale cert` failed ('' once one is issued), so the
-  // Settings card can say why phones cannot connect over the tailnet.
-  let _tailscaleCertError = '';
-  async function ensureTailscaleCertReady(progressCb) {
-    const { refreshTailscaleStatus, loadCachedTailscaleCert, issueTailscaleCert, describeTailscaleNotReady } = require('./lib/remote-server');
-    const certDir = app.getPath('userData');
-    const ts = await refreshTailscaleStatus();
-    // Only "already set up" if the cached cert matches the machine's
-    // CURRENT tailnet hostname — a tailnet/device rename leaves a
-    // long-valid cert for a dead name that iOS rejects on every leg.
-    const expectedHost = ts && ts.loggedIn && ts.hostname ? ts.hostname : null;
-    if (loadCachedTailscaleCert(certDir, expectedHost)) return null; // already set up
-    if (!ts) {
-      return { warn: 'Tailscale not detected. iOS pair will likely fail. Install Tailscale to fix.' };
-    }
-    if (!ts.loggedIn || ts.state !== 'running') { // Starting is signed in, but certs need Running
-      return { warn: describeTailscaleNotReady(ts) + ' Then try again.' };
-    }
-    if (!ts.magicDNS) {
-      return { warn: 'Tailscale MagicDNS is disabled in your tailnet. Enable it at https://login.tailscale.com/admin/dns (DNS → MagicDNS) and try again.' };
-    }
-    progressCb(`Issuing TLS cert for ${ts.hostname} (first time can take ~30s)…`);
-    try {
-      await issueTailscaleCert(certDir, ts.hostname);
-    } catch (err) {
-      // Without a Tailscale cert the phone's tailnet leg meets the
-      // self-signed cert and iOS refuses it, so this must reach the log.
-      sendCatLog(`[Tailscale] Cert for ${ts.hostname} not issued — phones cannot connect over Tailscale until it is: ${err.message}`);
-      _tailscaleCertError = err.message;
-      return { error: err.message };
-    }
-    _tailscaleCertError = '';
-    progressCb('Reloading ECHOCAT with new cert…');
-    if (remoteServer && remoteServer.running) {
-      try { await remoteServer.stop(); } catch {}
-      connectRemote();
-      // connectRemote starts the server async via .listen() callback;
-      // wait briefly for it to come up so the next createPairingToken
-      // call hits the new instance.
-      for (let i = 0; i < 50; i++) {
-        if (remoteServer && remoteServer.running) break;
-        await new Promise(r => setTimeout(r, 100));
-      }
-    }
-    return null;
-  }
+  tailscaleCerts.register(); // Tailscale status and certificate: main/tailscale-certs.js
 
-  // --- Tailscale TLS cert IPC ---
-  // Status query and (legacy) explicit-issue handler. The pair-QR
-  // flow now does the cert setup automatically, but the IPCs stay
-  // for the Settings UI status display and as a manual "renew"
-  // hook when a user wants to force a refresh.
-  ipcMain.handle('echocat-tailscale-status', async () => {
-    const { refreshTailscaleStatus, tailscaleProbeState, tailnetIpFromInterfaces, loadCachedTailscaleCert, describeTailscaleNotReady, summarizeTailscaleProbe, describeTailscaleFallback } = require('./lib/remote-server');
-    const certDir = app.getPath('userData');
-    const ts = await refreshTailscaleStatus();
-    const probe = tailscaleProbeState();
-    const ipFromInterfaces = tailnetIpFromInterfaces();
-    // Pass the current hostname so a cert left over from a renamed
-    // tailnet/device reads as "not set up" in the Settings UI.
-    const cached = loadCachedTailscaleCert(certDir, ts && ts.loggedIn && ts.hostname ? ts.hostname : null);
-    return {
-      installed: !!ts,
-      loggedIn: ts ? !!ts.loggedIn : false,
-      magicDNS: ts ? !!ts.magicDNS : false,
-      hostname: ts && ts.hostname ? ts.hostname : null,
-      backendState: ts ? ts.backendState : null,
-      state: ts ? ts.state : null,
-      notReady: describeTailscaleNotReady(ts),
-      certCached: !!cached,
-      certExpiresAt: cached ? cached.validTo.toISOString() : null,
-      daysLeft: cached ? Math.floor(cached.daysLeft) : null,
-      // The tailnet address seen on this PC's interfaces (null = none), and
-      // why the CLI gave nothing: the card tells the operator which it is.
-      ipFromInterfaces: ipFromInterfaces || null,
-      cliError: ts ? '' : (summarizeTailscaleProbe(probe) || probe.error || ''),
-      // #313: the card's status line when the address is there but the
-      // command gave no signed-in answer ('' otherwise).
-      fallbackNote: describeTailscaleFallback(ts, probe, ipFromInterfaces),
-      certError: cached ? '' : _tailscaleCertError,
-      platform: process.platform,
-    };
-  });
-
-  ipcMain.handle('echocat-issue-tailscale-cert', async () => {
-    const { refreshTailscaleStatus, issueTailscaleCert, describeTailscaleNotReady } = require('./lib/remote-server');
-    const certDir = app.getPath('userData');
-    const ts = await refreshTailscaleStatus();
-    if (!ts) {
-      return { ok: false, error: 'Tailscale CLI not found. Install Tailscale and sign in, then try again.' };
-    }
-    if (!ts.loggedIn || ts.state !== 'running') {
-      return { ok: false, error: describeTailscaleNotReady(ts) + ' Then try again.' };
-    }
-    if (!ts.magicDNS) {
-      return { ok: false, error: 'MagicDNS is disabled in your tailnet. Enable it at admin/dns, then try again.' };
-    }
-    sendCatLog(`[Tailscale] Issuing cert for ${ts.hostname}…`);
-    try {
-      await issueTailscaleCert(certDir, ts.hostname);
-    } catch (err) {
-      sendCatLog(`[Tailscale] Cert issuance failed: ${err.message}`);
-      _tailscaleCertError = err.message;
-      return { ok: false, error: err.message };
-    }
-    _tailscaleCertError = '';
-    sendCatLog(`[Tailscale] Cert issued for ${ts.hostname}.`);
-    // Restart ECHOCAT so the new cert is loaded. If it wasn't
-    // running, this is a no-op the next time the user enables it.
-    if (remoteServer && remoteServer.running) {
-      sendCatLog('[Tailscale] Restarting ECHOCAT to load new cert…');
-      try { await remoteServer.stop(); } catch {}
-      connectRemote();
-    }
-    return { ok: true, hostname: ts.hostname };
-  });
-
-  // --- Mobile-app pairing IPC ---
-  // The desktop UI calls these from the Settings → ECHOCAT → "Pair
-  // Mobile App" section. The QR is generated server-side so the
-  // renderer doesn't need to pull a QR lib.
-  ipcMain.handle('echocat-create-pairing-qr', async (_e, opts = {}) => {
-    sendCatLog('[Pair QR] Generating pairing token + QR…');
-    if (!remoteServer || !remoteServer.running) {
-      sendCatLog('[Pair QR] FAILED — ECHOCAT server is not running. User needs to enable it in Settings → ECHOCAT.');
-      return { error: 'ECHOCAT server is not running. Enable it in Settings first.' };
-    }
-
-    // Make sure we have a Tailscale-issued LE cert before showing
-    // the QR. Sends progress to the popout so the user sees a
-    // status line during cert issuance.
-    const sendProgress = (msg) => {
-      sendCatLog('[Pair QR] ' + msg);
-      if (pairPopoutWin && !pairPopoutWin.isDestroyed()) {
-        try { pairPopoutWin.webContents.send('pair-qr-progress', msg); } catch {}
-      }
-    };
-    let softWarn = '';
-    try {
-      const certResult = await ensureTailscaleCertReady(sendProgress);
-      // A cert failure only costs the tailnet leg; the QR still pairs on the
-      // home network, so show the reason beside it instead of no QR at all.
-      if (certResult && certResult.error) softWarn = 'Pairs on your home network only. Over Tailscale: ' + certResult.error;
-      else if (certResult && certResult.warn) softWarn = certResult.warn;
-    } catch (err) {
-      sendCatLog('[Pair QR] Cert setup threw: ' + (err.message || err));
-      // Continue with whatever cert we have — don't block pair-QR generation.
-    }
-
-    // Refresh alt-hosts NOW so the tsHost/cloudHost baked into this QR reflect
-    // the CURRENT network, not the last periodic tick. getAltHosts() below
-    // reads a cache that's otherwise only refreshed at startup / cloud-tunnel
-    // change / every 10 min, which fails two common cases:
-    //   1. The operator signed into Tailscale AFTER launch (or since the last
-    //      tick) — the cached tsHost is still empty, so a Tailscale-only phone
-    //      scanning this QR would have nothing to dial.
-    //   2. ensureTailscaleCertReady() just restarted ECHOCAT for a first-time
-    //      cert — a fresh RemoteServer starts with empty _altHosts.
-    // (K3SBP 2026-07-15 — "turn on Tailscale, then scan" must embed tsHost.)
-    try { await _refreshAltHosts(); } catch {}
-
-    let qrcode;
-    try { qrcode = require('qrcode'); }
-    catch (err) {
-      // Wording matters here — earlier copy ("Run npm install in the
-      // POTACAT repo") led at least one user (Mallory 2026-05-05) to
-      // type literal extra arguments ("npm install qrcode module"),
-      // which on a too-old Node downgraded a bunch of dependencies and
-      // bricked the install. Spell out the exact command and what it
-      // does. If you hit this, you almost certainly downloaded the
-      // packaged .dmg/.exe — which already bundles qrcode — so the
-      // safer suggestion is to use the installer.
-      sendCatLog('[Pair QR] FAILED — qrcode module missing: ' + (err.message || err));
-      return { error: 'Pairing QR generator missing. If you\'re running POTACAT from source, run exactly: npm install (no other arguments) in the POTACAT directory. If you installed via .dmg / .exe / .AppImage, this should never happen — please file a bug report.' };
-    }
-    let pairingToken;
-    // Friend-share callers ask for a longer TTL so the recipient
-    // has time to act on the link from messaging without it
-    // expiring while the message sits in their notifications.
-    const tokenTtlMs = opts.share ? 60 * 60 * 1000 : undefined;
-    try {
-      pairingToken = remoteServer.createPairingToken({
-        deviceLabel: opts.deviceLabel || '',
-        ttlMs: tokenTtlMs,
-      });
-    } catch (err) {
-      console.error('[Echo CAT] createPairingToken failed:', err.message);
-      sendCatLog('[Pair QR] FAILED — createPairingToken threw: ' + (err.message || err));
-      return { error: 'Could not mint a pairing token: ' + (err.message || 'unknown error') + '. Try restarting POTACAT.' };
-    }
-    if (!pairingToken) {
-      sendCatLog('[Pair QR] FAILED — createPairingToken returned empty.');
-      return { error: 'Pairing token came back empty. ECHOCAT may not be fully started yet — wait a moment and tap Regenerate.' };
-    }
-    const { qrParamsObj, fingerprint, wsUrl, hostname, cloudHost, tsHost, tsIp, effectiveMode } = _pairQrParamsFor(pairingToken, opts);
-    const qrParams = new URLSearchParams(qrParamsObj);
-    const qrText = `potacat://pair?${qrParams.toString()}`;
-    // Generate BOTH formats best-effort. The QR is a convenience: the
-    // pairing data (qrText / pairingToken / fingerprint / host) is the
-    // source of truth and is ALWAYS returned, even if both QR rendering
-    // paths fail on this platform. KD2TJU on Linux Mint 22.3 hit a case
-    // where qrcode's PNG output was an unreadable payload AND the SVG
-    // path also failed — the renderer was emptying the manual fields
-    // on the resulting error and leaving the user with no path to pair.
-    // Now we surface a non-fatal `qrError` instead so the UI can still
-    // populate the fields.
-    let svg = '';
-    let dataUrl = '';
-    let qrError = '';
-    try {
-      svg = await qrcode.toString(qrText, { type: 'svg', errorCorrectionLevel: 'M', margin: 2 });
-    } catch (err) {
-      console.error('[Echo CAT] QR SVG generation failed:', err.message);
-      sendCatLog('[Pair QR] SVG render failed: ' + err.message);
-      qrError = err.message;
-    }
-    try {
-      dataUrl = await qrcode.toDataURL(qrText, { errorCorrectionLevel: 'M', width: 320, margin: 2 });
-    } catch (err) {
-      console.error('[Echo CAT] QR PNG generation failed:', err.message);
-      sendCatLog('[Pair QR] PNG render failed: ' + err.message);
-      if (!qrError) qrError = err.message;
-    }
-    // Every leg the QR carries: a phone pairing away from the LAN can only
-    // use what is listed here, so a bug report shows what it had.
-    sendCatLog(`[Pair QR] OK — mode=${effectiveMode} lan=${effectiveMode === 'cloud' ? 'none' : wsUrl} tailscale=${tsHost || tsIp ? [tsHost, tsIp].filter(Boolean).join(' / ') : 'none'} cloud=${cloudHost || 'none'} fp=${fingerprint ? fingerprint.slice(0, 16) + '…' : 'none'} svg=${svg ? 'yes' : 'no'} png=${dataUrl ? 'yes' : 'no'}${qrError && !(svg || dataUrl) ? ' qrError=' + qrError : ''}`);
-    return {
-      qrText,
-      dataUrl,
-      svg,
-      qrError: (svg || dataUrl) ? '' : qrError, // only surface when BOTH formats failed
-      pairingToken,
-      fingerprint,
-      host: wsUrl,
-      cloudHost,
-      hostname,
-      ttlSeconds: tokenTtlMs ? Math.floor(tokenTtlMs / 1000) : 5 * 60,
-      shareMode: !!opts.share,
-      warn: softWarn || '',
-    };
-  });
-
-  // The potacat://pair parameters for one pairing token: host, fingerprint,
-  // name and the Tailscale / Cloud legs. Shared by the older QR window and
-  // the simpler-pairing screen (lib/pairing-screen.js builds the link).
-  function _pairQrParamsFor(pairingToken, opts = {}) {
-    let fingerprint = '';
-    try {
-      if (remoteServer._tlsCertPem) {
-        const x509 = new (require('crypto').X509Certificate)(remoteServer._tlsCertPem);
-        fingerprint = x509.fingerprint256 || '';
-      }
-    } catch {}
-    // Pick the host for the QR. Reuses RemoteServer.getLocalIPs() so the
-    // pairing flow stays in sync with the network UI in Settings.
-    // PRIMARY host = LAN address: the Tailscale MagicDNS name only
-    // resolves for phones already ON the tailnet, and most phones
-    // pairing for the first time aren't — leading with the ts.net name
-    // dead-ended pairing entirely with "no server found with the
-    // specified hostname" (HI3NLER 2026-06-11; the getLocalIPs sort
-    // puts Tailscale first, so ips[0] was the MagicDNS name on every
-    // Tailscale-equipped desktop). Tailnet reachability is preserved
-    // via the separate tsHost param embedded below. Falls back to the
-    // Tailscale name only when there is no LAN interface at all, and
-    // to 127.0.0.1 only with no non-internal IPv4 interfaces.
-    const os = require('os');
-    const ips = RemoteServer.getLocalIPs();
-    let host = '127.0.0.1';
-    if (ips.length > 0) {
-      // Shared with the cloud heartbeat via RemoteServer.lanAddress(). The
-      // tailnet FALLBACK below is deliberate and QR-only: a pairing QR with
-      // no host at all is useless, so a tailnet-only desktop still gets a
-      // dialable name. The heartbeat has no such fallback (tsHost carries it).
-      const lanAddr = RemoteServer.lanAddress(ips);
-      host = lanAddr || (ips[0].tailscaleHostname || ips[0].address);
-    }
-    const port = remoteServer._port || 7300;
-    const wsUrl = `wss://${host}:${port}`;
-    const hostname = (() => { try { return os.hostname(); } catch { return 'POTACAT'; } })();
-    // POTACAT Cloud Tunnel — when the tunnel is provisioned + live,
-    // default to a CLOUD-ONLY QR (no host, no fingerprint). The phone
-    // connects directly via the cloud hostname — no Tailscale needed.
-    // Phase 1 #40 LAN-first fallback only kicks in when both are
-    // present, which we no longer want for entitled users (Tailscale
-    // setup is the whole friction we built CF Tunnel to skip).
-    // Free / signed-out users see only the LAN+Tailscale fields in
-    // the QR — they don't have a cloud hostname.
-    // Opt-in override: opts.mode = 'lan' forces the legacy LAN+cloud
-    // combo even when the tunnel is up (useful for testing on home WiFi).
-    const cloudHost = cloudTunnel ? cloudTunnel.getCloudHost() : '';
-    // Tailscale fallback host. If the desktop is on a tailnet, embed
-    // it in the QR so a phone pairing today can connect over the
-    // tailnet tomorrow — without having to re-pair from a new
-    // network. Same cert pin (fingerprint) covers it.
-    const altHosts = (remoteServer && typeof remoteServer.getAltHosts === 'function')
-      ? remoteServer.getAltHosts() : { tsHost: '', tsIp: '', cloudHost: '' };
-    const tsHost = altHosts.tsHost || '';
-    // Raw tailnet address, carried beside the MagicDNS name so the
-    // Tailscale leg survives a phone that isn't resolving tailnet DNS.
-    const tsIp = altHosts.tsIp || '';
-    const effectiveMode = (opts.mode === 'lan') ? 'lan' : (cloudHost ? 'cloud' : 'lan');
-    const qrParamsObj = { token: pairingToken, name: hostname };
-    if (effectiveMode === 'cloud') {
-      qrParamsObj.cloudHost = cloudHost;
-      if (tsHost) qrParamsObj.tsHost = tsHost;
-      if (tsIp) qrParamsObj.tsIp = tsIp;
-      // Cloud-mode QRs used to omit the fingerprint entirely, which
-      // permanently stripped the pinned-Tailscale option from that pairing
-      // (LZ3AW 2026-08-03 — no fp means the ts leg can never validate a
-      // self-signed cert). Embed it whenever a cert is being served; the
-      // phone ignores it when tsCertPublic says no pin is needed.
-      if (fingerprint) qrParamsObj.fp = fingerprint;
-      // SPKI pin beside the cert fingerprint (cert-pin Phase 2a). Old
-      // phones ignore unknown params; new ones store it on the pairing.
-      try {
-        const spki = remoteServer && typeof remoteServer.certSpkiPin === 'function' ? remoteServer.certSpkiPin() : '';
-        if (spki) qrParamsObj.spki = spki;
-      } catch {}
-    } else {
-      qrParamsObj.host = wsUrl;
-      qrParamsObj.fp = fingerprint;
-      if (cloudHost) qrParamsObj.cloudHost = cloudHost;
-      if (tsHost) qrParamsObj.tsHost = tsHost;
-      if (tsIp) qrParamsObj.tsIp = tsIp;
-    }
-    // Cert trust mode for the ts leg: '1' = the served cert is a
-    // Tailscale-issued LE cert that validates publicly (dial tsHost with
-    // standard TLS, no pin). Absent = self-signed or unknown → pin `fp`.
-    if (altHosts.tsCertPublic) qrParamsObj.tsCertPublic = '1';
-    return { qrParamsObj, fingerprint, wsUrl, hostname, cloudHost, tsHost, tsIp, effectiveMode };
-  }
+  pairingCodes.register(_refreshAltHosts); // the pairing QR code: main/pairing-codes.js
 
   // ─── Simpler pairing: the "Pair my device" screen (2026-11-25) ─────────
   // lib/pairing-session.js keeps one fresh single-use code on screen and
@@ -49993,124 +47468,7 @@ function cloudShackNotice(text, kind) {
     return remoteServer.listPairedDevices();
   });
 
-  // ─── Persistent share-link IPC (v1.9 Share Access dialog) ─────────────
-  //
-  // The renderer side (Settings → Remote Access) calls these from the
-  // Share Access dialog. Unlike echocat-create-pairing-qr which mints
-  // an in-memory token for in-person QR scans, these mint persistent
-  // tokens that survive a restart so the operator can email a link to
-  // their own laptop and redeem it later. See
-  // docs/remote-desktop-plan.md > "Share-link (QR + URL + email)".
-
-  ipcMain.handle('pair-link-create', async (_e, opts = {}) => {
-    if (!remoteServer || !remoteServer.running) {
-      return { error: 'ECHOCAT server is not running. Enable it in Settings first.' };
-    }
-    let certWarning = '';
-    // Best-effort Tailscale cert nudge — same as the QR flow. If the
-    // operator hasn't issued a cert yet and is sharing a Tailscale-
-    // capable link, this gets them an LE cert before the recipient
-    // tries to pin a self-signed fingerprint.
-    try {
-      const certResult = await ensureTailscaleCertReady((msg) => sendCatLog('[Pair-Link] ' + msg));
-      if (certResult && certResult.error) certWarning = 'Pairs on your home network only. Over Tailscale: ' + certResult.error;
-      if (certResult && certResult.warn) sendCatLog('[Pair-Link] ' + certResult.warn);
-    } catch (err) {
-      sendCatLog('[Pair-Link] Cert setup threw: ' + (err.message || err));
-    }
-    // Refresh alt-hosts so a link minted right after enabling Tailscale (or
-    // after a first-time cert restart) actually carries the tailnet/cloud host.
-    // Same staleness reasoning as echocat-create-pairing-qr above.
-    try { await _refreshAltHosts(); } catch {}
-    let row;
-    try {
-      row = remoteServer.createPairLink({
-        ttlMs: Number(opts.ttlMs) > 0 ? Number(opts.ttlMs) : (24 * 60 * 60 * 1000),
-        label: opts.label || '',
-        // 'owned' (default) → the paired device gets trusted:true,
-        // expiresAt:null (operator pairing their own laptop).
-        // 'guest' → standard sliding 180d, revokable any time.
-        trust: opts.trust === 'guest' ? 'guest' : 'owned',
-      });
-    } catch (err) {
-      sendCatLog('[Pair-Link] createPairLink failed: ' + (err.message || err));
-      return { error: 'Could not mint share link: ' + (err.message || 'unknown error') };
-    }
-
-    // Build the redemption URL. Same shape as the QR flow so the
-    // mobile + desktop redemption handlers stay path-uniform.
-    let fingerprint = '';
-    try {
-      if (remoteServer._tlsCertPem) {
-        const x509 = new (require('crypto').X509Certificate)(remoteServer._tlsCertPem);
-        fingerprint = x509.fingerprint256 || '';
-      }
-    } catch {}
-    const ips = RemoteServer.getLocalIPs();
-    let host = '127.0.0.1';
-    if (ips.length > 0) {
-      // LAN-first, same reasoning as the QR flow above — the ts.net
-      // name is unresolvable for phones not on the tailnet (HI3NLER
-      // 2026-06-11); tsHost below carries the tailnet dial.
-      const lan = ips.find((ip) => !ip.tailscale);
-      host = lan ? lan.address : (ips[0].tailscaleHostname || ips[0].address);
-    }
-    const port = remoteServer._port || 7300;
-    const wsUrl = `wss://${host}:${port}`;
-    const hostname = (() => { try { return require('os').hostname(); } catch { return 'POTACAT'; } })();
-    const altHosts = (typeof remoteServer.getAltHosts === 'function')
-      ? remoteServer.getAltHosts() : { tsHost: '', cloudHost: '' };
-    const tsHost = altHosts.tsHost || '';
-    const cloudHost = cloudTunnel ? cloudTunnel.getCloudHost() : '';
-    const qrParamsObj = { token: row.token, name: hostname, exp: String(row.expiresAt) };
-    qrParamsObj.host = wsUrl;
-    qrParamsObj.fp = fingerprint;
-    if (tsHost) qrParamsObj.tsHost = tsHost;
-    if (cloudHost) qrParamsObj.cloudHost = cloudHost;
-    if (altHosts.tsCertPublic) qrParamsObj.tsCertPublic = '1'; // ts leg: public cert, no pin needed
-    const url = `potacat://pair?${new URLSearchParams(qrParamsObj).toString()}`;
-
-    // Optional QR for the same link — same dual-format dance as
-    // echocat-create-pairing-qr in case one renderer fails.
-    let qrSvg = '';
-    let qrDataUrl = '';
-    try {
-      const qrcode = require('qrcode');
-      try { qrSvg = await qrcode.toString(url, { type: 'svg', errorCorrectionLevel: 'M', margin: 2 }); } catch {}
-      try { qrDataUrl = await qrcode.toDataURL(url, { errorCorrectionLevel: 'M', width: 320, margin: 2 }); } catch {}
-    } catch {}
-
-    sendCatLog(`[Pair-Link] OK ttl=${Math.floor((row.expiresAt - row.createdAt) / 1000)}s label="${row.label || ''}" reach=lan${tsHost ? '+ts' : ''}${cloudHost ? '+cloud' : ''}`);
-    return {
-      token: row.token,
-      label: row.label,
-      createdAt: row.createdAt,
-      expiresAt: row.expiresAt,
-      url,
-      qrSvg,
-      qrDataUrl,
-      // Reachability disclosure for the Share Access dialog so the
-      // operator knows whether a coffee-shop laptop can use the link.
-      reachability: {
-        lan: !!wsUrl,
-        tailscale: !!tsHost,
-        cloud: !!cloudHost,
-      },
-      hostname,
-      certWarning,
-    };
-  });
-
-  ipcMain.handle('pair-link-list', () => {
-    if (!remoteServer) return [];
-    return remoteServer.listPendingPairLinks();
-  });
-
-  ipcMain.handle('pair-link-revoke', (_e, token) => {
-    if (!remoteServer) return { ok: false, reason: 'no server' };
-    const ok = remoteServer.revokePairLink(String(token || ''));
-    return { ok };
-  });
+  pairingCodes.registerLinks();
 
   // ─── Laptop side: connectionTargets (paired shacks this desktop dials) ─
   //
@@ -50121,32 +47479,7 @@ function cloudShackNotice(text, kind) {
   // this list. The deviceToken is sensitive — we never send it over
   // the wire and never expose it back to the renderer.
 
-  ipcMain.handle('connection-targets-list', () => {
-    // Strip deviceToken before handing to the renderer — same hygiene
-    // pattern remoteServer.listPairedDevices uses for the shack side.
-    const list = Array.isArray(settings.connectionTargets) ? settings.connectionTargets : [];
-    return list.map(t => ({
-      id: t.id,
-      kind: t.kind || 'paired',
-      name: t.name,
-      serviceName: t.serviceName || t.name,
-      rigModel: t.rigModel || '',
-      fingerprint: t.fingerprint || '',
-      lanHost: t.lanHost || '',
-      tsHost: t.tsHost || '',
-      cloudHost: t.cloudHost || '',
-      pairedAt: t.pairedAt || null,
-      expiresAt: t.expiresAt || null,
-      trust: t.trust || 'guest',
-      trusted: !!t.trusted,
-      accountLinked: !!t.accountLinked,
-      ownerCallsign: t.ownerCallsign || '',
-      maxPowerW: t.maxPowerW || null,
-      privilegeClass: t.privilegeClass || null,
-      lastConnectedAt: t.lastConnectedAt || null,
-      lastReachableLeg: t.lastReachableLeg || null,
-    }));
-  });
+  shackList.registerList(); // main/shack-list.js
 
   // Redeem a pasted potacat://pair?… link DIRECTLY — no OS protocol handler.
   // The paste box used to bounce the URL through shell.openExternal, which
@@ -50297,167 +47630,8 @@ function cloudShackNotice(text, kind) {
     };
   });
 
-  // mDNS discovery of nearby POTACAT shacks. Powers the welcome
-  // screen's "we found a shack on your network" path and the Remote
-  // Radios → "+ Add new" same-network add. Returns an array of
-  // {name, host, port, fingerprint, version, rigModel} parsed from
-  // the _potacat._tcp service's TXT record (published by every
-  // POTACAT instance with ECHOCAT enabled — see lib/remote-server.js
-  // _publishMdns). Uses a 3-second browse window: long enough to
-  // catch the typical announce on iOS NSNetServiceBrowser pacing,
-  // short enough to feel responsive in the welcome flow.
-  ipcMain.handle('discover-shacks', async () => {
-    let Bonjour;
-    try { Bonjour = require('bonjour-service').default; }
-    catch { return []; }
-    // Error callback is mandatory: bonjour-service's default is
-    // `(err) => { throw err; }`, so an async 5353 bind error (macOS
-    // mDNSResponder, another scanner) would crash the whole app. Browsing
-    // is best-effort — log and return whatever was found.
-    const onMdnsError = (err) => sendCatLog('[discover-shacks] mDNS error: ' + (err && err.message || err));
-    const bonjour = new Bonjour(undefined, onMdnsError);
-    try { if (bonjour.server && bonjour.server.mdns) bonjour.server.mdns.on('error', onMdnsError); } catch {}
-    const found = new Map(); // host:port → record
-    const browser = bonjour.find({ type: 'potacat' });
-    browser.on('up', (svc) => {
-      try {
-        const txt = svc.txt || {};
-        const host = (svc.addresses && svc.addresses.find(a => /^\d+\.\d+\.\d+\.\d+$/.test(a))) || svc.referer?.address || '';
-        if (!host) return;
-        const key = host + ':' + svc.port;
-        // Self-skip: if our own ECHOCAT server is running and this
-        // record's fingerprint matches our cert, don't surface our
-        // own shack to ourselves. (Two POTACATs on one box is a
-        // valid testing setup but on first-launch the operator is
-        // pairing to a SEPARATE machine.)
-        if (remoteServer && remoteServer.running && remoteServer._tlsCertPem) {
-          try {
-            const ours = (new (require('crypto').X509Certificate)(remoteServer._tlsCertPem)).fingerprint256;
-            if (ours && txt.fingerprint && String(txt.fingerprint).toUpperCase().replace(/:/g, '') === String(ours).toUpperCase().replace(/:/g, '')) {
-              return;
-            }
-          } catch {}
-        }
-        found.set(key, {
-          name: txt.name || svc.name || 'POTACAT',
-          serviceName: svc.name || '',
-          host,
-          port: svc.port,
-          wssUrl: `wss://${host}:${svc.port}`,
-          fingerprint: txt.fingerprint || '',
-          version: txt.version || '',
-          rigModel: txt.rigModel || txt.rig || '',
-        });
-      } catch {}
-    });
-    await new Promise(r => setTimeout(r, 3000));
-    try { browser.stop && browser.stop(); } catch {}
-    try { bonjour.destroy(); } catch {}
-    return Array.from(found.values());
-  });
-
-  // Tap-to-pair against a discovered shack — the welcome screen and
-  // Remote Radios "+ Add new" both call this after the user picks
-  // a row from the mDNS list. Mirrors what the mobile app's pair-
-  // request flow does: POST /api/pair-request, then the shack pops
-  // an Approve modal on its own screen, then we receive the device
-  // token in the response (or a 403 if denied / timed out).
-  ipcMain.handle('pair-request-discovered', async (_e, target) => {
-    if (!target || !target.host || !target.port) return { error: 'invalid target' };
-    let res;
-    try {
-      res = await new Promise((resolve, reject) => {
-        const https = require('https');
-        const os = require('os');
-        const payload = JSON.stringify({
-          deviceName: os.hostname() + ' (POTACAT Desktop)',
-          devicePlatform: 'desktop-' + process.platform,
-          requestId: 'rq_' + Date.now().toString(36),
-        });
-        const req = https.request({
-          hostname: target.host,
-          port: target.port,
-          path: '/api/pair-request',
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Content-Length': Buffer.byteLength(payload),
-          },
-          rejectUnauthorized: false, // pin-verified below
-          timeout: 75000, // shack has 60s to approve + a buffer
-        }, (response) => {
-          // Fingerprint pin against the TXT-record fingerprint from
-          // mDNS. Same trust model the mobile app uses.
-          if (target.fingerprint) {
-            const cert = response.socket && response.socket.getPeerCertificate ? response.socket.getPeerCertificate() : null;
-            const got = ((cert && cert.fingerprint256) || '').toUpperCase().replace(/:/g, '');
-            const want = String(target.fingerprint).toUpperCase().replace(/:/g, '');
-            if (!got || got !== want) {
-              req.destroy();
-              return reject(new Error('fingerprint mismatch'));
-            }
-          }
-          let body = '';
-          response.on('data', d => { body += d; if (body.length > 16 * 1024) req.destroy(); });
-          response.on('end', () => {
-            try {
-              const parsed = JSON.parse(body);
-              resolve({ status: response.statusCode, body: parsed });
-            } catch (err) {
-              reject(new Error('invalid response body'));
-            }
-          });
-        });
-        req.on('timeout', () => { req.destroy(); reject(new Error('shack did not respond in time')); });
-        req.on('error', reject);
-        req.write(payload);
-        req.end();
-      });
-    } catch (err) {
-      return { error: err.message || String(err) };
-    }
-    if (res.status !== 200) {
-      return { error: res.body.message || res.body.error || ('HTTP ' + res.status) };
-    }
-    // Success — body has the same PairResponse shape /api/pair returns.
-    // Persist the connection target so the user lands in the Remote
-    // Radios panel with the shack already paired.
-    const dev = res.body;
-    if (!Array.isArray(settings.connectionTargets)) settings.connectionTargets = [];
-    const row = {
-      id: dev.deviceId || ('ct_' + Date.now().toString(36)),
-      name: target.name || 'Remote shack',
-      serviceName: target.serviceName || target.name || '',
-      rigModel: target.rigModel || '',
-      fingerprint: dev.fingerprint || target.fingerprint || '',
-      deviceToken: dev.deviceToken,
-      lanHost: target.wssUrl || '',
-      tsHost: dev.tsHost || '',
-      cloudHost: dev.cloudHost || '',
-      pairedAt: Date.now(),
-      expiresAt: null, // tap-to-pair via in-person Approve — server sets sliding 180d on its side
-      trust: 'guest',
-      lastConnectedAt: null,
-      lastReachableLeg: 'lan',
-    };
-    settings.connectionTargets = settings.connectionTargets.filter(t => t.id !== row.id);
-    settings.connectionTargets.push(row);
-    saveSettings(settings);
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('connection-targets-updated', settings.connectionTargets);
-    }
-    sendCatLog(`[Pair-Request] OK — ${row.name} stored as ${row.id}`);
-    return { ok: true, targetId: row.id, name: row.name };
-  });
-
-  // Operator-managed trust toggle on a paired device (v1.9). Flips the
-  // "no expiry" flag at the shack without involving the cloud — used
-  // by Tailscale-only operators who don't want to sign in.
-  ipcMain.handle('echocat-set-device-trusted', (_e, deviceId, trusted) => {
-    if (!remoteServer) return { ok: false };
-    const ok = remoteServer.setDeviceTrusted(String(deviceId || ''), !!trusted);
-    return { ok };
-  });
+  shackList.registerFinding(); // finding a shack on this network: main/shack-list.js
+  shackList.registerAsking(); // asking it to pair
 
   // ─── Cloud-attested pair flow (Path 1, v1.9) ───────────────────────
   //
@@ -51116,37 +48290,7 @@ function cloudShackNotice(text, kind) {
     }
   });
 
-  // Audio-health state from the bridge. _audioBridgeSilent reflects what
-  // the bridge's peak monitor is reporting; broadcastRemoteRadioStatus
-  // also picks this up to populate audioOk on the periodic status push.
-  ipcMain.on('remote-audio-health', (_e, state) => {
-    let newSilent = !!(state && state.silent);
-    const reason = (state && state.reason) || '';
-    // Exact digital silence is what an FM radio with its squelch closed sends
-    // a sound card (a handheld on a Digirig: no hiss at all until a signal
-    // opens it). Reported as a dead bridge, the phone rebuilt the audio every
-    // 90 s, so a reset could land on the transmission it was waiting for
-    // (KS9B, 2 m handheld on a Digirig Lite, 2026-10-24). Not a fault there.
-    if (newSilent && audioSilenceIsSquelch()) {
-      if (!_audioSquelchNoted) {
-        _audioSquelchNoted = true;
-        sendCatLog('[Echo CAT] Radio audio is silent between signals — normal for FM with the squelch closed (or a radio with no CAT control); the audio link is left running');
-      }
-      newSilent = false;
-    }
-    if (_audioBridgeSilent === newSilent) return;
-    _audioBridgeSilent = newSilent;
-    _audioBridgeSilentSince = newSilent ? Date.now() : 0;
-    sendCatLog(`[Echo CAT] Audio-bridge health: ${newSilent ? 'SILENT (' + reason + ')' : 'OK (recovered)'}`);
-    if (remoteServer && remoteServer.running) {
-      const payload = newSilent
-        ? { type: 'audio-health', ok: false, reason: reason || 'peak-zero', since: _audioBridgeSilentSince }
-        : { type: 'audio-health', ok: true };
-      remoteServer.sendToClient(payload);
-    }
-    // Refresh status so audioOk reflects the new state immediately.
-    broadcastRemoteRadioStatus();
-  });
+  remoteAudioHealth.register(); // main/remote-audio-health.js
 
   // --- Directory IPC ---
   ipcMain.on('fetch-directory', () => { fetchDirectory(); });
@@ -51168,125 +48312,10 @@ function cloudShackNotice(text, kind) {
   // Favourites (#329): every window reads and stars through main.
   ipcMain.handle('favorites-get', () => favoritesState());
   ipcMain.handle('favorite-set', (_e, { kind, id, on } = {}) => favoriteSet(String(kind || ''), String(id || ''), on, 'desktop'));
-  ipcMain.handle('channels-import-csv', async () => {
-    const r = await dialog.showOpenDialog(win, { title: 'Import a CHIRP CSV export', properties: ['openFile'], filters: [{ name: 'CHIRP CSV', extensions: ['csv'] }, { name: 'All files', extensions: ['*'] }] });
-    if (!r || r.canceled || !r.filePaths || !r.filePaths[0]) return { canceled: true };
-    const file = r.filePaths[0];
-    let text;
-    try {
-      const st = fs.statSync(file);
-      if (st.size > 5 * 1024 * 1024) return { error: 'That file is larger than 5 MB; a CHIRP export is a few hundred kB at most.' };
-      text = fs.readFileSync(file, 'utf8');
-    } catch (e) { return { error: 'Could not read the file: ' + e.message }; }
-    const group = path.basename(file).replace(/\.[^.]+$/, '').slice(0, 40) || 'Imported';
-    // A file read from this radio carries its memory numbers (CHIRP's
-    // Location); a RepeaterBook export's Location is only its list order. The
-    // operator says which (#308); the default keeps none.
-    let keepMemory = false;
-    if (Channels.parseChirpCsv(text, { group }).hasLocation) {
-      const a = await dialog.showMessageBox(win, {
-        type: 'question', buttons: ['No, only the frequencies', 'Yes, keep the memory numbers'], defaultId: 0, cancelId: 0,
-        title: 'Memory numbers',
-        message: 'Did this file come from programming your radio?',
-        detail: 'If you saved it from your own radio in CHIRP, its Location column is the radio\'s memory numbers. POTACAT keeps them, and a click on a channel then calls up that memory on the radio, offset and tone included.\n\nA file from RepeaterBook or another list: choose No. Its numbers are only its own list order.',
-      });
-      keepMemory = a.response === 1;
-    }
-    const parsed = Channels.parseChirpCsv(text, { group, keepMemory });
-    if (parsed.reason) return { error: parsed.reason };
-    const saved = channelsSaved();
-    const have = new Set(saved.list.map(c => `${c.khz}|${c.mode}|${c.name.toLowerCase()}`));
-    let added = 0, dupes = 0;
-    for (const c of parsed.channels) {
-      const k = `${c.khz}|${c.mode}|${c.name.toLowerCase()}`;
-      if (have.has(k)) { dupes++; continue; }
-      have.add(k); saved.list.push(c); added++;
-      if (saved.list.length >= Channels.LIST_MAX) break;
-    }
-    settings.channels = saved;
-    saveSettings(settings);
-    pushDirectoryToRenderer();
-    sendCatLog(`[Channels] imported ${added} channel${added === 1 ? '' : 's'} from a CHIRP file${keepMemory ? ' with the radio\'s memory numbers' : ''}${dupes ? `, ${dupes} already in the chart` : ''}${parsed.skipped ? `, ${parsed.skipped} row${parsed.skipped === 1 ? '' : 's'} without a frequency skipped` : ''}`);
-    return { added, dupes, skipped: parsed.skipped, group };
-  });
-  ipcMain.handle('channels-export-csv', async () => {
-    const r = await dialog.showSaveDialog(win, { title: 'Export the channel chart as a CHIRP CSV', defaultPath: 'potacat-channels.csv', filters: [{ name: 'CSV', extensions: ['csv'] }] });
-    if (!r || r.canceled || !r.filePath) return { canceled: true };
-    try { fs.writeFileSync(r.filePath, Channels.toChirpCsv(channelsSaved().list), 'utf8'); }
-    catch (e) { return { error: 'Could not write the file: ' + e.message }; }
-    return { ok: true, count: channelsSaved().list.length };
-  });
+  channelFiles.register(); // CHIRP import and export: main/channel-files.js
 
   // --- Events IPC ---
-  ipcMain.handle('get-active-events', () => {
-    const eventStates = settings.events || {};
-    return currentEvents().map(ev => ({
-      ...ev,
-      optedIn: !!(eventStates[ev.id] && eventStates[ev.id].optedIn),
-      dismissed: !!(eventStates[ev.id] && eventStates[ev.id].dismissed),
-      watchlistOn: !!(eventStates[ev.id] && eventStates[ev.id].watchlistOn),
-      snoozeUntil: (eventStates[ev.id] && eventStates[ev.id].snoozeUntil) || 0,
-      bannerHidden: !!(eventStates[ev.id] && eventStates[ev.id].bannerHidden),
-      progress: mergedEventProgress(eventStates[ev.id]),
-    }));
-  });
-
-  ipcMain.handle('set-event-optin', (_e, { eventId, optedIn, dismissed }) => {
-    setEventOptIn(eventId, optedIn, dismissed);
-    // Scan existing log for matching QSOs when user opts in
-    if (optedIn) scanLogForEvents();
-    return true;
-  });
-
-  ipcMain.handle('set-event-watchlist', (_e, { eventId, on }) => {
-    setEventWatchlist(eventId, on);
-    return true;
-  });
-
-  ipcMain.handle('set-event-snooze', (_e, { eventId, snoozeUntil }) => {
-    setEventSnooze(eventId, snoozeUntil);
-    return true;
-  });
-
-  // "Not now" on the wolf meter (shown: false), or "Show the meter" on the board.
-  ipcMain.handle('set-event-meter', (_e, { eventId, shown } = {}) => {
-    setEventMeter(String(eventId || ''), !!shown);
-    return true;
-  });
-
-  // The announcement dialog's answer: 'cta' or 'later'. Both mark it seen.
-  ipcMain.handle('event-announce-answer', (_e, { id, answer } = {}) => {
-    return answerEventAnnouncement(String(id || ''), answer === 'cta' ? 'cta' : 'later');
-  });
-
-  ipcMain.handle('set-event-banner', (_e, { eventId, shown } = {}) => {
-    setEventBanner(String(eventId || ''), !!shown);
-    return true;
-  });
-
-  ipcMain.handle('get-event-progress', (_e, eventId) => {
-    return getEventProgress(eventId);
-  });
-
-  ipcMain.handle('mark-event-region', (_e, { eventId, region, qsoData }) => {
-    markEventRegion(eventId, region, qsoData);
-    return true;
-  });
-
-  // Manual checklist toggle from the desktop board (station worked outside POTACAT).
-  ipcMain.handle('set-event-item', (_e, { eventId, itemId, worked }) => {
-    setEventItemManual(eventId, itemId, !!worked);
-    return true;
-  });
-
-  ipcMain.handle('reset-event-progress', (_e, eventId) => {
-    if (settings.events && settings.events[eventId]) {
-      settings.events[eventId].progress = {};
-      saveSettings(settings);
-      pushEventsToRenderer();
-    }
-    return true;
-  });
+  eventMessages.registerBoards(); // event boards and their progress: main/event-messages.js
 
   // Retro-stamp (events-roadmap #3): write an event into matching PAST log
   // records — explicit button, never automatic (silent bulk edits to a
@@ -51353,87 +48382,7 @@ function cloudShackNotice(text, kind) {
     }
   });
 
-  ipcMain.handle('export-event-adif', async (_e, { eventId }) => {
-    const state = settings.events && settings.events[eventId];
-    const event = currentEvents().find(ev => ev.id === eventId);
-    if (!event) return { success: false, error: 'Event not found' };
-
-    // Preferred source: log records stamped with this event at save time
-    // (APP_POTACAT_EVENT) — the COMPLETE set with full fidelity, including
-    // repeat contacts with the same station on other bands/modes (a WRTC
-    // chaser can work each of the 50 stations up to 10 times; the progress
-    // board keeps one per checklist item). Falls back to progress-derived
-    // records for events/QSOs that predate stamping.
-    let records = [];
-    try {
-      const logPath = settings.adifLogPath || path.join(app.getPath('userData'), 'potacat_qso_log.adi');
-      if (fs.existsSync(logPath)) {
-        records = parseAllRawQsos(logPath)
-          .filter((r) => String(r.APP_POTACAT_EVENT || '').trim() === eventId)
-          .map((r) => {
-            // Strip app-internal bookkeeping from the share copy.
-            const { APP_POTACAT_UUID, APP_POTACAT_VERSION, APP_POTACAT_MERGED_UUIDS, ...out } = r;
-            return out;
-          });
-      }
-    } catch { /* fall through to progress-derived records */ }
-
-    if (!records.length) {
-      if (!state || !state.progress) return { success: false, error: 'No progress data' };
-      // Build ADIF records from progress entries (legacy pre-stamping path)
-      for (const [region, qso] of Object.entries(state.progress)) {
-        const entry = (event.schedule || []).find(s => s.region === region);
-        // The progress entry keeps the app mode; ADIF wants MFSK/JS8 etc.
-        const ms = adifModeSubmode(qso.mode, '');
-        records.push({
-          CALL: qso.call,
-          QSO_DATE: (qso.date || '').replace(/-/g, ''),
-          TIME_ON: qso.time || '0000',
-          BAND: qso.band,
-          MODE: ms.mode,
-          SUBMODE: ms.submode || '',
-          FREQ: qso.freq ? (parseFloat(qso.freq) / 1000).toFixed(6) : '',
-          RST_SENT: qso.rstSent || '59',
-          RST_RCVD: qso.rstRcvd || '59',
-          STATE: region,
-          COMMENT: `${event.name} - ${entry ? entry.regionName : region}`,
-          STATION_CALLSIGN: settings.myCallsign || '',
-          OPERATOR: settings.myCallsign || '',
-        });
-      }
-    }
-
-    const parentWin = win;
-    const startDir = (settings.lastAdifExportDir && fs.existsSync(settings.lastAdifExportDir))
-      ? settings.lastAdifExportDir
-      : app.getPath('documents');
-    const result = await dialog.showSaveDialog(parentWin, {
-      title: `Export ${event.name} ADIF for LOTW`,
-      defaultPath: path.join(startDir, `potacat_${eventId}.adi`),
-      filters: [
-        { name: 'ADIF Files', extensions: ['adi', 'adif'] },
-        { name: 'All Files', extensions: ['*'] },
-      ],
-    });
-    if (result.canceled) return null;
-
-    let content = ADIF_HEADER;
-    for (const rec of records) {
-      const parts = [];
-      for (const [key, value] of Object.entries(rec)) {
-        if (value != null && value !== '') parts.push(adifField(key, value));
-      }
-      content += '\n' + parts.join(' ') + ' <EOR>\n';
-    }
-    fs.writeFileSync(result.filePath, content, 'utf-8');
-    // Remember folder for the next export
-    const dir = path.dirname(result.filePath);
-    if (dir && dir !== settings.lastAdifExportDir) {
-      settings.lastAdifExportDir = dir;
-      saveSettings(settings);
-    }
-    return { success: true, filePath: result.filePath, count: records.length };
-  });
+  eventMessages.registerExport(); // an event's contacts as an ADIF file: main/event-messages.js
 
   // Hamlib rotor models for the Settings picker ("rotctld -l").
   ipcMain.handle('rotctld-list-models', () => new Promise((resolve) => {
@@ -52281,18 +49230,7 @@ function cloudShackNotice(text, kind) {
 
 
 
-  ipcMain.handle('choose-pota-parks-file', async () => {
-    const result = await dialog.showOpenDialog(win, {
-      title: 'Select POTA Parks Worked CSV',
-      filters: [
-        { name: 'CSV Files', extensions: ['csv'] },
-        { name: 'All Files', extensions: ['*'] },
-      ],
-      properties: ['openFile'],
-    });
-    if (result.canceled || result.filePaths.length === 0) return null;
-    return result.filePaths[0];
-  });
+  parkLists.registerFileChoice();
 
   ipcMain.handle('parse-adif', async () => {
     return await buildDxccData();
@@ -54280,48 +51218,13 @@ function cloudShackNotice(text, kind) {
 
   const { qrzDownloadLogbook } = qrzHandlers.register();
 
-  // --- Activator Mode: Parks DB IPC ---
-  ipcMain.handle('fetch-parks-db', async (_e, prefix) => {
-    if (!prefix) return { success: false, error: 'No program prefix' };
-    try {
-      if (prefix === 'auto') await loadParksDbForCallsign(settings.myCallsign || '');
-      else await loadParksDbForProgram(prefix);
-      return { success: true, count: parksArray.length, prefix: parksDbPrefix };
-    } catch (err) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  ipcMain.handle('search-parks', async (_e, query) => {
-    // Typing another country's reference ("FI-00") searches that country.
-    const q = String(query || '');
-    const m = /^\s*([A-Z0-9]{1,4})-/i.exec(q);
-    if (m) {
-      await ensureParksForRef(m[1] + '-0');
-      const list = parksListForRef(m[1] + '-0');
-      // An old prefix ("K-12") searches today's ("US-12").
-      const program = ParksDb.currentProgram(m[1]);
-      const today = program !== m[1].toUpperCase() ? q.replace(/^\s*[A-Z0-9]{1,4}-/i, program + '-') : query;
-      if (list) return searchParksDb(list.array, today);
-    }
-    return searchParksDb(parksArray, query);
-  });
-
-  ipcMain.handle('get-park', async (_e, ref) => {
-    // POTA's practice reference is a real place to test from, never in a list.
-    if (ParksDb.isTestRef(ref)) return { reference: String(ref).trim().toUpperCase(), name: 'POTA test park', test: true };
-    await ensureParksForRef(ref);
-    // The DB, else the live spot — every log form's park lookup comes here.
-    return parkInfoFor(ref);
-  });
+  parkLists.register(); // the park lists: main/park-lists.js
 
   // The grid a station said on FT8/FT4 in the last 30 minutes, or '' (lib/heard-grids.js).
   // The Logbook's New QSO form fills its Grid box from it.
   ipcMain.handle('heard-grid', (_e, call) => jtcatHeardGrids.get(String(call || '')));
 
-  ipcMain.handle('parks-db-status', () => {
-    return { prefix: parksDbPrefix, count: parksArray.length, loading: parksDbLoading };
-  });
+  parkLists.registerStatus();
 
   ipcMain.handle('export-activation-adif', async (event, data) => {
     const { writeActivationAdifRaw, activationFileDate } = require('./lib/adif-writer');
@@ -55090,97 +51993,6 @@ function cloudShackNotice(text, kind) {
   _appendStartupLog('[FATAL] whenReady chain rejected: ' + (err && err.stack || err));
   console.error('[startup] FATAL in whenReady chain:', err);
 });
-
-// --- Parks DB loader ---
-// The park lists POTACAT looks references up in. POTA serves one list per
-// program, and the program is the ISO country code that starts every
-// reference (FI-0003 -> FI): lib/pota-parks-db.js programOfRef. The HOME list
-// (from the operator's callsign) is parksArray/parksMap, used by search,
-// nearby parks and every home-park lookup. A reference from another country
-// loads that country's list BESIDE it (_parksOther, the last five), so an
-// activator abroad finds their park (OG3E 2026-11-01: no parks at all) and a
-// hunter logging P2P with several countries never reloads the home list.
-// (_parksLoads / _parksOther / PARKS_OTHER_MAX are declared beside parksDbLoading,
-// so parkInfoFor can never meet them in their temporal dead zone.)
-
-/** Fetch (or read from cache) one program's parks. [] when nothing usable. */
-async function readParksProgram(prefix) {
-  const userDataPath = app.getPath('userData');
-  const cached = loadParksCache(userDataPath, prefix);
-  // An EMPTY cache is never trusted: the old program codes (OH, DL, ...)
-  // answered with zero parks, and that empty list was cached for 30 days.
-  if (cached && Array.isArray(cached.parks) && cached.parks.length && !isCacheStale(cached.updatedAt)) return cached.parks;
-  try {
-    const parks = await fetchParksForProgram(prefix);
-    if (!Array.isArray(parks) || !parks.length) throw new Error(`POTA has no parks for program ${prefix}`);
-    saveParksCache(userDataPath, prefix, parks);
-    sendCatLog(`[ParksDB] Loaded ${parks.length} parks for ${prefix}`);
-    return parks;
-  } catch (err) {
-    sendCatLog(`[ParksDB] Could not load parks for ${prefix}: ${err.message}`);
-    // Not asked again at once (ensureParksForRef): 15 minutes when POTA
-    // answered that the program has no parks, 90 s after a network error, so a
-    // blip does not hide a country's parks from the park search.
-    _parksNoList.set(prefix, { at: Date.now(), ms: /^POTA has no parks/.test(String(err && err.message)) ? PARKS_NO_LIST_MS : PARKS_RETRY_MS });
-    while (_parksNoList.size > 50) _parksNoList.delete(_parksNoList.keys().next().value);
-    return (cached && Array.isArray(cached.parks)) ? cached.parks : [];
-  }
-}
-
-/** Load a program; home = it becomes the operator's own list. */
-async function loadParksDbForProgram(program, { home = true } = {}) {
-  const prefix = String(program || '').toUpperCase();
-  if (!prefix) return;
-  if (home ? prefix === parksDbPrefix : (prefix === parksDbPrefix || _parksOther.has(prefix))) return;
-  const key = (home ? 'home:' : 'other:') + prefix;
-  if (_parksLoads.has(key)) return _parksLoads.get(key);
-  const job = (async () => {
-    if (home) parksDbLoading = true;
-    try {
-      const parks = await readParksProgram(prefix);
-      if (!parks.length) return;
-      if (home) {
-        parksArray = parks;
-        parksMap = buildParksMap(parksArray);
-        parksDbPrefix = prefix;
-        _parksOther.delete(prefix);
-      } else {
-        _parksOther.set(prefix, { array: parks, map: buildParksMap(parks) });
-        while (_parksOther.size > PARKS_OTHER_MAX) _parksOther.delete(_parksOther.keys().next().value);
-      }
-    } finally {
-      if (home) parksDbLoading = false;
-      _parksLoads.delete(key);
-    }
-  })();
-  _parksLoads.set(key, job);
-  return job;
-}
-
-async function loadParksDbForCallsign(callsign) {
-  return loadParksDbForProgram(callsignToProgram(callsign));
-}
-
-/** Have the list a reference belongs to at hand. Never throws. */
-async function ensureParksForRef(ref) {
-  if (ParksDb.isTestRef(ref)) return;
-  // K-1234 loads the US list (POTA has no program K): lib/park-ref-current.js.
-  const program = ParksDb.currentProgramOfRef(ref);
-  if (!program || program === parksDbPrefix) return;
-  // A program whose list just failed to load is not asked for again at every
-  // QSO start or keystroke (readParksProgram notes the failure and for how long).
-  const failed = _parksNoList.get(program);
-  if (failed && Date.now() - failed.at < failed.ms) return;
-  try { await loadParksDbForProgram(program, { home: false }); } catch { /* lookup falls back to spots */ }
-  if (program === parksDbPrefix || _parksOther.has(program)) _parksNoList.delete(program);
-}
-
-/** The loaded list for a reference's program (home or another), or null. */
-function parksListForRef(ref) {
-  const program = ParksDb.currentProgramOfRef(ref);
-  if (!program || program === parksDbPrefix) return { array: parksArray, map: parksMap };
-  return _parksOther.get(program) || null;
-}
 
 let cleanupDone = false;
 function gracefulCleanup() {
