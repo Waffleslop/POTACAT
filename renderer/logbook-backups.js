@@ -195,7 +195,7 @@
   const groups = {
     missing: ['Missing from active log', 'No matching UUID, merged ID or likely duplicate was found.'],
     changed: ['Changed', 'Expand a contact to fill blanks or review one replacement. The checkbox beside the callsign selects the whole backup contact for export.'],
-    review: ['Needs review', 'Export only. Expand a contact to see why recovery is blocked. A possible match may be a separate contact.'],
+    review: ['Needs review', 'Export only. Decisions last until you leave this comparison. They never change the log or select contacts for export.'],
     merged: ['Merged', 'These contacts share a merged ID. They may already be represented in the active log.'],
     current: ['Active only', 'These contacts have no backup match. Only backup contacts can be exported here.'],
     unchanged: ['Unchanged', 'These contacts share an ID and have the same data apart from any version number.'],
@@ -207,6 +207,7 @@
   const exports = new Set();
   const recovery = new Set();
   let selected = exports;
+  let decisions;
   let token, summary, offset, timer, loading;
   async function request(action, args = {}) {
     const result = await window.api.logbookBackups({ action, file: state.file, token, ...args });
@@ -246,7 +247,7 @@
     try {
       if (token) await request('compare-close');
     } catch (err) { message(err.message, true); }
-    token = summary = null;
+    token = summary = decisions = null;
     recovery.clear();
     exports.clear();
     selected = exports;
@@ -282,6 +283,60 @@
     return review;
   }
 
+  function reviewProgress() {
+    const count = summary.counts.review;
+    el('hint').textContent = decisions.reviewed.toLocaleString() + ' of ' + count.toLocaleString() +
+      ' contacts reviewed. ' + groups.review[1];
+  }
+
+  function decisionLabel(row, badge) {
+    const { choice, count, total } = decisions.status(row);
+    const labels = { same: 'Same QSO', different: 'Different QSO', reviewed: 'Reviewed' };
+    const progress = total > 1 ? count + ' of ' + total + ' matches reviewed' : '';
+    badge.textContent = count ? ' · ' + (progress || labels[choice]) : '';
+  }
+
+  function decisionControl(row, badge) {
+    const active = row.evidence.active;
+    const label = document.createElement('label');
+    label.className = 'lb-row lb-decision';
+    label.append('Backup #' + (row.index + 1) + (active ? ' and active #' + active : ''));
+    const select = document.createElement('select');
+    select.add(new Option('Undecided', ''));
+    if (active) {
+      select.add(new Option('Same QSO', 'same'));
+      select.add(new Option('Different QSO', 'different'));
+    } else select.add(new Option('Reviewed', 'reviewed'));
+    select.value = decisions.status(row).choice;
+    select.disabled = loading;
+    const undo = document.createElement('button');
+    undo.type = 'button';
+    undo.className = 'btn';
+    undo.textContent = 'Undo decision';
+    undo.hidden = !decisions.canUndo(row);
+    undo.disabled = loading;
+    function refresh() {
+      select.value = decisions.status(row).choice;
+      undo.hidden = !decisions.canUndo(row);
+      decisionLabel(row, badge);
+      reviewProgress();
+    }
+    select.onchange = () => {
+      decisions.choose(row, select.value);
+      refresh();
+    };
+    undo.onclick = () => {
+      decisions.undo(row);
+      refresh();
+      select.focus();
+    };
+    label.append(select);
+    const controls = document.createElement('div');
+    controls.className = 'lb-row';
+    controls.append(label, undo);
+    return controls;
+  }
+
   function contactRow(row, position) {
     const article = document.createElement('article');
     const detail = document.createElement('details');
@@ -297,6 +352,13 @@
         : conflicts ? '' : 'Keep active values')),
       conflicts ? conflicts + (conflicts === 1 ? ' conflict to review' : ' conflicts to review') : '',
       row.recovery && (row.recovery.reason ? 'Export only · ' + row.recovery.reason : 'Local recovery candidate')].filter(Boolean).join(' · ');
+    let badge;
+    if (el('group').value === 'review') {
+      badge = document.createElement('span');
+      badge.className = 'lb-reviewed';
+      decisionLabel(row, badge);
+      title.append(badge);
+    }
     if (row.index !== null && (selected === exports || (row.recovery && !row.recovery.reason))) {
       const box = document.createElement('input');
       box.type = 'checkbox';
@@ -396,6 +458,7 @@
           notes.append(item);
         }
         detail.append(nav, notes);
+        if (badge) detail.append(decisionControl(row, badge));
       }
       detail.append(table);
       if (row.review?.blanks) {
@@ -440,6 +503,7 @@
           ' · ' + excluded.toLocaleString() + ' excluded. ' +
           (selected === recovery ? 'Select missing contacts to review before recovery.' : 'Checkboxes select contacts for ADIF export only.')
         : groups[group][1];
+      if (group === 'review') reviewProgress();
       el('page').textContent = (start + 1) + '–' + (start + rows.length) + ' of ' + summary.counts[group].toLocaleString();
       el('rows').replaceChildren(...rows.map(contactRow));
       el('rows').scrollTop = 0;
@@ -457,6 +521,7 @@
         return;
       }
       summary = result;
+      decisions = window.createReviewDecisions();
       el('comparing').textContent = 'Backup from ' + new Date(result.created).toLocaleString();
       el('progress').textContent = 'Active log at ' + new Date(result.compared).toLocaleString() +
         ' · ' + result.contacts.toLocaleString() + (result.contacts === 1 ? ' contact' : ' contacts');

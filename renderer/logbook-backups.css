@@ -49,3 +49,5 @@
 #lb-rows .lb-evidence { margin: 8px 0; padding-left: 22px; }
 #lb-rows .lb-different td:first-child { font-weight: 700; color: var(--accent-blue); }
 #lb-rows .lb-different td:first-child::after { content: ' · differs'; }
+#lb-rows .lb-reviewed { color: var(--accent-green); }
+#lb-rows .lb-decision { margin: 10px 0; }

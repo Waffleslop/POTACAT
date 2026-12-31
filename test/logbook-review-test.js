@@ -43,3 +43,58 @@ test('the recovery index checks across midnight and finds unknown times in eithe
   assert.deepEqual([...index.nearby({ ...q, TIME_ON: '' })], [0, 1, 2]);
   assert.ok(possibleContact(night, next));
 });
+
+const { createReviewDecisions } = require('../lib/logbook-review-decisions');
+const reviewRow = (index, active, candidates) => ({ index, reason: 'Possible duplicate', evidence: { active }, candidates });
+
+test('each backup and active pair has its own reversible decision across pages', () => {
+  const preview = createReviewDecisions();
+  const first = reviewRow(0, 6, 2);
+  const other = reviewRow(0, 7, 2);
+  const peer = reviewRow(29, 7);
+  assert.deepEqual(preview.choose(first, 'same'), { choice: 'same', count: 1, total: 2, complete: false });
+  assert.equal(preview.status(other).choice, '');
+  assert.equal(preview.reviewed, 0);
+  preview.choose(other, 'different');
+  assert.equal(preview.reviewed, 1);
+  assert.equal(preview.status(peer).choice, '');
+  preview.choose(peer, 'same');
+  preview.choose(peer, 'different');
+  assert.equal(preview.reviewed, 2);
+  assert.equal(preview.status(reviewRow(0, 6, 2)).choice, 'same');
+  preview.choose(other, '');
+  preview.choose(other, '');
+  assert.equal(preview.reviewed, 1);
+  assert.equal(preview.status(first).count, 1);
+  assert.equal(createReviewDecisions().status(first).count, 0);
+});
+
+test('only a pair can be marked same or different and review never offers a write', () => {
+  const preview = createReviewDecisions();
+  const missing = reviewRow(1, null);
+  assert.throws(() => preview.choose(missing, 'same'));
+  assert.throws(() => preview.choose(reviewRow(2, 1), 'reviewed'));
+  assert.throws(() => preview.choose(reviewRow(2, 1), 'recover'));
+  assert.throws(() => preview.choose({ ...reviewRow(2, 1), reason: undefined }, 'same'));
+  assert.equal(preview.choose(missing, 'reviewed').complete, true);
+  preview.choose(missing, '');
+  assert.equal(preview.reviewed, 0);
+});
+
+test('undo restores the prior decision for only the displayed pair, including after a clear', () => {
+  const preview = createReviewDecisions();
+  const a = reviewRow(2, 1, 2), b = reviewRow(2, 3, 2);
+  preview.choose(a, 'same');
+  preview.choose(a, 'different');
+  preview.choose(b, 'different');
+  preview.undo(a);
+  assert.equal(preview.status(a).choice, 'same');
+  assert.equal(preview.canUndo(a), false);
+  assert.equal(preview.reviewed, 1);
+  preview.undo(b);
+  assert.equal(preview.reviewed, 0);
+  preview.choose(a, '');
+  preview.undo(a);
+  assert.equal(preview.status(a).choice, 'same');
+  assert.equal(preview.status(b).choice, '');
+});

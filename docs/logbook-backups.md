@@ -45,6 +45,14 @@ Recovery checks the full callsign including portable suffixes. It uses the usual
 
 Incomplete records can block recovery. For example, a matching callsign on the same date with compatible band and mode can warrant review even when the start time is missing. The comparison also checks for older frequencies that appear to use kHz in a MHz field. These checks only restrict local recovery. They leave the stored values, ordinary logging, imports, sync and Find Duplicates unchanged. Possible duplicates within the backup can appear under **Missing from active log** with an export-only reason.
 
+### Record decisions during a comparison
+
+In **Needs review**, expand a contact and compare the two records. Choose **Same QSO** or **Different QSO** for the displayed backup and active numbers. If there is no active candidate, choose **Reviewed** after inspecting the backup. Leave uncertain pairs **Undecided**.
+
+A backup contact counts as reviewed once every candidate has a decision. You can check the count above the list and see progress on collapsed rows. Each pair keeps its own choice as you move between matches, pages and groups. **Undo decision** restores the last choice for the displayed pair. Choosing **Undecided** clears it.
+
+The decisions are private to this comparison. They do not change export selections, recovery eligibility, contact data or Cloud sync. Even a contact marked **Different QSO** remains export only. **Back to history** or closing the dialog discards all decisions. Comparing the same backup again starts fresh.
+
 ### Review an existing contact and fill blank fields
 
 1. Choose **Changed** and expand a contact. The preview compares records with the same unique UUID. The checkbox beside the callsign selects the whole backup contact for ADIF export.
@@ -88,7 +96,9 @@ For a disposable example, run `node scripts/demo-logbook-recovery.js` from the d
 4. Under **Missing from active log**, select W1ABC for local recovery. Cancel once and verify four contacts remain. Confirm once and check that the receipt reports five contacts and matches the active log. W4ABC and the newer W5ABC should remain intact.
 5. Reopen with the same launch command and verify the receipt is still available. Retire the disposable profile after testing.
 
-**Phase 4F needs operator testing.** Run `node scripts/demo-logbook-recovery.js --review` for a separate nine-contact profile. Open the printed command and compare the **Manual** copy. Under **Needs review**, check the missing start time on W6ABC. Select W7ABC for export and switch between its UUID match and the contact one minute later. Follow the related W8ABC records and compare the two park references. Verify the export selection stays at one and no recovery or field editing controls appear. Check W9ABC under **Merged**. Only W1ABC should qualify for local recovery.
+**Phase 4F.3 needs operator testing.** Run `node scripts/demo-logbook-recovery.js --review` for a separate nine-contact profile. Open the printed command and compare the **Manual** copy. Under **Needs review**, check the missing start time on W6ABC. Select W7ABC for export and switch between its UUID match and the contact one minute later. Follow the related W8ABC records and compare the two park references. Verify the export selection stays at one and no recovery or field editing controls appear. Check W9ABC under **Merged**. Only W1ABC should qualify for local recovery.
+
+On W7ABC mark the first candidate **Same QSO** and the second **Different QSO**. Check that the count advances only after both decisions. Undo the second choice and verify the first remains. Change groups and come back to check that the remaining choice and the export selection survive. Return to history, compare again and check that both have cleared.
 
 ### Recover missing contacts locally
 

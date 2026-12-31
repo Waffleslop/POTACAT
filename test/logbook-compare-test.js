@@ -174,3 +174,23 @@ test('an incomplete backup sibling also prevents an otherwise valid missing reco
   assert.deepEqual(result.select('all').indices, [2]);
   assert.match(result.page('missing', 0)[0].recovery.reason, /duplicate.*#2/);
 });
+
+test('review decisions leave the verified comparison, recovery plan and exported records intact', async t => {
+  const { createReviewDecisions } = require('../lib/logbook-review-decisions');
+  const decisions = createReviewDecisions();
+  const backup = [owned(1), owned(2)];
+  const data = await setup(t, backup, [owned(1, { APP_POTACAT_UUID: undefined }), owned(3)]);
+  const result = await compare({ ...data, profile });
+  const before = fs.readFileSync(data.file);
+  const row = result.page('review', 0)[0];
+  decisions.choose(row, 'different');
+  assert.equal(decisions.reviewed, 1);
+  assert.deepEqual(result.select('all').indices, [1]);
+  assert.throws(() => result.recoveryRows([0]));
+  assert.throws(() => result.fieldPlan(0, ['NAME']));
+  assert.deepEqual(result.page('review', 0)[0], row);
+  const destination = path.join(data.root, 'choice.adi');
+  await result.exportSelected([0], destination);
+  assert.equal(fs.readFileSync(destination, 'utf8').trim(), text([backup[0]]).trim());
+  assert.deepEqual(fs.readFileSync(data.file), before);
+});
