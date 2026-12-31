@@ -1,0 +1,70 @@
+{
+  "topLevelVars": {
+    "main.js": 876,
+    "renderer/app.js": 493
+  },
+  "longFunctions": {
+    "main.js": {
+      "ensureRemoteClient": 448,
+      "connectCat": 845,
+      "saveQsoRecord": 565,
+      "startJtcat": 1138,
+      "ft8Engine.on('decode') callback": 318,
+      "ft8Engine.on('tx-start') callback": 325,
+      "connectSmartSdr": 507,
+      "connectRemote": 3513,
+      "handleRemotePtt": 412,
+      "createWindow": 308,
+      "tuneRadio": 454,
+      "app.whenReady().then() callback": 13013,
+      "startSstv": 497,
+      "applyRigControl": 783,
+      "ipcMain.handle('save-settings') callback": 810,
+      "register": 368
+    },
+    "renderer/app.js": {
+      "_remoteChipWire": 332,
+      "render": 729,
+      "setupReportBug": 345,
+      "renderShareImage": 325,
+      "openSettingsDialog": 616,
+      "saveSettingsDialog": 692
+    }
+  },
+  "handed": {
+    "main/aprs-internet.js": 14,
+    "main/contact-details.js": 24,
+    "main/cw-macro-vars.js": 9,
+    "main/directory.js": 15,
+    "main/dxcc.js": 10,
+    "main/events.js": 31,
+    "main/expeditions.js": 6,
+    "main/launcher.js": 8,
+    "main/log-import.js": 16,
+    "main/logbook-forwarding.js": 26,
+    "main/logbook-uploads.js": 19,
+    "main/qrz.js": 14,
+    "main/reporter-feeds.js": 21,
+    "main/rig-migration.js": 6,
+    "main/rotor.js": 9,
+    "main/setup-sharing.js": 12,
+    "main/solar.js": 4,
+    "main/spot-fetch.js": 28,
+    "main/spot-hides.js": 5,
+    "main/spot-merge.js": 4,
+    "main/spot-processing.js": 21,
+    "main/tx-at-quit.js": 6,
+    "main/updates.js": 8,
+    "main/watchlist.js": 9,
+    "main/winlink-catalog.js": 15,
+    "main/winlink-diagnostics.js": 16,
+    "main/winlink-files.js": 10,
+    "main/winlink-folders.js": 11,
+    "main/winlink-gateways.js": 16,
+    "main/winlink-position.js": 6,
+    "main/winlink-vara.js": 15,
+    "main/worked-roster.js": 17
+  },
+  "textTests": 806,
+  "raised": []
+}

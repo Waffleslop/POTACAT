@@ -1,0 +1,122 @@
+#!/usr/bin/env node
+'use strict';
+// The measures in scripts/refactor-limits.json can only go down: shared
+// variables at the top of main.js and renderer/app.js, every function over 300
+// lines by name, what each main/ file is handed, and the tests that read source
+// as text. And no file in main/ loads another. This failing on your change: the
+// message says what to do. See scripts/refactor-measures.js and
+// docs/refactoring-measures.md.
+if (!process.execArgv.includes('--expose-internals')) {
+  process.exit(require('child_process').spawnSync(process.execPath, ['--expose-internals', __filename], { stdio: 'inherit' }).status);
+}
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+const M = require('../scripts/refactor-measures');
+const F = require('../scripts/function-label');
+const limits = require('../scripts/refactor-limits.json');
+
+let pass = 0, fail = 0;
+function test(name, fn) {
+  try { fn(); pass++; console.log('  ok  ' + name); }
+  catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + e.message); }
+}
+const L = { topLevelVars: { 'main.js': 100 }, longFunctions: { 'main.js': { big: 5000, second: 900 } }, handed: { 'main/a.js': 20 }, textTests: 300, raised: [] };
+const now = (o) => ({ topLevelVars: { 'main.js': 100 }, longFunctions: { 'main.js': { big: 5000, second: 900 } }, handed: { 'main/a.js': 20 }, textTests: 300, mainLoads: [], ...o });
+const fns = (o) => ({ longFunctions: { 'main.js': { big: 5000, second: 900, ...o } } });
+
+test('the repo is inside its limits, and no main/ file loads another', () => {
+  const real = M.measure();
+  assert.ok(real.topLevelVars['main.js'] > 0 && real.topLevelVars['renderer/app.js'] > 0 && Object.keys(real.longFunctions['main.js']).length > 0 && real.textTests > 0 && Object.keys(real.handed).length > 20, 'the code was measured');
+  assert.strictEqual(M.check(limits, real).join('\n'), '');
+});
+test('one over the number fails, for every measure, and says what to do', () => {
+  assert.deepStrictEqual(M.check(L, now()), []);
+  assert.ok(/topLevelVars of main\.js is 101, 1 over its limit of 100.*"raised".*maintainer's yes/.test(M.check(L, now({ topLevelVars: { 'main.js': 101 } }))[0]));
+  assert.ok(/handed of main\/a\.js is 21, 1 over/.test(M.check(L, now({ handed: { 'main/a.js': 21 } }))[0]));
+  assert.ok(/textTests is 301, 1 over/.test(M.check(L, now({ textTests: 301 }))[0]));
+});
+test('every long function is listed by name: none may grow, not only the longest, and there may be no new one', () => {
+  const grown = M.check(L, now(fns({ second: 901 })));
+  assert.ok(grown.length === 1 && /longFunctions: second \(main\.js\) is 901, 1 over its limit of 900/.test(grown[0]), 'the second longest grew by a line: ' + grown);
+  const fresh = M.check(L, now(fns({ 'ipcMain.handle(\'x\') callback': 301 })));
+  assert.ok(fresh.length === 1 && /is 301, 1 over its limit of 300 \(no new function over 300 lines\)/.test(fresh[0]), String(fresh));
+  assert.deepStrictEqual(M.check(L, now(fns({ second: 860 }))), [], 'a little shorter is let be');
+  assert.ok(/second \(main\.js\) is down to 800.*--lower/.test(M.check(L, now(fns({ second: 800 })))[0]));
+  const gone = M.check(L, now({ longFunctions: { 'main.js': { big: 5000 } } }));
+  assert.ok(gone.length === 1 && /second \(main\.js\) is listed and is no longer there.*--lower/.test(gone[0]), 'a listed function that is gone must leave the list: ' + gone);
+  const up = { ...L, raised: [{ measure: 'longFunctions', file: 'main.js', name: 'second', by: 5, why: 'a fix' }] };
+  assert.deepStrictEqual(M.check(up, now(fns({ second: 905 }))), []);
+  assert.strictEqual(M.check(up, now(fns({ second: 906 }))).length, 1);
+});
+test('a new main/ file may be handed 8 things', () => {
+  assert.deepStrictEqual(M.check(L, now({ handed: { 'main/a.js': 20, 'main/new.js': 8 } })), []);
+  assert.ok(/handed of main\/new\.js is 9, 1 over its limit of 8 \(a new main\/ file/.test(M.check(L, now({ handed: { 'main/a.js': 20, 'main/new.js': 9 } }))[0]));
+});
+test('a raise is a listed line with a reason', () => {
+  const up = (r) => ({ ...L, raised: [r] });
+  assert.deepStrictEqual(M.check(up({ measure: 'textTests', by: 2, why: 'a fix' }), now({ textTests: 302 })), []);
+  assert.strictEqual(M.check(up({ measure: 'textTests', by: 2, why: 'a fix' }), now({ textTests: 303 })).length, 1);
+  assert.strictEqual(M.check(up({ measure: 'textTests', by: 2, why: ' ' }), now({ textTests: 302 })).length, 1);
+  assert.deepStrictEqual(M.check(up({ measure: 'handed', file: 'main/a.js', by: 1, why: 'x' }), now({ handed: { 'main/a.js': 21 } })), []);
+  assert.strictEqual(M.check(up({ measure: 'handed', file: 'main/gone.js', by: 1, why: 'x' }), now()).length, 1);
+  assert.strictEqual(M.check(up({ measure: 'lines', by: 1, why: 'x' }), now()).length, 1);
+});
+test('a number well under its limit must come down, and --lower only ever lowers', () => {
+  assert.deepStrictEqual(M.check(L, now({ textTests: 300 - M.SLACK.textTests })), [], 'a little under is let be: two pull requests may each lower it');
+  assert.ok(/--lower/.test(M.check(L, now({ textTests: 200 }))[0]));
+  const R = { ...L, raised: [{ measure: 'textTests', by: 5, why: 'x' }, { measure: 'handed', file: 'main/a.js', by: 3, why: 'y' }, { measure: 'handed', file: 'main/new.js', by: 2, why: 'z' }] };
+  const today = now({ textTests: 200, handed: { 'main/a.js': 22, 'main/new.js': 10 }, topLevelVars: { 'main.js': 120 }, longFunctions: { 'main.js': { big: 4000, added: 400 } } });
+  const low = M.lower(R, today);
+  assert.deepStrictEqual([low.textTests, low.handed, low.topLevelVars['main.js'], low.longFunctions], [200, { 'main/a.js': 20 }, 100, { 'main.js': { big: 4000 } }], 'down to today, never up, nothing new added, what is gone dropped');
+  assert.deepStrictEqual(low.raised, [{ measure: 'handed', file: 'main/a.js', by: 2, why: 'y' }, { measure: 'handed', file: 'main/new.js', by: 2, why: 'z' }], 'the part of a raise still in use stays, with its reason');
+  assert.deepStrictEqual(M.check(low, today).map((x) => x.split(' is ')[0]), ['topLevelVars of main.js', 'longFunctions: added (main.js)'], 'what is over today still fails after --lower');
+  assert.ok(/the file is gone/.test(M.check(L, now({ handed: {} }))[0]));
+  assert.deepStrictEqual(M.lower(L, now({ handed: {} })).handed, {});
+});
+test('--baseline makes the first numbers file and refuses when there is one', () => {
+  const script = path.join(__dirname, '..', 'scripts', 'refactor-measures.js');
+  const before = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'refactor-limits.json'), 'utf8');
+  const r = spawnSync(process.execPath, [script, '--baseline'], { encoding: 'utf8' });
+  assert.ok(r.status === 2 && /is there already/.test(r.stdout), r.stdout + r.stderr);
+  assert.strictEqual(fs.readFileSync(path.join(__dirname, '..', 'scripts', 'refactor-limits.json'), 'utf8'), before, 'the file is untouched');
+});
+test('no file in main/ loads another file in main/', () => {
+  const loads = (src) => M.mainLoads(src, 'main/a.js').length;
+  assert.strictEqual(loads("const x = require('../lib/x'); const fs = require('fs'); const p = require('../package.json');"), 0);
+  for (const src of ["require('./b')", "require('./b.js')", "require('../main/b')", "require(`./b`)", "require.resolve('./b')", "import('./b.js')", "require('.')", "require(name)", "require('./' + name)"]) assert.strictEqual(loads(src), 1, src);
+  assert.ok(/does not load another file in main/.test(M.check(L, now({ mainLoads: ['main/a.js:3 loads ./b'] }))[0]));
+});
+test('counting names: every name in a pattern is one', () => {
+  assert.strictEqual(M.topLevelVars('let a, b = 1; var c; const d = 2; function f() { let e; } if (a) { let g; } for (let i = 0; i < 1; i++) {}'), 3);
+  assert.strictEqual(M.topLevelVars('let { a, b: { c, d }, ...e } = x; var [f, , g = 1] = y;'), 6);
+});
+test('counting what a file is handed: one object, or a nested pattern, hides nothing', () => {
+  const h = (params, body = '') => M.handed(`module.exports = function startX(${params}) {\n${body}\nreturn {};\n};`);
+  assert.deepStrictEqual(h('{ a, b: c, d = 1 }', 'let w, s;\nfunction share(now) { ({ w, s } = now); }'), { atStart: 3, shared: 2, total: 5 });
+  assert.strictEqual(h('a, b').atStart, 2);
+  assert.strictEqual(h('{ a, radio: { freq, mode, ptt }, ...rest }').atStart, 5, 'nested names are each one');
+  assert.strictEqual(h('deps', "deps.a(); deps.b = 1; deps['c']; deps.a(); const { d, e: f } = deps; function g() { return deps.h; }").atStart, 6, 'one object handed whole counts by the properties used');
+  assert.strictEqual(h('deps = {}', 'run(deps);').atStart, 1, 'passed on whole: at least one');
+  assert.strictEqual(h('{ a }', 'let w;\nfunction share(now) { w = now.w; other(now.x, now.y); }').shared, 3);
+  assert.strictEqual(M.handed('exports.x = 1;'), null);
+});
+test('long functions: a callback has a name a person can find, and a main/ start function is the file', () => {
+  const body = (n) => 'x();\n'.repeat(n);
+  const src = `function named() {\n${body(4)}}\napp.whenReady().then(() => {\n${body(4)}});\nipcMain.handle('save', async () => {\n${body(4)}});\nconst v = () => {\n${body(4)}};\na.b.c = function () {\n${body(4)}};\nconst o = { key() {\n${body(4)}} };\nel.on('x', () => {\n${body(4)}});\nel.on('x', () => {\n${body(4)}});\nfunction small() {\n}\n`;
+  assert.deepStrictEqual(M.longFunctions(src, 'main.js', 5).map((x) => `${x.label}=${x.lines}`), ['named=6', 'app.whenReady().then() callback=6', "ipcMain.handle('save') callback=6", 'v=6', 'a.b.c=6', 'key=6', "el.on('x') callback=6", "el.on('x') callback #2=6"]);
+  const start = `module.exports = function startX({ a }) {\n${body(6)}function inner() {\n${body(6)}}\n};\n`;
+  assert.deepStrictEqual(M.longFunctions(start, 'main/x.js', 5).map((x) => x.label), ['inner']);
+  assert.deepStrictEqual(M.longFunctions(start, 'lib/x.js', 5).map((x) => x.label), ['startX', 'inner'], 'only in main/');
+  assert.deepStrictEqual(F.unique(['a', 'b', 'a', 'a']), ['a', 'b', 'a #2', 'a #3']);
+});
+test('which tests read source as text', () => {
+  const S = '_' + 'src'; // written in two parts, or this file would count itself
+  for (const [line, want] of [[`const { readSrc } = require('./${S}');`, true], [`require('../test/${S}')`, true], [`require("./${S}.js")`, true], [`require('./${S}s')`, false], [`// see test/${S}.js`, false]]) assert.strictEqual(M.TEXT_TEST.test(line), want, line);
+  assert.ok(!M.TEXT_TEST.test(fs.readFileSync(__filename, 'utf8')), 'this file is not a text test');
+});
+
+console.log(`\nRefactoring measures: ${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
