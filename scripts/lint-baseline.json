@@ -1,0 +1,199 @@
+{
+  "longFunctions": {
+    "lib/afsk-demod.js": {
+      "createDemod": 185
+    },
+    "lib/aprs-echocat.js": {
+      "createController": 359
+    },
+    "lib/aprs-messenger.js": {
+      "createMessenger": 353
+    },
+    "lib/aprs-rf-beacon.js": {
+      "createRfBeacon": 226
+    },
+    "lib/cat.js": {
+      "_connectK4Network": 186,
+      "tune": 181
+    },
+    "lib/cloud-ipc.js": {
+      "registerCloudIpc": 1638,
+      "mergePulledQsos": 153
+    },
+    "lib/codecs/civ-codec.js": {
+      "_handleFrame": 376
+    },
+    "lib/codecs/kenwood-codec.js": {
+      "_parseMessage": 622
+    },
+    "lib/codecs/rigctld-codec.js": {
+      "_parseLine": 430
+    },
+    "lib/ft8-engine.js": {
+      "constructor": 159,
+      "_onWorkerMessage": 187,
+      "_onCycleBoundary": 197
+    },
+    "lib/ft8-worker.js": {
+      "parentPort.on('message') callback": 192
+    },
+    "lib/idle-radio-return.js": {
+      "createIdleReturn": 177
+    },
+    "lib/jtcat-autotest.js": {
+      "runTests": 209
+    },
+    "lib/jtcat-state-machine.js": {
+      "advanceJtcatQso": 337
+    },
+    "lib/pota-sync.js": {
+      "connect": 316,
+      "Promise() callback": 314,
+      "maybeAutoClose": 161
+    },
+    "lib/remote-client.js": {
+      "_handleMessage": 260
+    },
+    "lib/remote-server.js": {
+      "getOrCreateTlsCert": 229,
+      "constructor": 175,
+      "start": 278,
+      "_handleHttpRequest": 764,
+      "_handleConnection": 481,
+      "_handleMessage": 1694
+    },
+    "lib/rig-controller.js": {
+      "constructor": 403
+    },
+    "lib/rig-dispatcher.js": {
+      "dispatch": 183
+    },
+    "lib/sstv-worker.js": {
+      "_emitImage": 178,
+      "decodeYCbCrLine": 158
+    },
+    "lib/station-setup.js": {
+      "evaluateChecklist": 537
+    },
+    "lib/tci-rig.js": {
+      "connectTciRig": 363
+    },
+    "lib/tx-audio-context.js": {
+      "create": 154
+    },
+    "lib/yaesu-tx-audio-input.js": {
+      "bind": 185
+    },
+    "main.js": {
+      "_runStationSetupTxTest": 197,
+      "ensureRemoteClient": 448,
+      "remoteClient.on('message') callback": 155,
+      "connectCat": 845,
+      "winlinkStartSession": 249,
+      "(called at once)": 152,
+      "winlinkHandleRemote": 152,
+      "logContact": 181,
+      "saveQsoRecord": 565,
+      "connectWsjtx": 182,
+      "jtcatAutoLog": 155,
+      "startJtcat": 1143,
+      "ft8Engine.on('decode') callback": 318,
+      "ft8Engine.on('tx-start') callback": 329,
+      "connectSmartSdr": 507,
+      "startSmartSdrAudio": 196,
+      "updateRemoteSettings": 228,
+      "connectCwKeyPort": 182,
+      "_sendCwTextToRadioImpl": 203,
+      "buildPaddleKeyRig": 237,
+      "paddleKeyRig": 229,
+      "connectRemote": 3198,
+      "remoteServer.on('client-connected') callback": 199,
+      "remoteServer.on('log-qso') callback": 188,
+      "remoteServer.on('jtcat-reply') callback": 171,
+      "handleRemotePtt": 417,
+      "broadcastRemoteRadioStatus": 153,
+      "startYaesuScope": 190,
+      "createWindow": 308,
+      "win.webContents.on('did-finish-load') callback": 175,
+      "tuneRadio": 454,
+      "app.whenReady().then() callback": 12267,
+      "startSstv": 497,
+      "SstvSend.guard() callback": 242,
+      "ipcMain.on('jtcat-popout-reply') callback": 221,
+      "ipcMain.on('kiwi-connect') callback": 207,
+      "applyRigControl": 787,
+      "ipcMain.handle('save-settings') callback": 812,
+      "handleCatTest('test-icom-network') callback": 153,
+      "ipcMain.on('jtcat-start-multi') callback": 304,
+      "engine.on('decode') callback": 165
+    },
+    "main/logbook-uploads.js": {
+      "register": 368
+    },
+    "main/spot-feeds.js": {
+      "connectRbn": 163
+    },
+    "main/spot-fetch.js": {
+      "refreshSpots": 206
+    },
+    "renderer/app.js": {
+      "loadPrefs": 290,
+      "saveRigEditor": 207,
+      "saveBannerQso": 188,
+      "_remoteRadiosRefreshList": 177,
+      "_wireSummaryCardActionsOnce": 167,
+      "document.addEventListener('keydown') callback": 178,
+      "render": 729,
+      "logSaveBtn.addEventListener('click') callback": 246,
+      "renderDirvNets": 159,
+      "buildReport": 203,
+      "renderVoiceMacroEditor": 171,
+      "rigApplyCapabilities": 159,
+      "window.api.onRigState() callback": 158,
+      "createCustomSlot": 232,
+      "renderShareImage": 325,
+      "_buildJtcatCapture": 287,
+      "playJtcatTxAudio": 242
+    },
+    "renderer/app/settings-open.js": {
+      "openSettingsDialog": 616
+    },
+    "renderer/app/settings-save.js": {
+      "saveSettingsDialog": 692
+    },
+    "renderer/bandspread-popout.js": {
+      "draw": 288
+    },
+    "renderer/conditions-popout.js": {
+      "renderConditions": 229
+    },
+    "renderer/jtcat-popout.js": {
+      "startPopoutAudio": 267
+    },
+    "renderer/pair-popout.js": {
+      "generate": 169
+    },
+    "renderer/remote.js": {
+      "handleMessage": 1368,
+      "updateStatus": 197,
+      "renderCustomCatEditor": 161,
+      "switchTab": 154,
+      "createLocalCwKeyer": 230,
+      "setupVfoFullview": 381,
+      "setupVfoWidgets": 570
+    },
+    "renderer/sstv-popout.js": {
+      "renderTextProps": 166
+    }
+  },
+  "switchedOff": {
+    "lib/alsa.js": 1,
+    "lib/cloud-pair-verify.js": 1,
+    "lib/event-announce.js": 1,
+    "lib/event-meter.js": 1,
+    "lib/js8-varicode.js": 1,
+    "lib/pass-owner-controls.js": 1,
+    "lib/vfo-audio-reattach.js": 1,
+    "lib/winlink-deleted.js": 1
+  }
+}

@@ -4,7 +4,7 @@
 // when it assigns one of the variables below; main.js reads the list with
 // currentEvents(). scripts/validate-events.js reads BUILTIN_EVENTS from here.
 module.exports = function startEvents({
-  app, fs, path, sendCatLog, saveSettings, isRemoteMode, updateRemoteSettings, jtcatEventHuntSync, qsoLogPath,
+  windows, app, fs, path, sendCatLog, saveSettings, isRemoteMode, updateRemoteSettings, jtcatEventHuntSync, qsoLogPath,
   parseAllRawQsos, contestsCatalog, buildContestHistory, adifAppMode, EventsFeedSource, CloudAnnounce, EventAnnounce,
   EventChecklistScore, EventMeter, EventRegistry, mergeEvents, boardTouched, qsoDayInScheduleEntry, matchChecklistItem,
   matchingRegionEntry, unplacedCall, activeScheduleEntry, coveringScheduleEntries,
@@ -13,7 +13,9 @@ let win = null;
 let settings = null;
 let remoteServer = null;
 let jtcatPopoutWin = null;
-function share(now) { ({ win, settings, remoteServer, jtcatPopoutWin } = now); }
+function share(now) { ({ settings, remoteServer } = now); }
+windows.watch('main', (w) => { win = w; });
+windows.watch('jtcat', (w) => { jtcatPopoutWin = w; });
 
 let activeEvents = [];                // events fetched from remote endpoint
 const EVENTS_CACHE_PATH = path.join(app.getPath('userData'), 'events-cache.json');

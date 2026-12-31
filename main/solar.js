@@ -1,9 +1,10 @@
 module.exports = function startSolar({
-  sendCatLog, getWindows,
+  windows, sendCatLog, getWindows,
 }) {
 let win = null;
 let remoteServer = null;
-function share(now) { ({ win, remoteServer } = now); }
+function share(now) { ({ remoteServer } = now); }
+windows.watch('main', (w) => { win = w; });
 
 // --- Solar / propagation data ---
 // Original scope was the three status-bar pills (SFI/A/K). The Conditions

@@ -413,7 +413,6 @@ const QsoSounds = require('./lib/qso-sounds'); // #1041: contact sounds and dail
 const LogQsoReplay = require('./lib/log-qso-replay'); // #733: log-qso is idempotent by uuid
 const QsoLogSource = require('./lib/qso-log-source'); // APP_POTACAT_LOG_SOURCE: ECHOCAT or blank (#634)
 const { dxccCodeForEntity } = require('./lib/dxcc-codes'); // cty.dat entity -> ADIF DXCC number (#554)
-const WatchlistEdit = require('./lib/watchlist-edit'); // watchlist add/remove by operation (ECHOCAT sync)
 const wsprnet = require('./lib/wspr/wsprnet');
 const PskrReportTime = require('./lib/pskr-report-time');
 const wsprBands = require('./lib/wspr/bands');
@@ -484,7 +483,6 @@ const AmpDrive = require('./lib/amp-drive-limit'); // per-rig amplifier drive li
 const { decideBandPowerReapply } = require('./lib/band-power-reapply');
 const AtuWizard = require('./lib/atu-wizard');
 const AppTheme = require('./lib/app-theme');
-const WindowFrame = require('./lib/window-frame');
 const WindowReopen = require('./lib/window-reopen');
 const { stripSecrets, restoreSecrets, stripSdrUserinfo, sdrUserinfo } = require('./lib/settings-secrets');
 const { buildContestHistory } = require('./lib/contest-history');
@@ -1819,6 +1817,11 @@ function applyCwWpm(wpm, origin) {
   // unicast ack in remote-server) so we don't hand it back a "desktop change".
   if (origin !== 'remote' && remoteServer) remoteServer.broadcastCwConfig({ wpm: v });
 }
+// The owner of the open windows (lib/owned-value.js), by name: null when it is closed. A main/ file is handed this.
+const windows = require('./lib/owned-value').ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop', 'map', 'spots', 'actmap', 'conditions', 'logbook']);
+// How a window opens: theme, frame, icon and its place (main/window-look.js).
+const windowLook = require('./main/window-look')({ appRoot: __dirname, screen, nativeTheme, getSettings: () => settings, saveSettings });
+const { isOnScreen, clampToWorkArea, rememberWindowPlace, placeWindow, getIconPath, resolveTheme, windowFrame, themeQuery, getThemeWindowBg } = windowLook;
 let popoutWin = null; // pop-out map window
 let qsoPopoutWin = null; // pop-out QSO log window
 let actmapPopoutWin = null; // pop-out activation map window
@@ -2602,10 +2605,6 @@ let _remoteTxState = false;
 let _externalAtuActive = false;
 let _externalAtuCancel = false;
 let runExternalAtuTune = async () => false;
-// The Conditions pop-out's minimum size, which is also the smallest saved size
-// it restores (W9TEF keeps it as a narrow strip on a second screen).
-const CONDITIONS_MIN_W = 360;
-const CONDITIONS_MIN_H = 280;
 // The RF-sense tuner's carrier mode — AM, never CW (see runExternalAtuTune).
 const EXTERNAL_ATU_CARRIER_MODE = 'AM';
 const ExtAtuRestore = require('./lib/ext-atu-restore');
@@ -21697,6 +21696,19 @@ function logReviewCloseSoon() {
   return true;
 }
 
+// The Log QSO window has closed (main/log-window.js).
+function logWindowClosed() {
+  setTypedCall('popout', ''); // a closed window is not holding a call
+  _logPopoutForReview = false;
+  if (win && !win.isDestroyed()) win.webContents.send('log-popout-status', false);
+  // Closing on a contact under review declines it; one the form never
+  // showed, or the next in line, comes straight back.
+  if (_appWindowsClosing) return;
+  const review = jtcatLogReviews.current;
+  if (review && review.shown) jtcatCancelLogReview(review.id);
+  jtcatShowLogReview();
+}
+
 function jtcatCancelLogReview(id) {
   const item = jtcatLogReviews.take(id);
   if (!item) return;
@@ -30409,60 +30421,8 @@ function connectRemote() {
   // moment the operator is already intentionally keying, where it
   // merges into their first dit instead of being a surprise.
 
-  remoteServer.on('set-sources', (sources) => {
-    if (!sources) return;
-    const map = { pota: 'enablePota', sota: 'enableSota', wwff: 'enableWwff', llota: 'enableLlota', wwbota: 'enableWwbota', tiles: 'enableTiles', cluster: 'enableCluster' };
-    const newSettings = {};
-    for (const [key, settingKey] of Object.entries(map)) {
-      if (key in sources) newSettings[settingKey] = !!sources[key];
-    }
-    // Save and apply — same as settings dialog save
-    Object.assign(settings, newSettings);
-    saveSettings(settings);
-    // Sync desktop UI — reload prefs so spots dropdown matches
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('reload-prefs');
-    }
-    // Reconnect cluster if toggled
-    if ('enableCluster' in newSettings) {
-      if (newSettings.enableCluster) connectCluster(); else disconnectCluster();
-    }
-    // Refresh spots with new sources
-    refreshSpots();
-    console.log('[Echo CAT] Sources updated:', newSettings);
-  });
-
-  remoteServer.on('set-echo-filters', (filters) => {
-    if (!filters) return;
-    // The client's ticked bands become the operator's off list, read against
-    // this rig, so a rig switch can re-tick them (#291, lib/spot-band-filter.js).
-    settings.echoFilters = SpotBandFilter.fromClient(filters, settings.echoFilters, activeRigBands());
-    saveSettings(settings);
-  });
-
-  // Per-band region mutes edited from a client (mobile parity for the
-  // desktop right-click flow). Sanitized, persisted, and echoed back inside
-  // echo-filters so every surface converges on the accepted set.
-  remoteServer.on('hide-spot', ({ call, key, expiresAt }) => {
-    changeSpotHides((h) => SpotHides.applyHide(h, call, key, expiresAt === undefined ? null : expiresAt));
-  });
-  remoteServer.on('unhide-spot', ({ call, key }) => {
-    changeSpotHides((h) => SpotHides.applyUnhide(h, call, key));
-  });
-  remoteServer.on('skip-spot', ({ call, frequency, skipped }) => changeSpotSkips(call, frequency, skipped));
   remoteServer.sendSpotHides(spotHidesNow(), spotSkipsNow()); // this server's hydrate copy
   remoteServer.sendOperators(operatorsPayload()); // the web client's Log-as chooser (KD9WI)
-
-  remoteServer.on('set-spot-mute-rules', (rules) => {
-    settings.spotMuteRules = normalizeMuteRules(rules);
-    saveSettings(settings);
-    // Desktop table/map/scan pick up a client-originated change live.
-    if (win && !win.isDestroyed()) win.webContents.send('spot-mute-rules', settings.spotMuteRules);
-    remoteServer.sendFiltersToClient({
-      ...(settings.echoFilters || {}),
-      muteRules: settings.spotMuteRules,
-    });
-  });
 
   remoteServer.on('rig-reconnect', () => {
     // Phone-initiated "my radio is back on, retry now" — same blessed pair
@@ -30668,25 +30628,6 @@ function connectRemote() {
     });
   });
 
-  // Audio device enumeration and selection from ECHOCAT
-  remoteServer.on('get-audio-devices', async () => {
-    try {
-      const devices = await win.webContents.executeJavaScript(`
-        navigator.mediaDevices.enumerateDevices().then(d =>
-          d.filter(x => x.kind === 'audioinput' || x.kind === 'audiooutput')
-           .map(x => ({ deviceId: x.deviceId, label: x.label || x.deviceId.slice(0, 20), kind: x.kind }))
-        )
-      `);
-      const current = {
-        input: settings.remoteAudioInput || '',
-        output: settings.remoteAudioOutput || '',
-      };
-      remoteServer.sendToClient({ type: 'audio-devices', devices, current });
-    } catch (err) {
-      console.error('[Echo CAT] Failed to enumerate audio devices:', err.message);
-    }
-  });
-
   remoteServer.on('set-audio-device', ({ kind, deviceId }) => {
     // remoteAudioInput/Output are SHARED with JTCAT's FT8 TX sink (the phone
     // op's audio and FT8 tones both go to the rig CODEC). Windows virtual
@@ -30761,36 +30702,6 @@ function connectRemote() {
   remoteServer.on('tx-drive-refused', () => {
     sendCatLog('[Audio] TX drive change refused — a guest without a verified callsign cannot change the TX level.');
     try { remoteServer.broadcastTxDriveState(currentTxDrive()); } catch { /* ignore */ }
-  });
-  // The receive level, same shape: one choke point, guests snapped back.
-  remoteServer.on('set-rx-level', ({ value }) => {
-    ipcMain.emit('rx-level-set', null, value);
-  });
-  remoteServer.on('rx-level-refused', () => {
-    sendCatLog('[Audio] Receive level change refused — a guest without a verified callsign cannot change it.');
-    try { remoteServer.broadcastRxLevelState(currentRxLevel()); } catch { /* ignore */ }
-  });
-  // A device moved the tuning step: the same writer as the desktop windows.
-  remoteServer.on('set-tune-step', ({ hz }) => { applyTuneStep(hz, 'remote'); });
-  remoteServer.on('set-tune-snap', ({ on }) => { applyTuneSnap(on); });
-  // A guest's step is not the owner's: send the real one back.
-  remoteServer.on('tune-step-refused', () => {
-    try { remoteServer.broadcastTuneStep(currentTuneStepHz()); } catch { /* ignore */ }
-    try { remoteServer.broadcastTuneSnap(settings.tuneSnap === true); } catch { /* ignore */ }
-  });
-
-  // A device's measurement of the shack clock. The reply goes to the asker,
-  // synchronously, while its message is being handled.
-  remoteServer.on('clock-apply', (m) => {
-    const d = StationClock.decideClockApply(m, { guest: m.guest, ntpLevel: stationClockNtpRawLevel() });
-    if (!d.ok) {
-      const message = StationClock.describeApplyError(d.error);
-      sendCatLog(`[Clock] Time from ${m.device || 'an ECHOCAT device'} not used: ${message}`);
-      remoteServer.sendToAsker({ type: 'clock-apply-result', ok: false, error: d.error, message, correctionMs: StationClock.aheadMs() });
-      return;
-    }
-    stationClockApply(d.aheadMs, { source: 'device', device: m.device || 'an ECHOCAT device', rttMs: Math.round(Number(m.rttMs)), samples: Number(m.samples) || 0 });
-    remoteServer.sendToAsker({ type: 'clock-apply-result', ok: true, correctionMs: StationClock.aheadMs() });
   });
 
   remoteServer.on('tx-eq-set', (eqConfig) => {
@@ -30957,42 +30868,6 @@ function connectRemote() {
     tuneRadio(_currentFreqHz / 1000, mode);
   });
 
-  remoteServer.on('toggle-rotor', ({ enabled }) => {
-    settings.rotorActive = enabled;
-    // ON means auto-rotate on QSY; Manual mode would silently ignore it.
-    if (enabled) settings.rotorMode = 'auto';
-    saveSettings(settings);
-    updateRemoteSettings(); // push updated state back to phone
-    console.log('[Echo CAT] Rotor ->', enabled ? 'ON' : 'OFF');
-  });
-
-  remoteServer.on('set-scan-dwell', ({ value }) => {
-    const val = Math.max(1, parseInt(value, 10) || 7);
-    settings.scanDwell = val;
-    saveSettings(settings);
-    updateRemoteSettings();
-    console.log('[Echo CAT] Scan dwell ->', val, 's');
-  });
-
-  remoteServer.on('set-max-age', ({ value }) => {
-    const val = Math.max(1, parseInt(value, 10) || 5);
-    settings.maxAgeMin = val;
-    saveSettings(settings);
-    updateRemoteSettings();
-    // The desktop table reads settings.maxAgeMin too — tell it.
-    if (win && !win.isDestroyed()) win.webContents.send('reload-prefs');
-    console.log('[Echo CAT] Max spot age ->', val, 'm');
-  });
-
-  remoteServer.on('set-dist-unit', ({ value }) => {
-    if (value === 'mi' || value === 'km') {
-      settings.distUnit = value;
-      saveSettings(settings);
-      updateRemoteSettings();
-      console.log('[Echo CAT] Distance unit ->', value);
-    }
-  });
-
   remoteServer.on('set-cw-xit', ({ value }) => {
     const val = Math.max(-999, Math.min(999, parseInt(value, 10) || 0));
     settings.cwXit = val;
@@ -31001,49 +30876,11 @@ function connectRemote() {
     console.log('[Echo CAT] CW XIT ->', val, 'Hz');
   });
 
-  remoteServer.on('set-cw-filter', ({ value }) => {
-    const val = Math.max(0, Math.min(3000, parseInt(value, 10) || 0));
-    settings.cwFilterWidth = val;
-    saveSettings(settings);
-    updateRemoteSettings();
-    console.log('[Echo CAT] CW Filter ->', val, 'Hz');
-  });
-
-  remoteServer.on('set-ssb-filter', ({ value }) => {
-    const val = Math.max(0, Math.min(4000, parseInt(value, 10) || 0));
-    settings.ssbFilterWidth = val;
-    saveSettings(settings);
-    updateRemoteSettings();
-    console.log('[Echo CAT] SSB Filter ->', val, 'Hz');
-  });
-
-  remoteServer.on('set-digital-filter', ({ value }) => {
-    const val = Math.max(0, Math.min(5000, parseInt(value, 10) || 0));
-    settings.digitalFilterWidth = val;
-    saveSettings(settings);
-    updateRemoteSettings();
-    console.log('[Echo CAT] Digital Filter ->', val, 'Hz');
-  });
-
-  remoteServer.on('set-enable-split', ({ value }) => {
-    settings.enableSplit = !!value;
-    saveSettings(settings);
-    updateRemoteSettings();
-    console.log('[Echo CAT] Split ->', value ? 'ON' : 'OFF');
-  });
-
   remoteServer.on('set-enable-atu', ({ value }) => {
     settings.enableAtu = !!value;
     saveSettings(settings);
     updateRemoteSettings();
     console.log('[Echo CAT] ATU Auto ->', value ? 'ON' : 'OFF');
-  });
-
-  remoteServer.on('set-tune-click', ({ value }) => {
-    settings.tuneClick = !!value;
-    saveSettings(settings);
-    updateRemoteSettings();
-    console.log('[Echo CAT] Tune Click ->', value ? 'ON' : 'OFF');
   });
 
   // QSO detail view on the phone (Casey 2026-11-27): the same model the
@@ -31098,23 +30935,6 @@ function connectRemote() {
     } catch (err) {
       console.error('[Echo CAT] Past activations error:', err.message);
       remoteServer.sendPastActivations([]);
-    }
-  });
-
-  // Unified Bug Report: the mobile app requests a desktop snapshot to fill
-  // the DESKTOP section of a shared report (see work/.../desktop-request-
-  // diagnostic-responder.md). Guest gating already happened in the server;
-  // here we gather live state and reply. ALWAYS reply (even on error) so the
-  // phone doesn't strand on its 5s timeout.
-  remoteServer.on('request-diagnostic', ({ requestId, redact }) => {
-    try {
-      remoteServer.sendDiagnosticSnapshot(gatherDesktopDiagnostic(requestId, redact));
-    } catch (err) {
-      try { appendDiagnosticLog('diagnostic.log', `[diag] gather failed: ${err.message || err}`); } catch {}
-      remoteServer.sendDiagnosticSnapshot({
-        type: 'diagnostic-snapshot', requestId: requestId || '', source: 'desktop',
-        error: String((err && err.message) || err),
-      });
     }
   });
 
@@ -32052,35 +31872,6 @@ function connectRemote() {
     sendCatLog('[JS8] heartbeat auto-reply (HB ACK) ' + (js8HbAck ? 'ON' : 'off') + ' (remote)');
     js8PushStatus();
   });
-  // Cluster node on/off from the ECHOCAT Spots Source menu (owner only —
-  // remote-server refuses a Guest Pass). Same writer as the desktop menu.
-  // Watchlist sync (capability 'watchlist-sync'): a device edits the general
-  // watchlist by operations, applied to the list as it is NOW, so the desktop
-  // and the device editing at once never overwrite each other
-  // (lib/watchlist-edit.js). Owner only — remote-server refuses a Guest Pass.
-  remoteServer.on('watchlist-edit', ({ add, remove, reqId } = {}) => {
-    markUserActive();
-    const r = WatchlistEdit.applyWatchlistEdit(settings.watchlist, { add, remove });
-    if (r.changed) {
-      settings.watchlist = r.next;
-      saveSettings(settings);
-      if (win && !win.isDestroyed()) win.webContents.send('watchlist-updated', settings.watchlist);
-      sendCatLog(`[watchlist] from ECHOCAT: ${r.added.length ? 'added ' + r.added.join(', ') : ''}${r.added.length && r.removed.length ? '; ' : ''}${r.removed.length ? 'removed ' + r.removed.join(', ') : ''}`);
-    }
-    remoteServer.sendToClient({
-      type: 'watchlist-result', ok: r.rejected.length === 0, reqId,
-      error: r.rejected.length ? `Not a watchlist entry: ${r.rejected.join(', ')}` : undefined,
-      added: r.added, removed: r.removed,
-    });
-    updateRemoteSettings(); // every client, the sender included, gets the list as it is now
-  });
-
-  remoteServer.on('set-cluster-node', ({ id, enabled, reqId } = {}) => {
-    const r = applyClusterNodeChoice(id, enabled, 'ECHOCAT');
-    // Answered every time, with the request's reqId, so two quick taps can
-    // each be matched to their own result (the blob echoes the truth too).
-    if (remoteServer.hasClient()) remoteServer.sendToClient({ type: 'cluster-node-result', ok: !!r.ok, error: r.ok ? undefined : r.error, reqId });
-  });
 
   // The whole of Idle Mode from a mobile device. Every field is optional and
   // validated on its own: a bad one is dropped (and named in the reply), the
@@ -32274,25 +32065,6 @@ function connectRemote() {
     applyJtcatTxGain(value, 'remote');
   });
 
-  // SSTV from ECHOCAT phone — open desktop SSTV popout
-  remoteServer.on('sstv-open', () => {
-    console.log('[SSTV] ECHOCAT sstv-open received, openSstvPopout=' + (typeof openSstvPopout));
-    if (openSstvPopout) openSstvPopout({ openedBy: 'app' });
-    else console.warn('[SSTV] openSstvPopout not yet assigned — second whenReady block not run?');
-    // Ask the popout to push its current compose to the phone. Popout may not
-    // exist yet on first open; the ipc handler tolerates that.
-    if (sstvPopoutWin && !sstvPopoutWin.isDestroyed()) {
-      sstvPopoutWin.webContents.send('sstv-send-compose-state');
-    }
-  });
-
-  // Phone asked for the current compose explicitly (on tab open etc.)
-  remoteServer.on('sstv-get-compose', () => {
-    if (sstvPopoutWin && !sstvPopoutWin.isDestroyed()) {
-      sstvPopoutWin.webContents.send('sstv-send-compose-state');
-    }
-  });
-
   // SSTV from ECHOCAT phone — receive photo, tune, encode, transmit. #357
   // (lib/sstv-send.js): the radio goes to the SSTV frequency before the
   // picture keys, the encoder gets its own copy of the pixels, and a failure
@@ -32445,64 +32217,6 @@ function connectRemote() {
     }
     console.log('[SSTV] ECHOCAT requested TX halt');
     sstvHaltTxNow();
-  });
-
-  // Newest first, one page at a time. A client that says thumbs:true gets
-  // 160 px JPEGs (thumb:true on each record) and fetches the full picture on
-  // tap; an older client gets full PNGs, at most 10 per page (30 were ~9 MB).
-  remoteServer.on('sstv-get-gallery', async ({ limit, offset, requestId, thumbs }) => {
-    let dir = '';
-    try {
-      dir = await ensureSstvGalleryDirAsync();
-      if (!dir) throw new Error('it did not answer');
-      const page = await SstvGallery.galleryPage(dir, { limit: thumbs ? limit : Math.min(limit || 10, 10), offset, thumbs }, sstvGalleryDeps());
-      for (const e of page.errors) sendCatLog('[SSTV] Gallery picture unreadable: ' + e);
-      remoteServer.sendSstvGallery(page.images, requestId, page.total);
-    } catch (err) {
-      // Say so, in the log a bug report carries and to the client, instead of
-      // pretending the folder is empty (the ReferenceError hid for six weeks).
-      sendCatLog('[SSTV] Gallery for ECHOCAT failed' + (dir ? ' (' + dir + ')' : '') + ': ' + err.message);
-      remoteServer.sendSstvGallery([], requestId, undefined, 'The pictures folder could not be read: ' + err.message);
-    }
-  });
-
-  remoteServer.on('sstv-get-gallery-image', async ({ filename, requestId }) => {
-    const name = SstvGallery.safeGalleryName(filename);
-    if (!name) { remoteServer.sendSstvGalleryImage({ filename, requestId, error: 'Not a gallery picture.' }); return; }
-    try {
-      const rec = await SstvGallery.galleryRecord(path.join(getSstvGalleryDir(), name), sstvGalleryDeps());
-      remoteServer.sendSstvGalleryImage({ filename: name, requestId, dataUrl: rec.dataUrl, width: rec.width, height: rec.height });
-    } catch (err) {
-      sendCatLog('[SSTV] Gallery picture ' + name + ' for ECHOCAT failed: ' + err.message);
-      remoteServer.sendSstvGalleryImage({ filename: name, requestId, error: 'That picture could not be read.' });
-    }
-  });
-
-  // CW macros pushed from ECHOCAT phone — phone localStorage gets wiped
-  // periodically by Safari ITP and similar; the desktop is the durable home.
-  // Write the CANONICAL set the desktop editor + macro bar read
-  // (settings.cwMacros) so phone edits actually SHOW on the desktop — they used
-  // to land in a separate settings.remoteCwMacros that the desktop never
-  // displayed. Drop that legacy override so cwMacros is the single source of
-  // truth and macros stay in sync both ways. Re-push to all clients and refresh
-  // the desktop macro bar (same pattern as voice-macros-updated).
-  remoteServer.on('save-cw-macros', ({ macros }) => {
-    settings.cwMacros = macros;
-    delete settings.remoteCwMacros;
-    saveSettings(settings);
-    updateRemoteSettings();
-    if (win && !win.isDestroyed()) win.webContents.send('cw-macros-updated');
-    sendCatLog(`[Echo CAT] Synced ${macros.length} CW macros from phone`);
-  });
-
-  // ECHOCAT prefs from phone (welcome-banner dismissed, etc.) — same
-  // localStorage-survivability story as the CW macros.
-  remoteServer.on('save-echo-pref', ({ key, value }) => {
-    if (!settings.echocatPrefs) settings.echocatPrefs = {};
-    settings.echocatPrefs[key] = value;
-    saveSettings(settings);
-    updateRemoteSettings();
-    sendCatLog(`[Echo CAT] Saved phone pref ${key}=${JSON.stringify(value)}`);
   });
 
   // Voice macro sync from ECHOCAT phone
@@ -32834,39 +32548,10 @@ function connectRemote() {
   scheduleCloudDeviceReRegister('echocat-start', 6000);
 
   // KiwiSDR bridge — must be inside connectRemote() so listeners survive reconnect
-  remoteServer.on('kiwi-connect', (msg) => {
-    // Fallback chain ends at the full list's first entry — belt-and-braces
-    // for any pre-reconcile settings.json where the phone-synced kiwiSdrList
-    // exists but the legacy slot keys were never mirrored.
-    const listFirst = (Array.isArray(settings.kiwiSdrList) && settings.kiwiSdrList[0]
-      && settings.kiwiSdrList[0].host) || '';
-    const raw = msg.host || settings.kiwiSdrHost1 || settings.kiwiSdrHost || listFirst;
-    const clean = raw.replace(/^https?:\/\//, '').replace(/\/+$/, '');
-    // An inline station password ("pw@host" or "user:pw@host") is split off
-    // before the host:port split, and never written to the log.
-    const inlinePw = sdrUserinfo(clean);
-    const hostPort = stripSdrUserinfo(clean);
-    sendCatLog(`[WebSDR] ECHOCAT connect: "${hostPort}"`);
-    const parts = hostPort.split(':');
-    if (parts[0]) {
-      require('electron').ipcMain.emit('kiwi-connect', { sender: { send: () => {} } }, { host: parts[0], port: parseInt(parts[1], 10) || 8073, password: msg.password || inlinePw || undefined });
-    }
-  });
   remoteServer.on('kiwi-disconnect', () => {
     kiwiAttempt = null; // closed by choice, not a failure
     if (kiwiClient) { kiwiClient.disconnect(); kiwiClient = null; }
     kiwiActive = false;
-  });
-  // QSY the SDR receiver mid-session. (Gap 20b.)
-  remoteServer.on('kiwi-tune', ({ freqKhz, mode }) => {
-    if (!kiwiClient || !kiwiActive) return;
-    const fKhz = parseFloat(freqKhz);
-    if (!isFinite(fKhz) || fKhz <= 0) return;
-    const m = (mode || _currentMode || 'usb').toLowerCase()
-      .replace('digu', 'usb').replace('digl', 'lsb')
-      .replace('pktusb', 'usb').replace('pktlsb', 'lsb');
-    kiwiClient.tune(fKhz, m);
-    sendCatLog(`[WebSDR] ECHOCAT QSY: ${fKhz} kHz ${m.toUpperCase()}`);
   });
   remoteServer.on('save-settings', (partial) => {
     // SDR list sync (desktop-ask sdr-list-full-sync): sanitize + reconcile
@@ -35239,6 +34924,7 @@ function disconnectKeyer() {
 }
 
 const solar = require('./main/solar')({
+  windows,
   getWindows: () => ({ vfoPopoutWin, conditionsPopoutWin }),
   sendCatLog,
 });
@@ -35453,8 +35139,20 @@ const spotFetch = require('./main/spot-fetch')({
 });
 const { refreshSpots, currentPotaSotaSpots } = spotFetch;
 
+// --- ECHOCAT messages, one file per subject: main/echocat-*.js ---
+const echocatSpotFilters = require('./main/echocat-spot-filters')({ onRemoteServer, getSettings: () => settings, saveSettings, getWin: () => win, activeRigBands, changeSpotHides, changeSpotSkips });
+const echocatWatchlist = require('./main/echocat-watchlist')({ onRemoteServer, getSettings: () => settings, saveSettings, getWin: () => win, markUserActive, sendCatLog, updateRemoteSettings });
+const echocatSpotSources = require('./main/echocat-spot-sources')({ onRemoteServer, getSettings: () => settings, saveSettings, getWin: () => win, connectCluster, disconnectCluster, refreshSpots, applyClusterNodeChoice });
+const echocatClock = require('./main/echocat-clock')({ onRemoteServer, stationClockNtpRawLevel, stationClockApply, sendCatLog });
+const echocatDiagnostics = require('./main/echocat-diagnostics')({ onRemoteServer, gatherDesktopDiagnostic, appendDiagnosticLog });
+const echocatKiwi = require('./main/echocat-kiwi')({ onRemoteServer, getSettings: () => settings, sendCatLog, getKiwiClient: () => kiwiClient, isKiwiActive: () => kiwiActive, dialMode: () => _currentMode });
+const echocatSstv = require('./main/echocat-sstv')({ onRemoteServer, getOpenSstvPopout: () => openSstvPopout, getSstvPopoutWin: () => sstvPopoutWin, ensureSstvGalleryDirAsync, sstvGalleryDeps, getSstvGalleryDir, sendCatLog });
+const echocatDevicePrefs = require('./main/echocat-device-prefs')({ onRemoteServer, getSettings: () => settings, saveSettings, getWin: () => win, updateRemoteSettings, sendCatLog });
+const echocatAudio = require('./main/echocat-audio')({ onRemoteServer, ipcMain, getSettings: () => settings, getWin: () => win, sendCatLog, currentRxLevel });
+const echocatPreferences = require('./main/echocat-preferences')({ onRemoteServer, getSettings: () => settings, saveSettings, updateRemoteSettings, getWin: () => win, applyTuneStep, applyTuneSnap, currentTuneStepHz });
+
 const dxcc = require('./main/dxcc')({
-  path, app, fs, isSqliteFile, parseSqliteConfirmed, parseAdifFile, resolveCallsign,
+  windows, path, app, fs, isSqliteFile, parseSqliteConfirmed, parseAdifFile, resolveCallsign,
 });
 const {
   buildDxccData, sendDxccData,
@@ -35784,7 +35482,7 @@ function notifyVfoVoiceMacros() {
 
 // --- Worked parks: main/worked-parks.js ---
 const parksWorked = require('./main/worked-parks')({
-  app, path, fs, parseAllRawQsos, ParksDb, parsePotaParksCSV, sendCatLog,
+  windows, app, path, fs, parseAllRawQsos, ParksDb, parsePotaParksCSV, sendCatLog,
 });
 const {
   saveLocalWorkedPark, loadWorkedParks, currentWorkedParks,
@@ -38335,123 +38033,6 @@ const {
 } = logbookForwarding;
 
 // --- App lifecycle ---
-function isOnScreen(saved) {
-  const displays = screen.getAllDisplays();
-  return displays.some(d => {
-    const b = d.bounds;
-    return saved.x < b.x + b.width && saved.x + saved.width > b.x &&
-           saved.y < b.y + b.height && saved.y + saved.height > b.y;
-  });
-}
-
-/** Clamp bounds so window fits within the nearest display's work area */
-function clampToWorkArea(bounds) {
-  // A window wholly on the work areas (one monitor or across two) stays exactly
-  // where it was; only one hanging off a screen is pulled onto the nearest.
-  if (require('./lib/window-place').onWorkAreas(bounds, screen.getAllDisplays().map((d) => d.workArea))) {
-    return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
-  }
-  const display = screen.getDisplayMatching(bounds) || screen.getPrimaryDisplay();
-  const wa = display.workArea;
-  const w = Math.min(bounds.width, wa.width);
-  const h = Math.min(bounds.height, wa.height);
-  const x = Math.max(wa.x, Math.min(bounds.x, wa.x + wa.width - w));
-  const y = Math.max(wa.y, Math.min(bounds.y, wa.y + wa.height - h));
-  return { x, y, width: w, height: h };
-}
-
-// Every window opens where it was, at the size it was (Casey 2026-11-11).
-// Restores settings[key] while it is on a screen, then saves it 0.7 s after
-// the operator stops moving or sizing and again at close, so a crash, an update
-// restart or a profile switch (app.exit, no 'close') keeps the last place.
-// getNormalBounds: a maximized window keeps the size it un-maximizes to.
-// New windows use this; test/window-rules-test.js holds every window to it.
-// #1159: the place carries maximized and the monitor it was on, so the window
-// comes back on that monitor (lib/window-place.js resolvePlace). opts.maximized:
-// an older separate flag for a place saved before #1159. Returns the place used.
-function rememberWindowPlace(w, key, { minWidth = 200, minHeight = 150 } = {}, opts = {}) {
-  const WindowPlace = require('./lib/window-place');
-  const place = placeWindow(w, settings[key], { minWidth, minHeight }, opts);
-  let timer = null;
-  const save = () => {
-    if (!w || w.isDestroyed() || w.isMinimized() || w.isFullScreen()) return;
-    const b = w.getNormalBounds();
-    const p = WindowPlace.toPlace(b, { display: screen.getDisplayMatching(b), maximized: w.isMaximized() });
-    if (WindowPlace.samePlace(settings[key], p)) return;
-    settings[key] = p;
-    saveSettings(settings);
-  };
-  const soon = () => { clearTimeout(timer); timer = setTimeout(save, 700); };
-  w.on('move', soon);
-  w.on('resize', soon);
-  w.on('maximize', soon);
-  w.on('unmaximize', soon);
-  w.on('close', () => { clearTimeout(timer); save(); });
-  return place;
-}
-
-// #1159: put a window at a saved place on the monitors there are now: its own
-// monitor (by id, then by that monitor's bounds, then by the rect), wholly on a
-// monitor that exists when its own is gone, and maximized if it was.
-// Mixed DPI (Windows, electron/electron#16444): a setBounds that moves a window
-// onto a monitor with another scale factor sizes it in the old monitor's scale,
-// so the size is read back and set once more when it did not land, and again
-// once the window is shown. Bounds are DIP throughout. Returns the place or null.
-function placeWindow(w, saved, { minWidth = 200, minHeight = 150 } = {}, opts = {}) {
-  const WindowPlace = require('./lib/window-place');
-  const place = WindowPlace.resolvePlace(saved, screen.getAllDisplays(), { minWidth, minHeight },
-    { primaryId: screen.getPrimaryDisplay().id, maximized: opts.maximized });
-  if (!place) return null;
-  w.setBounds(place.bounds);
-  if (WindowPlace.needsReapply(place.bounds, w.getBounds())) w.setBounds(place.bounds);
-  w.once('show', () => setTimeout(() => {
-    if (w.isDestroyed() || w.isMaximized() || w.isMinimized()) return;
-    if (WindowPlace.needsReapply(place.bounds, w.getBounds())) w.setBounds(place.bounds);
-  }, 0));
-  if (place.maximized) w.maximize();
-  return place;
-}
-
-function getIconPath() {
-  const variant = settings.lightIcon ? 'icon-light.png' : 'icon.png';
-  return path.join(__dirname, 'assets', variant);
-}
-
-// Native window surface color, matched to the active theme so a freshly-created
-// BrowserWindow doesn't paint the Electron default (white) for a frame before
-// the page CSS loads. Values mirror --bg-primary in styles.css for each theme:
-// light #f0f2f5, dark navy #1a1a2e, dark charcoal #0b0d10. (N3VD: white flash
-// opening the logbook in dark mode.)
-// The theme every window opens in: {theme, variant[, ds]} for loadFile's
-// query (popout-theme-bootstrap.js stamps it before first paint) and for the
-// live theme payloads. One place, so a design-system theme (lib/app-theme.js,
-// settings.appTheme) reaches every pop-out the classic themes reach.
-function resolveTheme() {
-  let dark = true;
-  try { dark = !!nativeTheme.shouldUseDarkColors; } catch { /* no nativeTheme in a test harness */ }
-  return AppTheme.resolveAppTheme(settings, dark);
-}
-// #345: the frame every visible window opens with (lib/window-frame.js). The
-// setting is read once, at the first window, so a change applies on restart and
-// every window of a run matches the main window.
-let _windowFrameSettings = null;
-function windowFrameSettings() {
-  if (!_windowFrameSettings && settings) _windowFrameSettings = { linuxNativeFrame: settings.linuxNativeFrame === true };
-  return _windowFrameSettings || {};
-}
-function windowFrame() {
-  return WindowFrame.windowFrameFor(process.platform, windowFrameSettings());
-}
-
-function themeQuery() {
-  const r = resolveTheme();
-  const q = { theme: r.theme, variant: r.variant };
-  if (r.ds) q.ds = r.ds;
-  // The page hides its own window buttons under the system frame (native-frame.css).
-  if (WindowFrame.usesNativeFrame(process.platform, windowFrameSettings())) q.frame = 'native';
-  return q;
-}
-
 // A theme change reaches every open window at once, the main window and every
 // pop-out alike, whichever surface made it (Settings, the quick toggle, a
 // synced setting). Each window's own theme handler may also run; both set the
@@ -38465,11 +38046,6 @@ function broadcastAppTheme() {
     if (w === winlinkFormWin) continue; // Pat's form page is not ours to restyle (#346)
     try { if (!w.isDestroyed()) w.webContents.executeJavaScript(js).catch(() => {}); } catch { /* ignore */ }
   }
-}
-
-function getThemeWindowBg() {
-  // Mirrors --ds-bg in renderer/tokens.css (lib/app-theme.js WINDOW_BG).
-  return AppTheme.WINDOW_BG[resolveTheme().ds] || AppTheme.WINDOW_BG.night;
 }
 
 function applyIconToAllWindows() {
@@ -38807,7 +38383,7 @@ const {
 
 // --- Events: main/events.js ---
 const eventBoards = require('./main/events')({
-  app, fs, path, sendCatLog, saveSettings, isRemoteMode, updateRemoteSettings, jtcatEventHuntSync, qsoLogPath,
+  windows, app, fs, path, sendCatLog, saveSettings, isRemoteMode, updateRemoteSettings, jtcatEventHuntSync, qsoLogPath,
   parseAllRawQsos, contestsCatalog, buildContestHistory, adifAppMode, EventsFeedSource, CloudAnnounce, EventAnnounce,
   EventChecklistScore, EventMeter, EventRegistry, mergeEvents, boardTouched, qsoDayInScheduleEntry, matchChecklistItem,
   matchingRegionEntry, unplacedCall, activeScheduleEntry, coveringScheduleEntries,
@@ -38825,9 +38401,31 @@ const {
 // --- Update check: main/updates.js ---
 const updates = require('./main/updates')({ app, fs, path, ipcMain, sendCatLog, txAtQuit });
 const { checkForUpdates } = updates;
+
+// --- Pop-out windows: each file opens its own and tells the owner, `windows` ---
+const mapWindows = require('./main/map-windows')({
+  appRoot: __dirname, ipcMain, BrowserWindow, windows, windowLook, currentRbnSpots, currentPskrMapSpots, sendPropStatus,
+});
+const spotWindows = require('./main/spot-windows')({
+  appRoot: __dirname, ipcMain, BrowserWindow, windows, windowLook, getClusterNodeList,
+  spotsNow: () => spotsWithinMaxAge([...currentPotaSotaSpots(), ...currentClusterSpots(), ...currentRbnWatchSpots(), ...currentPskrSpots()]),
+});
+const activationMapWindow = require('./main/activation-map-window')({ appRoot: __dirname, ipcMain, BrowserWindow, nativeImage, windows, windowLook });
+const { renderActivationShareImage } = activationMapWindow;
+const logbookWindow = require('./main/logbook-window')({
+  appRoot: __dirname, ipcMain, BrowserWindow, windows, windowLook, getFreqHz: () => _currentFreqHz, sendCatLog,
+});
+const logWindow = require('./main/log-window')({
+  appRoot: __dirname, ipcMain, BrowserWindow, windows, windowLook, clusterClients, isQuiet: () => _logPopoutQuiet, onClosed: logWindowClosed,
+});
+const conditionsWindow = require('./main/conditions-window')({
+  appRoot: __dirname, ipcMain, BrowserWindow, windows, windowLook, getSettings: () => settings, saveSettings, showSolarConditions,
+});
+
 /** Tells the files in main/ the new value of a variable they read. Called right
  *  after each assignment (test/main-process-names-test.js checks that). */
 function shareWithMain() {
+  windows.set('main', win); windows.set('jtcat', jtcatPopoutWin);
   sstvSideband.share({ settings });
   cwMacroVars.share({ win });
   aprsInternet.share({ win, settings });
@@ -38839,7 +38437,7 @@ function shareWithMain() {
   winlinkFiles.share({ settings });
   winlinkDiagnostics.share({ settings });
   spotFeeds.share({ win, settings, ctyDb, remoteServer, logPopoutWin, clusterPopoutWin, propPopoutWin });
-  parksWorked.share({ settings, win, remoteServer });
+  parksWorked.share({ settings, remoteServer });
   reporterFeeds.share({ win, settings, ctyDb, remoteServer, propPopoutWin });
   workedRosterMap.share({ settings, ctyDb, remoteServer });
   contactDetails.share({ settings, ctyDb });
@@ -38848,8 +38446,8 @@ function shareWithMain() {
   launcher.share({ settings, cloudTunnel });
   watchlist.share({ win, settings, jtcatPopoutWin });
   spotProcessing.share({ settings, ctyDb });
-  dxcc.share({ settings, win, ctyDb });
-  solar.share({ win, remoteServer });
+  dxcc.share({ settings, ctyDb });
+  solar.share({ remoteServer });
   winlinkFolders.share({ settings, patClient });
   gatewayLists.share({ settings, patClient, _patServiceCodes });
   winlinkCatalog.share({ settings, patClient });
@@ -38860,7 +38458,7 @@ function shareWithMain() {
   updates.share({ win, cloudTunnel });
   expeditions.share({ win, settings, remoteServer, jtcatPopoutWin });
   directory.share({ win, settings, remoteServer });
-  eventBoards.share({ win, settings, remoteServer, jtcatPopoutWin });
+  eventBoards.share({ settings, remoteServer });
 }
 
 // --- Anonymous telemetry ---
@@ -42043,6 +41641,17 @@ const qrzHandlers = require('./main/qrz')({
   loadWorkedQsos, path, app, fs,
 });
 
+// The windows that files in main/ open: main.js keeps a copy of each, for what it sends them.
+// Here, after every file shareWithMain() tells has started.
+windows.watch('log', (w) => { logPopoutWin = w; shareWithMain(); });
+windows.watch('logbook', (w) => { qsoPopoutWin = w; });
+windows.watch('cluster', (w) => { clusterPopoutWin = w; shareWithMain(); });
+windows.watch('prop', (w) => { propPopoutWin = w; shareWithMain(); });
+windows.watch('map', (w) => { popoutWin = w; });
+windows.watch('spots', (w) => { spotsPopoutWin = w; });
+windows.watch('actmap', (w) => { actmapPopoutWin = w; });
+windows.watch('conditions', (w) => { conditionsPopoutWin = w; });
+
 app.whenReady().then(() => {
   logStartupStage('app.whenReady fired');
   // #773: what Chromium got from the graphics driver, for "WebGL2 is not available" reports.
@@ -43313,146 +42922,7 @@ function cloudShackNotice(text, kind) {
   });
   ipcMain.on('win-close', () => { if (win) win.close(); });
 
-  // --- Pop-out Map Window ---
-  ipcMain.on('popout-map-open', () => {
-    if (popoutWin && !popoutWin.isDestroyed()) {
-      popoutWin.focus();
-      return;
-    }
-
-    const isMac = process.platform === 'darwin';
-    popoutWin = new BrowserWindow({
-      minWidth: 360, minHeight: 300, // never smaller than its own controls (N0KAH 2026-10-24)
-      width: 800,
-      height: 600,
-      title: 'POTACAT Map',
-      backgroundColor: getThemeWindowBg(),
-      show: false,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-popout.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-
-    rememberWindowPlace(popoutWin, 'mapPopoutBounds', { minWidth: 360, minHeight: 300 });
-    popoutWin.show();
-
-    popoutWin.setMenuBarVisibility(false);
-    popoutWin.loadFile(path.join(__dirname, 'renderer', 'map-popout.html'), { query: themeQuery() });
-
-
-    popoutWin.on('closed', () => {
-      popoutWin = null;
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('popout-map-status', false);
-      }
-    });
-
-    popoutWin.webContents.on('did-finish-load', () => {
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('popout-map-status', true);
-      }
-    });
-
-    // F12 opens DevTools in pop-out
-    popoutWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') {
-        popoutWin.webContents.toggleDevTools();
-      }
-    });
-  });
-
-  ipcMain.on('popout-map-close', () => {
-    if (popoutWin && !popoutWin.isDestroyed()) popoutWin.close();
-  });
-
-  // Relay filtered spots from main renderer to pop-out
-  ipcMain.on('popout-map-spots', (_e, data) => {
-    if (popoutWin && !popoutWin.isDestroyed()) {
-      popoutWin.webContents.send('popout-spots', data);
-    }
-  });
-
-  // Relay tune arc from main renderer to pop-out
-  ipcMain.on('popout-map-tune-arc', (_e, data) => {
-    if (popoutWin && !popoutWin.isDestroyed()) {
-      popoutWin.webContents.send('popout-tune-arc', data);
-    }
-  });
-
-  // Relay home position updates to pop-out
-  ipcMain.on('popout-map-home', (_e, data) => {
-    if (popoutWin && !popoutWin.isDestroyed()) {
-      popoutWin.webContents.send('popout-home', data);
-    }
-  });
-
-  // --- Propagation map pop-out ---
-  ipcMain.on('prop-popout-open', () => {
-    if (propPopoutWin && !propPopoutWin.isDestroyed()) {
-      propPopoutWin.focus();
-      return;
-    }
-
-    const isMac = process.platform === 'darwin';
-    propPopoutWin = new BrowserWindow({
-      minWidth: 480, minHeight: 360, // never smaller than its own controls (N0KAH 2026-10-24)
-      width: 900,
-      height: 650,
-      title: 'POTACAT — Propagation',
-      backgroundColor: getThemeWindowBg(),
-      show: false,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-prop-popout.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-    shareWithMain();
-
-    rememberWindowPlace(propPopoutWin, 'propPopoutBounds', { minWidth: 480, minHeight: 360 });
-    propPopoutWin.show();
-    propPopoutWin.setMenuBarVisibility(false);
-    propPopoutWin.loadFile(path.join(__dirname, 'renderer', 'prop-popout.html'), { query: themeQuery() });
-
-
-    propPopoutWin.on('closed', () => {
-      propPopoutWin = null;
-      shareWithMain();
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('prop-popout-status', false);
-      }
-    });
-
-    propPopoutWin.webContents.on('did-finish-load', () => {
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('prop-popout-status', true);
-      }
-      // Send current data to pop-out
-      if (currentRbnSpots().length > 0) propPopoutWin.webContents.send('rbn-spots', currentRbnSpots());
-      if (currentPskrMapSpots().length > 0) propPopoutWin.webContents.send('pskr-map-spots', currentPskrMapSpots());
-      sendPropStatus();
-    });
-
-    propPopoutWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') {
-        propPopoutWin.webContents.toggleDevTools();
-      }
-    });
-  });
-
-  ipcMain.on('prop-popout-minimize', () => { if (propPopoutWin && !propPopoutWin.isDestroyed()) propPopoutWin.minimize(); });
-  ipcMain.on('prop-popout-maximize', () => {
-    if (propPopoutWin && !propPopoutWin.isDestroyed()) {
-      propPopoutWin.isMaximized() ? propPopoutWin.unmaximize() : propPopoutWin.maximize();
-    }
-  });
-  ipcMain.on('prop-popout-close', () => { if (propPopoutWin && !propPopoutWin.isDestroyed()) propPopoutWin.close(); });
+  mapWindows.register(); // the map and propagation windows: main/map-windows.js
 
   // --- ECHOCAT pairing QR popout ---
   // Settings → ECHOCAT → "Open pairing QR" opens a small dedicated window
@@ -43668,243 +43138,11 @@ function cloudShackNotice(text, kind) {
     if (actmapPopoutWin && !actmapPopoutWin.isDestroyed()) actmapPopoutWin.webContents.send('wcag-mode', enabled);
   });
 
-  // Relay theme changes to pop-out
-  ipcMain.on('popout-map-theme', (_e, theme) => {
-    if (popoutWin && !popoutWin.isDestroyed()) {
-      popoutWin.webContents.send('popout-theme', theme);
-    }
-  });
+  mapWindows.registerMapControls();
 
-  // Pop-out window controls
-  ipcMain.on('popout-minimize', () => { if (popoutWin) popoutWin.minimize(); });
-  ipcMain.on('popout-maximize', () => {
-    if (!popoutWin) return;
-    if (popoutWin.isMaximized()) popoutWin.unmaximize();
-    else popoutWin.maximize();
-  });
-  ipcMain.on('popout-close', () => { if (popoutWin) popoutWin.close(); });
+  logbookWindow.register(); // the Logbook window: main/logbook-window.js
+  logWindow.register(); // the Log QSO window: main/log-window.js
 
-  // Relay log dialog request from pop-out to main renderer
-  ipcMain.on('popout-open-log', (_e, spot) => {
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('popout-open-log', spot);
-      win.focus();
-    }
-  });
-
-  // --- QSO Pop-out window ---
-  ipcMain.on('qso-popout-open', () => {
-    if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) {
-      // Self-heal a zombie window: if ready-to-show never fired (K4PEZ
-      // v1.9.4 — Logbook button dead after a JTCAT session until app
-      // relaunch), the window exists but was never shown, and focus()
-      // alone won't surface it.
-      if (qsoPopoutWin.isMinimized()) qsoPopoutWin.restore();
-      if (!qsoPopoutWin.isVisible()) {
-        sendCatLog('[Logbook] pop-out existed but was not visible — forcing show (ready-to-show was missed)');
-        qsoPopoutWin.show();
-      }
-      qsoPopoutWin.focus();
-      return;
-    }
-
-    const isMac = process.platform === 'darwin';
-    qsoPopoutWin = new BrowserWindow({
-      minWidth: 560, minHeight: 360, // never smaller than its own controls (N0KAH 2026-10-24)
-      width: 900,
-      height: 600,
-      title: 'POTACAT Logbook',
-      show: false,
-      backgroundColor: getThemeWindowBg(),
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-qso-popout.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-
-    rememberWindowPlace(qsoPopoutWin, 'qsoPopoutBounds', { minWidth: 560, minHeight: 360 });
-
-    qsoPopoutWin.setMenuBarVisibility(false);
-    qsoPopoutWin.loadFile(path.join(__dirname, 'renderer', 'qso-popout.html'), { query: themeQuery() });
-    // Show only once the page has painted, so the user never sees the empty
-    // (white) window surface flash before the dark theme loads. Pair with the
-    // backgroundColor above as a belt-and-suspenders guard. (N3VD)
-    //
-    // ready-to-show is NOT guaranteed on Windows — after a GPU-heavy
-    // session (JTCAT waterfall/audio) the hidden window's first paint can
-    // be skipped and the event never fires, leaving an invisible zombie
-    // that eats every later Logbook click (K4PEZ v1.9.4). Fall back to a
-    // timer; backgroundColor already prevents the white flash in that path.
-    const showQsoPopout = () => {
-      if (qsoPopoutWin && !qsoPopoutWin.isDestroyed() && !qsoPopoutWin.isVisible()) qsoPopoutWin.show();
-    };
-    qsoPopoutWin.once('ready-to-show', showQsoPopout);
-    const qsoShowFallback = setTimeout(() => {
-      if (qsoPopoutWin && !qsoPopoutWin.isDestroyed() && !qsoPopoutWin.isVisible()) {
-        sendCatLog('[Logbook] ready-to-show never fired — showing pop-out via fallback timer');
-        showQsoPopout();
-      }
-    }, 1500);
-    qsoPopoutWin.on('closed', () => clearTimeout(qsoShowFallback));
-
-
-    qsoPopoutWin.on('closed', () => {
-      qsoPopoutWin = null;
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('qso-popout-status', false);
-      }
-    });
-
-    qsoPopoutWin.webContents.on('did-finish-load', () => {
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('qso-popout-status', true);
-      }
-      // Push current rig frequency immediately so "+ New QSO" can
-      // auto-fill the Freq field on the very first click — otherwise
-      // the user has to wait for the next cat-frequency tick (~1s) to
-      // populate the cache.
-      if (typeof _currentFreqHz === 'number' && _currentFreqHz > 0) {
-        qsoPopoutWin.webContents.send('cat-frequency', _currentFreqHz);
-      }
-    });
-
-    // F12 opens DevTools in pop-out
-    qsoPopoutWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') {
-        qsoPopoutWin.webContents.toggleDevTools();
-      }
-    });
-  });
-
-  // QSO pop-out window controls
-  ipcMain.on('qso-popout-minimize', () => { if (qsoPopoutWin) qsoPopoutWin.minimize(); });
-  ipcMain.on('qso-popout-maximize', () => {
-    if (!qsoPopoutWin) return;
-    if (qsoPopoutWin.isMaximized()) qsoPopoutWin.unmaximize();
-    else qsoPopoutWin.maximize();
-  });
-  ipcMain.on('qso-popout-close', () => { if (qsoPopoutWin) qsoPopoutWin.close(); });
-
-  // Open the QSO pop-out (logbook) and set its search input to a callsign.
-  // Used by "View all in Logbook →" link in the ragchew log pop-out.
-  ipcMain.on('qso-popout-search-call', (_e, call) => {
-    const search = String(call || '').trim();
-    if (!search) return;
-    const fire = () => {
-      if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) {
-        qsoPopoutWin.webContents.send('qso-popout-set-search', search);
-      }
-    };
-    if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) {
-      qsoPopoutWin.focus();
-      fire();
-    } else {
-      ipcMain.emit('qso-popout-open');
-      // Window's renderer needs to load before it can accept the search msg.
-      setTimeout(fire, 600);
-    }
-  });
-
-  // Open the Logbook filtered to a date range (#1239: "Open today in the
-  // Logbook" from the QSOs-today panel). from/to are the date inputs' YYYY-MM-DD.
-  ipcMain.on('qso-popout-open-dates', (_e, range) => {
-    const from = String((range && range.from) || '');
-    const to = String((range && range.to) || '');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return;
-    const fire = () => {
-      if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) qsoPopoutWin.webContents.send('qso-popout-set-dates', { from, to });
-    };
-    if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) {
-      ipcMain.emit('qso-popout-open'); // restores and shows it if it was hidden
-      fire();
-    } else {
-      ipcMain.emit('qso-popout-open');
-      if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) qsoPopoutWin.webContents.once('did-finish-load', fire);
-    }
-  });
-
-  // ── Ragchew log pop-out (Ctrl+L) ──────────────────────────────────────
-  ipcMain.on('log-popout-open', (_e, prefill) => {
-    const quiet = _logPopoutQuiet;
-    if (logPopoutWin && !logPopoutWin.isDestroyed()) {
-      if (quiet) { logPopoutWin.showInactive(); logPopoutWin.moveTop(); } else logPopoutWin.focus();
-      // Re-send prefill so the open form picks up the latest CAT freq/mode
-      // even if the user is reopening from a different state.
-      if (prefill) logPopoutWin.webContents.send('log-popout-prefill', prefill);
-      return;
-    }
-    const isMac = process.platform === 'darwin';
-    logPopoutWin = new BrowserWindow({
-      width: 540,
-      height: 740,
-      // Loosened min size (W9TEF 2026-05-07): the form now flex-wraps so a
-      // 360-wide column is usable. minHeight still has to clear the title bar
-      // + callsign row + a couple form rows so the user can see what they're
-      // typing.
-      minWidth: 360,
-      minHeight: 420,
-      title: 'Log QSO',
-      backgroundColor: getThemeWindowBg(),
-      show: false,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-log-popout.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-    shareWithMain();
-    rememberWindowPlace(logPopoutWin, 'logPopoutBounds', { minWidth: 360, minHeight: 420 });
-    if (quiet) logPopoutWin.showInactive(); else logPopoutWin.show();
-    logPopoutWin.setMenuBarVisibility(false);
-    logPopoutWin.loadFile(path.join(__dirname, 'renderer', 'log-popout.html'), { query: themeQuery() });
-
-    logPopoutWin.on('closed', () => {
-      logPopoutWin = null;
-      shareWithMain();
-      setTypedCall('popout', ''); // a closed window is not holding a call
-      _logPopoutForReview = false;
-      if (win && !win.isDestroyed()) win.webContents.send('log-popout-status', false);
-      // Closing on a contact under review declines it; one the form never
-      // showed, or the next in line, comes straight back.
-      if (_appWindowsClosing) return;
-      const review = jtcatLogReviews.current;
-      if (review && review.shown) jtcatCancelLogReview(review.id);
-      jtcatShowLogReview();
-    });
-
-    logPopoutWin.webContents.on('did-finish-load', () => {
-      if (!logPopoutWin || logPopoutWin.isDestroyed()) return;
-      // Tell the main window this surface exists: a spot's Log button routes
-      // here instead of opening the in-window overlay when it does (W9TEF —
-      // he keeps this window on a second screen and clicking Log gave him a
-      // second, redundant form).
-      if (win && !win.isDestroyed()) win.webContents.send('log-popout-status', true);
-      // Send theme + prefill once the renderer is ready.
-      logPopoutWin.webContents.send('log-popout-theme', themeQuery());
-      if (prefill) logPopoutWin.webContents.send('log-popout-prefill', prefill);
-      // Replay current cluster status so the DX-spot toggle hydrates on
-      // open without waiting for the next status broadcast.
-      const nodes = [];
-      for (const [id, entry] of clusterClients) {
-        nodes.push({ id, name: entry.nodeConfig.name, host: entry.nodeConfig.host, connected: entry.client.connected });
-      }
-      logPopoutWin.webContents.send('cluster-status', { nodes });
-    });
-
-    // F12 toggles DevTools, mirroring other pop-outs.
-    logPopoutWin.webContents.on('before-input-event', (_e2, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') {
-        logPopoutWin.webContents.toggleDevTools();
-      }
-    });
-  });
-
-  // Frameless window controls for the log pop-out.
   // The pop-out's typed callsign, relayed to the main window so CW macros
   // can expand {call} while the operator logs in the pop-out (see
   // preload-log-popout.js reportCallsign).
@@ -43928,8 +43166,7 @@ function cloudShackNotice(text, kind) {
     const from = source || ((win && !win.isDestroyed() && _e.sender === win.webContents) ? 'main:log' : 'popout');
     setTypedCall(from, call);
   });
-  ipcMain.on('log-popout-minimize', () => { if (logPopoutWin) logPopoutWin.minimize(); });
-  ipcMain.on('log-popout-close', () => { if (logPopoutWin) logPopoutWin.close(); });
+  logWindow.registerControls();
 
   // A JTCAT contact under review (lib/log-review.js).
   ipcMain.on('log-review-shown', (_e, id) => {
@@ -43958,170 +43195,10 @@ function cloudShackNotice(text, kind) {
     if (_logReviewCloseTimer) { clearTimeout(_logReviewCloseTimer); _logReviewCloseTimer = null; }
   });
 
-  // Theme relay — fired by app.js whenever the user toggles light mode.
-  ipcMain.on('log-popout-theme', (_e, theme) => {
-    if (logPopoutWin && !logPopoutWin.isDestroyed()) {
-      logPopoutWin.webContents.send('log-popout-theme', theme);
-    }
-  });
+  logWindow.registerTheme();
+  logbookWindow.registerTheme();
 
-  // Relay theme to QSO pop-out
-  ipcMain.on('qso-popout-theme', (_e, theme) => {
-    if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) {
-      qsoPopoutWin.webContents.send('qso-popout-theme', theme);
-    }
-  });
-
-  // --- Spots Pop-out Window ---
-  ipcMain.on('spots-popout-open', () => {
-    if (spotsPopoutWin && !spotsPopoutWin.isDestroyed()) {
-      spotsPopoutWin.focus();
-      return;
-    }
-
-    const isMac = process.platform === 'darwin';
-    spotsPopoutWin = new BrowserWindow({
-      minWidth: 480, minHeight: 300, // never smaller than its own controls (N0KAH 2026-10-24)
-      width: 900,
-      height: 500,
-      title: 'POTACAT Spots',
-      backgroundColor: getThemeWindowBg(),
-      show: false,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-spots-popout.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-
-    rememberWindowPlace(spotsPopoutWin, 'spotsPopoutBounds', { minWidth: 480, minHeight: 300 });
-    spotsPopoutWin.show();
-
-    spotsPopoutWin.setMenuBarVisibility(false);
-    spotsPopoutWin.loadFile(path.join(__dirname, 'renderer', 'spots-popout.html'), { query: themeQuery() });
-
-
-    spotsPopoutWin.on('closed', () => {
-      spotsPopoutWin = null;
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('spots-popout-status', false);
-      }
-    });
-
-    spotsPopoutWin.webContents.on('did-finish-load', () => {
-      // Send current spots immediately
-      const merged = [...currentPotaSotaSpots(), ...currentClusterSpots(), ...currentRbnWatchSpots(), ...currentPskrSpots()];
-      spotsPopoutWin.webContents.send('spots-popout-data', spotsWithinMaxAge(merged));
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('spots-popout-status', true);
-      }
-    });
-
-    // F12 opens DevTools in pop-out
-    spotsPopoutWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') {
-        spotsPopoutWin.webContents.toggleDevTools();
-      }
-    });
-  });
-
-  // Spots pop-out window controls
-  ipcMain.on('spots-popout-minimize', () => { if (spotsPopoutWin) spotsPopoutWin.minimize(); });
-  ipcMain.on('spots-popout-maximize', () => {
-    if (!spotsPopoutWin) return;
-    if (spotsPopoutWin.isMaximized()) spotsPopoutWin.unmaximize();
-    else spotsPopoutWin.maximize();
-  });
-  ipcMain.on('spots-popout-close', () => { if (spotsPopoutWin) spotsPopoutWin.close(); });
-
-  // Relay theme to spots pop-out
-  ipcMain.on('spots-popout-theme', (_e, theme) => {
-    if (spotsPopoutWin && !spotsPopoutWin.isDestroyed()) {
-      spotsPopoutWin.webContents.send('spots-popout-theme', theme);
-    }
-  });
-
-  // Relay log dialog request from spots pop-out to main renderer
-  ipcMain.on('spots-popout-open-log', (_e, spot) => {
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('popout-open-log', spot);
-      win.focus();
-    }
-  });
-
-  // --- DX Cluster Terminal Pop-out ---
-  ipcMain.on('cluster-popout-open', () => {
-    if (clusterPopoutWin && !clusterPopoutWin.isDestroyed()) {
-      clusterPopoutWin.focus();
-      return;
-    }
-
-    const isMac = process.platform === 'darwin';
-    clusterPopoutWin = new BrowserWindow({
-      minWidth: 420, minHeight: 260, // never smaller than its own controls (N0KAH 2026-10-24)
-      width: 700,
-      height: 450,
-      title: 'DX Cluster Terminal',
-      backgroundColor: getThemeWindowBg(),
-      show: false,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-cluster-popout.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-    shareWithMain();
-
-    rememberWindowPlace(clusterPopoutWin, 'clusterPopoutBounds', { minWidth: 420, minHeight: 260 });
-    clusterPopoutWin.show();
-
-    clusterPopoutWin.setMenuBarVisibility(false);
-    clusterPopoutWin.loadFile(path.join(__dirname, 'renderer', 'cluster-popout.html'), { query: themeQuery() });
-
-
-    clusterPopoutWin.on('closed', () => {
-      clusterPopoutWin = null;
-      shareWithMain();
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('cluster-popout-status', false);
-      }
-    });
-
-    clusterPopoutWin.webContents.on('did-finish-load', () => {
-      // Send current node list
-      clusterPopoutWin.webContents.send('cluster-popout-nodes', getClusterNodeList());
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('cluster-popout-status', true);
-      }
-    });
-
-    // F12 opens DevTools in pop-out
-    clusterPopoutWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') {
-        clusterPopoutWin.webContents.toggleDevTools();
-      }
-    });
-  });
-
-  // Cluster pop-out window controls
-  ipcMain.on('cluster-popout-minimize', () => { if (clusterPopoutWin) clusterPopoutWin.minimize(); });
-  ipcMain.on('cluster-popout-maximize', () => {
-    if (!clusterPopoutWin) return;
-    if (clusterPopoutWin.isMaximized()) clusterPopoutWin.unmaximize();
-    else clusterPopoutWin.maximize();
-  });
-  ipcMain.on('cluster-popout-close', () => { if (clusterPopoutWin) clusterPopoutWin.close(); });
-
-  // Relay theme to cluster pop-out
-  ipcMain.on('cluster-popout-theme', (_e, theme) => {
-    if (clusterPopoutWin && !clusterPopoutWin.isDestroyed()) {
-      clusterPopoutWin.webContents.send('cluster-popout-theme', theme);
-    }
-  });
+  spotWindows.register(); // the Spots and DX Cluster windows: main/spot-windows.js
 
   // --- Bandspread Pop-out ---
   ipcMain.on('bandspread-popout-open', () => {
@@ -44231,136 +43308,8 @@ function cloudShackNotice(text, kind) {
   });
 
 
-  // --- Activation Map Pop-out ---
-  ipcMain.on('actmap-popout-open', () => {
-    if (actmapPopoutWin && !actmapPopoutWin.isDestroyed()) {
-      actmapPopoutWin.focus();
-      return;
-    }
-
-    const isMac = process.platform === 'darwin';
-    actmapPopoutWin = new BrowserWindow({
-      minWidth: 420, minHeight: 360, // never smaller than its own controls (N0KAH 2026-10-24)
-      width: 700,
-      height: 500,
-      title: 'Activation Map',
-      backgroundColor: getThemeWindowBg(),
-      show: false,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-actmap-popout.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-
-    rememberWindowPlace(actmapPopoutWin, 'actmapPopoutBounds', { minWidth: 420, minHeight: 360 });
-    actmapPopoutWin.show();
-
-    actmapPopoutWin.setMenuBarVisibility(false);
-    actmapPopoutWin.loadFile(path.join(__dirname, 'renderer', 'actmap-popout.html'), { query: themeQuery() });
-
-
-    actmapPopoutWin.on('closed', () => {
-      actmapPopoutWin = null;
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('actmap-popout-status', false);
-      }
-    });
-
-    actmapPopoutWin.webContents.on('did-finish-load', () => {
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('actmap-popout-status', true);
-      }
-    });
-
-    actmapPopoutWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') {
-        actmapPopoutWin.webContents.toggleDevTools();
-      }
-    });
-  });
-
-  // Activation map pop-out window controls
-  ipcMain.on('actmap-popout-minimize', () => { if (actmapPopoutWin) actmapPopoutWin.minimize(); });
-  ipcMain.on('actmap-popout-maximize', () => {
-    if (!actmapPopoutWin) return;
-    if (actmapPopoutWin.isMaximized()) actmapPopoutWin.unmaximize();
-    else actmapPopoutWin.maximize();
-  });
-  ipcMain.on('actmap-popout-close', () => { if (actmapPopoutWin) actmapPopoutWin.close(); });
-
-  // Relay activation data to pop-out
-  ipcMain.on('actmap-popout-data', (_e, data) => {
-    if (actmapPopoutWin && !actmapPopoutWin.isDestroyed()) {
-      actmapPopoutWin.webContents.send('actmap-data', data);
-    }
-  });
-
-  ipcMain.on('actmap-popout-contact', (_e, data) => {
-    if (actmapPopoutWin && !actmapPopoutWin.isDestroyed()) {
-      actmapPopoutWin.webContents.send('actmap-contact-added', data);
-    }
-  });
-
-  ipcMain.on('actmap-popout-theme', (_e, theme) => {
-    if (actmapPopoutWin && !actmapPopoutWin.isDestroyed()) {
-      actmapPopoutWin.webContents.send('actmap-theme', theme);
-    }
-  });
-
-  // Capture activation map pop-out as PNG for social share image
-  // Save / Copy the activation as a social image (NO4D 2026-09-25: "is there
-  // a way to export the map of an activation?"; Casey: "an attractive image
-  // to be posted on IG/FB/TikTok ... mindful of safe zones"). Rendered
-  // off-screen at an exact size by renderer/actmap-share.html — post 4:5
-  // (1080x1350) or story 9:16 (1080x1920); the safe zones live in that page —
-  // so the result doesn't depend on how big the Activation window is.
-  const ACTMAP_SHARE_SIZES = { post: { width: 1080, height: 1350 }, story: { width: 1080, height: 1920 } };
-  async function renderActivationShareImage(share) {
-    const format = share && share.format === 'story' ? 'story' : 'post';
-    const size = ACTMAP_SHARE_SIZES[format];
-    // The window itself stays small: Windows clamps a window to the screen
-    // height even when hidden, so a 1920-tall window came out ~1000 tall and
-    // stretched. The page's viewport is set through the DevTools protocol
-    // instead, which is independent of the window, and captured from there.
-    const w = new BrowserWindow({
-      show: false, frame: false, width: 540, height: 540,
-      webPreferences: {
-        offscreen: true,
-        preload: path.join(__dirname, 'preload-actmap-share.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-    const dbg = w.webContents.debugger;
-    try {
-      dbg.attach('1.3');
-      const metrics = { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: false };
-      // Only AFTER a page has loaded: setDeviceMetricsOverride on the initial
-      // blank page crashes Electron 39 outright (the whole app). And the
-      // window must stay offscreen — a merely hidden one never paints, so the
-      // capture hangs.
-      await w.loadFile(path.join(__dirname, 'renderer', 'actmap-share.html'));
-      await dbg.sendCommand('Emulation.setDeviceMetricsOverride', metrics);
-      const ready = new Promise((resolve) => {
-        const onReady = (e) => { if (e.sender === w.webContents) { ipcMain.removeListener('actmap-share-ready', onReady); resolve(); } };
-        ipcMain.on('actmap-share-ready', onReady);
-        setTimeout(() => { ipcMain.removeListener('actmap-share-ready', onReady); resolve(); }, 15000);
-      });
-      w.webContents.send('actmap-share-data', { ...share, format });
-      await ready;
-      const shot = await dbg.sendCommand('Page.captureScreenshot', {
-        format: 'png', clip: { x: 0, y: 0, width: size.width, height: size.height, scale: 1 },
-      });
-      return nativeImage.createFromBuffer(Buffer.from(shot.data, 'base64'));
-    } finally {
-      try { dbg.detach(); } catch {}
-      if (!w.isDestroyed()) w.destroy();
-    }
-  }
-
+  activationMapWindow.register(); // the Activation Map window: main/activation-map-window.js
+  // Saving or copying its picture (drawn there) stays here: it asks for a file and looks up countries.
   ipcMain.handle('actmap-save-image', async (_e, opts) => {
     const owner = actmapPopoutWin && !actmapPopoutWin.isDestroyed() ? actmapPopoutWin : null;
     const action = opts && opts.action === 'copy' ? 'copy' : 'save';
@@ -44398,30 +43347,7 @@ function cloudShackNotice(text, kind) {
     }
   });
 
-  ipcMain.handle('capture-actmap-popout', async () => {
-    if (!actmapPopoutWin || actmapPopoutWin.isDestroyed()) {
-      return { success: false, error: 'Activation map is not open' };
-    }
-    try {
-      // Hide UI overlays before capture
-      await actmapPopoutWin.webContents.executeJavaScript(`
-        document.querySelector('.titlebar').style.display = 'none';
-        document.getElementById('qso-counter').style.display = 'none';
-      `);
-      // Wait a frame for Leaflet to reflow into the freed space
-      await new Promise(r => setTimeout(r, 200));
-      const nativeImage = await actmapPopoutWin.webContents.capturePage();
-      // Restore UI overlays
-      await actmapPopoutWin.webContents.executeJavaScript(`
-        document.querySelector('.titlebar').style.display = '';
-        document.getElementById('qso-counter').style.display = '';
-      `);
-      const dataUrl = nativeImage.toDataURL();
-      return { success: true, dataUrl, width: nativeImage.getSize().width, height: nativeImage.getSize().height };
-    } catch (err) {
-      return { success: false, error: err.message };
-    }
-  });
+  activationMapWindow.registerCapture();
 
   // --- VFO Pop-out Window ---
   ipcMain.on('vfo-popout-open', () => {
@@ -44609,95 +43535,7 @@ function cloudShackNotice(text, kind) {
     if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) vfoPopoutWin.webContents.send('vfo-popout-theme', theme);
   });
 
-  // Conditions popout — solar / propagation panel in its own window.
-  // Mirrors the VFO popout pattern: frameless on win/linux, hiddenInset
-  // titlebar on mac, bounds restored across sessions, theme propagated
-  // on open + on every theme toggle.
-  ipcMain.on('conditions-popout-open', () => {
-    if (conditionsPopoutWin && !conditionsPopoutWin.isDestroyed()) { conditionsPopoutWin.focus(); return; }
-    const isMac = process.platform === 'darwin';
-    conditionsPopoutWin = new BrowserWindow({
-      minWidth: CONDITIONS_MIN_W, minHeight: CONDITIONS_MIN_H, // never smaller than its own controls (N0KAH 2026-10-24)
-      width: 1100, height: 720, title: 'POTACAT — Conditions',
-      backgroundColor: getThemeWindowBg(),
-      show: false,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-conditions-popout.js'),
-        contextIsolation: true, nodeIntegration: false,
-      },
-    });
-    // Any saved size the window can have is restored. The old floor (wider
-    // than 400, taller than 300) threw away the narrow strip people keep on a
-    // second screen and reopened it at 1100x720 (W9TEF 2026-10-22: "remembers
-    // its open/close status, but not the size/position").
-    // #1159: the helper keeps maximized too; conditionsPopoutMaximized is the
-    // flag older versions wrote beside the bounds.
-    rememberWindowPlace(conditionsPopoutWin, 'conditionsPopoutBounds', { minWidth: CONDITIONS_MIN_W, minHeight: CONDITIONS_MIN_H },
-      { maximized: settings.conditionsPopoutMaximized });
-    conditionsPopoutWin.show();
-    conditionsPopoutWin.setMenuBarVisibility(false);
-    conditionsPopoutWin.loadFile(path.join(__dirname, 'renderer', 'conditions-popout.html'), { query: themeQuery() });
-    conditionsPopoutWin.webContents.on('did-finish-load', () => {
-      conditionsPopoutWin.webContents.send('conditions-popout-theme', themeQuery());
-      // Restore the user's last zoom level so Ctrl+ "sticks" across
-      // reopens. Default 0 = 100%. Electron clamps -8..+8 internally.
-      const savedZoom = typeof settings.conditionsPopoutZoom === 'number' ? settings.conditionsPopoutZoom : 0;
-      try { conditionsPopoutWin.webContents.setZoomLevel(savedZoom); } catch { /* ignore */ }
-      // Push whatever's in cache so the panel paints instantly. If
-      // nothing cached yet, kick a refresh — keeps cold-open from
-      // staring at "Loading…" for up to 10 minutes.
-      showSolarConditions();
-    });
-    conditionsPopoutWin.on('close', () => {
-      if (conditionsPopoutWin && !conditionsPopoutWin.isDestroyed() && !conditionsPopoutWin.isMinimized()) {
-        // The place (and maximized) is rememberWindowPlace's; this keeps the zoom.
-        settings.conditionsPopoutMaximized = conditionsPopoutWin.isMaximized();
-        try { settings.conditionsPopoutZoom = conditionsPopoutWin.webContents.getZoomLevel(); } catch { /* ignore */ }
-        saveSettings(settings);
-      }
-    });
-    conditionsPopoutWin.on('closed', () => { conditionsPopoutWin = null; });
-    // Ctrl/Cmd + = / + / - / 0 → zoom in / out / reset. Electron's
-    // built-in browser shortcuts don't fire when the menu bar is hidden,
-    // so wire them up here. Each step is 0.5 zoom-levels which roughly
-    // matches Chromium's default 110% → 125% → 150% progression.
-    conditionsPopoutWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.type !== 'keyDown') return;
-      const wc = conditionsPopoutWin.webContents;
-      if (input.key === 'F12') { wc.toggleDevTools(); return; }
-      const mod = input.control || input.meta;
-      if (!mod) return;
-      if (input.key === '=' || input.key === '+') {
-        wc.setZoomLevel(Math.min(8, wc.getZoomLevel() + 0.5));
-      } else if (input.key === '-' || input.key === '_') {
-        wc.setZoomLevel(Math.max(-3, wc.getZoomLevel() - 0.5));
-      } else if (input.key === '0') {
-        wc.setZoomLevel(0);
-      }
-    });
-  });
-  ipcMain.on('conditions-popout-minimize', () => { if (conditionsPopoutWin && !conditionsPopoutWin.isDestroyed()) conditionsPopoutWin.minimize(); });
-  ipcMain.on('conditions-popout-maximize', () => {
-    if (conditionsPopoutWin && !conditionsPopoutWin.isDestroyed()) {
-      conditionsPopoutWin.isMaximized() ? conditionsPopoutWin.unmaximize() : conditionsPopoutWin.maximize();
-    }
-  });
-  ipcMain.on('conditions-popout-close', () => { if (conditionsPopoutWin && !conditionsPopoutWin.isDestroyed()) conditionsPopoutWin.close(); });
-  ipcMain.on('conditions-popout-theme', (_e, theme) => {
-    if (conditionsPopoutWin && !conditionsPopoutWin.isDestroyed()) conditionsPopoutWin.webContents.send('conditions-popout-theme', theme);
-  });
-  // Renderer-driven zoom step (Ctrl+wheel). The renderer can't call
-  // webContents.setZoomLevel itself with contextIsolation on, so it
-  // emits a +1 / -1 hint and main applies the actual delta.
-  ipcMain.on('conditions-popout-zoom-by', (_e, delta) => {
-    if (!conditionsPopoutWin || conditionsPopoutWin.isDestroyed()) return;
-    const wc = conditionsPopoutWin.webContents;
-    const step = delta > 0 ? 0.5 : -0.5;
-    const next = Math.max(-3, Math.min(8, wc.getZoomLevel() + step));
-    wc.setZoomLevel(next);
-  });
+  conditionsWindow.register(); // the Conditions window: main/conditions-window.js
 
   ipcMain.on('vfo-tuned-spot', (_e, spot) => {
     _lastVfoTunedSpot = spot || null; // replayed when the VFO window loads

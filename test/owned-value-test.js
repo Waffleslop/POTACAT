@@ -1,0 +1,90 @@
+#!/usr/bin/env node
+'use strict';
+// lib/owned-value.js: one value with one owner, and every reader told when it is
+// replaced. Then a real main/ file, started with a real owner and fakes, uses the
+// main window that is open now.
+const assert = require('assert');
+const { ownedValue, ownedValues } = require('../lib/owned-value');
+
+let pass = 0, fail = 0;
+function test(name, fn) {
+  try { fn(); pass++; console.log('  ok  ' + name); }
+  catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + e.message); }
+}
+
+test('null until it is set; undefined is kept as null', () => {
+  const o = ownedValue();
+  assert.strictEqual(o.get(), null);
+  o.set(1);
+  assert.strictEqual(o.get(), 1);
+  o.set(undefined);
+  assert.strictEqual(o.get(), null);
+});
+test('a watcher is told now, and in the same call each time the value is replaced', () => {
+  const o = ownedValue(), seen = [];
+  o.set('a');
+  o.watch((v) => { seen.push(v); });
+  assert.deepStrictEqual(seen, ['a']);
+  o.set('b');
+  assert.deepStrictEqual(seen, ['a', 'b']);
+  o.set(null);
+  assert.deepStrictEqual(seen, ['a', 'b', null]);
+});
+test('the value it already holds tells nobody, and neither does a change inside it', () => {
+  const o = ownedValue(), v = { n: 1 }, seen = [];
+  o.set(v);
+  o.watch((x) => { seen.push(x); });
+  o.set(v);
+  v.n = 2;
+  assert.strictEqual(seen.length, 1);
+  assert.strictEqual(o.get().n, 2);
+});
+test('watchers are told in the order they came, and the owner already has the new value', () => {
+  const o = ownedValue(), seen = [];
+  o.watch(() => { seen.push('first ' + o.get()); });
+  o.watch(() => { seen.push('second ' + o.get()); });
+  seen.length = 0;
+  o.set(5);
+  assert.deepStrictEqual(seen, ['first 5', 'second 5']);
+});
+test('a watcher that sets the same value again (main.js, through shareWithMain) does not go round', () => {
+  const o = ownedValue();
+  let n = 0;
+  o.watch((v) => { n++; o.set(v); });
+  o.set('w');
+  assert.strictEqual(n, 2);
+});
+test('by name: one window opening or closing does not reach the watcher of another', () => {
+  const w = ownedValues(['map', 'spots']), map = [], spots = [];
+  w.watch('map', (v) => { map.push(v); });
+  w.watch('spots', (v) => { spots.push(v); });
+  w.set('map', 'M');
+  assert.strictEqual(w.get('map'), 'M');
+  w.set('map', null);
+  assert.strictEqual(w.get('map'), null, 'closed reads as null');
+  assert.deepStrictEqual([map, spots], [[null, 'M', null], [null]]);
+});
+test('a name that is not on the list throws, in get, set and watch', () => {
+  const w = ownedValues(['map']);
+  for (const f of [() => w.get('mpa'), () => w.set('mpa', 1), () => w.watch('mpa', () => {})]) assert.throws(f, /mpa/);
+});
+test('main/worked-parks.js sends to the main window that is open now', () => {
+  const windows = ownedValues(['main']), sent = [];
+  const win = (name) => ({ isDestroyed: () => false, webContents: { send: (ch) => sent.push(name + ' ' + ch) } });
+  const parks = require('../main/worked-parks')({
+    windows, app: { getPath: () => '' }, path: require('path'), fs: { existsSync: () => false },
+    parseAllRawQsos: () => [], ParksDb: {}, parsePotaParksCSV: () => new Map(), sendCatLog: () => {},
+  });
+  parks.share({ settings: {}, remoteServer: null });
+  const load = () => { sent.length = 0; parks.loadWorkedParks(); return sent.join(); };
+  assert.strictEqual(load(), '', 'no window yet');
+  windows.set('main', win('one'));
+  assert.strictEqual(load(), 'one worked-parks,one credited-parks');
+  windows.set('main', win('two'));
+  assert.strictEqual(load(), 'two worked-parks,two credited-parks');
+  windows.set('main', null);
+  assert.strictEqual(load(), '');
+});
+
+console.log(`\nOwned value: ${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
