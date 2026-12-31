@@ -602,6 +602,7 @@ const { AntennaGeniusClient } = require('./lib/antenna-genius');
 const { TunerGeniusClient } = require('./lib/tuner-genius');
 const { FreedvEngine } = require('./lib/freedv-engine');
 const { SstvEngine, sstvRxVisLogLine } = require('./lib/sstv-engine');
+const { isDaytimeAt } = require('./lib/sun-times');
 const SstvSend = require('./lib/sstv-send'); // #357: a picture from ECHOCAT: copy, tune first, fail as a status line
 const SstvQuietWait = require('./lib/sstv-quiet-wait'); // #326: wait for the frequency to be quiet before a picture keys
 const { decideSstvStop, sstvDecoderState } = require('./lib/sstv-decoder-state');
@@ -17242,13 +17243,7 @@ function js8OnJs8Dial() {
  *  than a naive clock split. Casey 2026-08-09: "20m in day, 40m at night."
  *  Falls back to 20m with no grid set. */
 function js8DefaultBand() {
-  const pos = gridToLatLon(settings.grid);
-  if (!pos) return '20m';
-  const now = new Date();
-  const utcH = now.getUTCHours() + now.getUTCMinutes() / 60;
-  const sun = getSunTimes(pos.lat, pos.lon, now);
-  const daytime = utcH >= sun.sunrise && utcH < sun.sunset;
-  return daytime ? '20m' : '40m';
+  return isDaytimeAtStation() ? '20m' : '40m';
 }
 
 /** On JS8 start, land on a JS8 calling frequency if the rig isn't already on
@@ -30368,7 +30363,7 @@ function connectRemote() {
   // origin check.
   remoteServer.on('server-state', onEchocatServerState);
 
-  remoteServer.on('tune', ({ freqKhz, mode, bearing, channelId, pickSideband }) => {
+  remoteServer.on('tune', ({ freqKhz, mode, bearing, channelId, pickSideband, sstv }) => {
     // A Channels tap from ECHOCAT names its channel: one with a memory
     // number is recalled on the radio instead (#308). Older apps send no
     // channelId and are tuned by frequency, as before.
@@ -30414,6 +30409,7 @@ function connectRemote() {
     // Only clear XIT for manual freq entry (no mode); apply CW XIT for spot clicks
     // A band button or typed frequency from the device: the band's sideband
     // in voice SSB, the same as on the desktop (#445).
+    mode = sstvSideband.modeFromDevice(freqKhz, mode, sstv);
     const _tuned = tuneRadio(freqKhz, mode || (pickSideband && bandJumpMode(freqKhz)) || mode, bearing, { clearXit: !mode });
     if (_tuned && _tuned.refused) {
       // Said on the device that asked, not a silent snap-back (#1202).
@@ -33132,18 +33128,18 @@ function connectRemote() {
       // radio is not moved for it.
       const plan = guest ? { act: 'stay' } : SstvSend.sendChannel({
         radioHz: _currentFreqHz, requestedKhz: freqKhz, bands: activeRigBands(),
-        daytime: gridToLatLon(settings.grid) ? isDaytimeAtStation() : true, split: !!_currentSplit,
+        daytime: gridToLatLon(settings.grid) ? isDaytimeAtStation() : true, split: !!_currentSplit, modeFor: sstvSideband.modeFor,
       });
       if (plan.why) sendCatLog('[SSTV] ' + plan.why);
       // Open the desktop popout so the operator can see what's being sent. The
       // popout also owns TX audio playback for the Flex audio path, and opening
       // it hands the radio over from JTCAT before the tune below. It opens on
-      // the frequency chosen here (or the one the radio is on), so its own
-      // tune on open does not move the radio somewhere else mid-picture.
+      // the frequency chosen here (or the one the radio is on) and
+      // does not tune: a mode sent by it later would land in the picture.
       const popoutWasOpen = !!(sstvPopoutWin && !sstvPopoutWin.isDestroyed());
       if (!popoutWasOpen && openSstvPopout) {
         const hereKhz = plan.act === 'tune' ? plan.freqKhz : Math.round((_currentFreqHz || 0) / 1000);
-        openSstvPopout(hereKhz > 0 ? { openedBy: 'app', freqKhz: hereKhz, mode: plan.mode || '' } : { openedBy: 'app' });
+        openSstvPopout({ openedBy: 'app', noTune: true, freqKhz: hereKhz > 0 ? hereKhz : 0, mode: plan.mode || '' });
       }
       if (plan.act === 'tune') {
         sendCatLog(`[SSTV] picture from ECHOCAT: tuning to ${(plan.freqKhz / 1000).toFixed(3)} MHz ${plan.mode} before it is sent`);
@@ -33173,8 +33169,8 @@ function connectRemote() {
       // the array it was given empty, and pushTxImage reads rgba later.
       // #326: the picture waits at encode-complete for a quiet frequency when
       // the shack's setting is on, or when this client asked (waitQuiet).
-      _sstvNextPicture = { requested: waitQuiet === true, from: guest ? 'guest ' + (guest.call || '') : 'ECHOCAT', queuedBy: guest ? { code: guest.code, call: guest.call || '' } : null };
-      sstvEngine.encode(SstvSend.ownCopy(rgba), size.width, size.height, mode);
+      const ask = sstvQuietGateGet().ask({ requested: waitQuiet === true, from: guest ? 'guest ' + (guest.call || '') : 'ECHOCAT', queuedBy: guest ? { code: guest.code, call: guest.call || '' } : null });
+      sstvEngine.encode(SstvSend.ownCopy(rgba), size.width, size.height, mode, ask);
     } catch (err) {
       sstvSendFailed(SstvSend.failText(err), { log: 'ECHOCAT picture not sent: ' + err.message });
     }
@@ -33221,7 +33217,9 @@ function connectRemote() {
   // Release PTT FIRST (FCC safety — don't leave the Flex keyed), then tell
   // the popout to stop audio playback, then notify all clients.
   remoteServer.on('sstv-send-now', ({ guest, refuse } = {}) => sstvQuietSendNow('ECHOCAT', guest, refuse)); // #326: the waiting picture goes now
+  remoteServer.on('estop', ({ guest } = {}) => sstvQuietGateGet().stop(guest)); // a picture waiting or being encoded must not key after it; a guest's stop drops only their own (#974)
   remoteServer.on('sstv-halt-tx', ({ guest, refuse } = {}) => {
+    sstvQuietGateGet().stop(guest); // their own picture, waiting or still being encoded; the owner's stop: any
     // #974: a guest's HALT while someone else's picture waits does not cancel
     // that picture (refused, with the reason); a real transmission still stops.
     if (guest && _sstvQuietGate && _sstvQuietGate.waiting()) {
@@ -39720,6 +39718,7 @@ const { checkForUpdates } = updates;
 /** Tells the files in main/ the new value of a variable they read. Called right
  *  after each assignment (test/main-process-names-test.js checks that). */
 function shareWithMain() {
+  sstvSideband.share({ settings });
   cwMacroVars.share({ win });
   aprsInternet.share({ win, settings });
   winlinkPosition.share({ settings });
@@ -39996,14 +39995,7 @@ function applyIdleModeChange(msg) {
   return { applied, rejected, changed };
 }
 
-function isDaytimeAtStation() {
-  const pos = gridToLatLon(settings.grid);
-  if (!pos) return true;
-  const now = new Date();
-  const utcH = now.getUTCHours() + now.getUTCMinutes() / 60;
-  const sun = getSunTimes(pos.lat, pos.lon, now);
-  return utcH >= sun.sunrise && utcH < sun.sunset;
-}
+const isDaytimeAtStation = () => isDaytimeAt(gridToLatLon(settings.grid), new Date());
 
 // Idle JTTY: move to the other band at sunrise/sunset, and say so IN the feed
 // — a marker row on the pop-out, ECHOCAT Web and the mobile device (it rides
@@ -40028,25 +40020,26 @@ function autoIdleJttyFollowSun() {
     band, freqKhz: khz, text: `Band changed to ${band} (${FreqDots.khzMhz(khz)}) at ${why}` });
 }
 
-function getSunTimes(lat, lon, date) {
-  const dayOfYear = Math.floor((date - new Date(date.getFullYear(), 0, 0)) / 86400000);
-  const declination = -23.45 * Math.cos(2 * Math.PI / 365 * (dayOfYear + 10));
-  const decRad = declination * Math.PI / 180;
-  const latRad = lat * Math.PI / 180;
-  const cosHA = -(Math.sin(latRad) * Math.sin(decRad)) / (Math.cos(latRad) * Math.cos(decRad));
-  if (cosHA > 1) return { sunrise: 12, sunset: 12 };   // polar night
-  if (cosHA < -1) return { sunrise: 0, sunset: 24 };   // midnight sun
-  const ha = Math.acos(cosHA) * 180 / Math.PI;
-  const noon = 12 - lon / 15;
-  return { sunrise: noon - ha / 15, sunset: noon + ha / 15 };
-}
+// --- The sideband SSTV uses on each band: main/sstv-sideband.js ---
+const sstvSideband = require('./main/sstv-sideband')({
+  SstvFreq: require('./lib/sstv-freq'), FreqDots, sendCatLog, saveSettings: (s) => saveSettings(s), isSstvChannel: SstvSend.isSstvChannel,
+  isPictureDue: () => !!((_sstvQuietGate && _sstvQuietGate.waiting()) || (sstvEngine && sstvEngine.encoding)),
+  isIdleSession: () => isIdleRxSelfAction(sstvPopoutWin && !sstvPopoutWin.isDestroyed() && sstvPopoutWin.webContents), isMultiRunning: () => !!sstvManager,
+  isTransmitting: () => _isEffectivelyTransmitting() || winlinkAnyTx() || _remoteSstvTx,
+  getWindow: () => sstvPopoutWin,
+  getRadio: () => ({ freqHz: _currentFreqHz, mode: _currentMode, dataOn: !!(cat && cat._codec && cat._codec._dataOn && !cat._voiceSentAsData) }),
+  setRadioMode: (mode, khz, origin) => {
+    if (isRemoteMode()) { if (isRemoteLinked()) remoteClient.sendSetMode(mode); return; }
+    _lastTuneFreq = 0; // the rate limiter is for tunes, not for this
+    tuneRadio(khz, mode, undefined, { origin });
+  },
+});
 
 // null: the radio cannot use 20 m or 40 m, so SSTV does not tune it (#292).
 function getSstvAutoFreq() {
-  // 40 m SSTV is LSB in North America (7.171 LSB, like 80 m's 3.845); a USB
-  // night session heard nothing but inverted garbage.
   const daytime = gridToLatLon(settings.grid) ? isDaytimeAtStation() : true;
-  return SstvStartBand.autoChannel(activeRigBands(), daytime);
+  const ch = SstvStartBand.autoChannel(activeRigBands(), daytime);
+  return ch && { ...ch, mode: sstvSideband.modeFor(ch.freqKhz) };
 }
 
 // A picture was not sent: one status line in the log, the SSTV window and on
@@ -40070,7 +40063,6 @@ function sstvSendFailed(text, { log } = {}) {
 let _sstvQuietListener = null; // SstvQuietWait.QuietListener for the dial it is hearing
 let _sstvQuietGate = null;     // SstvQuietWait.SendGate: at most one held picture
 let _sstvQuietTimer = null;
-let _sstvNextPicture = null;   // set by a picture from ECHOCAT: { requested, from } for the next encode-complete
 
 /** The SSTV engine's receive audio, before it goes to the decoder (lib/sstv-engine.js setAudioTap). */
 function sstvQuietFeed(samples, rate) {
@@ -40115,11 +40107,13 @@ function sstvQuietGateGet() {
       sstvQuietShow({ state: 'rx', error: text });
     },
     onCancel: (p, reason) => {
-      sstvQuietStopTimer();
-      sendCatLog(`[SSTV] picture not sent: the wait for a quiet frequency was ${reason === 'replaced' ? 'replaced by a newer picture' : 'cancelled (' + reason + ')'}`);
+      const other = _sstvQuietGate.waiting(); // a picture stopped while it was encoded: the one that waits keeps its timer and its bar
+      if (!other) sstvQuietStopTimer();
+      sendCatLog(`[SSTV] picture not sent: ${reason === 'stopped' ? 'it was stopped before it went out' : 'the wait for a quiet frequency was ' + (reason === 'replaced' ? 'replaced by a newer picture' : 'cancelled (' + reason + ')')}`);
       if (reason === 'replaced') return;
-      sstvQuietShow({ state: 'rx', error: SstvQuietWait.CANCELLED_TEXT });
-      if (remoteServer) { try { remoteServer.broadcastSstvTxStatus(SstvSend.notSentStatus({ autoActive: autoSstvActive, error: SstvQuietWait.CANCELLED_TEXT })); } catch {} }
+      const error = reason === 'stopped' ? SstvQuietWait.STOPPED_TEXT : SstvQuietWait.CANCELLED_TEXT;
+      if (!other) sstvQuietShow({ state: 'rx', error });
+      if (remoteServer) { try { remoteServer.broadcastSstvTxStatus(SstvSend.notSentStatus({ autoActive: autoSstvActive, error })); } catch {} }
     },
   });
   return _sstvQuietGate;
@@ -40127,11 +40121,10 @@ function sstvQuietGateGet() {
 
 /** encode-complete: send now, or hold until the frequency is quiet (#326). */
 function sstvHoldPicture(data, send) {
-  const want = _sstvNextPicture;
-  _sstvNextPicture = null;
+  const want = data.ask; // SendGate.ask: whose picture this is
   const gate = sstvQuietGateGet();
   const now = Date.now();
-  const opts = { enabled: settings.sstvWaitQuiet === true, requested: !!(want && want.requested), now, queuedBy: want && want.queuedBy ? want.queuedBy : null };
+  const opts = { enabled: settings.sstvWaitQuiet === true, requested: !!(want && want.requested), now, n: want && want.n, queuedBy: want && want.queuedBy ? want.queuedBy : null };
   if (SstvQuietWait.shouldWait(opts)) {
     // Listen from here if nothing was listening (or the dial moved: ECHOCAT tunes first).
     const hz = _currentFreqHz || 0;
@@ -46801,7 +46794,7 @@ function cloudShackNotice(text, kind) {
     const sstvKeyAndSend = SstvSend.guard((data) => {
       // Ensure popout is open for audio playback — open it if needed
       if (!sstvPopoutWin || sstvPopoutWin.isDestroyed()) {
-        openSstvPopout();
+        openSstvPopout({ noTune: true });
       }
       if (settings.audioSource === 'icom-network' &&
           !(ICOM_NETWORK_TX_AUDIO_ENABLED && _icomNetworkTransport && _icomNetworkTransport.txReady)) {
@@ -47264,7 +47257,7 @@ function cloudShackNotice(text, kind) {
     _sstvHeartbeatTimer = setInterval(() => {
       if (!sstvEngine) return;
       const idleMin = Math.round((Date.now() - _sstvLastActivityMs) / 60000);
-      sendCatLog(`[SSTV] Decoder alive — no VIS / image in last ${idleMin} min (radio mode must be USB on all bands for SSTV)`);
+      sendCatLog(`[SSTV] Decoder alive — no VIS / image in last ${idleMin} min (pictures decode only on their sideband: LSB below 10 MHz, USB above and on 60 m, FM from 2 m up, unless you chose another in SSTV settings)`);
     }, 5 * 60 * 1000);
   }
 
@@ -47431,7 +47424,7 @@ function cloudShackNotice(text, kind) {
     autoSstvOpenedPopout = false; // sending from the window takes it over (#525)
     startSstv(); // creates, or restarts a stopped engine; no-op when running
     const imageData = new Uint8ClampedArray(data.imageData);
-    sstvEngine.encode(imageData, data.width, data.height, data.mode);
+    sstvEngine.encode(imageData, data.width, data.height, data.mode, sstvQuietGateGet().ask());
   });
 
   // Manual redecode of the last received transmission (MMSSTV "replay from
@@ -47490,6 +47483,7 @@ function cloudShackNotice(text, kind) {
 
   // Values the templates fill in: {MYCALL} {GRID} {PARK} {NAME} {RIG}, and
   // the call last typed anywhere in POTACAT (a reply's fallback for {CALL}).
+  sstvSideband.register(ipcMain);
   ipcMain.handle('sstv-context', () => {
     const rig = (settings.rigs || []).find((r) => r && r.id === settings.activeRigId);
     let rigLabel = '';
@@ -47665,7 +47659,7 @@ function cloudShackNotice(text, kind) {
   // opts.freqKhz/mode: a frequency the window should select and tune instead
   // of its own dropdown choice (idle SSTV picks the day/night band).
   openSstvPopout = function(opts) {
-    const target = opts && opts.freqKhz ? { freqKhz: opts.freqKhz, mode: opts.mode || '' } : null;
+    const target = opts && (opts.freqKhz || opts.noTune) ? { freqKhz: opts.freqKhz || '', mode: opts.mode || '', noTune: !!opts.noTune } : null;
     // An already-open window keeps its opener: the app re-sending sstv-open
     // must not take ownership of a window the operator opened at the desk.
     // Opened again by the operator (desk or phone): the window is theirs now,
@@ -47709,11 +47703,12 @@ function cloudShackNotice(text, kind) {
     sstvPopoutWin.show();
     sstvPopoutWin.setMenuBarVisibility(false);
     const sstvQuery = themeQuery();
-    if (target) { sstvQuery.freqKhz = String(target.freqKhz); sstvQuery.mode = target.mode; }
+    if (target) { sstvQuery.freqKhz = String(target.freqKhz); sstvQuery.mode = target.mode; if (target.noTune) sstvQuery.noTune = '1'; }
     sstvPopoutWin.loadFile(path.join(__dirname, 'renderer', 'sstv-popout.html'), { query: sstvQuery });
     sstvPopoutWin.on('closed', () => {
       sstvPopoutWin = null;
       sstvPopoutOpenedBy = null;
+      sstvSideband.windowClosed();
       if (isRemoteMode()) {
         // The shack's decoder and transmitter: stop them there, as locally.
         if (isRemoteLinked()) {
@@ -48210,12 +48205,14 @@ function cloudShackNotice(text, kind) {
 
     // Start each slice
     for (const s of slices) {
+      s.rigMode = sstvSideband.modeFor(s.freqKhz);
       sstvManager.startSlice(s);
       // Tune the Flex slice if slicePort is set
       if (s.slicePort && smartSdr && smartSdr.connected) {
         const sliceIndex = s.slicePort - 5002;
-        smartSdr.tuneSlice(sliceIndex, s.freqKhz / 1000, 'USB');
-        smartSdr.setSliceFilter(sliceIndex, 100, 2800);
+        smartSdr.tuneSlice(sliceIndex, s.freqKhz / 1000, s.rigMode);
+        if (s.rigMode === 'LSB') smartSdr.setSliceFilter(sliceIndex, -2800, -100);
+        else smartSdr.setSliceFilter(sliceIndex, 100, 2800);
       }
     }
 
