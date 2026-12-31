@@ -33,9 +33,8 @@ function shack({ encoder = {}, settings = {}, set = {} } = {}) {
     trace: { add() {}, problems: [] }, rig: cat, catTarget: { type: 'k4-network', host: 'k4' }, settings,
     set: {
       K4Over, K4VoiceTx,
-      k4OverIo: { link: () => (cat.connected ? cat : null), encoder: () => enc, log() {} },
+      k4OverIo: { link: () => (cat.connected ? cat : null), encoder: () => enc, log() {}, overs: [] },
       _getK4OpusEncoder: () => enc,
-      k4JtcatOver: { active: () => false }, k4SstvOver: { active: () => false },
       _audioStartRequestedAt: 0, remoteAudioWin: { isDestroyed: () => false }, _icomNetworkTransport: null, yaesuLanTransport: () => null,
       _buildAudioBridgeConfig: () => ({ txGuardMs: 0 }),
       ...set,
@@ -152,10 +151,12 @@ test('a key-down that is not the phone\'s PTT carries no phone voice', () => {
 });
 
 test('while a prepared over is on the link, or before the TX; is out, no voice is mixed in', () => {
-  const k = shack({ set: { k4JtcatOver: { active: () => true } } });
+  const k = shack();
+  let sending = true;
+  k.s.k4OverIo.overs.push({ active: () => sending });
   k.ptt(true);
   k.speak(0.5);
-  k.s.k4JtcatOver = { active: () => false };
+  sending = false;
   k.s._pttKeyPending = Promise.resolve();
   k.speak(0.5);
   assert.deepStrictEqual(k.levels, []);

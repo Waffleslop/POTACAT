@@ -26329,7 +26329,7 @@ function handleK4AudioFrame(frame) {
 // the K4 transmitted no audio. Frames: lib/k4-jtcat-tx.js. Only when no TX
 // audio output device is chosen; a K4 on a USB sound card keeps the renderer.
 // Both kinds of over are prepared before the key-down (#2132, lib/k4-over.js).
-const k4OverIo = { link: () => (cat && cat.connected && typeof cat.sendK4Audio === 'function' ? cat : null), encoder: _getK4OpusEncoder, log: sendCatLog };
+const k4OverIo = { link: () => (cat && cat.connected && typeof cat.sendK4Audio === 'function' ? cat : null), encoder: _getK4OpusEncoder, log: sendCatLog, overs: [] };
 const k4JtcatOver = K4Over.createK4Over({ ...k4OverIo, name: '[K4-Audio] JTCAT TX' });
 const k4SstvOver = K4Over.createK4Over({ ...k4OverIo, name: '[SSTV] TX' });
 function k4SstvTxCancel(why) { k4SstvOver.cancel(why); }
@@ -26430,7 +26430,7 @@ const k4VoiceTx = K4VoiceTx.createK4VoiceTx({
   ...k4OverIo,
   transmitting: () => _remoteTxState,
   waiting: () => !!_pttKeyPending,
-  busy: () => k4JtcatOver.active() || k4SstvOver.active(),
+  busy: () => k4OverIo.overs.some((o) => o.active()),
   // Until the audio link of the device that asked last is up, its audio may still be the device's before.
   blocked: (source) => (source === 'vfo' ? null : _audioStartRequestedAt ? 'the ECHOCAT audio link is still being set up' : voiceHolder.mismatch()),
   guardMs: (source) => (source === 'vfo' ? 0 : _buildAudioBridgeConfig().txGuardMs),

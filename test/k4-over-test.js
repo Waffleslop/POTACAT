@@ -153,3 +153,16 @@ test('a new over started while the last one plays out is not unkeyed by it', () 
   assert.ok(b.keyed);
   assert.ok(!b.events.some((e) => /^RX;/.test(e)));
 });
+
+test('one kind of over at a time on the link: the second is refused before the key', () => {
+  const overs = [];
+  const io = { link: () => ({ resetK4TxSeq() {}, sendK4Audio: () => true }), encoder: () => ({ encode: () => Buffer.from([1]) }), log() {}, overs };
+  const jtcat = createK4Over({ ...io, name: 'JTCAT' }), macro = createK4Over({ ...io, name: 'macro' });
+  const tone = new Float32Array(12000).fill(0.5);
+  const o = { gain: 1, leadMs: 0 };
+  jtcat.send(jtcat.prepare(tone, o), { keyed: () => true, onStop() {}, onDone() {} });
+  assert.strictEqual(macro.prepare(tone, o).why, 'POTACAT is already sending on the K4 link');
+  assert.strictEqual(jtcat.prepare(tone, o).ok, true, 'its own next over takes over, as before');
+  jtcat.cancel('HALT');
+  assert.strictEqual(macro.prepare(tone, o).ok, true);
+});
