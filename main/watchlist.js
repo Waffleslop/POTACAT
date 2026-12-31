@@ -2,12 +2,14 @@ const WatchlistGroups = require('../lib/watchlist-groups'); // state tokens in t
 const FreqDots = require('../lib/freq-dots');
 
 module.exports = function startWatchlist({
-  Notification, updateRemoteSettings, saveSettings, sendCatLog,
+  windows, Notification, updateRemoteSettings, saveSettings, sendCatLog,
 }) {
 let win = null;
 let settings = null;
 let jtcatPopoutWin = null;
-function share(now) { ({ win, settings, jtcatPopoutWin } = now); }
+windows.watch('main', (w) => { win = w; });
+windows.watch('jtcat', (w) => { jtcatPopoutWin = w; });
+function share(now) { ({ settings } = now); }
 
 // --- Watchlist notifications ---
 const recentNotifications = new Map(); // callsign -> timestamp for dedup (5-min window)

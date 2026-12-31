@@ -4235,7 +4235,7 @@ function _rigCapabilitiesForType(rigType) {
 }
 
 const watchlist = require('./main/watchlist')({
-  Notification, updateRemoteSettings, saveSettings, sendCatLog,
+  windows, Notification, updateRemoteSettings, saveSettings, sendCatLog,
 });
 const {
   parseWatchlist, watchlistMatch, notifyWatchlistSpot, fetchAllWatchlistGroupsRemote, fetchWatchlistGroupUrl,
@@ -10162,7 +10162,7 @@ async function connectCat() {
 
 // --- DX cluster, CW club spots, Reverse Beacon Network: main/spot-feeds.js ---
 const spotFeeds = require('./main/spot-feeds')({
-  ctyOwner, currentEvents: () => currentEvents(), resolveCallsign, qrz, cwSpeeds, _SPOT_HISTORY_CAP, onAirCall, panadapterWantsSource,
+  windows, ctyOwner, currentEvents: () => currentEvents(), resolveCallsign, qrz, cwSpeeds, _SPOT_HISTORY_CAP, onAirCall, panadapterWantsSource,
   parseWatchlist, watchlistMatch, notifyWatchlistSpot, sendMergedSpots, sendPropStatus, updateRemoteSettings, saveSettings,
   sendCatLog,
 });
@@ -17132,7 +17132,7 @@ function pushJs8Tail(entry) {
 
 // --- PSK Reporter and FreeDV Reporter: main/reporter-feeds.js ---
 const reporterFeeds = require('./main/reporter-feeds')({
-  ctyOwner, resolveCallsign, parseWatchlist, watchlistMatch, notifyWatchlistSpot, panadapterWantsSource, onAirCall, sendMergedSpots,
+  windows, ctyOwner, resolveCallsign, parseWatchlist, watchlistMatch, notifyWatchlistSpot, panadapterWantsSource, onAirCall, sendMergedSpots,
   sendPropStatus, sendCatLog,
 });
 const {
@@ -29026,7 +29026,7 @@ async function probeOriginForTunnel() {
 
 // --- Hidden spots: main/spot-hides.js ---
 const hiddenSpots = require('./main/spot-hides')({
-  saveSettings,
+  windows, saveSettings,
 });
 const {
   spotHidesNow, spotSkipsNow, changeSpotSkips, changeSpotHides,
@@ -34707,7 +34707,7 @@ function sendMergedSpots() {
 
 // --- Fetching the program spots: main/spot-fetch.js ---
 const spotFetch = require('./main/spot-fetch')({
-  sendCatLog, panadapterWantsSource, processPotaSpots, processSotaSpots, processWwffSpots, processLlotaSpots, processWwbotaSpots,
+  windows, sendCatLog, panadapterWantsSource, processPotaSpots, processSotaSpots, processWwffSpots, processLlotaSpots, processWwbotaSpots,
   processGmaSpots, processParcSpots, processTilesSpots, sendMergedSpots, currentWsjtx: () => wsjtx, scheduleWsjtxHighlights,
   parseWatchlist, watchlistMatch, notifyWatchlistSpot,
 });
@@ -37952,7 +37952,7 @@ const { fetchDonorList, fetchExpeditions, fetchDxpeditionActivity, getClublogApi
 
 // --- Directory, channels and favourites: main/directory.js ---
 const directory = require('./main/directory')({
-  app, sendCatLog, saveSettings, landmarksFeed, CHANNELS_CATALOG,
+  windows, app, sendCatLog, saveSettings, landmarksFeed, CHANNELS_CATALOG,
 });
 const {
   loadDirectoryCache, fetchDirectory, pushDirectoryToRenderer, buildUserNetsForBroadcast, landmarksPayload,
@@ -38012,21 +38012,21 @@ function shareWithMain() {
   cwMacroVars.share({ win });
   aprsInternet.share({ win, settings });
   winlinkPosition.share({ settings });
-  spotFetch.share({ win, settings });
+  spotFetch.share({ settings });
   winlinkVara.share({ settings });
   spotMerge.share({ settings });
-  hiddenSpots.share({ win, settings, remoteServer });
+  hiddenSpots.share({ settings, remoteServer });
   winlinkFiles.share({ settings });
   winlinkDiagnostics.share({ settings });
-  spotFeeds.share({ win, settings, remoteServer, logPopoutWin, clusterPopoutWin, propPopoutWin });
+  spotFeeds.share({ settings, remoteServer });
   parksWorked.share({ settings, remoteServer });
-  reporterFeeds.share({ win, settings, remoteServer, propPopoutWin });
+  reporterFeeds.share({ settings, remoteServer });
   workedRosterMap.share({ settings, ctyDb, remoteServer });
   contactDetails.share({ settings, ctyDb });
   setupSharing.share({ settings });
   rotor.share({ settings });
   launcher.share({ settings, cloudTunnel });
-  watchlist.share({ win, settings, jtcatPopoutWin });
+  watchlist.share({ settings });
   spotProcessing.share({ settings });
   dxcc.share({ settings, ctyDb });
   solar.share({ remoteServer });
@@ -38039,7 +38039,7 @@ function shareWithMain() {
   qrzHandlers.share({ settings, ctyDb });
   updates.share({ win, cloudTunnel });
   expeditions.share({ win, settings, remoteServer, jtcatPopoutWin });
-  directory.share({ win, settings, remoteServer });
+  directory.share({ settings, remoteServer });
   eventBoards.share({ settings, remoteServer });
 }
 
@@ -41285,11 +41285,10 @@ const shackList = require('./main/shack-list')({
 });
 
 // The windows that files in main/ open: main.js keeps a copy of each, for what it sends them.
-// Here, after every file shareWithMain() tells has started.
-windows.watch('log', (w) => { logPopoutWin = w; shareWithMain(); });
+windows.watch('log', (w) => { logPopoutWin = w; });
 windows.watch('logbook', (w) => { qsoPopoutWin = w; });
-windows.watch('cluster', (w) => { clusterPopoutWin = w; shareWithMain(); });
-windows.watch('prop', (w) => { propPopoutWin = w; shareWithMain(); });
+windows.watch('cluster', (w) => { clusterPopoutWin = w; });
+windows.watch('prop', (w) => { propPopoutWin = w; });
 windows.watch('map', (w) => { popoutWin = w; });
 windows.watch('pair', (w) => { pairPopoutWin = w; });
 windows.watch('pairRequest', (w) => { pairRequestPopoutWin = w; });

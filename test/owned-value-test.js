@@ -145,5 +145,42 @@ for (const [file, look] of [
   assert.strictEqual(uses(), '');
 });
 
+// The windows: each file sends to the one that is open now. `look` returns what each window should get.
+const node = { id: 'n1', name: 'Node', host: 'localhost', port: 1, enabled: true };
+const landmarksFeed = { catalog: () => ({ landmarks: [], categories: [] }) };
+for (const [file, given, look, want] of [
+  ['spot-fetch', { panadapterWantsSource() { throw new Error('stop here'); } }, (m) => { m.refreshSpots(); }, { main: 'spots-error' }],
+  ['spot-hides', {}, (m) => m.changeSpotSkips('K1ABC', '14285', true), { main: 'spot-hides' }],
+  ['spot-feeds', {}, (m) => {
+    m.connectCluster();
+    m.clusterClients.get('n1').client.emit('line', 'x');
+    m.clusterClients.get('n1').client.emit('status', { connected: true });
+    m.sendRbnSpots();
+    m.disconnectCluster();
+  }, { main: 'cluster-status rbn-spots', log: 'cluster-status', cluster: 'cluster-popout-line cluster-popout-nodes', prop: 'rbn-spots' }],
+  ['reporter-feeds', {}, (m) => m.sendPskrMapSpots(), { main: 'pskr-map-spots', prop: 'pskr-map-spots' }],
+  ['watchlist', { Notification: class {} }, (m) => m._broadcastWatchlistGroups(), { main: 'watchlist-groups-updated', jtcat: 'watchlist-groups-updated' }],
+  ['directory', { app: { getPath: () => '' }, landmarksFeed, CHANNELS_CATALOG: {} }, (m) => m.pushDirectoryToRenderer(), { main: 'directory-data' }],
+]) test(`main/${file}.js sends to the windows that are open now: ${Object.keys(want).join(', ')}`, () => {
+  const windows = ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop']);
+  let sent = {};
+  const win = (name) => ({ isDestroyed: () => false, webContents: { send: (ch) => { (sent[name] = sent[name] || new Set()).add(ch); } } });
+  const m = require(`../main/${file}`)(handedNothing({ windows, ...given }));
+  m.share({ settings: { ...feedSettings, enableCluster: true, clusterNodes: [node], piAccess: true }, remoteServer: null });
+  const got = () => { sent = {}; look(m); return Object.fromEntries(Object.entries(sent).map(([k, v]) => [k, [...v].join(' ')])); };
+  const as = (tag) => Object.fromEntries(Object.entries(want).map(([k, v]) => [k + tag, v]));
+  assert.deepStrictEqual(got(), {}, 'none open yet');
+  for (const tag of [' old', ' new']) {
+    for (const n of Object.keys(want)) windows.set(n, win(n + tag));
+    assert.deepStrictEqual(got(), as(tag));
+  }
+  for (const n of Object.keys(want)) { // one closes, the others still get theirs
+    windows.set(n, null);
+    const left = as(' new'); delete left[n + ' new'];
+    assert.deepStrictEqual(got(), left, n + ' closed');
+    windows.set(n, win(n + ' new'));
+  }
+});
+
 console.log(`\nOwned value: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
