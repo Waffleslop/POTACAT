@@ -1,6 +1,37 @@
 # Phase 5A · Local logbook recovery safety review
 
-## Phase 5A.8 · Final local safety review of `32730f56`
+## Phase 5A.11 · Local verification of `e01f781c`
+
+**Recommendation — proceed to Phase 5B testing.** All eleven reported cases passed their local checks. Release approval remains open. Connected recovery stays disabled pending the [Cloud handoff](handoffs/DESKTOP_TO_CLOUD_LOGBOOK_RECOVERY.md). The decisions and failures below this section describe earlier revisions.
+
+### Phase 5A.9 · Clock corrections
+
+Finding 9 was addressed in `4e79e84f`. Startup and daily rotation now require the retained snapshot to match the current capture and active source. Future timestamps and conflicting newest timestamps defer deletion with a clock warning. The scheduler rebases deadlines when it detects backward time movement.
+
+- In the ten-minute rollback, all three copies survived startup, inspection before shutdown and normal quit. The daily test and the 1 MB budget case also kept the current copy and the expired recovery point. Explicit resume stopped before saving the policy or deleting any copies.
+- Startup and six hourly checks of an unchanged log stored one current copy, down from seven. A contact appended between capture and cleanup stopped deletion.
+- An additional 80 disposable histories combined five intervals, two storage limits and eight timestamp offsets, including equal timestamps. All 60 tied or future cases deferred cleanup. The 20 normal controls expired the recovery point. After advancing three days, all 80 retained a verified current copy, the manual copy and the protected copy. The active files stayed byte-identical. The small synthetic limit forced budget pressure independently of the desktop minimum.
+- [Manager regression tests](../test/logbook-backup-manager-test.js) cover startup, daily rotation, unchanged retries, a running clock correction, catch-up and a late append.
+
+### Phase 5A.10 · Recovery eligibility
+
+Findings 10 and 11 were addressed in `e01f781c`. Comparison checks the active record against the transaction reader. The planner and writer share a conservative merge-history test.
+
+- Two attempts with a tag inside an active comment identified the affected record and left the active file unchanged. No confirmation, protected copy, interruption or receipt resulted. [Desktop tests](../test/logbook-backup-settings-test.js) also rejected a fill and replacement on a different row while keeping export usable.
+- A whitespace-only merge field remained export-only. Direct and mixed selections failed before confirmation. Select all recovered the unaffected contact with one receipt. Removing the ambiguous field allowed both contacts.
+- All eight earlier reproductions were checked again, including the 24 frequency comparisons, simulated disk exhaustion, malformed history, the original selection examples and both header sizes. The separate 5,000-history retention check passed.
+
+### Scale, desktop and remaining work
+
+All 27 focused test files passed. The full runner reported all 1,097 files passing. Some environment-dependent checks skipped, including native FT8 and JS8 checks. The clock matrix and scale probes ran separately from the suite.
+
+A 100,000-contact worker comparison with distinct calls sent two frequency conflicts to review, excluded three incompatible records and selected 99,995 contacts. This tested selection only. With the same callsign and missing start times, 500 records per side produced 500 candidates per row. This remains a priority for [Phase 5B](#risks-to-exercise-in-phase-5b). Measure peak memory and cancellation latency before increasing the dense workload.
+
+Electron showed the clock warning, named the active record and left export available. An unsigned Apple Silicon build passed startup and showed the clock warning and both export-only reasons. Select all chose the single eligible contact. Both checks preserved the original ADIF and history.
+
+The review used synthetic profiles, simulated time and local file failures. Physical power loss, removable media on real hardware, other operating systems, live radio use and connected behavior remain unverified. Retain the single-writer assumption and test checkpoint durability, renamed logs and upload queues in isolation.
+
+## Phase 5A.8 · Prior local safety review of `32730f56`
 
 **Decision — hold release approval for local recovery.** The original eight reproductions passed. Three additional cases need attention. Fix finding 9 first because it silently removes a current backup. Findings 10 and 11 stop before changing the active log, but repeated attempts consume protected storage. Keep connected recovery disabled pending the [Cloud handoff](handoffs/DESKTOP_TO_CLOUD_LOGBOOK_RECOVERY.md).
 
