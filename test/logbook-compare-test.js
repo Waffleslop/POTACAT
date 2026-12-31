@@ -101,3 +101,76 @@ test('fail closed on damaged backup, broken active records or concurrent writes'
   fs.writeFileSync(meta, JSON.stringify({ ...v, sha256: '0'.repeat(64) }));
   await assert.rejects(compare(data), /checksum/);
 });
+
+const profile = { active: 'K1ABC', operator: 'K1ABC' };
+const owned = (n, fields) => qso(n, { OPERATOR: 'K1ABC', STATION_CALLSIGN: 'K1ABC', ...fields });
+
+test('incomplete legacy records block recovery, including select all, without changing the active log', async t => {
+  const backup = [owned(1), owned(2), owned(3), owned(4), owned(5), owned(6)];
+  const current = [owned(1, { TIME_ON: undefined }), owned(2, { MODE: '' }), owned(3, { BAND: '' }),
+    owned(4, { TIME_ON: '2460' }), owned(5, { QSO_DATE: '' })].map(q => ({ ...q, APP_POTACAT_UUID: undefined }));
+  const data = await setup(t, backup, current);
+  const result = await compare({ ...data, profile });
+  assert.equal(result.summary.counts.review, 5);
+  assert.deepEqual(result.select('all').indices, [5]);
+  assert.throws(() => result.recoveryRows([5, 0]));
+  const rows = result.page('review', 0);
+  for (const [i, detail] of ['start time', 'mode', 'band or frequency', 'start time', 'date'].entries()) {
+    assert.match(rows[i].evidence.notes.join(' '), new RegExp('Active contact has missing or invalid ' + detail));
+    assert.equal(rows[i].evidence.active, i + 1);
+    assert.equal(rows[i].recovery, undefined);
+  }
+  assert.match(rows[0].evidence.notes.join(' '), /Matching callsign, date, mode family, band/);
+  assert.deepEqual(fs.readFileSync(data.file, 'utf8'), text(current));
+});
+
+test('an exact ID plus a nearby active record requires review and blocks field edits', async t => {
+  const data = await setup(t, [owned(1, { NAME: 'Pat', COMMENT: 'old' })],
+    [owned(8, { CALL: 'K1ABC', TIME_ON: '120100', MODE: 'USB' }), owned(1, { COMMENT: 'new' })]);
+  const result = await compare({ ...data, profile });
+  assert.equal(result.summary.counts.changed, 0);
+  assert.equal(result.summary.counts.current, 0);
+  const first = result.page('review', 0)[0];
+  assert.equal(first.candidates, 2);
+  assert.equal(first.evidence.active, 2);
+  assert.match(first.evidence.notes.join(' '), /Same contact UUID/);
+  const second = result.page('review', 0, 1)[0];
+  assert.equal(second.evidence.active, 1);
+  assert.match(second.evidence.notes.join(' '), /No shared contact UUID.*120 s apart/);
+  assert.throws(() => result.fieldPlan(0, ['NAME']));
+  assert.throws(() => result.fieldPlan(0, ['COMMENT'], true));
+  assert.throws(() => result.select('all'));
+});
+
+test('competing backup rows across pages point to the same active candidate, even for an exact ID', async t => {
+  const backup = [owned(1, { NAME: 'Pat', POTA_REF: 'US-1234' }),
+    ...Array.from({ length: 25 }, (_, n) => owned(n + 10, { APP_POTACAT_UUID: undefined })),
+    owned(2, { CALL: 'K1ABC', POTA_REF: 'US-2345' })];
+  const data = await setup(t, backup, [owned(1), owned(3, { CALL: 'K1ABC', POTA_REF: 'US-2345' })]);
+  const result = await compare({ ...data, profile });
+  assert.equal(result.summary.counts.review, 27);
+  const first = result.page('review', 0)[0];
+  assert.match(first.reason, /2 backup contacts/);
+  assert.deepEqual(first.evidence.related, { number: 27, offset: 26, candidate: 0 });
+  const peer = result.page('review', 26, 0)[0];
+  assert.equal(peer.evidence.active, first.evidence.active);
+  assert.equal(peer.evidence.related.offset, 0);
+  assert.equal(result.page('review', 26, 1)[0].evidence.related, undefined);
+  assert.throws(() => result.fieldPlan(0, ['NAME']));
+  assert.throws(() => result.recoveryRows([26]));
+});
+
+test('a repeated UUID does not hide a simultaneous station conflict or a missing start time', async t => {
+  const result = await compare(await setup(t, [owned(1), owned(1)], [owned(1, { OPERATOR: 'K2XYZ', TIME_ON: '' })]));
+  const notes = result.page('review', 0)[0].evidence.notes.join(' ');
+  assert.match(notes, /operator/);
+  assert.match(notes, /start time/);
+  assert.match(notes, /More than one backup contact uses this UUID/);
+});
+
+test('an incomplete backup sibling also prevents an otherwise valid missing recovery', async t => {
+  const data = await setup(t, [owned(1), owned(2, { CALL: 'K1ABC', TIME_ON: '' }), owned(3)], []);
+  const result = await compare({ ...data, profile });
+  assert.deepEqual(result.select('all').indices, [2]);
+  assert.match(result.page('missing', 0)[0].recovery.reason, /duplicate.*#2/);
+});

@@ -829,6 +829,7 @@ const TESTS = [
   'test/qso-my-rig-test.js', // #633 (w5lee): the radio a contact was logged on is ADIF MY_RIG; Logbook Rig column
   'test/logbook-backup-test.js',
   'test/logbook-compare-test.js',
+  'test/logbook-review-test.js',
   'test/logbook-recovery-test.js',
   'test/logbook-receipts-test.js',
   'test/logbook-recovery-plan-test.js',
