@@ -520,6 +520,20 @@ function missingServer(client, { missing, onPush }) {
   });
 }
 
+check('catch-up excludes recovered contacts even after signing in again', async () => {
+  const env = cloudEnv();
+  writeLog(env.logPath, [A, B]);
+  const root = path.join(env.dir, 'backups', 'logbooks');
+  fs.mkdirSync(root, { recursive: true });
+  require('../lib/logbook-upload-holds').holdRecovered(root, env.logPath, [B]);
+  const pushed = [];
+  const sync = env.cloud.getCloudSync();
+  missingServer(sync, { missing: new Set([UA, UB]), onPush: b => pushed.push(...b.changes) });
+  await env.cloud.reconcileWithCloud('signin');
+  assert.deepStrictEqual(sync.calls.find(c => c.url === '/v1/sync/missing').body.uuids, [UA]);
+  assert.deepStrictEqual(pushed.map(c => c.uuid), [UA]);
+});
+
 check('catch-up: asks /missing about local QSOs, queues the absent ones for THIS account, and pushes them', async () => {
   const env = cloudEnv();
   writeLog(env.logPath, [A, { CALL: 'N3NEW', FREQ: '7.030', MODE: 'CW', QSO_DATE: '20260110', TIME_ON: '010000', APP_POTACAT_UUID: UC, APP_POTACAT_VERSION: '2' }, { CALL: 'K9OLD', QSO_DATE: '20200101' }]);

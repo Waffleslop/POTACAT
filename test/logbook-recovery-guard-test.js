@@ -20,7 +20,7 @@ test('only an idle local session for the original operator passes', () => {
     assert.ok(recoveryBlock(settings, { ...idle, ...patch }, profile));
   }
   for (const key of ['activeProfile', 'ownerCallsign', 'activatorOnAirCallsign', 'myCallsign',
-    'cloudUser', 'cloudAccessToken', 'cloudRefreshToken']) {
+    'cloudUser', 'cloudAccessToken', 'cloudRefreshToken', 'cloudLastSyncAt', 'cloudLastSyncTimestamp']) {
     assert.ok(recoveryBlock({ ...settings, [key]: 'changed' }, idle, profile), key);
   }
   assert.ok(recoveryBlock(settings, null, profile));
