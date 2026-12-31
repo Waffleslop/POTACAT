@@ -183,3 +183,54 @@ test('desktop failures are rate limited and headless failures only log', async t
   assert.equal(messages.length, 4);
   assert.ok(messages.every(m => m.includes('WARNING')));
 });
+
+test('startup and daily cleanup retain the last comparable version until a sound replacement exists', async t => {
+  const { args, store, file, warnings } = station(t);
+  let now = Date.UTC(2026, 11, 1, 12);
+  t.mock.method(Date, 'now', () => now);
+  QsoLog.appendRecords(file, [qso('W1AW')]);
+  const good = (await store.create()).version;
+  const original = fs.readFileSync(file);
+  now += 1000;
+  fs.writeFileSync(file, '<CALL:5>W1ABC <COMMENT:80>partial<EOR>');
+  const manager = startBackups(args);
+  t.after(() => manager.shutdown());
+  await manager.idle();
+  const copies = await store.list();
+  assert.equal(copies.length, 2);
+  assert.deepEqual(bytes(store, good), original);
+  assert.match(warnings[0][1], /ADIF record 1/);
+  now += 8 * 86400000;
+  await manager.tick();
+  assert.deepEqual(await store.list(), copies);
+  assert.match(manager.failure(file), /ADIF record 1/);
+  fs.writeFileSync(file, original);
+  now += 86400000;
+  await manager.tick();
+  const remaining = await store.list();
+  assert.equal(remaining.length, 1);
+  assert.notEqual(remaining[0].id, good.id);
+  assert.deepEqual(bytes(store, remaining[0]), original);
+  assert.equal(manager.failure(file), undefined);
+});
+
+test('a newer valid day cannot vouch for a malformed copy displacing older history', async t => {
+  const { store, file } = station(t);
+  let now = Date.UTC(2026, 11, 1, 12);
+  t.mock.method(Date, 'now', () => now);
+  QsoLog.appendRecords(file, [qso('W1AW')]);
+  const original = fs.readFileSync(file);
+  const good = (await store.create()).version;
+  now += 3600000;
+  fs.writeFileSync(file, '<CALL:5>W1ABC <COMMENT:80>partial<EOR>');
+  const bad = (await store.create()).version;
+  now += 2 * 86400000;
+  fs.writeFileSync(file, original);
+  const fresh = (await store.create()).version;
+  for (const policy of [{ thin: true }, { thin: false, maxBytes: bad.compressedBytes + fresh.compressedBytes }]) {
+    const plan = await store.preview(policy);
+    assert.deepEqual(plan.remove, [good]);
+    await assert.rejects(store.rotate(policy), /ADIF record 1/);
+    assert.deepEqual(bytes(store, good), original);
+  }
+});

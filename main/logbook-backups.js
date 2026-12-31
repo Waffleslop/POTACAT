@@ -220,7 +220,7 @@ module.exports = function startLogbookBackups({ app, Notification, getLogPath, s
       let message = '';
       if (action === 'manual') {
         await run(() => store.create({ kind: 'manual' }));
-        message = 'Manual backup saved and verified.';
+        message = 'Manual backup saved. Use Verify to check whether it can be compared.';
       } else if (action === 'check-receipt') {
         const match = await run(() => Receipts.matches(root, file, id));
         check();
@@ -230,13 +230,13 @@ module.exports = function startLogbookBackups({ app, Notification, getLogPath, s
         await run(() => store.verify(id));
         return { verified: true };
       } else if (action === 'export') {
-        const version = await run(() => store.verify(id));
+        const version = await run(() => store.verifyArchive(id));
         const stamp = new Date(version.created).toISOString().slice(0, 19).replace(/:/g, '-');
         const choice = await dialog.showSaveDialog(win, { title: 'Export backup to a new ADIF file',
           defaultPath: 'POTACAT-' + stamp + '.adi', filters: [{ name: 'ADIF', extensions: ['adi', 'adif'] }] });
         if (choice.canceled) return { canceled: true };
         await run(() => store.exportAdif(id, choice.filePath));
-        return { message: 'Verified and exported to ' + choice.filePath };
+        return { message: 'Archive integrity checked. Original ADIF exported to ' + choice.filePath };
       } else if (action === 'open') {
         const { location } = prefs.get(active);
         if (location !== root) await fs.promises.access(location);
@@ -244,7 +244,7 @@ module.exports = function startLogbookBackups({ app, Notification, getLogPath, s
         if (!result.ok) throw new Error(result.error);
         return { message: 'Opened the backup folder.' };
       } else if (action === 'delete') {
-        const v = await run(() => store.verify(id));
+        const v = await run(() => store.verifyArchive(id));
         if (v.kind !== 'manual') throw new Error('Only manual backups can be deleted individually.');
         if (!await confirm('Delete this manual backup?', new Date(v.created).toLocaleString() +
           ' · ' + v.contacts.toLocaleString() + ' contacts. The active logbook will stay unchanged.', 'Delete backup')) return { canceled: true };

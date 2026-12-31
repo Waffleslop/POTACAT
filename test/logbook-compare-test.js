@@ -194,3 +194,30 @@ test('review decisions leave the verified comparison, recovery plan and exported
   assert.equal(fs.readFileSync(destination, 'utf8').trim(), text([backup[0]]).trim());
   assert.deepEqual(fs.readFileSync(data.file), before);
 });
+
+test('Verify, Compare and rotation reject the same malformed second record while raw export preserves it', async t => {
+  let now = Date.UTC(2026, 11, 1, 12);
+  t.mock.method(Date, 'now', () => ++now);
+  const cases = [
+    ['short field', '<CALL:5>W1ABC <COMMENT:80>partial<EOR>'],
+    ['repeated tag', '<CALL:5>W1ABC <MODE:2>CW <mode:2>CW<EOR>'],
+    ['invalid encoding', Buffer.from('<CALL:5>W1ABC <NAME:1>\xff<EOR>', 'latin1')],
+    ['extra header', '<EOH><CALL:5>W1ABC<EOR>'],
+  ];
+  for (const [name, record] of cases) {
+    const data = await setup(t, [qso(1)], [qso(2)]);
+    const store = logbookBackups(data.root, data.file);
+    const good = (await store.create()).version;
+    fs.appendFileSync(data.file, record);
+    const raw = fs.readFileSync(data.file);
+    const { version: { id } } = await store.create();
+    fs.writeFileSync(data.file, text([qso(2)]));
+    await assert.rejects(store.rotate(), /ADIF record 2/, name);
+    await assert.rejects(store.verify(id), /ADIF record 2/, name);
+    await assert.rejects(compare({ ...data, id }), /ADIF record 2/, name);
+    await store.verify(good.id);
+    const out = path.join(data.root, 'raw.adi');
+    await store.exportAdif(id, out);
+    assert.deepEqual(fs.readFileSync(out), raw);
+  }
+});

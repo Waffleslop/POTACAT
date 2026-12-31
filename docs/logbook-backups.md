@@ -11,8 +11,8 @@ Open the dialog for the active ADIF logbook. If you have just changed the ADIF p
 - Turning off **Automatic backups and cleanup** pauses scheduled, startup and shutdown snapshots and automatic pruning. Manual backups and pre-change recovery copies still work. Use **Review cleanup** to remove eligible versions while paused.
 - **Change folder** creates a POTACAT Backups folder inside the selected directory. Each logbook uses its own subfolder. **Open folder** opens that subfolder. Changes apply immediately after confirmation. Old versions stay at their previous location, outside the current cleanup policy. Select the original parent or **Use default folder** to see them again.
 - **Backup history** shows the newest copy first, its contact count, POTACAT version and compressed size. The storage total covers readable gzip versions in the current folder. It excludes metadata, pending files and unreadable versions.
-- **Verify** checks a saved copy again. **Export ADIF** verifies and decompresses it to a new file. Choose an unused filename. This does not replace the active log, import records or change Cloud sync.
-- **Review cleanup** previews eligible automatic and recovery copies and their size. Saving a policy that would remove copies also prompts for confirmation. Cancel keeps the existing policy. A changed candidate set or an unverifiable automatic survivor stops deletion.
+- **Verify** checks archive integrity and parses each contact using the same rules as **Compare**. If a record fails, the message identifies its position. **Export ADIF** checks archive integrity and decompresses the original bytes to a new file, even when a field needs manual repair. Choose an unused filename. This does not replace the active log, import records or change Cloud sync.
+- **Review cleanup** previews eligible automatic and recovery copies and their size. Saving a policy that would remove copies also prompts for confirmation. Cancel keeps the existing policy. A changed candidate set or a failed check of a required automatic copy stops cleanup before any deletion. Export a separate copy for inspection if the notice identifies a malformed record.
 
 ## Compare a backup with the active log
 
@@ -180,14 +180,14 @@ The manager queues gzip compression and verification separately from the writer.
 
 `logbookBackups(root, logPath)` in `lib/logbook-backup.js` returns a store for one absolute source path. Supply a private, application-owned root outside the live log directory. Moving a log or addressing it via a different path starts a separate history. Only one process should manage a root. The in-process guard rejects overlapping create and rotate calls for the same store.
 
-- `await store.create()` returns `{ created, version }`. An unchanged automatic copy is skipped only after the last automatic copy passes verification. Manual and recovery requests always create a new version. Pass `{ kind: 'manual' }` or `{ kind: 'recovery', reason: 'pre-import' }`.
+- `await store.create()` returns `{ created, version }`. An unchanged automatic copy is skipped only after the last automatic copy passes archive integrity checks. This avoids repeatedly capturing the same malformed input. Manual and recovery requests always create a new version. Pass `{ kind: 'manual' }` or `{ kind: 'recovery', reason: 'pre-import' }`.
 - `await store.list()` returns readable manifests newest first. It checks file sizes and metadata, without decompressing every file. Damaged metadata, missing files and interrupted staging directories are left on disk for review.
-- `await store.verify(id)` decompresses a version, checks its SHA-256 digest, byte length and contact count, and returns the manifest on success. A readable manifest alone does not establish integrity.
-- `await store.preview(policy)` returns the planned keep and remove lists plus retained automatic gzip bytes. `await store.rotate(policy)` recalculates the plan and verifies the newest retained automatic copy before removing any files. Cleanup is explicit and independent of snapshot creation.
+- `await store.verify(id)` decompresses a version, checks its SHA-256 digest, byte length and contact count, and returns the manifest on success. It also parses each ADIF record for comparison. `await store.verifyArchive(id)` checks archive integrity and basic record boundaries for raw export without requiring every field to parse.
+- `await store.preview(policy)` returns the planned keep and remove lists plus retained automatic gzip bytes. `await store.rotate(policy)` recalculates the plan and verifies the required retained automatic copies before removing any files. Cleanup is explicit and independent of snapshot creation.
 
 Each version directory contains `logbook.adi.gz` and `version.json`. The gzip expands to the exact original file, including custom fields and line endings. The manifest records the format version, source path, app version, creation time in Unix milliseconds, reason, sizes, contact count and checksum. Both files contain private station information. Compression does not encrypt them.
 
-Ordinary backup creation requires nonempty ADIF with complete EOR-delimited contacts and a recognizable call in each record. An interrupted append, a changed source during capture or a failed verification prevents publication. Retry after the writer finishes. The caller should report failures without blocking normal logging. Verification checks byte preservation and basic record structure. It cannot establish whether earlier edits were correct.
+Ordinary backup creation requires nonempty ADIF with complete EOR-delimited contacts and a recognizable call in each record. An interrupted append, a changed source during capture or a failed verification prevents publication. Retry after the writer finishes. The caller should report failures without blocking normal logging. Capture checks byte preservation and basic record structure. Even a successful comparison cannot establish whether earlier edits were correct.
 
 ## Rotation policy
 
@@ -200,6 +200,6 @@ The defaults in `lib/logbook-retention.js` apply separately to each logbook.
 | thin | true | After 24 hours keep one automatic copy per UTC calendar day |
 | maxBytes | 500000000 | Soft limit on retained automatic gzip bytes, newest first |
 
-Partial UTC days can add a version. Manual backups never expire. Recovery points are exempt from thinning and the storage budget. The last automatic copy survives even when over age or budget. If the newest retained automatic copy fails verification, or none is available, deletion stops. Existing repair files and live logs are outside this store.
+Partial UTC days can add a version. Manual backups never expire. Recovery points are exempt from thinning and the storage budget. The last automatic copy survives even when over age or budget. Before deleting anything, cleanup verifies the newest retained automatic copy and each copy that displaces another in the same interval or day. When the storage limit causes a removal, cleanup checks all retained automatic copies that count toward the limit. This can take longer for large histories. If any required copy fails verification or no automatic copy is available, deletion stops. Existing repair files and live logs are outside this store.
 
 Run `node scripts/run-tests.js logbook-backup logbook-retention logbook-compare logbook-review logbook-recovery logbook-receipts logbook-upload-holds cloud-log-sync lotw-flags cloud-pull-refresh` for the isolated tests.

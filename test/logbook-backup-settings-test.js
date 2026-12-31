@@ -624,3 +624,38 @@ test('a protected copy can recover the prior comment without reverting a later e
   assert.equal(history.receipts[0].source, receipt.safety);
   assert.notEqual(history.receipts[0].safety, receipt.safety);
 });
+
+for (const [problem, damaged] of [
+  ['short field', Buffer.from('<CALL:5>W1ABC <COMMENT:80>partial<EOR>')],
+  ['repeated tag', Buffer.from('<CALL:5>W1ABC <NAME:1>A <name:1>B<EOR>')],
+  ['invalid encoding', Buffer.from('<CALL:5>W1ABC <NAME:1>\xff<EOR>', 'latin1')],
+]) {
+  test(problem + ' blocks startup and confirmed cleanup but allows exact repair export', async t => {
+    const { call, file, root, dir, store, launch, dialog } = fixture(t);
+    let now = Date.UTC(2026, 11, 1, 12);
+    t.mock.method(Date, 'now', () => now);
+    await store.create();
+    await store.create({ kind: 'recovery' });
+    now += 8 * 86400000;
+    fs.writeFileSync(file, damaged);
+    const { version: { id } } = await store.create();
+    const before = await store.list();
+    const manager = launch();
+    await manager.idle();
+    assert.match(manager.failure(file), /Cleanup stopped.*ADIF record 1/);
+    assert.deepEqual(await store.list(), before);
+    let confirmations = 0;
+    dialog.showMessageBox = async () => { confirmations++; return { response: 1 }; };
+    assert.match((await call('cleanup')).error, /ADIF record 1/);
+    assert.match((await call('save', { policy: { ...defaults, days: 1 } })).error, /ADIF record 1/);
+    assert.equal(confirmations, 2);
+    assert.equal(backupSettings(root).get(file).days, 7);
+    assert.deepEqual(await store.list(), before);
+    assert.match((await call('verify', { id })).error, /ADIF record 1/);
+    const out = path.join(dir, 'repair.adi');
+    dialog.showSaveDialog = async () => ({ filePath: out });
+    assert.match((await call('export', { id })).message, /exported/);
+    assert.deepEqual(fs.readFileSync(out), damaged);
+    assert.deepEqual(fs.readFileSync(file), damaged);
+  });
+}

@@ -4,11 +4,17 @@ Reviewed desktop revision `a001a70e`. Hold release of the recovery feature until
 
 This review follows the [backup and recovery contract](logbook-backups.md) from capture and rotation through comparison, selection, confirmation, replacement, restart and upload filtering. Reproductions used disposable ADIF files. Production behavior is unchanged by this review.
 
+## Remediation status
+
+Phase 5A.1 addresses finding 1. Verify, Compare and cleanup now share [ADIF parsing](../lib/logbook-adif.js). Cleanup verifies the newest automatic copy and the copies that cause removals through thinning or the storage limit. A failed check stops the entire batch before policy persistence or deletion. Raw export remains available for intact archives containing malformed ADIF.
+
+Regression cases cover startup, daily maintenance, operator confirmation and policy changes, including the case where a valid new day would otherwise mask a damaged previous day. Findings 2–4 remain open.
+
 ## Findings reproduced with synthetic records
 
 ### 1. High · Cleanup can delete the only comparable automatic backup
 
-[Archive inspection](../lib/logbook-backup.js#L42) checks the byte count, digest, record delimiters and presence of a call. [Comparison](../lib/logbook-compare.js#L16) also checks each declared field length and rejects repeated fields. [Rotation](../lib/logbook-backup.js#L281) relies on the first check to approve deletion.
+At the reviewed revision, [archive inspection](../lib/logbook-backup.js#L43) checked the byte count, digest, record delimiters and presence of a call. [Comparison](../lib/logbook-compare.js) also checked each declared field length and rejects repeated fields. [Rotation](../lib/logbook-backup.js#L304) relied on the first check to approve deletion.
 
 1. In a fresh store, create an automatic version containing a valid contact.
 2. In the same hourly interval, replace the disposable source with `<CALL:5>W1ABC <COMMENT:80>partial<EOR>` and take another automatic version.
@@ -58,4 +64,4 @@ All 16 focused test files passed with the following command.
 node scripts/run-tests.js logbook-backup logbook-retention logbook-compare logbook-review logbook-recovery logbook-receipts logbook-upload-holds cloud-log-sync lotw-flags cloud-pull-refresh qso-log adif-writer qso-match-refs
 ```
 
-The additional reproductions used the store, comparison planner, local transaction with a synthetic idle guard and no external sink, and the settings handler with a simulated confirmation. They are review observations outside the passing suite. No station data, live radio, external uploads, physical power cuts or cross-platform devices were involved.
+The additional reproductions used the store, comparison planner, local transaction with a synthetic idle guard and no external sink, and the settings handler with a simulated confirmation. They were review observations outside the original passing suite. No station data, live radio, external uploads, physical power cuts or cross-platform devices were involved.
