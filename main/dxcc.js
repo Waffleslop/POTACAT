@@ -1,10 +1,11 @@
 module.exports = function startDxcc({
-  path, app, fs, isSqliteFile, parseSqliteConfirmed, parseAdifFile, resolveCallsign,
+  windows, path, app, fs, isSqliteFile, parseSqliteConfirmed, parseAdifFile, resolveCallsign,
 }) {
 let settings = null;
 let win = null;
 let ctyDb = null;
-function share(now) { ({ settings, win, ctyDb } = now); }
+function share(now) { ({ settings, ctyDb } = now); }
+windows.watch('main', (w) => { win = w; });
 
 // --- DXCC data builder ---
 async function buildDxccData() {
