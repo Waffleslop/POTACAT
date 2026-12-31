@@ -1,6 +1,7 @@
+const path = require('node:path');
 module.exports = function startLogbookForwarding({
   LogFreqField, adifAppMode, buildAdifRecord, sendCatLog, extraUdpBridge, LoggerForward, StationCounty,
-  hamrsBridge, buildWrlContactInfo, QsoLog, qsoLogPath, qsoLogSink, path, app, fs, mutateQsoLog, N3fjpEdits,
+  hamrsBridge, buildWrlContactInfo, QsoLog, qsoLogPath, qsoLogSink, app, fs, mutateQsoLog, N3fjpEdits,
   N3fjpDeleted, importQsoRecords, saveSettings, loadWorkedQsos, loadWorkedParks, QrzClient, addClublog,
   refreshAfterImport, beforeConfirmations,
 }) {

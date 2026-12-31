@@ -17,8 +17,7 @@
       "tune": 181
     },
     "lib/cloud-ipc.js": {
-      "registerCloudIpc": 1638,
-      "mergePulledQsos": 153
+      "registerCloudIpc": 1631
     },
     "lib/codecs/civ-codec.js": {
       "_handleFrame": 376

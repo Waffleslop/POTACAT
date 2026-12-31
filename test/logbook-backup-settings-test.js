@@ -25,8 +25,8 @@ function fixture(t, afterRecovery = () => {}) {
   const ipcMain = { handle(channel, fn) { assert.equal(channel, 'logbook-backups'); handler = fn; } };
   function launch(getSettings = () => ({ activeProfile: 'K1ABC', myCallsign: 'K1ABC' }),
     getRecoveryState = () => ({ radioOwner: 'none', hunt: 'off', tx: false })) {
-    manager = start({ app: { getPath: () => dir }, getLogPath, sendCatLog() {}, canNotify: () => false,
-      getWin: () => win, ipcMain, dialog, shell, getSettings, getRecoveryState, afterRecovery, recount() {} }).start();
+    manager = start({ electron: { app: { getPath: () => dir }, ipcMain, dialog, shell }, getLogPath, sendCatLog() {}, canNotify: () => false,
+      getWin: () => win, getSettings, getRecoveryState, afterRecovery }).start();
     return manager;
   }
   function call(action, args = {}, from = event) { return handler(from, { action, file, ...args }); }

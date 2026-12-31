@@ -1,6 +1,6 @@
 # Desktop logbook backups · Phase 5F handoff
 
-**Local test build** · `feat/logbook-backups` at `d1b87268`, based on desktop `0408e83a`. The package version remains 1.14.11. Identify this build by commit. It is unsigned and was neither published nor submitted for notarization.
+**Original local test build before rebase** · `feat/logbook-backups` at `d1b87268`, based on desktop `0408e83a`. The package version remains 1.14.11. Identify this build by commit. It is unsigned and was neither published nor submitted for notarization.
 
 ## Operator changes
 
@@ -19,6 +19,12 @@ Recovery is local only. Keep connected writes disabled pending [Casey's Cloud re
 The standard runner reported all 1,097 files passing, with environment-dependent skips including unavailable radio captures. The focused run passed all 29 files, including the two offline Dire Wolf checks with the bundled binary. All six offline Pat integration files passed with the packaged helper. Native FT8, JS8, FreeDV and RADE checks ran on this Mac.
 
 The shell set `ELECTRON_RUN_AS_NODE=1`, so the ordinary test run skipped rendered checks. With that variable unset and the CI requirements enabled, the TODAY counter, header layout, modem bridge, JS8 native and decode contract tests passed. One file failed. In `test/layout-alignment-test.js`, 35 assertions passed and four ECHOCAT Web decode cases exceeded the 1 px tolerance. The DF column moved from 83 to 84.1 px at widths 390 and 1,100 in both themes. The same four measurements reproduced on the unchanged base `0408e83a` using the same Electron binary. The logbook branch leaves those rows, styles and thresholds unchanged.
+
+## PR verification against master
+
+After rebasing onto `724012e4`, the unsigned arm64 app passed packaged startup and a disposable-profile comparison. It deferred cleanup for a future timestamp, retained the history and selected only the eligible contact. The active ADIF stayed unchanged. All 23 focused test files passed. Lint and type checking passed against the repository baselines.
+
+Running the rendered alignment test separately produced the same four DF failures on the rebased branch and on unmodified `724012e4` with the same Electron binary. Both runs passed 35 assertions and measured 83 and 84.1 px in the four affected cases.
 
 ## Remaining validation
 

@@ -4,9 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const vm = require('node:vm');
 const { gunzipSync } = require('node:zlib');
-const { readSrc } = require('./_src');
 const { ADIF_HEADER } = require('../lib/adif-writer');
 const QsoLog = require('../lib/qso-log');
 const { DEFAULTS } = require('../lib/logbook-retention');
@@ -78,13 +76,10 @@ test('real import, duplicate rejection and deletion preserve exact pre-write byt
   const first = fs.readFileSync(file);
   const manager = startBackups(args);
   await manager.idle();
-  const main = readSrc(path.resolve(__dirname, '../main.js'));
-  const ctx = vm.createContext({ require: m => require(path.resolve(__dirname, '..', m)),
-    QsoLog, logBackups: manager, qsoLogPath: () => file, qsoLogSink() {}, scheduleEventBoardRescan() {} });
-  for (const fn of ['mutateQsoLog', 'importQsoRecords']) {
-    const start = main.indexOf('function ' + fn + '(');
-    vm.runInContext(main.slice(start, main.indexOf('\n}\n', start) + 2), ctx);
-  }
+  const ctx = require('../main/logbook-records')({
+    QsoLog, logBackups: manager, qsoLogPath: () => file, qsoLogSink() {}, scheduleEventBoardRescan() {},
+    planImport: require('../lib/qso-match').planImport,
+  });
   assert.equal(ctx.importQsoRecords([qso('K2ABC'), qso('K3ABC')]).imported, 2);
   const second = fs.readFileSync(file);
   assert.equal(ctx.importQsoRecords([qso('K2ABC')]).imported, 0);
@@ -176,8 +171,8 @@ test('desktop failures are rate limited and headless failures only log', async t
     show() { shown++; }
   }
   for (const desktop of [false, true]) {
-    const manager = start({ app: { getPath: () => root }, getLogPath: () => file,
-      Notification, canNotify: () => desktop, sendCatLog: line => messages.push(line) }).start();
+    const manager = start({ electron: { app: { getPath: () => root }, Notification }, getLogPath: () => file,
+      canNotify: () => desktop, sendCatLog: line => messages.push(line) }).start();
     await manager.shutdown();
     assert.equal(shown, desktop ? 1 : 0);
   }

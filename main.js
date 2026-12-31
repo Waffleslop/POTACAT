@@ -18120,8 +18120,7 @@ async function saveQsoRecord(qsoData, opts) {
   // The cloud copy is exactly the record written to the file. (The journal
   // used to upper-case qsoData's own keys: CALLSIGN, QSODATE, FREQUENCY.)
   const sink = logAs ? logAsLogSink(ops, logAs.call) : qsoLogSink;
-  // The uuid collision check runs against the log's uuid index (#733): a uuid
-  // already in the log gets a fresh one here, never a second record with it.
+  // The log's uuid index ensures a fresh uuid on collision (#733).
   const adifFields = buildAdifFields(qsoData);
   QsoLog.appendRecords(logPath, [adifFields], { sink });
   if (logAs) logBackups?.track(logPath);
@@ -34778,11 +34777,13 @@ const {
   buildDxccData, sendDxccData,
 } = dxcc;
 
-const backupService = require('./main/logbook-backups')({
-  ipcMain, dialog, getWin: () => win, shell: require('electron').shell, getSettings: () => settings,
-  app, Notification, getLogPath: qsoLogPath, sendCatLog, canNotify: () => !HEADLESS && settings.notifyPopup !== false,
-  afterRecovery: () => { loadWorkedQsos(false); loadWorkedParks(); refreshAfterImport(); },
-  recount: () => { scheduleEventMeterRecount(); scheduleEventBoardRescan(null); },
+const logBackups = require('./main/logbook-backups')({
+  getWin: () => win, getSettings: () => settings,
+  getLogPath: qsoLogPath, sendCatLog, canNotify: () => !HEADLESS && settings.notifyPopup !== false,
+  afterRecovery: () => {
+    scheduleEventMeterRecount(); scheduleEventBoardRescan(null);
+    loadWorkedQsos(false); loadWorkedParks(); refreshAfterImport();
+  },
   getRecoveryState: () => ({ tx: soundTxActive(), pending: _pttKeyPending || _nocatPttPending || _pttReleasePending,
     ptt: _flexTxRf || cat?._pttCommanded || remoteServer?._pttActive, repeat: _jtcatRr73Watch,
     cw: _cwOwnKeyingNow() || winKeyer?.busy || _wkEchoIdleTimer || _cwDtrEndTimer || cat?._cwHoldTimer,
@@ -34793,7 +34794,6 @@ const backupService = require('./main/logbook-backups')({
     qso: popoutJtcatQso || remoteJtcatQso, remote: HEADLESS || isRemoteMode(), closing: txAtQuit.closing,
     maintenance: logbookUploads.busy() || logImport.busy() }),
 });
-let logBackups;
 function qsoLogPath() {
   return settings.adifLogPath || path.join(app.getPath('userData'), 'potacat_qso_log.adi');
 }
@@ -34812,59 +34812,9 @@ function qsoLogSink(changes) {
 function logAsLogSink(ops, call) {
   return (changes) => { if (cloudIpc) cloudIpc.recordLogChangesFor(cloudIpc.ownerIdFor(ops), changes, call); };
 }
-function mutateQsoLog(mutate, reason) {
-  const result = QsoLog.mutateLog(qsoLogPath(), mutate, { sink: qsoLogSink, beforeWrite(file, removed) {
-    if (reason || removed > 1) logBackups?.checkpoint(file, reason || 'pre-delete');
-  } });
-  // A deleted record with no uuid is not in the changes the sink gets (#988).
-  if (result.removed > result.changes.filter((c) => c.action === 'delete').length) scheduleEventBoardRescan(null);
-  return result;
-}
-
-/**
- * Add records from another logger (ADIF/SQLite import, QRZ download),
- * skipping contacts the log already holds — the same rule the cloud merge
- * uses (lib/qso-match.js). Re-importing an export from ACLog etc. used to add
- * every earlier QSO again, and each copy then synced as a new cloud QSO.
- */
-function importQsoRecords(records, { mergeConfirmations = true, keep = null } = {}) {
-  const logPath = qsoLogPath();
-  let existing = QsoLog.readLog(logPath);
-  // A logger that names the park only as POTA_REF (QLog) gets SIG / SIG_INFO
-  // filled in, so the Logbook and every export see it (KC9FOZ, 2026-10-22).
-  const { fillSigFromProgramRefs } = require('./lib/adif-normalize');
-  records = records.map(fillSigFromProgramRefs);
-  if (!mergeConfirmations) {
-    const plan = planImport(existing, records);
-    const fresh = keep ? keep(plan.fresh, existing) : plan.fresh;
-    const skipped = plan.skipped + plan.fresh.length - fresh.length;
-    if (existing.length && fresh.length > 1) logBackups?.checkpoint(logPath, 'pre-import');
-    QsoLog.appendRecords(logPath, fresh, { existing, sink: qsoLogSink });
-    const unique = new Set(fresh.map((r) => String(r.CALL).toUpperCase())).size;
-    return { imported: fresh.length, skipped, updated: 0, unique };
-  }
-  // A record the log already holds brings its QSL / LoTW / eQSL
-  // confirmations into that QSO instead of being skipped whole (#461).
-  // LoTW's own report file names its confirmation QSL_RCVD; it is moved to
-  // the LoTW fields first. The merge is a mutateLog, so it journals.
-  const { fromLotwReport, planImportWithConfirmations, applyUpdates } = require('./lib/import-confirmations');
-  records = records.map(fromLotwReport);
-  let plan = planImportWithConfirmations(existing, records);
-  if (existing.length && (plan.fresh.length || plan.updates.length)) logBackups?.checkpoint(logPath, 'pre-import');
-  let updated = 0;
-  if (plan.updates.length) {
-    const { qsos } = QsoLog.mutateLog(logPath, (log) => {
-      plan = planImportWithConfirmations(log, records);
-      updated = applyUpdates(plan.updates);
-      if (!updated) return false;
-    }, { sink: qsoLogSink });
-    existing = qsos;
-  }
-  const { fresh, skipped } = plan;
-  QsoLog.appendRecords(logPath, fresh, { existing, sink: qsoLogSink });
-  const unique = new Set(fresh.map((r) => String(r.CALL).toUpperCase())).size;
-  return { imported: fresh.length, skipped, updated, unique };
-}
+const { mutateQsoLog, importQsoRecords } = require('./main/logbook-records')({
+  QsoLog, logBackups, qsoLogPath, qsoLogSink, scheduleEventBoardRescan: changes => scheduleEventBoardRescan(changes), planImport,
+});
 
 // Once per log per session, normalize legacy Cloud field names before rewriting.
 const _qsoLogRepairChecked = new Set();
@@ -37653,7 +37603,7 @@ const logbookForwarding = require('./main/logbook-forwarding')({
   addClublog: (entry) => { initClublogOutbox(); clublogOutbox.add(entry); },
   refreshAfterImport,
   LogFreqField, adifAppMode, buildAdifRecord, sendCatLog, extraUdpBridge, LoggerForward, StationCounty,
-  hamrsBridge, buildWrlContactInfo, QsoLog, qsoLogPath, qsoLogSink, path, app, fs, mutateQsoLog, N3fjpEdits,
+  hamrsBridge, buildWrlContactInfo, QsoLog, qsoLogPath, qsoLogSink, app, fs, mutateQsoLog, N3fjpEdits,
   N3fjpDeleted, importQsoRecords, saveSettings, loadWorkedQsos, loadWorkedParks, QrzClient,
 });
 const {
@@ -41544,13 +41494,9 @@ app.whenReady().then(() => {
   }
   migrateLegacyCloudTunnelConfig(settings);
   logStartupStage('settings loaded');
-  logBackups = backupService.start();
-  // Re-assert the login item when enabled so the registered exe path
-  // self-heals after an update/reinstall moved the install dir. Never
-  // touch the OS state when the setting is off — respect anything the
-  // user configured outside POTACAT. Must run AFTER loadSettings —
-  // `settings` is null until then, and reading it at the top of whenReady
-  // killed the whole startup chain (no window at all; caught 2026-07-13).
+  logBackups.start();
+  // After loadSettings, repair a moved login item only when enabled.
+  // Otherwise leave the user's OS configuration alone.
   if (settings.launchAtStartup === true) applyLaunchAtStartup(true);
   if (settings.colorblindMode) {
     setSmartSdrColorblind(true);
@@ -49180,7 +49126,6 @@ const CloudShacks = require('./lib/cloud-shacks');
       sendDxccData();
     }
 
-    // Reload worked callsigns if log path changed
     if (adifLogPathChanged) {
       logBackups.tick('switch');
       loadWorkedQsos();

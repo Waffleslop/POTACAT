@@ -13,7 +13,7 @@ async function track(work, opts) {
 }
 function share(now) { ({ settings } = now); }
 
-function register() {
+function registerLocations() {
   // ── LoTW via the operator's TQSL (docs/tqsl-lotw-plan.md, Phase 1) ─────────
   // opts.tqslPath: the TQSL program field as typed, before Save (#343).
   ipcMain.handle('lotw-locations', (_e, opts) => {
@@ -26,13 +26,16 @@ function register() {
     }
     return { tqslPath: tqsl, locations, configured: settings.lotwStationLocation || '' };
   });
+}
+
+function register() {
+  registerLocations();
   let _lotwJttyNoticed = false; // one JTTY-submode notice per session
   // Settings > Logging > Upload to LoTW: the whole log, as before (#155 left it).
   ipcMain.handle('lotw-upload', (_e, opts) => lotwUpload({
     location: opts && opts.location, password: opts && opts.password, tqslPath: opts && opts.tqslPath,
   }));
-  // One TQSL upload at a time: the Settings button, the Logbook's Send menu
-  // and the automatic upload after logging (#155) share this lock.
+  // Settings, Send and automatic uploads share the TQSL lock (#155).
   let _lotwUploading = false;
   async function lotwUpload(opts) {
     if (_lotwUploading) return { ok: false, busy: true, message: 'A LoTW upload is already running. Try again in a minute.' };

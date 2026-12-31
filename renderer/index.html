@@ -1519,33 +1519,28 @@
 
   <!-- Local logbook backups -->
   <dialog id="log-backups" aria-labelledby="lb-title">
-    <div class="lb-row">
-      <h2 id="lb-title">Backup &amp; Recovery</h2>
+    <div class="lb-row"><h2 id="lb-title">Backup &amp; Recovery</h2>
       <button type="button" id="lb-close" class="btn">Close</button>
     </div>
     <p id="lb-file"></p>
     <p id="lb-message" role="status" aria-live="polite"></p>
     <section id="lb-compare" hidden>
-      <div class="lb-row">
-        <h3 id="lb-comparing">Comparing contacts…</h3>
+      <div class="lb-row"><h3 id="lb-comparing">Comparing contacts…</h3>
         <button type="button" id="lb-back" class="btn">Cancel</button>
       </div>
       <p id="lb-progress" role="status"></p>
       <div id="lb-results" hidden>
-        <div class="lb-row">
-          <button type="button" class="btn" id="lb-mode" hidden>Choose contacts to recover…</button>
+        <div class="lb-row"><button type="button" class="btn" id="lb-mode" hidden>Choose contacts to recover…</button>
           <span id="lb-purpose"></span>
         </div>
-        <div class="lb-row">
-          <label>Show <select id="lb-group"></select></label>
+        <div class="lb-row"><label>Show <select id="lb-group"></select></label>
           <button type="button" class="btn" id="lb-prev">Previous</button>
           <span id="lb-page"></span>
           <button type="button" class="btn" id="lb-next">Next</button>
         </div>
         <p id="lb-hint"></p>
         <div id="lb-rows"></div>
-        <div class="lb-row">
-          <button type="button" class="btn" id="lb-all" hidden>Select all eligible across pages</button>
+        <div class="lb-row"><button type="button" class="btn" id="lb-all" hidden>Select all eligible across pages</button>
           <button type="button" class="btn" id="lb-recover" hidden>Recover locally…</button>
           <button type="button" class="btn" id="lb-selected">Export selected ADIF</button>
           <button type="button" class="btn" id="lb-clear">Clear selection</button>
@@ -1563,8 +1558,7 @@
         <div>Contacts in last backup<strong id="lb-contacts"></strong></div>
         <div>Backup storage<strong id="lb-size"></strong></div>
       </div>
-      <div class="lb-row">
-        <button type="button" class="btn btn-primary" data-backup="manual">Back Up Now</button>
+      <div class="lb-row"><button type="button" class="btn btn-primary" data-backup="manual">Back Up Now</button>
         <span id="lb-schedule"></span>
       </div>
       <details id="lb-receipts" hidden>
