@@ -649,6 +649,7 @@ const { Ft8Engine, freqsForMode } = require('./lib/ft8-engine');
 const DialSnap = require('./lib/dial-snap');
 const RigAudioJack = require('./lib/rig-audio-jack'); // #153: sound card on the data jack or the mic jack, per rig; the one DATA-mode rule
 const CwSideband = require('./lib/cw-sideband'); // #753: CW or CW-R (CW-U or CW-L) per rig; the one CW sideband rule
+const JtcatPttRefused = require('./lib/jtcat-ptt-refused');
 const FreedvPtt = require('./lib/freedv-ptt'); // FreeDV mode: voice PTT refused until FreeDV transmit exists
 const FreedvModes = require('./lib/freedv-modes'); // which codec a FreeDV spot or button means, its sideband, the RADE V2 tuning hint
 const FreedvStatus = require('./lib/freedv-status'); // freedv-status to ECHOCAT: state, modes, sync, SNR, plain reason
@@ -22438,6 +22439,13 @@ function releaseJtcatFor(who) {
  * "[JS8] message fully transmitted: HB EM00" 1 ms after "TX blocked" (#190,
  * FT-891 on Ubuntu). The refusal reason reaches the js8-tx-refused line.
  */
+/** A JTCAT over whose key-down was refused sends no tones. Says so in the log and the JTCAT window; returns the reason. */
+function jtcatPttRefused() {
+  const why = JtcatPttRefused.reason({ passJustBlocked: passTxJustBlocked(), passWhy: _passTxBlockedWhy, own: _ownTxRefused, now: Date.now() });
+  sendCatLog(`[JTCAT] not sent: ${why}`);
+  if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-qso-state', { phase: 'error', error: why });
+  return why;
+}
 function jtcatRefuseTx(reason) {
   try {
     if (!ft8Engine) return;
@@ -23529,7 +23537,11 @@ function startJtcat(mode) {
       jtcatRefuseTx('the split (Fake It) dial could not move');
       return;
     }
-    if (!tciDirectTx) handleRemotePtt(true, { audio: true, emission: 'DATA', txKind: jtcatTxKind(), lanOwner: yaesuLanDirectTxOk ? 'jtcat' : undefined });
+    if (!tciDirectTx && handleRemotePtt(true, { audio: true, emission: 'DATA', txKind: jtcatTxKind(), lanOwner: yaesuLanDirectTxOk ? 'jtcat' : undefined }) === false) {
+      if (yaesuLanDirectTxOk) releaseYaesuLanTx('jtcat', 'the key-down was refused');
+      jtcatRefuseTx(jtcatPttRefused()); // no key-down, so no tones
+      return;
+    }
     armJtcatTxFailsafe(tciDirectTx ? 'TCI' : settings.audioSource === 'icom-network' ? 'Icom Network RS-BA1' : settings.audioSource === 'smartsdr' ? 'SmartSDR Direct' : yaesuLanDirectTxOk ? 'Yaesu LAN (SCU-LAN10)' : k4JtcatTxTarget() ? 'K4 network' : 'local audio', data.samples, 12000, data.offsetMs || 0, networkStartDelayMs);
     if (win && !win.isDestroyed()) {
       // Carry the mode so the main-window TX badge reads the actual mode
@@ -29703,6 +29715,7 @@ function connectRemote() {
       handleRemotePtt(state, { voice: true });
     } else if (icomNetworkVoiceTx(state, 'ECHOCAT phone PTT')) {
       handleRemotePtt(state, { ...icomLanVoicePttOpts(), voice: true });
+      if (state && !_remoteTxState) icomNetworkVoiceTx(false, 'ECHOCAT phone PTT refused'); // a refused key-down sends no voice
     } else if (yaesuLanVoicePtt(state, 'ECHOCAT phone PTT', 'echocat')) {
       // SCU-LAN10: the phone's mic over the LAN; the radio stays in USB/LSB.
     } else {
@@ -33345,13 +33358,14 @@ function pttDataConfirmable() {
   if (codec && codec._dataModeUnsupported) return false;
   return !(cat && _pttDataNoConfirmCat === cat);
 }
+/** The key-down that waited for the DATA mode. Refused at the link: the state goes back to "not transmitting". */
+function pttKeyLate(emission) { if (!cat || !cat.connected || gatedSetTransmit(true, emission)) return true; handleRemotePtt(false); return false; }
 function pttKeyAfterDataMode(since, minWaitMs, emission) {
   const seq = _pttKeySeq;
   if (!pttDataConfirmable()) {
     return new Promise((resolve) => setTimeout(() => {
       if (seq !== _pttKeySeq) { resolve(false); return; }
-      if (cat && cat.connected) gatedSetTransmit(true, emission);
-      resolve(true);
+      resolve(pttKeyLate(emission));
     }, Math.max(0, minWaitMs || 0)));
   }
   return PttModeSwap.confirmMode({
@@ -33366,8 +33380,7 @@ function pttKeyAfterDataMode(since, minWaitMs, emission) {
       sendCatLog(`[PTT] the radio did not report a DATA mode within ${r.waitedMs} ms (${r.mode ? 'last report ' + r.mode : 'no report'}) — keying anyway. Later overs on this connection key without waiting for it.`);
       _pttDataNoConfirmCat = cat;
     }
-    if (cat && cat.connected) gatedSetTransmit(true, emission);
-    return true;
+    return pttKeyLate(emission);
   });
 }
 /** After a release: confirm the voice mode came back; one re-send if not. */
@@ -33509,6 +33522,7 @@ function handleRemotePtt(state, opts = {}) {
   const pttEmission = opts.emission ||
     (opts.voice ? VoiceDataMode.voiceEmission(_currentMode) : (opts.forceDataMode ? 'DATA' : null));
   if (state && ownTxPrivilegeRefused(pttEmission || _currentMode, opts.freqHz)) return false;
+  if (state && !passAllowsTx(pttEmission || _currentMode, opts.freqHz)) return false; // the Guest Pass: asked for every kind of radio connection, before the key-down sets anything up
   // You cannot key a receiver: while the SDR is what you hear because the
   // radio cannot reach that frequency, PTT is refused and says so.
   if (state && listenSdr.live && listenSdr.auto) {
@@ -33544,6 +33558,7 @@ function handleRemotePtt(state, opts = {}) {
     return false;
   }
   const target = settings.catTarget;
+  let linkRefused = false; // the link's own gate refused this key-down: nothing was keyed
   if (target && target.type === 'none') {
     // No CAT control, but the USB sound card keys the radio through its CM108
     // GPIO pin (Digirig Lite + a Baofeng, 2026-10-23), driven by the main window (main/tx-at-quit.js).
@@ -33770,13 +33785,14 @@ function handleRemotePtt(state, opts = {}) {
       // through here as handleRemotePtt(false).
       if (state) assertFlexTxDaxForTx();
       const keyed = gatedSmartSdrTransmit(state, pttEmission);
+      linkRefused = !keyed;
       // Only a PTT that actually went to the radio opens an RF window; a
       // pass-blocked key-down must not later read "no RF during key-down".
       if (state && keyed) _flexTxRf = { startedAt: Date.now(), peakW: 0, maxSwr: 0, frames: 0 };
       if (!state) { restoreFlexTxDax(); logFlexTxRfSummary(); }
     } else if (cat && cat.connected) {
       if (state) sendCatLog('[PTT] SmartSDR API unavailable — falling back to TS-2000 TX; command (slice selection skipped)');
-      gatedSetTransmit(state, pttEmission);
+      linkRefused = !gatedSetTransmit(state, pttEmission);
     } else if (state) {
       console.warn('[PTT] Cannot key TX — neither SmartSDR API nor CAT TCP is connected');
       sendCatLog('PTT FAILED: neither SmartSDR API nor CAT TCP is connected');
@@ -33803,7 +33819,7 @@ function handleRemotePtt(state, opts = {}) {
           .then((keyed) => { if (_pttKeyPending === pending) _pttKeyPending = null; return keyed; });
         _pttKeyPending = pending;
       } else {
-        gatedSetTransmit(state, pttEmission);
+        linkRefused = !gatedSetTransmit(state, pttEmission);
       }
     } else if (state) {
       console.warn('[PTT] Cannot key TX — CAT not connected');
@@ -33821,6 +33837,8 @@ function handleRemotePtt(state, opts = {}) {
     }
   }
   if (state) _pttReleasePending = false;
+  // Refused at the link: the state stays "not transmitting", no time limit is armed, and the release puts back what this key-down set up.
+  if (state && linkRefused) { if (!_remoteTxState) handleRemotePtt(false, opts); return false; }
 
   if (!state && _ssbModeBeforePtt) {
     // Restore original voice mode after PTT release (mode-only, no retune).
@@ -40179,9 +40197,9 @@ let _freqSuppressUntil = 0;
 // non-SWR tune-blocked as an alert with the reason, in shipped builds), and
 // the `ptt` handler answers ptt-applied {state:false} instead of a success
 // echo over dead air (echocat session's review, 2026-10-24).
-let _passTxBlockedAt = 0;
+let _passTxBlockedAt = 0, _passTxBlockedWhy = '';
 function passTxBlocked(res) {
-  _passTxBlockedAt = Date.now();
+  _passTxBlockedAt = Date.now(); _passTxBlockedWhy = (res && res.userVisible) || '';
   if (res && res.reason === 'tx_disabled_no_power_cat') {
     passAskRadioPower(0);      // so the next slot may find a fresh report
     passNoPowerOwnerNote();
@@ -40228,8 +40246,12 @@ function ownTxPrivilegeRefused(emission, freqHz) {
 /** Every transmit path that is not a PTT asks this (CW text, the paddle). */
 function passTxAllowed(mode) {
   if (ownTxPrivilegeRefused(mode || _currentMode)) return false;
+  return passAllowsTx(mode);
+}
+/** The Guest Pass alone. `freqHz`: where this transmission goes when that is not the dial (a JTCAT slice). */
+function passAllowsTx(mode, freqHz) {
   if (!passEnforcement || passEnforcement.getState() === 'idle') return true;
-  const res = passEnforcement.interceptCatCommand({ type: 'tx_enable', freqHz: effectiveTxFreqHz(), split: _currentSplit, mode: mode || _currentMode, ...passPowerState() });
+  const res = passEnforcement.interceptCatCommand({ type: 'tx_enable', freqHz: freqHz != null ? freqHz : effectiveTxFreqHz(), split: _currentSplit, mode: mode || _currentMode, ...passPowerState() });
   if (res.allowed) return true;
   if (!passTxJustBlocked()) sendCatLog(`[pass] ${mode || 'TX'} blocked: ${res.userVisible}`);
   passTxBlocked(res);
@@ -54110,7 +54132,12 @@ function cloudShackNotice(text, kind) {
         rigPresetFlushPending();
         console.log(`[JTCAT Multi] TX start on ${s.sliceId}/${s.band} — PTT on, message: ${data.message}, ${catState}`);
         sendCatLog(`FT8 TX (${s.band}): ${data.message} freq=${data.freq}Hz slot=${data.slot} ${catState}`);
-        handleRemotePtt(true, { emission: 'DATA', freqHz: s.freqKhz ? s.freqKhz * 1000 : undefined, txKind: jtcatTxKind(engine) });
+        const keyed = handleRemotePtt(true, { emission: 'DATA', freqHz: s.freqKhz ? s.freqKhz * 1000 : undefined, txKind: jtcatTxKind(engine) });
+        if (keyed === false) {
+          jtcatPttRefused(); // no key-down, so no tones
+          if (engine._txActive) engine.txComplete();
+          return;
+        }
         if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) {
           jtcatPopoutWin.webContents.send('jtcat-tx-status', { state: 'tx', message: data.message, slot: data.slot, txFreq: engine._txFreq, sliceId: s.sliceId });
         }
@@ -54934,6 +54961,7 @@ function cloudShackNotice(text, kind) {
     }
     if (icomNetworkVoiceTx(!!state, 'VFO window PTT')) {
       handleRemotePtt(!!state, { ...icomLanVoicePttOpts(), voice: true }); // the window's mic: phone, in DATA or not (#1139)
+      if (state && !_remoteTxState) icomNetworkVoiceTx(false, 'VFO window PTT refused'); // a refused key-down sends no voice
       return;
     }
     // #770: this key-down is a Logger CAT program's press of this window's
