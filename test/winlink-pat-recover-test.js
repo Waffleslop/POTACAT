@@ -56,6 +56,59 @@ function fakePat({ call = '', obeysDisconnect = false, restartWorks = true, clea
   return pat;
 }
 
+// Each start of Pat has a new client. The mail folders and the gateway lists in main/ must never talk to the client
+// of a Pat that is gone: main.js's own killPat() and the lines that make a client run here with real owners
+// (lib/owned-value.js) and the real files.
+const { ownedValue } = require('../lib/owned-value');
+const kill = /^function killPat\(\) \{\n[\s\S]*?\n\}/m.exec(main);
+const made = main.match(/patClient = new WinlinkClient\(\{ port: _patHttpPort \}\);\n *shareWithMain\(\);/g) || [];
+const told = /^function shareWithMain\(\) \{\n[^\n]*(patOwner\.set\(patClient\); patCodesOwner\.set\(_patServiceCodes\);)/m.exec(main);
+
+/** The two files, started with real owners, and main.js's lines that stop and start Pat. */
+function setup() {
+  const calls = [], patOwner = ownedValue(), patCodesOwner = ownedValue();
+  let made1 = 0;
+  /** @constructor */
+  function WinlinkClient() {
+    const tag = 'pat' + (++made1);
+    let closed = false;
+    const call = (what, answer) => async (/** @type {any} */ o) => {
+      calls.push(tag + ' ' + what + (closed ? ' AFTER CLOSE' : '') + (o && o.forceDownload ? ' download' : ''));
+      return answer;
+    };
+    this.close = () => { closed = true; };
+    this.move = call('move', undefined);
+    this.attachment = call('attachment', 'data');
+    this.rmslist = call('rmslist', []);
+  }
+  // eslint-disable-next-line no-new-func
+  const pat = new Function('WinlinkClient', 'patOwner', 'patCodesOwner', `let patClient = null, patProc = null, _patListening = false, _patHttpPort = 1, _patServiceCodes = ['PUBLIC'];
+    function shareWithMain() { ${told[1]} }
+    ${kill[0]}
+    return { killPat, start() { ${made[0]} }, restart() { ${made[1]} }, codes(c) { _patServiceCodes = c; shareWithMain(); } };`)(WinlinkClient, patOwner, patCodesOwner);
+  const winlinkState = { remove() {}, setGateways() {}, applyMailbox() {}, snapshot: () => ({}), list: () => [] };
+  const nothing = () => {};
+  const settings = { myCallsign: 'W1AW', winlinkPrediction: false, winlinkListCodes: 'PUBLIC', winlinkListFetchedAt: Date.now() };
+  const folders = require('../main/winlink-folders')({
+    patOwner, winlinkPaths: () => ({ mbox: '' }), winlinkLog: nothing, winlinkState, winlinkPushMailbox: nothing,
+    winlinkRefreshMailboxes: async () => {}, winlinkPush: nothing,
+  });
+  const gateways = require('../main/winlink-gateways')({
+    patOwner, patCodesOwner, winlinkLog: nothing, saveSettings: nothing, winlinkReachOpts: () => ({}), winlinkState,
+    _voacapService: {}, winlinkPaths: () => ({ mbox: '', dir: '' }),
+  });
+  folders.share({ settings }); gateways.share({ settings });
+  /** What each reader reached: the move, the attachment, the gateway list. */
+  const use = async () => {
+    calls.length = 0;
+    const r = [await folders.winlinkMove('in', 'ABC123DEF456', 'archive'), await folders.winlinkAttachment('in', 'ABC123DEF456', 'a.txt'), await gateways.winlinkGateways('ardop', '')];
+    return { calls: calls.join(', '), errors: r.map((x) => x.error || '').join('|') };
+  };
+  return { pat, use };
+}
+const OFF = { calls: '', errors: 'Pat is not running|Pat is not running|Pat is not running' };
+const all = (tag) => ({ calls: `${tag} move, ${tag} attachment, ${tag} rmslist`, errors: '||' });
+
 (async () => {
   console.log('winlink: Pat stuck on the last call (#430)');
 
@@ -222,6 +275,31 @@ function fakePat({ call = '', obeysDisconnect = false, restartWorks = true, clea
     assert.ok(wait > 0 && wait < ens.indexOf('connectWinlink()'), 'the restart is awaited before a start is considered');
   });
 
+  await test('main.js: one killPat, two places that make a client, and both owners are told', () => {
+    assert.ok(kill && told, 'not found');
+    assert.strictEqual(made.length, 2);
+    assert.strictEqual((main.match(/new WinlinkClient\(/g) || []).length, 2);
+  });
+  await test('Pat stopped and started again: no reader is left on a client that is closed', async () => {
+    const { pat, use } = setup();
+    assert.deepStrictEqual(await use(), OFF, 'not started yet');
+    pat.start();
+    assert.deepStrictEqual(await use(), all('pat1'));
+    pat.killPat();
+    assert.deepStrictEqual(await use(), OFF, 'stopped');
+    pat.restart();
+    assert.deepStrictEqual(await use(), all('pat2'));
+    pat.killPat(); pat.start();
+    assert.deepStrictEqual(await use(), all('pat3'));
+  });
+  await test('new service codes reach the gateway list, which is then downloaded again once', async () => {
+    const { pat, use } = setup();
+    pat.start();
+    assert.ok(!/download/.test((await use()).calls), 'the same codes');
+    pat.codes(['PUBLIC', 'CLUB']);
+    assert.ok(/pat1 rmslist download/.test((await use()).calls), 'a new code');
+    assert.ok(!/download/.test((await use()).calls), 'once');
+  });
   await test('this test is in the list CI runs', () => {
     assert.ok(readSrc(path.join(root, 'scripts', 'run-tests.js')).includes("'test/winlink-pat-recover-test.js'"));
   });
