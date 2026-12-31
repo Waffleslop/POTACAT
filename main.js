@@ -483,7 +483,6 @@ const AmpDrive = require('./lib/amp-drive-limit'); // per-rig amplifier drive li
 const { decideBandPowerReapply } = require('./lib/band-power-reapply');
 const AtuWizard = require('./lib/atu-wizard');
 const AppTheme = require('./lib/app-theme');
-const WindowFrame = require('./lib/window-frame');
 const WindowReopen = require('./lib/window-reopen');
 const { stripSecrets, restoreSecrets, stripSdrUserinfo, sdrUserinfo } = require('./lib/settings-secrets');
 const { buildContestHistory } = require('./lib/contest-history');
@@ -1818,6 +1817,11 @@ function applyCwWpm(wpm, origin) {
   // unicast ack in remote-server) so we don't hand it back a "desktop change".
   if (origin !== 'remote' && remoteServer) remoteServer.broadcastCwConfig({ wpm: v });
 }
+// The owner of the open windows (lib/owned-value.js), by name: null when it is closed. A main/ file is handed this.
+const windows = require('./lib/owned-value').ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop']);
+// How a window opens: theme, frame, icon and its place (main/window-look.js).
+const windowLook = require('./main/window-look')({ appRoot: __dirname, screen, nativeTheme, getSettings: () => settings, saveSettings });
+const { isOnScreen, clampToWorkArea, rememberWindowPlace, placeWindow, getIconPath, resolveTheme, windowFrame, themeQuery, getThemeWindowBg } = windowLook;
 let popoutWin = null; // pop-out map window
 let qsoPopoutWin = null; // pop-out QSO log window
 let actmapPopoutWin = null; // pop-out activation map window
@@ -35020,6 +35024,7 @@ function disconnectKeyer() {
 }
 
 const solar = require('./main/solar')({
+  windows,
   getWindows: () => ({ vfoPopoutWin, conditionsPopoutWin }),
   sendCatLog,
 });
@@ -35245,7 +35250,7 @@ const echocatSstv = require('./main/echocat-sstv')({ onRemoteServer, getOpenSstv
 const echocatDevicePrefs = require('./main/echocat-device-prefs')({ onRemoteServer, getSettings: () => settings, saveSettings, getWin: () => win, updateRemoteSettings, sendCatLog });
 
 const dxcc = require('./main/dxcc')({
-  path, app, fs, isSqliteFile, parseSqliteConfirmed, parseAdifFile, resolveCallsign,
+  windows, path, app, fs, isSqliteFile, parseSqliteConfirmed, parseAdifFile, resolveCallsign,
 });
 const {
   buildDxccData, sendDxccData,
@@ -35575,7 +35580,7 @@ function notifyVfoVoiceMacros() {
 
 // --- Worked parks: main/worked-parks.js ---
 const parksWorked = require('./main/worked-parks')({
-  app, path, fs, parseAllRawQsos, ParksDb, parsePotaParksCSV, sendCatLog,
+  windows, app, path, fs, parseAllRawQsos, ParksDb, parsePotaParksCSV, sendCatLog,
 });
 const {
   saveLocalWorkedPark, loadWorkedParks, currentWorkedParks,
@@ -38126,123 +38131,6 @@ const {
 } = logbookForwarding;
 
 // --- App lifecycle ---
-function isOnScreen(saved) {
-  const displays = screen.getAllDisplays();
-  return displays.some(d => {
-    const b = d.bounds;
-    return saved.x < b.x + b.width && saved.x + saved.width > b.x &&
-           saved.y < b.y + b.height && saved.y + saved.height > b.y;
-  });
-}
-
-/** Clamp bounds so window fits within the nearest display's work area */
-function clampToWorkArea(bounds) {
-  // A window wholly on the work areas (one monitor or across two) stays exactly
-  // where it was; only one hanging off a screen is pulled onto the nearest.
-  if (require('./lib/window-place').onWorkAreas(bounds, screen.getAllDisplays().map((d) => d.workArea))) {
-    return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
-  }
-  const display = screen.getDisplayMatching(bounds) || screen.getPrimaryDisplay();
-  const wa = display.workArea;
-  const w = Math.min(bounds.width, wa.width);
-  const h = Math.min(bounds.height, wa.height);
-  const x = Math.max(wa.x, Math.min(bounds.x, wa.x + wa.width - w));
-  const y = Math.max(wa.y, Math.min(bounds.y, wa.y + wa.height - h));
-  return { x, y, width: w, height: h };
-}
-
-// Every window opens where it was, at the size it was (Casey 2026-11-11).
-// Restores settings[key] while it is on a screen, then saves it 0.7 s after
-// the operator stops moving or sizing and again at close, so a crash, an update
-// restart or a profile switch (app.exit, no 'close') keeps the last place.
-// getNormalBounds: a maximized window keeps the size it un-maximizes to.
-// New windows use this; test/window-rules-test.js holds every window to it.
-// #1159: the place carries maximized and the monitor it was on, so the window
-// comes back on that monitor (lib/window-place.js resolvePlace). opts.maximized:
-// an older separate flag for a place saved before #1159. Returns the place used.
-function rememberWindowPlace(w, key, { minWidth = 200, minHeight = 150 } = {}, opts = {}) {
-  const WindowPlace = require('./lib/window-place');
-  const place = placeWindow(w, settings[key], { minWidth, minHeight }, opts);
-  let timer = null;
-  const save = () => {
-    if (!w || w.isDestroyed() || w.isMinimized() || w.isFullScreen()) return;
-    const b = w.getNormalBounds();
-    const p = WindowPlace.toPlace(b, { display: screen.getDisplayMatching(b), maximized: w.isMaximized() });
-    if (WindowPlace.samePlace(settings[key], p)) return;
-    settings[key] = p;
-    saveSettings(settings);
-  };
-  const soon = () => { clearTimeout(timer); timer = setTimeout(save, 700); };
-  w.on('move', soon);
-  w.on('resize', soon);
-  w.on('maximize', soon);
-  w.on('unmaximize', soon);
-  w.on('close', () => { clearTimeout(timer); save(); });
-  return place;
-}
-
-// #1159: put a window at a saved place on the monitors there are now: its own
-// monitor (by id, then by that monitor's bounds, then by the rect), wholly on a
-// monitor that exists when its own is gone, and maximized if it was.
-// Mixed DPI (Windows, electron/electron#16444): a setBounds that moves a window
-// onto a monitor with another scale factor sizes it in the old monitor's scale,
-// so the size is read back and set once more when it did not land, and again
-// once the window is shown. Bounds are DIP throughout. Returns the place or null.
-function placeWindow(w, saved, { minWidth = 200, minHeight = 150 } = {}, opts = {}) {
-  const WindowPlace = require('./lib/window-place');
-  const place = WindowPlace.resolvePlace(saved, screen.getAllDisplays(), { minWidth, minHeight },
-    { primaryId: screen.getPrimaryDisplay().id, maximized: opts.maximized });
-  if (!place) return null;
-  w.setBounds(place.bounds);
-  if (WindowPlace.needsReapply(place.bounds, w.getBounds())) w.setBounds(place.bounds);
-  w.once('show', () => setTimeout(() => {
-    if (w.isDestroyed() || w.isMaximized() || w.isMinimized()) return;
-    if (WindowPlace.needsReapply(place.bounds, w.getBounds())) w.setBounds(place.bounds);
-  }, 0));
-  if (place.maximized) w.maximize();
-  return place;
-}
-
-function getIconPath() {
-  const variant = settings.lightIcon ? 'icon-light.png' : 'icon.png';
-  return path.join(__dirname, 'assets', variant);
-}
-
-// Native window surface color, matched to the active theme so a freshly-created
-// BrowserWindow doesn't paint the Electron default (white) for a frame before
-// the page CSS loads. Values mirror --bg-primary in styles.css for each theme:
-// light #f0f2f5, dark navy #1a1a2e, dark charcoal #0b0d10. (N3VD: white flash
-// opening the logbook in dark mode.)
-// The theme every window opens in: {theme, variant[, ds]} for loadFile's
-// query (popout-theme-bootstrap.js stamps it before first paint) and for the
-// live theme payloads. One place, so a design-system theme (lib/app-theme.js,
-// settings.appTheme) reaches every pop-out the classic themes reach.
-function resolveTheme() {
-  let dark = true;
-  try { dark = !!nativeTheme.shouldUseDarkColors; } catch { /* no nativeTheme in a test harness */ }
-  return AppTheme.resolveAppTheme(settings, dark);
-}
-// #345: the frame every visible window opens with (lib/window-frame.js). The
-// setting is read once, at the first window, so a change applies on restart and
-// every window of a run matches the main window.
-let _windowFrameSettings = null;
-function windowFrameSettings() {
-  if (!_windowFrameSettings && settings) _windowFrameSettings = { linuxNativeFrame: settings.linuxNativeFrame === true };
-  return _windowFrameSettings || {};
-}
-function windowFrame() {
-  return WindowFrame.windowFrameFor(process.platform, windowFrameSettings());
-}
-
-function themeQuery() {
-  const r = resolveTheme();
-  const q = { theme: r.theme, variant: r.variant };
-  if (r.ds) q.ds = r.ds;
-  // The page hides its own window buttons under the system frame (native-frame.css).
-  if (WindowFrame.usesNativeFrame(process.platform, windowFrameSettings())) q.frame = 'native';
-  return q;
-}
-
 // A theme change reaches every open window at once, the main window and every
 // pop-out alike, whichever surface made it (Settings, the quick toggle, a
 // synced setting). Each window's own theme handler may also run; both set the
@@ -38256,11 +38144,6 @@ function broadcastAppTheme() {
     if (w === winlinkFormWin) continue; // Pat's form page is not ours to restyle (#346)
     try { if (!w.isDestroyed()) w.webContents.executeJavaScript(js).catch(() => {}); } catch { /* ignore */ }
   }
-}
-
-function getThemeWindowBg() {
-  // Mirrors --ds-bg in renderer/tokens.css (lib/app-theme.js WINDOW_BG).
-  return AppTheme.WINDOW_BG[resolveTheme().ds] || AppTheme.WINDOW_BG.night;
 }
 
 function applyIconToAllWindows() {
@@ -38598,7 +38481,7 @@ const {
 
 // --- Events: main/events.js ---
 const eventBoards = require('./main/events')({
-  app, fs, path, sendCatLog, saveSettings, isRemoteMode, updateRemoteSettings, jtcatEventHuntSync, qsoLogPath,
+  windows, app, fs, path, sendCatLog, saveSettings, isRemoteMode, updateRemoteSettings, jtcatEventHuntSync, qsoLogPath,
   parseAllRawQsos, contestsCatalog, buildContestHistory, adifAppMode, EventsFeedSource, CloudAnnounce, EventAnnounce,
   EventChecklistScore, EventMeter, EventRegistry, mergeEvents, boardTouched, qsoDayInScheduleEntry, matchChecklistItem,
   matchingRegionEntry, unplacedCall, activeScheduleEntry, coveringScheduleEntries,
@@ -38619,6 +38502,8 @@ const { checkForUpdates } = updates;
 /** Tells the files in main/ the new value of a variable they read. Called right
  *  after each assignment (test/main-process-names-test.js checks that). */
 function shareWithMain() {
+  windows.set('main', win); windows.set('jtcat', jtcatPopoutWin); windows.set('log', logPopoutWin);
+  windows.set('cluster', clusterPopoutWin); windows.set('prop', propPopoutWin);
   sstvSideband.share({ settings });
   cwMacroVars.share({ win });
   aprsInternet.share({ win, settings });
@@ -38630,7 +38515,7 @@ function shareWithMain() {
   winlinkFiles.share({ settings });
   winlinkDiagnostics.share({ settings });
   spotFeeds.share({ win, settings, ctyDb, remoteServer, logPopoutWin, clusterPopoutWin, propPopoutWin });
-  parksWorked.share({ settings, win, remoteServer });
+  parksWorked.share({ settings, remoteServer });
   reporterFeeds.share({ win, settings, ctyDb, remoteServer, propPopoutWin });
   workedRosterMap.share({ settings, ctyDb, remoteServer });
   contactDetails.share({ settings, ctyDb });
@@ -38639,8 +38524,8 @@ function shareWithMain() {
   launcher.share({ settings, cloudTunnel });
   watchlist.share({ win, settings, jtcatPopoutWin });
   spotProcessing.share({ settings, ctyDb });
-  dxcc.share({ settings, win, ctyDb });
-  solar.share({ win, remoteServer });
+  dxcc.share({ settings, ctyDb });
+  solar.share({ remoteServer });
   winlinkFolders.share({ settings, patClient });
   gatewayLists.share({ settings, patClient, _patServiceCodes });
   winlinkCatalog.share({ settings, patClient });
@@ -38651,7 +38536,7 @@ function shareWithMain() {
   updates.share({ win, cloudTunnel });
   expeditions.share({ win, settings, remoteServer, jtcatPopoutWin });
   directory.share({ win, settings, remoteServer });
-  eventBoards.share({ win, settings, remoteServer, jtcatPopoutWin });
+  eventBoards.share({ settings, remoteServer });
 }
 
 // --- Anonymous telemetry ---
