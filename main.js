@@ -30508,6 +30508,7 @@ function connectRemote() {
       handleRemotePtt(state, { voice: true });
     } else if (icomNetworkVoiceTx(state, 'ECHOCAT phone PTT')) {
       handleRemotePtt(state, { ...icomLanVoicePttOpts(), voice: true });
+      if (state && !_remoteTxState) icomNetworkVoiceTx(false, 'ECHOCAT phone PTT refused'); // a refused key-down sends no voice
     } else if (yaesuLanVoicePtt(state, 'ECHOCAT phone PTT', 'echocat')) {
       // SCU-LAN10: the phone's mic over the LAN; the radio stays in USB/LSB.
     } else {
@@ -34312,6 +34313,7 @@ function handleRemotePtt(state, opts = {}) {
   const pttEmission = opts.emission ||
     (opts.voice ? VoiceDataMode.voiceEmission(_currentMode) : (opts.forceDataMode ? 'DATA' : null));
   if (state && ownTxPrivilegeRefused(pttEmission || _currentMode, opts.freqHz)) return false;
+  if (state && !passTxAllowed(pttEmission || _currentMode)) return false; // the Guest Pass: asked for every kind of radio connection, before the key-down sets anything up
   // You cannot key a receiver: while the SDR is what you hear because the
   // radio cannot reach that frequency, PTT is refused and says so.
   if (state && listenSdr.live && listenSdr.auto) {
@@ -34347,6 +34349,7 @@ function handleRemotePtt(state, opts = {}) {
     return false;
   }
   const target = settings.catTarget;
+  let linkRefused = false; // the link's own gate refused this key-down: nothing was keyed
   if (target && target.type === 'none') {
     // No CAT control, but the USB sound card keys the radio through its CM108
     // GPIO pin (Digirig Lite + a Baofeng, 2026-10-23), driven by the main window (main/tx-at-quit.js).
@@ -34573,13 +34576,14 @@ function handleRemotePtt(state, opts = {}) {
       // through here as handleRemotePtt(false).
       if (state) assertFlexTxDaxForTx();
       const keyed = gatedSmartSdrTransmit(state, pttEmission);
+      linkRefused = !keyed;
       // Only a PTT that actually went to the radio opens an RF window; a
       // pass-blocked key-down must not later read "no RF during key-down".
       if (state && keyed) _flexTxRf = { startedAt: Date.now(), peakW: 0, maxSwr: 0, frames: 0 };
       if (!state) { restoreFlexTxDax(); logFlexTxRfSummary(); }
     } else if (cat && cat.connected) {
       if (state) sendCatLog('[PTT] SmartSDR API unavailable — falling back to TS-2000 TX; command (slice selection skipped)');
-      gatedSetTransmit(state, pttEmission);
+      linkRefused = !gatedSetTransmit(state, pttEmission);
     } else if (state) {
       console.warn('[PTT] Cannot key TX — neither SmartSDR API nor CAT TCP is connected');
       sendCatLog('PTT FAILED: neither SmartSDR API nor CAT TCP is connected');
@@ -34606,7 +34610,7 @@ function handleRemotePtt(state, opts = {}) {
           .then((keyed) => { if (_pttKeyPending === pending) _pttKeyPending = null; return keyed; });
         _pttKeyPending = pending;
       } else {
-        gatedSetTransmit(state, pttEmission);
+        linkRefused = !gatedSetTransmit(state, pttEmission);
       }
     } else if (state) {
       console.warn('[PTT] Cannot key TX — CAT not connected');
@@ -34624,6 +34628,8 @@ function handleRemotePtt(state, opts = {}) {
     }
   }
   if (state) _pttReleasePending = false;
+  // Refused at the link: the state stays "not transmitting", no time limit is armed, and the release puts back what this key-down set up.
+  if (state && linkRefused) { if (!_remoteTxState) handleRemotePtt(false, opts); return false; }
 
   if (!state && _ssbModeBeforePtt) {
     // Restore original voice mode after PTT release (mode-only, no retune).
