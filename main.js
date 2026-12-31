@@ -431,6 +431,8 @@ const WsprPowerMemory = require('./lib/wspr-power-memory'); // pre-beacon RF pow
 const WsprBeaconPower = require('./lib/wspr-beacon-power'); // the beacon's per-frame RF power, on this rig's scale (#521)
 const WsprDbm = require('./lib/wspr/dbm'); // the dBm the beacon reports: follows its RF power, or the operator's fixed pick (#268)
 const Privileges = require('./lib/privileges');
+const CatSwrGuard = require('./lib/cat-swr-guard');
+const { conditionDirectTxAudio, analyzeDigitalTxEnvelope, formatDigitalTxEnvelopeStats, formatDirectTxAudioStats } = require('./lib/digital-tx-envelope');
 const SwrGuard = require('./lib/swr-guard'); // SWR-guard auto-tune + ATU result policy (pure)
 const { encodeWspr } = require('./lib/wspr/encode');
 const { loadCtyDat, resolveCallsign: resolveCallsignByPrefix, resolveOperatingCall, resolveZones, getAllEntities } = require('./lib/cty');
@@ -600,6 +602,7 @@ const { AntennaGeniusClient } = require('./lib/antenna-genius');
 const { TunerGeniusClient } = require('./lib/tuner-genius');
 const { FreedvEngine } = require('./lib/freedv-engine');
 const { SstvEngine, sstvRxVisLogLine } = require('./lib/sstv-engine');
+const { isDaytimeAt } = require('./lib/sun-times');
 const SstvSend = require('./lib/sstv-send'); // #357: a picture from ECHOCAT: copy, tune first, fail as a status line
 const SstvQuietWait = require('./lib/sstv-quiet-wait'); // #326: wait for the frequency to be quiet before a picture keys
 const { decideSstvStop, sstvDecoderState } = require('./lib/sstv-decoder-state');
@@ -2128,7 +2131,6 @@ let _icomNetworkDataModSession = 0;
 let _icomNetworkDataModActive = null; // #853: the DATA number whose DATA MOD this session set to LAN (radios with DATA1/2/3 MOD)
 const DEFAULT_JTCAT_TX_PWR_PCT = 100;
 const DEFAULT_JTCAT_TX_GAIN = (DEFAULT_JTCAT_TX_PWR_PCT / 100) * (DEFAULT_JTCAT_TX_PWR_PCT / 100);
-const DIRECT_TX_PEAK_LIMIT = 0.95;
 const ICOM_NETWORK_TX_SAMPLE_RATE = 48000;
 const ICOM_NETWORK_TX_BUFFER_MS = 200; // 150→200ms: raises paceLeadMs 100→150ms, improves Wi-Fi TX resilience
 const ICOM_NETWORK_TUNE_START_DELAY_MS = 200;
@@ -2985,6 +2987,9 @@ function voiceTxCheckEnd() {
 // new TX until something plausibly changed the match (ATU run, band change,
 // or explicit override). SWR is only measurable DURING TX, so there is
 // deliberately no pre-TX prediction from stale readings.
+// CAT radios (lib/cat-swr-guard.js, opt-in per rig) trip the same latch.
+const catSwrWatch = CatSwrGuard.createWatch((message) => { sendCatLog('[SWR] ' + message); if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message, warn: true, duration: 15000 }); }); // two CAT readings in a row over the limit
+let _catTripLimit = null; // captured at trip time, independent of the Flex/TCI setting
 let _swrTripped = false;
 let _swrTripMessage = '';       // the operator-readable trip reason, for the JS8 banner
 let _swrTripSwr = 0;            // the SWR that tripped it, for the VFO window's card
@@ -3296,6 +3301,7 @@ function swrGuardMax() {
 function clearSwrTrip(reason) {
   if (!_swrTripped) return;
   _swrTripped = false;
+  _catTripLimit = null;
   _swrTripMessage = '';
   _swrAtuFailed = false;
   _swrTrippedBand = '';
@@ -3338,7 +3344,7 @@ function saveTxEqRigDefault(eqConfig) {
 function swrGuardStatePayload() {
   return {
     tripped: !!_swrTripped, message: _swrTripMessage || '',
-    swr: _swrTripped ? _swrTripSwr : null, limit: swrGuardMax(), band: _swrTrippedBand || '',
+    swr: _swrTripped ? _swrTripSwr : null, limit: _catTripLimit ?? swrGuardMax(), band: _swrTrippedBand || '',
     atuFailed: !!(_swrTripped && _swrAtuFailed),
   };
 }
@@ -3485,7 +3491,7 @@ function sstvTxPowerReconcile(watts) {
 //     tune had failed.
 //   - A CAT rig's tune or an external RF-sense tuner reports nothing back,
 //     so the tune itself stays the "match plausibly changed" event and clears
-//     the latch as before (the guard can only trip on a Flex anyway).
+//     the latch as before; the next transmission is checked again.
 // Called by the smartSdr.setAtu wrapper in connectSmartSdr() for every Flex
 // tune start (opts.awaitResult) and directly by the non-Flex tune paths.
 function noteAtuTuneStarted(opts) {
@@ -3558,45 +3564,53 @@ function onAtuStatus(kv) {
   pushVfoSwrState();
 }
 
-function tripSwrGuard(swr) {
+function tripSwrGuard(swr, catLimit = null) {
   if (_swrTripped) return;
   _swrTripped = true;
   _swrGuardHits = 0;
   _swrTrippedBand = _currentFreqHz ? (freqToBand(_currentFreqHz / 1e6) || '') : '';
-  const msg = `TX aborted — SWR ${swr.toFixed(1)}:1 exceeded the ${swrGuardMax().toFixed(1)}:1 limit. Run the ATU or change bands to re-enable TX (or untick SWR guard in Settings > Radio, Edit the rig).`;
+  _catTripLimit = catLimit;
+  const msg = catLimit ? CatSwrGuard.message(swr, catLimit) : `TX aborted — SWR ${swr.toFixed(1)}:1 exceeded the ${swrGuardMax().toFixed(1)}:1 limit. Run the ATU or change bands to re-enable TX (or untick SWR guard in Settings > Radio, Edit the rig).`;
   _swrTripMessage = msg;
   _swrTripSwr = swr;
   _swrAtuFailed = false;
   _swrClearOkRun = 0;
   _atuSweepSinceTrip = false;
-  // Kill whatever is transmitting, through the normal teardown paths.
-  try { winlinkListenTxFault('the SWR guard tripped'); } catch {}
-  if (jtcatTuneState.active) stopJtcatTune();
-  if (jtcatFullAutoCq) stopFullAutoCq('SWR guard tripped');
-  if (ft8Engine) {
-    ft8Engine._txEnabled = false;
-    try { if (ft8Engine._txActive) ft8Engine.txComplete(); } catch {}
+  // Kill whatever is transmitting, through the normal teardown paths. CW text
+  // and the paddle keyer key without PTT, so they are stopped by name.
+  try { cancelAllCwSends(); stopCwSidetoneCopy(); } catch (e) { console.error('[SWR GUARD] CW:', e); }
+  if (catLimit) {
+    stopStationTx('SWR guard', msg, true);
+  } else {
+    try { winlinkListenTxFault('the SWR guard tripped'); } catch {}
+    if (jtcatTuneState.active) stopJtcatTune();
+    if (jtcatFullAutoCq) stopFullAutoCq('SWR guard tripped');
+    if (ft8Engine) {
+      ft8Engine._txEnabled = false;
+      try { if (ft8Engine._txActive) ft8Engine.txComplete(); } catch {}
+    }
+    handleRemotePtt(false);
+    if (smartSdr && smartSdr.connected) gatedSmartSdrTransmit(false);
   }
-  handleRemotePtt(false);
-  if (smartSdr && smartSdr.connected) gatedSmartSdrTransmit(false);
   // A Winlink session keys through the shim and would re-key on Pat's next
   // frame: stop it, with the reason every surface shows ("Stopped: SWR 3.4:1 …").
   if (winlinkSessionActive()) winlinkAbortSession(`SWR ${swr.toFixed(1)}:1 — the SWR guard stopped the transmission`, { kind: 'swr', detail: `SWR ${swr.toFixed(1)}:1` });
   // The SSTV window plays the picture itself and was never told: the audio
   // kept playing into an unkeyed radio and TRANSMIT stayed on HALT until
   // pressed (Casey 2026-09-29). Stop it and show the trip there.
-  if (sstvPopoutWin && !sstvPopoutWin.isDestroyed()) {
+  if (!catLimit && sstvPopoutWin && !sstvPopoutWin.isDestroyed()) {
     try { sstvPopoutWin.webContents.send('sstv-abort-tx'); } catch {}
   }
   swrGuardAnnounce(msg);
   pushSstvRigState();
   pushVfoSwrState();
+  if (catLimit) return;
   // ⚙ Optional self-heal (settings.swrAutoTune): run the Flex ATU to re-match
   // instead of making the operator do it. The tune does NOT clear the latch —
   // only the radio's TUNE_OK does (see noteAtuTuneStarted/onAtuStatus) — and
   // lib/swr-guard.js refuses it above 10:1 (no ATU matches that; the tune
   // would be 10 W into the fault), on a band where the ATU already gave up
-  // this session, and more than once a minute. Flex-only (the guard is).
+  // this session, and more than once a minute. Flex-only.
   // (smartSdr && connected inline — flexSdr() is closure-local to the remote
   // setup and NOT in scope here; calling it crashed the app the first time
   // the guard tripped with auto-tune on. K3SBP 2026-08-13.)
@@ -3721,27 +3735,11 @@ const CwRemoteExpand = require('./lib/cw-remote-expand');
 const CwBanks = require('./lib/cw-banks'); // #741 the Run and S&P CW banks
 const GridMacros = require('./lib/grid-macros'); // re-spot {QTH} with no grid set
 const CwGreeting = require('./lib/cw-greeting'); // {greeting} = GM/GA/GE by the other station's local time
-/**
- * Fill {call}/{op_firstname}/{state} left in CW text from a device (the
- * mobile app sends macros unexpanded; ECHOCAT Web expands its own). {call} =
- * the callsign typed most recently on any surface, else the desktop's tuned
- * spot. Name and state come from the QRZ cache only, never a fresh lookup:
- * CW must not wait on the network. (N4RDX 2026-10-11)
- */
-function expandRemoteCwText(text) {
-  if (!CwRemoteExpand.hasPlaceholders(text)) return text;
-  const tuned = _lastVfoTunedSpot && Array.isArray(_lastVfoTunedSpot.ops) && _lastVfoTunedSpot.ops[0];
-  const call = typedCalls.current() || (tuned && tuned.callsign) || '';
-  let info = null;
-  try { info = call && qrz && qrz._cache ? qrz._cache.get(JtcatParser.baseCall(call)) : null; } catch {}
-  const r = CwRemoteExpand.expandRemoteCw(text, {
-    call,
-    opFirstname: info ? (info.nickname || info.fname || '') : '',
-    state: info ? (info.state || '') : '',
-  });
-  if (r.missingCall) sendCatLog('[CW] Macro {call} had no callsign: nothing typed in a callsign field and no tuned spot on the desktop. Sent without it.');
-  return r.text;
-}
+// --- CW macro variables for the VFO window and ECHOCAT devices: main/cw-macro-vars.js ---
+const cwMacroVars = require('./main/cw-macro-vars')({
+  CwMacroVars: require('./lib/cw-macro-vars'), CwRemoteExpand, JtcatParser, typedCalls, qrz, sendCatLog, sendCwTextToRadio,
+  getTunedSpot: () => _lastVfoTunedSpot,
+});
 /**
  * Fill {greeting} (LZ3AW item 10) — here, at the one place every CW send
  * passes, so desktop macros, the VFO pop-out, ECHOCAT Web and device text all
@@ -5021,7 +5019,7 @@ function catFrequencyHandler(hz) {
   // frequency (kg6odijohn, IC-7100 repeater memory: POTACAT acted on the
   // offset). The controller drops them too; this is the net for every path.
   if (_remoteTxState || (cat && cat._transmitting)) return;
-  noteBandLastFreq(hz);
+  noteBandLastFreq(hz); catSwrWatch.check(_activeRigForMeters(), getActiveRigModel, cat);
   sendCatFrequency(hz);
 }
 
@@ -6067,7 +6065,20 @@ function sendCatSmeter(val, dbm) {
   if (remoteServer && remoteServer.running) remoteServer.sendToClient(typeof dbm === 'number' && Number.isFinite(dbm) ? { type: 'smeter', value: val, dbm } : { type: 'smeter', value: val });
 }
 
+function checkCatSwr(source, val) {
+  // EventEmitter binds this to the radio. Snapshots, remote mirrors and
+  // synthetic meter resets must never operate the local transmitter.
+  if (cat && source === cat && cat.connected && !_swrTripped && !isRemoteMode()) {
+    const rig = _activeRigForMeters();
+    // CW text and paddle keying run beside PTT (cw): the gaps between elements read as no SWR.
+    const cw = Date.now() < _cwTxLockoutUntilMs || _cwOwnKeyingNow();
+    const trip = catSwrWatch.reading({ rig, wire: val, max: CatSwrGuard.maxLimit(rig, getActiveRigModel(), cat._codec), cw, now: Date.now(),
+      keyed: _remoteTxState || cat._pttCommanded || cw, tuning: _externalAtuActive, band: _currentFreqHz ? freqToBand(_currentFreqHz / 1e6) : '' });
+    if (trip) tripSwrGuard(trip.swr, trip.limit);
+  }
+}
 function sendCatSwr(val) {
+  checkCatSwr(this, val);
   if (typeof val === 'number' && Number.isFinite(val)) noteMeterSeen('swr');
   if (win && !win.isDestroyed()) win.webContents.send('cat-swr', val);
   if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) vfoPopoutWin.webContents.send('cat-swr', val);
@@ -6579,110 +6590,6 @@ function getIcomNetworkTxGain() {
 
 function getIcomNetworkTunePeak() {
   return clampNumber(ICOM_NETWORK_TUNE_PEAK * (getIcomNetworkTxGain() / DEFAULT_ICOM_NETWORK_TX_GAIN), 0.01, 1, ICOM_NETWORK_TUNE_PEAK);
-}
-
-function coerceTxFloat32(samples) {
-  if (samples instanceof Float32Array) return samples;
-  const length = samples && typeof samples.length === 'number' ? samples.length : 0;
-  const out = new Float32Array(length);
-  for (let i = 0; i < length; i++) {
-    const v = Number(samples[i]);
-    out[i] = Number.isFinite(v) ? v : 0;
-  }
-  return out;
-}
-
-function conditionDirectTxAudio(samples, gainLevel, peakLimit = DIRECT_TX_PEAK_LIMIT) {
-  const src = coerceTxFloat32(samples);
-  const gain = clampNumber(gainLevel, 0, 1, 1);
-  const limit = clampNumber(peakLimit, 0.01, 1, DIRECT_TX_PEAK_LIMIT);
-  const out = new Float32Array(src.length);
-  let inputPeak = 0;
-  let outputPeak = 0;
-  let inputSumSq = 0;
-  let outputSumSq = 0;
-  let limited = 0;
-
-  for (let i = 0; i < src.length; i++) {
-    const input = Number.isFinite(src[i]) ? src[i] : 0;
-    const absIn = Math.abs(input);
-    if (absIn > inputPeak) inputPeak = absIn;
-    inputSumSq += input * input;
-
-    let output = input * gain;
-    if (output > limit) {
-      output = limit;
-      limited++;
-    } else if (output < -limit) {
-      output = -limit;
-      limited++;
-    }
-
-    out[i] = output;
-    const absOut = Math.abs(output);
-    if (absOut > outputPeak) outputPeak = absOut;
-    outputSumSq += output * output;
-  }
-
-  const len = src.length || 1;
-  return {
-    samples: out,
-    gain,
-    peakLimit: limit,
-    inputPeak,
-    outputPeak,
-    inputRms: Math.sqrt(inputSumSq / len),
-    outputRms: Math.sqrt(outputSumSq / len),
-    limited,
-  };
-}
-
-function formatDirectTxAudioStats(shaped) {
-  return `gain=${shaped.gain.toFixed(3)} peak ${shaped.inputPeak.toFixed(3)}->${shaped.outputPeak.toFixed(3)} rms ${shaped.inputRms.toFixed(3)}->${shaped.outputRms.toFixed(3)} limited=${shaped.limited}`;
-}
-
-function analyzeDigitalTxEnvelope(samples, sampleRate = 12000, mode = 'FT8') {
-  const src = coerceTxFloat32(samples);
-  const rate = clampNumber(sampleRate, 1, 192000, 12000);
-  let peak = 0;
-  let sumSq = 0;
-  let maxDelta = 0;
-  let zeroRun = 0;
-  let maxZeroRun = 0;
-  for (let i = 0; i < src.length; i++) {
-    const v = Number.isFinite(src[i]) ? src[i] : 0;
-    const a = Math.abs(v);
-    if (a > peak) peak = a;
-    sumSq += v * v;
-    if (i > 0) {
-      const d = Math.abs(v - src[i - 1]);
-      if (d > maxDelta) maxDelta = d;
-    }
-    if (a < 1e-6) {
-      zeroRun++;
-      if (zeroRun > maxZeroRun) maxZeroRun = zeroRun;
-    } else {
-      zeroRun = 0;
-    }
-  }
-  const expected = mode === 'FT4' ? 60480 : mode === 'FT2' ? 30240 : 151680;
-  const len = src.length || 1;
-  return {
-    mode,
-    sampleRate: rate,
-    samples: src.length,
-    durationSec: src.length / rate,
-    expectedSamples: expected,
-    sampleDelta: src.length - expected,
-    peak,
-    rms: Math.sqrt(sumSq / len),
-    maxDelta,
-    maxZeroRunMs: maxZeroRun / rate * 1000,
-  };
-}
-
-function formatDigitalTxEnvelopeStats(stats) {
-  return `${stats.mode} envelope=${stats.samples}/${stats.expectedSamples} samples (${stats.durationSec.toFixed(3)}s, delta=${stats.sampleDelta}) peak=${stats.peak.toFixed(3)} rms=${stats.rms.toFixed(3)} maxDelta=${stats.maxDelta.toFixed(3)} zeroRunMax=${stats.maxZeroRunMs.toFixed(1)}ms`;
 }
 
 function makeSineToneSamples(freqHz, durationSec, sampleRate = 12000, peak = 0.5) {
@@ -17316,6 +17223,8 @@ const JS8_DIAL_KHZ = {
 function js8TuneBand(band) {
   const freqKhz = JS8_DIAL_KHZ[band];
   if (!freqKhz) return { ok: false, error: 'Unknown band: ' + band };
+  // Nothing meant for the old band goes out on the new one (#1429).
+  if (Math.abs((_currentFreqHz || 0) / 1000 - freqKhz) >= 2) js8DropTx('the band changed', { rest: true });
   tuneRadio(freqKhz, 'DIGU');
   _jtcatExpectedDialHz = Math.round(freqKhz * 1000); // pre-TX dial guard anchor
   js8RxAssembler = new Js8RxAssembler({});
@@ -17337,13 +17246,7 @@ function js8OnJs8Dial() {
  *  than a naive clock split. Casey 2026-08-09: "20m in day, 40m at night."
  *  Falls back to 20m with no grid set. */
 function js8DefaultBand() {
-  const pos = gridToLatLon(settings.grid);
-  if (!pos) return '20m';
-  const now = new Date();
-  const utcH = now.getUTCHours() + now.getUTCMinutes() / 60;
-  const sun = getSunTimes(pos.lat, pos.lon, now);
-  const daytime = utcH >= sun.sunrise && utcH < sun.sunset;
-  return daytime ? '20m' : '40m';
+  return isDaytimeAtStation() ? '20m' : '40m';
 }
 
 /** On JS8 start, land on a JS8 calling frequency if the rig isn't already on
@@ -17362,7 +17265,7 @@ function js8PushStatus() {
     running: !!eng,
     tx: !!(eng && eng._txActive),
     txQueue: eng ? eng.txQueueLength : 0,
-    txTotal: eng ? eng._txTotal : 0,   // frames in the current message, for "TX 1/3" progress
+    txTotal: eng ? eng._txTotal : 0, txWaiting: eng ? eng.txWaitingCount : 0,   // frames in the current message, for "TX 1/3" progress; messages waiting behind it (#1429)
     submode: eng ? eng._submodeName : (settings.js8Submode || 'NORMAL'),
     heartbeat: js8HbEnabled,
     heartbeatMin: js8HbIntervalMin(),
@@ -17682,38 +17585,11 @@ function js8MailboxSave() {
   }, 1500);
 }
 
-/**
- * Transmit. Composes the directed form, hands the text to the engine's
- * frame queue, and arms TX — the engine fires each frame at a period
- * boundary through the standard dispatch (radio-owner, SWR guard,
- * wrong-band guard, every audio route).
- */
-function js8Transmit(text, to) {
-  const t = js8Addr.composeDirected(to, text);
-  const refuse = (why) => {
-    sendCatLog('[JS8] TX refused: ' + why);
-    return { ok: false, error: why, text: t };
-  };
-  const eng = js8Engine();
-  if (!eng) return refuse('JS8 is not running. Start JTCAT in JS8 mode first.');
-  if (!onAirCall()) return refuse(passLease ? PassEnforcementLib.NO_CALL_TEXT : 'Set your callsign in Settings first.');
-  if (radioOwner !== 'none' && radioOwner !== 'jtcat') {
-    return refuse(`the radio is busy (${radioOwner}).`);
-  }
-  eng.setStation({ call: onAirCall(), grid: settings.grid });
-  // A CQ is a broadcast (no addressee) — pick a clear offset like FT8 does.
-  // Directed messages stay on the current offset (a QSO shouldn't wander).
-  if (!to && /^\s*CQ\b/i.test(String(text || ''))) js8AutoPickQuietFreq(eng);
-  const frames = eng.setTxText(t);
-  if (!frames) return refuse('nothing in that message can be encoded.');
-  eng._txEnabled = true;
-  const sub = eng.submode;
-  sendCatLog(`[JS8] queued ${frames} frame${frames > 1 ? 's' : ''} (~${frames * sub.period}s of air time): ${t}`);
-  const rec = js8Threads.recordOutgoing(t);
-  if (rec.threadId) js8PushThreads(rec.threadId);
-  js8PushStatus();
-  return { ok: true, text: t, frames };
-}
+// The one path a JS8 message is sent by, and what waits behind it.
+const { js8Transmit, js8WatchWaiting, js8DropTx } = require('./main/js8-send')({
+  js8Addr, PassEnforcementLib, sendCatLog, js8Engine, onAirCall, js8AutoPickQuietFreq, js8PushThreads, js8PushStatus,
+  now: () => ({ settings, passLease, radioOwner, js8Threads, js8PopoutWin, remoteServer }),
+});
 
 /** Log prefill for a JS8 thread — shared by the desktop IPC and the phone.
  *  The extraction itself is lib/js8-qso.js (pure, tested). */
@@ -23695,8 +23571,8 @@ function startJtcat(mode) {
       sendCatLog(`[JS8] decode window fired (k=${m.k}, ${m.decodes} decode${m.decodes === 1 ? '' : 's'})`);
     }
   });
-  ft8Engine.on('js8-tx-done', ({ message }) => {
-    sendCatLog(`[JS8] message fully transmitted: ${message}`);
+  ft8Engine.on('js8-tx-done', ({ message, next }) => {
+    sendCatLog(`[JS8] message fully transmitted: ${message}` + (next ? ` (next, the one that waited: ${next})` : ''));
     js8PushStatus();
   });
   // The dispatch refused the tx-start (its own "[JTCAT] TX blocked" line says
@@ -23710,6 +23586,7 @@ function startJtcat(mode) {
         (framesDropped ? ` — ${framesDropped} queued frame${framesDropped === 1 ? '' : 's'} dropped; send it again once the block is cleared` : '')));
     js8PushStatus();
   });
+  js8WatchWaiting(ft8Engine);
   if (ft8Engine._mode === 'JS8') {
     // TX edges reach every JS8 surface (popout pill, phone js8-state.tx).
     // Registered here — after the removeAllListeners sweep — so they ride
@@ -23970,7 +23847,7 @@ function startJtcat(mode) {
     // decodes, so the TTL check needs no separate timer.
     if (jtcatSpotTarget) {
       const tgt = jtcatSpotTarget;
-      const tgtNorm = JtcatParser.normalizeCall(tgt.call);
+      const isTgt = (r) => JtcatSpotTarget.isTarget(tgt, r.call); // W1AW/8OH is not W1AW/2NJ (#1430)
       const tgtResults = data.results || [];
       const curBand = _currentFreqHz ? freqToBand(_currentFreqHz / 1e6) : null;
       const curEngineMode = (ft8Engine && ft8Engine._mode) || '';
@@ -23982,7 +23859,7 @@ function startJtcat(mode) {
         // Heard tracking: ANY decode transmitted by the target refreshes the
         // TTL and records slot/df/snr — mid-QSO exchanges don't auto-trigger
         // (policy) but they reveal parity, which powers the manual Call Now.
-        const heardNow = tgtResults.find((r) => r.call && JtcatParser.normalizeCall(r.call) === tgtNorm);
+        const heardNow = tgtResults.find(isTgt);
         if (heardNow) {
           tgt.lastHeardAt = Date.now();
           tgt.lastHeard = { slot: heardNow.slot, df: heardNow.df, snr: heardNow.db };
@@ -24001,7 +23878,7 @@ function startJtcat(mode) {
         } else if (tgt.status === 'armed' && !popoutJtcatQso && !remoteJtcatQso && !jtcatFullAutoCq) {
           // Idle — look for a polite opening: their CQ or QSO-end (tail-end).
           const hits = tgtResults
-            .map((d) => ({ d, trig: JtcatParser.classifySpotTargetTrigger(d.text, tgt.call, onAirCall()) }))
+            .map((d) => ({ d, trig: JtcatSpotTarget.openingFor(tgt, d.text, onAirCall()) }))
             .filter((h) => h.trig);
           const tgtBm = jtcatCurrentBandMode(ft8Engine);
           if (hits.length && JtcatSpotTarget.watcherRefusesWorked(tgt, (c) => jtcatIsWorkedCall(c, tgtBm.band, tgtBm.mode))) {
@@ -26827,7 +26704,7 @@ function icomNetworkVoiceRoute() {
 // Starts or stops the RS-BA1 voice stream for a PTT edge. Returns true when
 // this PTT's audio goes over the LAN (the caller then keys in DATA mode).
 function icomNetworkVoiceTx(state, who) {
-  if (!icomNetworkVoiceRoute()) return false;
+  if (!icomNetworkVoiceRoute() || (state && _swrTripped)) return false;
   const t = _icomNetworkTransport;
   if (state) {
     if (!t || !t.txReady) {
@@ -28265,6 +28142,7 @@ function passLeaseBegin() {
   // end (an automatic transmitter must be attended — Part 97).
   if (js8HbEnabled) { js8SetHeartbeat(false); sendCatLog('[pass] JS8 heartbeat off for the lease'); }
   // JS8: the guest's own conversations; the owner's inbox is never sent.
+  js8DropTx('a Guest Pass started', { phone: false });
   js8Threads = new Js8Threads({});
   js8Threads.setMyCall(who.call);
   js8Station.call = who.call;
@@ -28290,6 +28168,7 @@ function passLeaseEnd() {
   const host = String(settings.myCallsign || '').toUpperCase();
   const was = passLease; passLease = null;
   if (remoteServer && remoteServer.setLeaseCall) remoteServer.setLeaseCall(null);
+  js8DropTx('the Guest Pass ended', { phone: false });
   if (was && was.js8Threads) js8Threads = was.js8Threads;
   if (was && was.txDrive != null && was.txDrive !== currentTxDrive()) { try { ipcMain.emit('tx-drive-set', null, was.txDrive); } catch {} }
   // The owner's RF power, the way it was before the pass capped it. Raw: the
@@ -29546,11 +29425,26 @@ function sendCwTextViaDtrKey(text, wpm, dtrPins, opts) {
   return true;
 }
 
+/** CW is refused while the SWR guard holds transmit, like every PTT. Said at most every 5 s (paddle edges). */
+let _cwSwrSaidAt = 0;
+function cwRefusedBySwr() {
+  if (!_swrTripped) return false;
+  if (Date.now() - _cwSwrSaidAt < 5000) return true;
+  _cwSwrSaidAt = Date.now();
+  const msg = 'CW not sent: the SWR guard is holding transmit. Tune the antenna, change bands or select Override in the VFO window.';
+  sendCatLog(`[SWR GUARD] ${msg}`);
+  if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message: msg, warn: true, duration: 8000 });
+  if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) vfoPopoutWin.webContents.send('tune-blocked', msg);
+  if (remoteServer && remoteServer.running) remoteServer.sendToClient({ type: 'tune-blocked', reason: msg });
+  return true;
+}
+
 function sendCwTextToRadio(text, opts) {
   // Timestamp the transmit so a CAT link loss in the next few seconds is
   // recognized as RF-into-USB rather than a generic cable fault.
   // The one CW text sink: the operator's licence class applies to every surface.
   if (text && ownTxPrivilegeRefused('CW')) return;
+  if (text && cwRefusedBySwr()) return;
   if (text) _lastCwKeyMs = Date.now();
   if (text) text = expandCwGreeting(text);
   if (text) idleKeyDown.beforeKey('CW text was sent'); // before any backend keys (#1354)
@@ -29852,6 +29746,7 @@ function cancelAllCwSends() {
   // right after Stop isn't swallowed as a "duplicate while sending".
   _lastCwSendText = '';
   _lastCwSendAt = 0;
+  cwMacroVars.stopDeviceCwText(); // ECHOCAT text still waiting for its variables (#1483)
   // 0. Persistent pyserial keyer — abort any in-flight text and key up, but
   //    keep the process alive so the paddle stays ready.
   abortCwPersistentText();
@@ -29881,11 +29776,10 @@ function cancelAllCwSends() {
   // The TX banner runs on this estimate, so Stop has to end it too.
   if (_cwTxLockoutTimer) { clearTimeout(_cwTxLockoutTimer); _cwTxLockoutTimer = null; }
   if (_cwTxLockoutUntilMs) { _cwTxLockoutUntilMs = 0; _broadcastEffectiveTxState(); }
-  // 6. Serial CAT — CatClient (CI-V) has stopCwText (0x17 0xFF); the
-  //    newer RigController has a unified stopCwText (clears its KY drop
-  //    timer + drops PTT, which aborts Kenwood KY buffer and Yaesu auto-
-  //    keying). Both paths feature-detect so an older `cat` object that
-  //    doesn't have the method is just skipped.
+  // 6. CAT — RigController.stopCwText clears its KY drop timer, ends the
+  //    message where the radio has a command for it (Icom 17 FF, some
+  //    Yaesus KY00;), then drops PTT, which aborts the Kenwood KY buffer.
+  //    CatClient (CI-V) has its own; a `cat` without the method is skipped.
   if (cat && typeof cat.stopCwText === 'function') {
     try { cat.stopCwText(); } catch {}
   }
@@ -30036,6 +29930,7 @@ function buildPaddleKeyRig() {
   let _cwTxrxPttOnlyLogged = false;
   paddleKeyRig = ({ down }) => {
     if (down && !passTxAllowed('CW')) return; // a guest's paddle obeys the pass like every other key
+    if (down && cwRefusedBySwr()) return; // key-up always passes
     // A paddle keys the rig outside the controller's own PTT path. Hold the
     // TX flag past each edge so a CAT-muted TS-480 is not declared DOWN ten
     // seconds into an over — which forced the key line low mid-word
@@ -30447,7 +30342,7 @@ function connectRemote() {
   // origin check.
   remoteServer.on('server-state', onEchocatServerState);
 
-  remoteServer.on('tune', ({ freqKhz, mode, bearing, channelId, pickSideband }) => {
+  remoteServer.on('tune', ({ freqKhz, mode, bearing, channelId, pickSideband, sstv }) => {
     // A Channels tap from ECHOCAT names its channel: one with a memory
     // number is recalled on the radio instead (#308). Older apps send no
     // channelId and are tuned by frequency, as before.
@@ -30493,6 +30388,7 @@ function connectRemote() {
     // Only clear XIT for manual freq entry (no mode); apply CW XIT for spot clicks
     // A band button or typed frequency from the device: the band's sideband
     // in voice SSB, the same as on the desktop (#445).
+    mode = sstvSideband.modeFromDevice(freqKhz, mode, sstv);
     const _tuned = tuneRadio(freqKhz, mode || (pickSideband && bandJumpMode(freqKhz)) || mode, bearing, { clearXit: !mode });
     if (_tuned && _tuned.refused) {
       // Said on the device that asked, not a silent snap-back (#1202).
@@ -30570,6 +30466,13 @@ function connectRemote() {
     // stopJtcat) bypass this listener and are unaffected. (K8IKO/Wi-Fi blip.)
     if (state === false && ft8Engine && ft8Engine._txActive) {
       sendCatLog('[PTT] Ignored remote PTT-release during engine-owned FT8 TX');
+      return;
+    }
+    // Refuse a latched CAT press before opening LAN audio.
+    if (state && _catTripLimit && !isRemoteMode()) {
+      remoteServer.forcePttRelease(_swrTripMessage);
+      remoteServer.sendToClient({ type: 'tune-blocked', reason: _swrTripMessage });
+      remoteServer.sendToClient({ type: 'ptt-applied', state: false, ms: Date.now() - _pttT0 });
       return;
     }
     // RS-BA1 streaming voice TX: the phone's mic goes to the radio over the
@@ -30966,12 +30869,13 @@ function connectRemote() {
   });
 
   // The phone's emergency stop: PTT is released by the server; the CW copy
-  // sent to the phone stops as well (#1270).
+  // sent to the phone stops as well (#1270), and so does every CW send.
   remoteServer.on('estop', () => {
     stopCwSidetoneCopy();
+    cancelAllCwSends();
   });
 
-  remoteServer.on('cw-text', ({ text, wpm, live }) => {
+  remoteServer.on('cw-text', ({ text, wpm, live, tell }) => {
     if (!text) return;
     if (!passTxAllowed('CW')) return; // the one privilege gate every transmit path uses
     // Honor the WPM the phone sends inline with the macro so a bare cw-text
@@ -30980,7 +30884,7 @@ function connectRemote() {
     // Only a real change: this ran before every message, so the radio got a
     // speed command just ahead of each macro that the VFO window never sends.
     if (typeof wpm === 'number' && !(wpm === settings.cwWpm && (!cat || cat._cwWpm === wpm))) applyCwWpm(wpm, 'remote');
-    sendCwTextToRadio(expandRemoteCwText(text), { live: !!live, fromRemote: true });
+    cwMacroVars.sendDeviceCwText(text, live, tell);
   });
 
   // Sanitize a VFO-profile list arriving from a remote client before it
@@ -31363,6 +31267,7 @@ function connectRemote() {
     const rig = (settings.rigs || []).find(r => r.id === rigId);
     if (!rig) return;
     if (rig.id !== settings.activeRigId) releaseTxBeforeRigSwitch('from a remote device');
+    if (_catTripLimit && rig.id !== settings.activeRigId) clearSwrTrip('radio changed');
     settings.activeRigId = rig.id;
     settings.catTarget = rig.catTarget;
     settings.remoteAudioInput = rig.remoteAudioInput || '';
@@ -32896,7 +32801,7 @@ function connectRemote() {
     markUserActive();
     js8HbLastActivity = Date.now();   // sending IS operator activity
     const r = js8Transmit(text, to);
-    remoteServer.sendJs8SendResult({ ok: !!r.ok, error: r.error, text: r.text, frames: r.frames, reqId });
+    remoteServer.sendJs8SendResult({ ok: !!r.ok, error: r.error, text: r.text, frames: r.frames, waiting: r.waiting, reqId });
   });
   remoteServer.on('js8-send-hb', ({ reqId } = {}) => {
     markUserActive();
@@ -32962,7 +32867,7 @@ function connectRemote() {
   remoteServer.on('js8-send-sms', ({ kind, to, text, reqId } = {}) => {
     markUserActive();
     const r = js8SendSmsEmail(kind, to, text);   // ONE packet builder + seq
-    remoteServer.sendJs8SendResult({ ok: !!r.ok, error: r.error, text: r.text, frames: r.frames, reqId });
+    remoteServer.sendJs8SendResult({ ok: !!r.ok, error: r.error, text: r.text, frames: r.frames, waiting: r.waiting, reqId });
   });
   remoteServer.on('js8-mail-read', ({ id } = {}) => {
     markUserActive();
@@ -33201,18 +33106,18 @@ function connectRemote() {
       // radio is not moved for it.
       const plan = guest ? { act: 'stay' } : SstvSend.sendChannel({
         radioHz: _currentFreqHz, requestedKhz: freqKhz, bands: activeRigBands(),
-        daytime: gridToLatLon(settings.grid) ? isDaytimeAtStation() : true, split: !!_currentSplit,
+        daytime: gridToLatLon(settings.grid) ? isDaytimeAtStation() : true, split: !!_currentSplit, modeFor: sstvSideband.modeFor,
       });
       if (plan.why) sendCatLog('[SSTV] ' + plan.why);
       // Open the desktop popout so the operator can see what's being sent. The
       // popout also owns TX audio playback for the Flex audio path, and opening
       // it hands the radio over from JTCAT before the tune below. It opens on
-      // the frequency chosen here (or the one the radio is on), so its own
-      // tune on open does not move the radio somewhere else mid-picture.
+      // the frequency chosen here (or the one the radio is on) and
+      // does not tune: a mode sent by it later would land in the picture.
       const popoutWasOpen = !!(sstvPopoutWin && !sstvPopoutWin.isDestroyed());
       if (!popoutWasOpen && openSstvPopout) {
         const hereKhz = plan.act === 'tune' ? plan.freqKhz : Math.round((_currentFreqHz || 0) / 1000);
-        openSstvPopout(hereKhz > 0 ? { openedBy: 'app', freqKhz: hereKhz, mode: plan.mode || '' } : { openedBy: 'app' });
+        openSstvPopout({ openedBy: 'app', noTune: true, freqKhz: hereKhz > 0 ? hereKhz : 0, mode: plan.mode || '' });
       }
       if (plan.act === 'tune') {
         sendCatLog(`[SSTV] picture from ECHOCAT: tuning to ${(plan.freqKhz / 1000).toFixed(3)} MHz ${plan.mode} before it is sent`);
@@ -33242,8 +33147,8 @@ function connectRemote() {
       // the array it was given empty, and pushTxImage reads rgba later.
       // #326: the picture waits at encode-complete for a quiet frequency when
       // the shack's setting is on, or when this client asked (waitQuiet).
-      _sstvNextPicture = { requested: waitQuiet === true, from: guest ? 'guest ' + (guest.call || '') : 'ECHOCAT', queuedBy: guest ? { code: guest.code, call: guest.call || '' } : null };
-      sstvEngine.encode(SstvSend.ownCopy(rgba), size.width, size.height, mode);
+      const ask = sstvQuietGateGet().ask({ requested: waitQuiet === true, from: guest ? 'guest ' + (guest.call || '') : 'ECHOCAT', queuedBy: guest ? { code: guest.code, call: guest.call || '' } : null });
+      sstvEngine.encode(SstvSend.ownCopy(rgba), size.width, size.height, mode, ask);
     } catch (err) {
       sstvSendFailed(SstvSend.failText(err), { log: 'ECHOCAT picture not sent: ' + err.message });
     }
@@ -33290,7 +33195,9 @@ function connectRemote() {
   // Release PTT FIRST (FCC safety — don't leave the Flex keyed), then tell
   // the popout to stop audio playback, then notify all clients.
   remoteServer.on('sstv-send-now', ({ guest, refuse } = {}) => sstvQuietSendNow('ECHOCAT', guest, refuse)); // #326: the waiting picture goes now
+  remoteServer.on('estop', ({ guest } = {}) => sstvQuietGateGet().stop(guest)); // a picture waiting or being encoded must not key after it; a guest's stop drops only their own (#974)
   remoteServer.on('sstv-halt-tx', ({ guest, refuse } = {}) => {
+    sstvQuietGateGet().stop(guest); // their own picture, waiting or still being encoded; the owner's stop: any
     // #974: a guest's HALT while someone else's picture waits does not cancel
     // that picture (refused, with the reason); a real transmission still stops.
     if (guest && _sstvQuietGate && _sstvQuietGate.waiting()) {
@@ -34017,18 +33924,28 @@ function pttRouteLabel() {
 // whatever its own state says is keyed, and say so where the operator looks.
 function txLimitTrip(t) {
   sendCatLog(`[TX LIMIT] ${t.message} Held ${Math.round(t.heldMs / 1000)} s; PTT route: ${pttRouteLabel()}.`);
+  stopStationTx('stuck-TX limit', t.message);
+  const msg = t.message;
+  if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message: msg, warn: true, duration: 20000 });
+  if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) vfoPopoutWin.webContents.send('tune-blocked', msg);
+  try { if (remoteServer && remoteServer.running) remoteServer.sendToClient({ type: 'tune-blocked', reason: msg }); } catch {}
+}
+// Stop everything keyed by POTACAT, each route on its own in case another fails.
+function stopStationTx(reason, message, cancelAuto = false) {
+  // Stop the VFO microphone before the RX broadcast clears its held PTT flag.
+  try { if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) vfoPopoutWin.webContents.send('remote-client-ptt-released', { reason, message }); } catch {}
   // The audio first, so nothing re-keys a VOX radio or an interface that keys on audio.
-  try { if (jtcatAnyTxActive() || jtcatTuneState.active) jtcatHaltTxNow('stuck-TX limit'); } catch (e) { console.error('[TX LIMIT] JTCAT:', e); }
+  try { if (cancelAuto || jtcatAnyTxActive() || jtcatTuneState.active) jtcatHaltTxNow(reason); } catch (e) { console.error('[TX stop] JTCAT:', e); }
   try { if (jtcatTuneState.active) stopJtcatTune(); } catch {}
   try { sstvHaltTxNow(); } catch {}
   try { if (win && !win.isDestroyed()) win.webContents.send('stop-voice-macro'); } catch {}
   try { if (mercuryClient) mercuryClient.abort(); } catch {}
-  try { aprsRfAbort('the stuck-TX limit tripped'); } catch {}
-  try { winlinkListenTxFault('the stuck-TX limit tripped'); } catch {}
+  try { aprsRfAbort(message); } catch {}
+  try { winlinkListenTxFault(message); } catch {}
   try { if (typeof freedvEngine !== 'undefined' && freedvEngine) freedvEngine.setTxEnabled(false); } catch {}
-  try { if (remoteServer && remoteServer._pttActive) remoteServer.forcePttRelease(); } catch {}
+  try { if (remoteServer && remoteServer._pttActive) remoteServer.forcePttRelease(message); } catch {}
   // PTT: the dispatcher's release, then each route directly.
-  try { handleRemotePtt(false); } catch (e) { console.error('[TX LIMIT] release:', e); }
+  try { handleRemotePtt(false); } catch (e) { console.error('[TX stop] release:', e); }
   try { if (cat && cat.connected) cat.setTransmit(false); } catch {}              // CAT TX0 / T 0 / 1C 00 00
   const ct = settings.catTarget || {};
   try {
@@ -34041,12 +33958,8 @@ function txLimitTrip(t) {
   try { if (ct.type === 'none' && ct.ptt === 'serial') nocatSerialPtt(false, ct); } catch {}
   try { if (ct.type === 'none' && ct.ptt === 'cm108') cm108Ptt(false, ct); } catch {}
   try { if (smartSdr && smartSdr.connected) gatedSmartSdrTransmit(false); } catch {}
-  try { if (settings.audioSource === 'icom-network') forceReleaseIcomNetworkTx('stuck-TX limit'); } catch {}
-  try { if (settings.audioSource === 'yaesu-lan') releaseAllYaesuLanTx('stuck-TX limit'); } catch {}
-  const msg = t.message;
-  if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message: msg, warn: true, duration: 20000 });
-  if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) vfoPopoutWin.webContents.send('tune-blocked', msg);
-  try { if (remoteServer && remoteServer.running) remoteServer.sendToClient({ type: 'tune-blocked', reason: msg }); } catch {}
+  try { if (settings.audioSource === 'icom-network') forceReleaseIcomNetworkTx(reason); } catch {}
+  try { if (settings.audioSource === 'yaesu-lan') releaseAllYaesuLanTx(reason); } catch {}
 }
 // A rig switch: release transmit on the OLD radio before it is dropped, when
 // POTACAT has something keyed on it (lib/rig-switch-tx-release.js). Runs while
@@ -34073,7 +33986,7 @@ function releaseTxBeforeRigSwitch(why, event) {
       if (remoteServer && remoteServer._pttActive) remoteServer.forcePttRelease();
     },
     ptt: () => handleRemotePtt(false),
-    cat: () => { if (cat && cat.connected) cat.setTransmit(false); },
+    cat: () => { cancelAllCwSends(); if (cat && cat.connected) cat.setTransmit(false); }, // PTT off alone does not end a CW message
     pins: () => {
       if (cat && cat.connected && cat._transport && typeof cat._transport.setPin === 'function' && (ct.ptt === 'rts' || ct.ptt === 'dtr')) {
         cat._transport.setPin({ [ct.ptt]: false });
@@ -39778,6 +39691,8 @@ const { checkForUpdates } = updates;
 /** Tells the files in main/ the new value of a variable they read. Called right
  *  after each assignment (test/main-process-names-test.js checks that). */
 function shareWithMain() {
+  sstvSideband.share({ settings });
+  cwMacroVars.share({ win });
   aprsInternet.share({ win, settings });
   winlinkPosition.share({ settings });
   spotFetch.share({ win, settings });
@@ -40053,14 +39968,7 @@ function applyIdleModeChange(msg) {
   return { applied, rejected, changed };
 }
 
-function isDaytimeAtStation() {
-  const pos = gridToLatLon(settings.grid);
-  if (!pos) return true;
-  const now = new Date();
-  const utcH = now.getUTCHours() + now.getUTCMinutes() / 60;
-  const sun = getSunTimes(pos.lat, pos.lon, now);
-  return utcH >= sun.sunrise && utcH < sun.sunset;
-}
+const isDaytimeAtStation = () => isDaytimeAt(gridToLatLon(settings.grid), new Date());
 
 // Idle JTTY: move to the other band at sunrise/sunset, and say so IN the feed
 // — a marker row on the pop-out, ECHOCAT Web and the mobile device (it rides
@@ -40085,25 +39993,26 @@ function autoIdleJttyFollowSun() {
     band, freqKhz: khz, text: `Band changed to ${band} (${FreqDots.khzMhz(khz)}) at ${why}` });
 }
 
-function getSunTimes(lat, lon, date) {
-  const dayOfYear = Math.floor((date - new Date(date.getFullYear(), 0, 0)) / 86400000);
-  const declination = -23.45 * Math.cos(2 * Math.PI / 365 * (dayOfYear + 10));
-  const decRad = declination * Math.PI / 180;
-  const latRad = lat * Math.PI / 180;
-  const cosHA = -(Math.sin(latRad) * Math.sin(decRad)) / (Math.cos(latRad) * Math.cos(decRad));
-  if (cosHA > 1) return { sunrise: 12, sunset: 12 };   // polar night
-  if (cosHA < -1) return { sunrise: 0, sunset: 24 };   // midnight sun
-  const ha = Math.acos(cosHA) * 180 / Math.PI;
-  const noon = 12 - lon / 15;
-  return { sunrise: noon - ha / 15, sunset: noon + ha / 15 };
-}
+// --- The sideband SSTV uses on each band: main/sstv-sideband.js ---
+const sstvSideband = require('./main/sstv-sideband')({
+  SstvFreq: require('./lib/sstv-freq'), FreqDots, sendCatLog, saveSettings: (s) => saveSettings(s), isSstvChannel: SstvSend.isSstvChannel,
+  isPictureDue: () => !!((_sstvQuietGate && _sstvQuietGate.waiting()) || (sstvEngine && sstvEngine.encoding)),
+  isIdleSession: () => isIdleRxSelfAction(sstvPopoutWin && !sstvPopoutWin.isDestroyed() && sstvPopoutWin.webContents), isMultiRunning: () => !!sstvManager,
+  isTransmitting: () => _isEffectivelyTransmitting() || winlinkAnyTx() || _remoteSstvTx,
+  getWindow: () => sstvPopoutWin,
+  getRadio: () => ({ freqHz: _currentFreqHz, mode: _currentMode, dataOn: !!(cat && cat._codec && cat._codec._dataOn && !cat._voiceSentAsData) }),
+  setRadioMode: (mode, khz, origin) => {
+    if (isRemoteMode()) { if (isRemoteLinked()) remoteClient.sendSetMode(mode); return; }
+    _lastTuneFreq = 0; // the rate limiter is for tunes, not for this
+    tuneRadio(khz, mode, undefined, { origin });
+  },
+});
 
 // null: the radio cannot use 20 m or 40 m, so SSTV does not tune it (#292).
 function getSstvAutoFreq() {
-  // 40 m SSTV is LSB in North America (7.171 LSB, like 80 m's 3.845); a USB
-  // night session heard nothing but inverted garbage.
   const daytime = gridToLatLon(settings.grid) ? isDaytimeAtStation() : true;
-  return SstvStartBand.autoChannel(activeRigBands(), daytime);
+  const ch = SstvStartBand.autoChannel(activeRigBands(), daytime);
+  return ch && { ...ch, mode: sstvSideband.modeFor(ch.freqKhz) };
 }
 
 // A picture was not sent: one status line in the log, the SSTV window and on
@@ -40127,7 +40036,6 @@ function sstvSendFailed(text, { log } = {}) {
 let _sstvQuietListener = null; // SstvQuietWait.QuietListener for the dial it is hearing
 let _sstvQuietGate = null;     // SstvQuietWait.SendGate: at most one held picture
 let _sstvQuietTimer = null;
-let _sstvNextPicture = null;   // set by a picture from ECHOCAT: { requested, from } for the next encode-complete
 
 /** The SSTV engine's receive audio, before it goes to the decoder (lib/sstv-engine.js setAudioTap). */
 function sstvQuietFeed(samples, rate) {
@@ -40172,11 +40080,13 @@ function sstvQuietGateGet() {
       sstvQuietShow({ state: 'rx', error: text });
     },
     onCancel: (p, reason) => {
-      sstvQuietStopTimer();
-      sendCatLog(`[SSTV] picture not sent: the wait for a quiet frequency was ${reason === 'replaced' ? 'replaced by a newer picture' : 'cancelled (' + reason + ')'}`);
+      const other = _sstvQuietGate.waiting(); // a picture stopped while it was encoded: the one that waits keeps its timer and its bar
+      if (!other) sstvQuietStopTimer();
+      sendCatLog(`[SSTV] picture not sent: ${reason === 'stopped' ? 'it was stopped before it went out' : 'the wait for a quiet frequency was ' + (reason === 'replaced' ? 'replaced by a newer picture' : 'cancelled (' + reason + ')')}`);
       if (reason === 'replaced') return;
-      sstvQuietShow({ state: 'rx', error: SstvQuietWait.CANCELLED_TEXT });
-      if (remoteServer) { try { remoteServer.broadcastSstvTxStatus(SstvSend.notSentStatus({ autoActive: autoSstvActive, error: SstvQuietWait.CANCELLED_TEXT })); } catch {} }
+      const error = reason === 'stopped' ? SstvQuietWait.STOPPED_TEXT : SstvQuietWait.CANCELLED_TEXT;
+      if (!other) sstvQuietShow({ state: 'rx', error });
+      if (remoteServer) { try { remoteServer.broadcastSstvTxStatus(SstvSend.notSentStatus({ autoActive: autoSstvActive, error })); } catch {} }
     },
   });
   return _sstvQuietGate;
@@ -40184,11 +40094,10 @@ function sstvQuietGateGet() {
 
 /** encode-complete: send now, or hold until the frequency is quiet (#326). */
 function sstvHoldPicture(data, send) {
-  const want = _sstvNextPicture;
-  _sstvNextPicture = null;
+  const want = data.ask; // SendGate.ask: whose picture this is
   const gate = sstvQuietGateGet();
   const now = Date.now();
-  const opts = { enabled: settings.sstvWaitQuiet === true, requested: !!(want && want.requested), now, queuedBy: want && want.queuedBy ? want.queuedBy : null };
+  const opts = { enabled: settings.sstvWaitQuiet === true, requested: !!(want && want.requested), now, n: want && want.n, queuedBy: want && want.queuedBy ? want.queuedBy : null };
   if (SstvQuietWait.shouldWait(opts)) {
     // Listen from here if nothing was listening (or the dial moved: ECHOCAT tunes first).
     const hz = _currentFreqHz || 0;
@@ -41428,6 +41337,7 @@ function sstvHaltTxNow({ keepWait = false } = {}) {
 
 function gatedSetTransmit(state, emission) {
   if (state && txAtQuit.closing) return false; // #1446
+  if (state && _swrTripped && !_externalAtuActive) return false;
   // SCU-LAN10 with the LAN as the audio source: no transmit audio exists, so
   // a CAT key-down from ANY path here would be a silent carrier. The
   // external-ATU tune carrier (an AM/CW carrier on purpose) stays allowed;
@@ -46857,7 +46767,7 @@ function cloudShackNotice(text, kind) {
     const sstvKeyAndSend = SstvSend.guard((data) => {
       // Ensure popout is open for audio playback — open it if needed
       if (!sstvPopoutWin || sstvPopoutWin.isDestroyed()) {
-        openSstvPopout();
+        openSstvPopout({ noTune: true });
       }
       if (settings.audioSource === 'icom-network' &&
           !(ICOM_NETWORK_TX_AUDIO_ENABLED && _icomNetworkTransport && _icomNetworkTransport.txReady)) {
@@ -47320,7 +47230,7 @@ function cloudShackNotice(text, kind) {
     _sstvHeartbeatTimer = setInterval(() => {
       if (!sstvEngine) return;
       const idleMin = Math.round((Date.now() - _sstvLastActivityMs) / 60000);
-      sendCatLog(`[SSTV] Decoder alive — no VIS / image in last ${idleMin} min (radio mode must be USB on all bands for SSTV)`);
+      sendCatLog(`[SSTV] Decoder alive — no VIS / image in last ${idleMin} min (pictures decode only on their sideband: LSB below 10 MHz, USB above and on 60 m, FM from 2 m up, unless you chose another in SSTV settings)`);
     }, 5 * 60 * 1000);
   }
 
@@ -47487,7 +47397,7 @@ function cloudShackNotice(text, kind) {
     autoSstvOpenedPopout = false; // sending from the window takes it over (#525)
     startSstv(); // creates, or restarts a stopped engine; no-op when running
     const imageData = new Uint8ClampedArray(data.imageData);
-    sstvEngine.encode(imageData, data.width, data.height, data.mode);
+    sstvEngine.encode(imageData, data.width, data.height, data.mode, sstvQuietGateGet().ask());
   });
 
   // Manual redecode of the last received transmission (MMSSTV "replay from
@@ -47546,6 +47456,7 @@ function cloudShackNotice(text, kind) {
 
   // Values the templates fill in: {MYCALL} {GRID} {PARK} {NAME} {RIG}, and
   // the call last typed anywhere in POTACAT (a reply's fallback for {CALL}).
+  sstvSideband.register(ipcMain);
   ipcMain.handle('sstv-context', () => {
     const rig = (settings.rigs || []).find((r) => r && r.id === settings.activeRigId);
     let rigLabel = '';
@@ -47721,7 +47632,7 @@ function cloudShackNotice(text, kind) {
   // opts.freqKhz/mode: a frequency the window should select and tune instead
   // of its own dropdown choice (idle SSTV picks the day/night band).
   openSstvPopout = function(opts) {
-    const target = opts && opts.freqKhz ? { freqKhz: opts.freqKhz, mode: opts.mode || '' } : null;
+    const target = opts && (opts.freqKhz || opts.noTune) ? { freqKhz: opts.freqKhz || '', mode: opts.mode || '', noTune: !!opts.noTune } : null;
     // An already-open window keeps its opener: the app re-sending sstv-open
     // must not take ownership of a window the operator opened at the desk.
     // Opened again by the operator (desk or phone): the window is theirs now,
@@ -47765,11 +47676,12 @@ function cloudShackNotice(text, kind) {
     sstvPopoutWin.show();
     sstvPopoutWin.setMenuBarVisibility(false);
     const sstvQuery = themeQuery();
-    if (target) { sstvQuery.freqKhz = String(target.freqKhz); sstvQuery.mode = target.mode; }
+    if (target) { sstvQuery.freqKhz = String(target.freqKhz); sstvQuery.mode = target.mode; if (target.noTune) sstvQuery.noTune = '1'; }
     sstvPopoutWin.loadFile(path.join(__dirname, 'renderer', 'sstv-popout.html'), { query: sstvQuery });
     sstvPopoutWin.on('closed', () => {
       sstvPopoutWin = null;
       sstvPopoutOpenedBy = null;
+      sstvSideband.windowClosed();
       if (isRemoteMode()) {
         // The shack's decoder and transmitter: stop them there, as locally.
         if (isRemoteLinked()) {
@@ -48266,12 +48178,14 @@ function cloudShackNotice(text, kind) {
 
     // Start each slice
     for (const s of slices) {
+      s.rigMode = sstvSideband.modeFor(s.freqKhz);
       sstvManager.startSlice(s);
       // Tune the Flex slice if slicePort is set
       if (s.slicePort && smartSdr && smartSdr.connected) {
         const sliceIndex = s.slicePort - 5002;
-        smartSdr.tuneSlice(sliceIndex, s.freqKhz / 1000, 'USB');
-        smartSdr.setSliceFilter(sliceIndex, 100, 2800);
+        smartSdr.tuneSlice(sliceIndex, s.freqKhz / 1000, s.rigMode);
+        if (s.rigMode === 'LSB') smartSdr.setSliceFilter(sliceIndex, -2800, -100);
+        else smartSdr.setSliceFilter(sliceIndex, 100, 2800);
       }
     }
 
@@ -52625,6 +52539,7 @@ function cloudShackNotice(text, kind) {
     // where the user picks a different rig from the desktop rig list.
     const activeRigChanged = has('activeRigId') && newSettings.activeRigId !== settings.activeRigId;
     if (activeRigChanged) releaseTxBeforeRigSwitch('Settings > Radio'); // the old radio, before settings change
+    if (activeRigChanged && _catTripLimit) clearSwrTrip('radio changed');
     // Turning on the N3FJP pull reads the N3FJP log now, not in 5 minutes.
     if (has('n3fjpPull') && newSettings.n3fjpPull && !settings.n3fjpPull) {
       setTimeout(() => { n3fjpPull('turned on').catch(() => {}); }, 3000);
@@ -52705,6 +52620,7 @@ function cloudShackNotice(text, kind) {
     // mode — this PC's rigs are not the radio then).
     if (has('rigs') && !isRemoteMode()) {
       const rigNow = (settings.rigs || []).find(r => r && r.id === settings.activeRigId);
+      if (_catTripLimit && !CatSwrGuard.config(rigNow, CatSwrGuard.maxLimit(rigNow, getActiveRigModel(), cat && cat._codec)).enabled) clearSwrTrip('CAT SWR guard disabled'); if (!activeRigChanged) catSwrWatch.check(rigNow, getActiveRigModel, cat);
       const lvl = rigNow && rigNow.rxLevelDb != null ? Math.round(Number(rigNow.rxLevelDb)) : 0;
       if (Number.isFinite(lvl) && lvl !== currentRxLevel()) ipcMain.emit('rx-level-set', null, lvl);
       applyRigModeOptions(cat, { onSave: true }); // Voice in DATA mode, CW sideband: now, not at the next restart
@@ -55049,6 +54965,11 @@ function cloudShackNotice(text, kind) {
           if (engine._txActive) engine.txComplete();
           return;
         }
+        if (_swrTripped) {
+          engine._txEnabled = false;
+          if (engine._txActive) engine.txComplete();
+          return;
+        }
         // The operator's licence class, on this slice's own dial.
         if (ownTxPrivilegeRefused('DATA', s.freqKhz ? s.freqKhz * 1000 : undefined)) {
           engine._txEnabled = false;
@@ -55987,6 +55908,7 @@ function cloudShackNotice(text, kind) {
     notifyVfoVoiceMacros();
     return true;
   });
+  cwMacroVars.register(ipcMain);
   // Desktop CW text sending (macros)
   ipcMain.on('send-cw-text', (_e, text, opts) => {
     if (isRemoteMode()) { sendRemoteCwText(text, opts); return; }

@@ -209,8 +209,8 @@ test('the web hunt matcher uses the shared parser, brackets and all', () => {
   const js = R('renderer/remote.js');
   const fn = js.slice(js.indexOf('// Auto-reply runs regardless of filter'), js.indexOf('// Auto-reply runs regardless of filter') + 1800);
   assert.ok(/JtcatParser\.parseCq\(upper\)/.test(fn), 'shared parser strips the <...> a resolved hash wears');
-  assert.ok(/JtcatParser\.normalizeCall\(call\) === JtcatParser\.normalizeCall\(ft8HuntCall\)/.test(fn),
-    'a portable or hashed rendering of the hunted station still counts');
+  assert.ok(/SameStation\.sameStation\(call, ft8HuntCall\)/.test(fn),
+    'a portable or hashed rendering of the hunted station still counts, another W1AW/ station does not (#1430)');
 });
 
 test('the shared parser answers every bracketed shape (the behaviour the web now inherits)', () => {

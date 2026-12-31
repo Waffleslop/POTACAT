@@ -33,7 +33,7 @@ t('wrong password, unknown user, network: three different sentences', () => {
 t('both status paths in Settings use the one function, amber for a working login', () => {
   const app = readSrc(path.join(__dirname, '..', 'renderer', 'app.js')).replace(/\r\n/g, '\n');
   assert.ok(app.includes('window.api.qrzCheckSub().then(showQrzLoginStatus)'), 'on load');
-  assert.ok(app.includes('showQrzLoginStatus(await window.api.qrzCheckSub(true));'), 'Recheck');
+  assert.ok(app.includes('showQrzLoginStatus(await window.api.qrzCheckSub(true, { username: setQrzUsername.value, password: setQrzPassword.value }));'), 'Recheck');
   assert.ok(/qrzSubStatus\.style\.color = '#f0a500';/.test(app));
   const main = readSrc(path.join(__dirname, '..', 'main.js'));
   assert.ok(main.includes("text: describeQrzLogin({ loggedIn: false, error: err.message, username }).text"));

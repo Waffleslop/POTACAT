@@ -868,6 +868,7 @@
           <label class="bl-respot-label" id="bl-respot-label"><input type="checkbox" id="bl-respot" checked> Spot</label>
           <span id="bl-esm-badge" class="esm-badge hidden" aria-live="polite"></span>
           <button type="button" id="bl-log-btn" class="bl-log-btn">Log</button>
+          <div id="bl-park-note" class="log-park-note hidden" role="status"><span></span> <button type="button"></button></div><!-- lib/log-park-owner.js (#1431) -->
         </div>
       </div>
       <div id="split-splitter" class="hidden"></div>
@@ -2493,6 +2494,15 @@
           <label class="checkbox-label"><input type="checkbox" id="set-allow-power-off"> Show Power Off for this radio</label>
           <span class="help-text" id="power-off-wake-note" style="display:block;margin:2px 0 4px 24px;"></span>
           <span class="help-text" style="display:block;margin:2px 0 0 24px;">When this box is ticked, POTACAT, ECHOCAT and a guest get a Power Off button for this radio. It starts ticked where POTACAT can turn the radio back on and unticked where it cannot, and your own choice is kept. Power On only works if the radio keeps its computer connection alive while it is off. If yours does not, untick this box or keep the radio's power button within reach.</span>
+        </div>
+        <div id="rig-cat-swr" hidden style="margin:12px 0;">
+          <label class="checkbox-label"><input type="checkbox" id="set-cat-swr-guard"> Halt transmission on high SWR</label>
+          <div style="margin:6px 0 0 24px;">
+            <label style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">Maximum SWR
+              <input type="number" id="set-cat-swr-limit" min="1.5" max="5" step="0.1" value="2.5" required disabled style="width:72px;" aria-describedby="cat-swr-help"> : 1
+            </label>
+            <span class="help-text" id="cat-swr-help" style="display:block;line-height:1.4;">Stops what POTACAT and ECHOCAT transmit, voice and CW included, when two SWR readings in a row are over the limit. That takes a few seconds, because POTACAT reads the meter about every two seconds. The Tune tone in JTCAT is stopped too. CW from a paddle is covered only with a CW Key Port: without one, POTACAT cannot read the meter while you key. If the radio sends no reading, nothing is stopped. <span id="cat-swr-range"></span></span>
+          </div>
         </div>
         <div id="rig-amp-drive" style="margin-top:8px;">
           <label class="checkbox-label"><input type="checkbox" id="set-amp-drive-on"> An amplifier is connected: limit the drive power</label>
@@ -5275,6 +5285,7 @@
         <div id="log-ref-name-wwbota" style="font-size:12px;color:var(--accent-green);margin-top:2px;min-height:16px;white-space:pre-line;"></div>
       </div>
     </div>
+    <div id="log-park-note" class="log-park-note hidden" role="status"><span></span> <button type="button"></button></div><!-- lib/log-park-owner.js (#1431) -->
     <div class="log-row">
       <label>Frequency (kHz):
         <input type="text" id="log-frequency">
@@ -5766,6 +5777,7 @@
   <script src="../lib/pass-wording.js"></script>
   <script src="../lib/net-reminder-row.js"></script>
   <script src="../lib/rig-family.js"></script>
+  <script src="../lib/cat-swr-guard.js"></script>
   <script src="../lib/rig-model-connection.js"></script>
   <script src="../lib/rig-record.js"></script>
   <script src="../lib/rig-full-power-check.js"></script>
@@ -5846,6 +5858,7 @@
   <script src="../lib/park-grid.js"></script>
   <script src="../lib/p2p-park-entry.js"></script>
   <script src="../lib/rst-advance.js"></script>
+  <script src="../lib/log-park-owner.js"></script>
   <script src="../lib/prop-empty-state.js"></script>
   <script src="../lib/dxpedition-contests.js"></script>
   <script src="../lib/worked-roster.js"></script>
@@ -5866,6 +5879,7 @@
   <script src="../lib/qso-sounds.js"></script>
   <script src="../lib/sound-guard.js"></script>
   <script src="sounds.js"></script>
+  <script src="app/great-circle.js"></script>
   <script src="app/settings-open.js"></script>
   <script src="app/settings-save.js"></script>
   <script src="app.js"></script>
