@@ -7,7 +7,7 @@
 // Run: node test/cluster-login-reason-test.js
 const assert = require('assert');
 const net = require('net');
-const { DxClusterClient, NEEDS_PASSWORD, NOT_ACCEPTED, TRY_AGAIN, PASSWORD_WAIT_MS } = require('../lib/dxcluster');
+const { DxClusterClient, NEEDS_PASSWORD, NOT_ACCEPTED, TRY_AGAIN, PASSWORD_WAIT_MS, PROMPT_SETTLE_MS = 1500 } = require('../lib/dxcluster');
 const ClusterNodeStatus = require('../lib/cluster-node-status');
 const { ownedValue, ownedValues } = require('../lib/owned-value');
 
@@ -134,6 +134,7 @@ test('with the password set: green only once it is sent, and it works', async ()
 
 test('a wrong password: refused in words or asked again, and the password is never in the reason or the log', async () => {
   for (const [answer, check] of [
+    ['Login failed for HUNTER2 (Hunter2)\r\n', (p) => p.includes('"Login failed for *** (***)"')],
     ['Login failed for hunter2\r\n', (p) => p.includes('"Login failed for ***"') && p.includes('"Login as:" and "Password:"')],
     ['\r\nlogin: ', (p) => p === NOT_ACCEPTED],
   ]) {
@@ -145,7 +146,7 @@ test('a wrong password: refused in words or asked again, and the password is nev
       await wait(50);
       assert.strictEqual(c.ready, false);
       assert.deepStrictEqual(node.got, ['user1', 'hunter2'], 'sent once');
-      assert.ok(!JSON.stringify([seen, c.problem]).includes('hunter2'));
+      assert.ok(!/hunter2/i.test(JSON.stringify([seen, c.problem])));
       c.disconnect();
     });
   }
@@ -163,6 +164,75 @@ test('a login that works after a refusal clears the reason and turns the dot on'
     assert.deepStrictEqual([c.ready, c.problem, seen.status.at(-1).connected], [true, '', true]);
     c.disconnect();
   });
+});
+
+const spotGoes = (c) => c.sendSpot({ frequency: '14025', callsign: 'K1ABC', comment: 'x' });
+/** Sends each part as its own packet, `gap` ms apart. */
+const packets = async (sock, parts, gap = 40) => { for (const p of parts) { sock.write(p); await wait(gap); } };
+
+test('text that only ends like a prompt never holds back a spot: "Your last login: " in its own packet, a welcome line, half a line', async () => {
+  for (const password of ['', 'hunter2']) {
+    for (const parts of [
+      ['Your last login: '],
+      ['Welcome\r\n', 'Your last ', 'login: '],
+      ['Hello, to change it use set/password:\r\n'],
+      ['Hello\r\n', 'login: ', 'yesterday\r\n'],
+      ['Hello\r\n', 'pass', 'word: ', 'not set\r\n'],
+    ]) {
+      await withNode({ onLine: (s, t, n) => { if (password && n === 1) s.write('password: '); else if (!t.startsWith('DX')) packets(s, parts); } }, async (port, node) => {
+        const { c, seen } = client();
+        c.connect({ host: '127.0.0.1', port, callsign: 'user1', password });
+        await until('logged in', () => c._loggedIn);
+        await wait(PROMPT_SETTLE_MS + 300);
+        assert.deepStrictEqual([c.ready, c.problem, seen.log, spotGoes(c)], [true, '', [], true], JSON.stringify(parts));
+        await until('the spot', () => node.got.some((t) => /^DX 14025/.test(t)));
+        c.disconnect();
+      });
+    }
+  }
+});
+
+test('a password prompt cut in two packets is still found, and a password typed in the terminal clears it on the next line', async () => {
+  await withNode({ onLine: (s, t) => { if (t === 'W1AW') packets(s, ['pass', 'word: ']); if (t === 'typed') s.write('Hello W1AW\r\n'); } }, async (port) => {
+    const { c, seen } = client();
+    c.connect({ host: '127.0.0.1', port, callsign: 'W1AW' });
+    await until('the prompt', () => c.problem === NEEDS_PASSWORD);
+    assert.strictEqual(spotGoes(c), false);
+    c.sendCommand('typed');
+    await until('clear', () => c.ready);
+    assert.deepStrictEqual([c.problem, seen.status.at(-1).connected, spotGoes(c)], ['', true, true]);
+    c.disconnect();
+  });
+});
+
+test('once the node has talked after the login, a lone prompt may show but a spot still goes', async () => {
+  await withNode({ onLine: (s, t) => { if (t === 'W1AW') packets(s, ['Hello W1AW\r\n', 'password: ']); } }, async (port) => {
+    const { c } = client();
+    c.connect({ host: '127.0.0.1', port, callsign: 'W1AW' });
+    await until('the prompt', () => c.problem === NEEDS_PASSWORD);
+    assert.strictEqual(spotGoes(c), true);
+    c.disconnect();
+  });
+});
+
+test('a good login after a refusal counts at the node\'s own prompt or first ordinary line, not at the echo of the callsign', async () => {
+  for (const hello of ['W1AW de NODE 31-Dec 1234Z >', 'Hello W1AW, this is NODE\r\n']) {
+    let bad = true, sock = null;
+    await withNode({ onLine: (s) => { sock = s; s.write(bad ? 'Already connected\r\n' : 'W1AW\r\n'); } }, async (port) => {
+      const { c, seen } = client();
+      c.connect({ host: '127.0.0.1', port, callsign: 'W1AW' });
+      await until('refused', () => seen.retries === 1);
+      bad = false; sock = null;
+      c.connect(c._target);
+      await until('the echo', () => sock && c._loggedIn);
+      await wait(60);
+      assert.strictEqual(c.ready, false, 'the echo proves nothing');
+      /** @type {any} */ (sock).write(hello);
+      await until('ready', () => c.ready, 1000);
+      assert.deepStrictEqual([c.problem, seen.status.at(-1).connected, c._sessionHealthy], ['', true, false], 'and the retry history is not reset by it');
+      c.disconnect();
+    });
+  }
 });
 
 test('an address that takes no connection: after five tries the reason says so', async () => {
