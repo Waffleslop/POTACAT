@@ -29883,8 +29883,7 @@ function cancelAllCwSends() {
   // 6. CAT — RigController.stopCwText clears its KY drop timer, ends the
   //    message where the radio has a command for it (Icom 17 FF, some
   //    Yaesus KY00;), then drops PTT, which aborts the Kenwood KY buffer.
-  //    CatClient (CI-V) has its own. Both paths feature-detect so an older `cat` object that
-  //    doesn't have the method is just skipped.
+  //    CatClient (CI-V) has its own; a `cat` without the method is skipped.
   if (cat && typeof cat.stopCwText === 'function') {
     try { cat.stopCwText(); } catch {}
   }
