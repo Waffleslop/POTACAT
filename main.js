@@ -2057,50 +2057,9 @@ function externalRevealRoots() {
   if (settings && settings.lastAdifExportDir) add(settings.lastAdifExportDir);
   return roots;
 }
-function defaultSstvGalleryDir() {
-  return path.join(app.getPath('pictures'), 'POTACAT', 'SSTV-RX');
-}
-function legacySstvGalleryDir() {
-  return path.join(app.getPath('userData'), 'sstv-gallery');
-}
-function getSstvGalleryDir() {
-  return (settings && settings.sstvDecodedImagesPath) || defaultSstvGalleryDir();
-}
-// #123: opening the SSTV window ran existsSync + mkdirSync (and a sync legacy
-// copy) on the Pictures folder on the MAIN process; a slow or unreachable
-// Pictures folder froze every window. The window-open, ECHOCAT and decode-save
-// paths now prepare it asynchronously with a time limit (null = skipped,
-// logged); the sync helper skips the disk for a folder already prepared.
-let _sstvGalleryDirReady = null;
-let _sstvLegacyGalleryMigrated = false;
-async function ensureSstvGalleryDirAsync() {
-  const dir = getSstvGalleryDir();
-  if (_sstvGalleryDirReady === dir) return dir;
-  const legacyDir = (!_sstvLegacyGalleryMigrated && !(settings && settings.sstvDecodedImagesPath)) ? legacySstvGalleryDir() : null;
-  const r = await SstvGallery.prepareGalleryDir(dir, { fsp: fs.promises, legacyDir, timeoutMs: 3000, log: sendCatLog });
-  if (!r.ok) return null;
-  _sstvGalleryDirReady = dir;
-  if (legacyDir) _sstvLegacyGalleryMigrated = true;
-  return dir;
-}
-// The gallery's order, pages and records live in lib/sstv-gallery.js, and
-// every caller reaches them from HERE, at module scope. The record builder
-// used to be declared inside app.whenReady(), where the ECHOCAT handler in
-// connectRemote() could not see it: every app gallery request threw a
-// ReferenceError that was swallowed into an empty list, from ed309212
-// (2026-08-16) until 2026-09-30.
-const SstvGallery = require('./lib/sstv-gallery');
-const sstvGalleryDeps = () => ({ fsp: fs.promises, nativeImage });
-// ASYNC on purpose (#75): the folder is usually under OneDrive, where a
-// synchronous read can block on hydration and freeze the whole app.
-async function sstvGalleryRecordFromFile(filePath, opts) {
-  try {
-    return await SstvGallery.galleryRecord(filePath, sstvGalleryDeps(), opts);
-  } catch (err) {
-    sendCatLog('[SSTV] Gallery picture ' + path.basename(filePath) + ' unreadable: ' + err.message);
-    return null;
-  }
-}
+// The SSTV picture folder, its gallery and the template export: main/sstv-gallery.js
+const sstvGallery = require('./main/sstv-gallery')({ app, ipcMain, nativeImage, windows, getSettings: () => settings, getSstvPopoutWin: () => sstvPopoutWin, sendCatLog, openFolderLogged });
+const { defaultSstvGalleryDir, getSstvGalleryDir, ensureSstvGalleryDirAsync, sstvGalleryDeps, sstvGalleryRecordFromFile } = sstvGallery;
 let jtcatMapPopoutWin = null; // pop-out JTCAT map window
 let popoutJtcatQso = null;   // QSO state for popout (like remoteJtcatQso for ECHOCAT)
 let cat = null;
@@ -45242,20 +45201,7 @@ function cloudShackNotice(text, kind) {
     };
   });
 
-  // Remember whose picture a gallery image is, so a later reply to it is
-  // already filled in.
-  ipcMain.handle('sstv-gallery-set-call', async (_e, { filename, call } = {}) => {
-    try {
-      if (!filename) return false;
-      // The folder the gallery was read from; no synchronous filesystem call here (#123).
-      const metaPath = path.join(getSstvGalleryDir(), path.basename(String(filename))).replace(/\.png$/i, '.json');
-      let meta = {};
-      try { meta = JSON.parse(await fs.promises.readFile(metaPath, 'utf-8')); } catch { meta = {}; }
-      meta.theirCall = String(call || '').toUpperCase().replace(/[^A-Z0-9/]/g, '').slice(0, 12);
-      await fs.promises.writeFile(metaPath, JSON.stringify(meta, null, 2));
-      return true;
-    } catch { return false; }
-  });
+  sstvGallery.registerSetCall(); // whose picture a gallery image is: main/sstv-gallery.js
 
   // Log a contact from the reply bar: the log pop-out opens with SSTV, their
   // call and the RSV sent filled in.
@@ -45283,25 +45229,7 @@ function cloudShackNotice(text, kind) {
   ipcMain.handle('sstv-templates-sync-state', () => (sstvTemplateSync ? sstvTemplateSync.state : { status: 'signed-out' }));
   ipcMain.handle('sstv-templates-sync-now', () => (sstvTemplateSync ? sstvTemplateSync.sync('button') : { status: 'signed-out' }));
 
-  ipcMain.handle('sstv-templates-export', async () => {
-    const { dialog } = require('electron');
-    const res = await dialog.showSaveDialog(sstvPopoutWin || win, {
-      title: 'Export SSTV templates', defaultPath: 'potacat-sstv-templates.json',
-      filters: [{ name: 'POTACAT SSTV templates', extensions: ['json'] }],
-    });
-    if (res.canceled || !res.filePath) return { ok: false, canceled: true };
-    const data = {
-      potacatSstvTemplates: 1, exportedAt: new Date().toISOString(),
-      templates: settings.sstvTemplates || [],
-      lookShuffle: settings.sstvLookShuffle | 0,
-      claimedPacks: settings.sstvPacksClaimed || [],
-      activePack: settings.sstvActivePack || null,
-      defaultReply: settings.sstvDefaultReply || null,
-    };
-    await fs.promises.writeFile(res.filePath, JSON.stringify(data, null, 1));
-    sendCatLog(`[SSTV] Exported ${data.templates.length} template(s) to ${path.basename(res.filePath)}`);
-    return { ok: true, count: data.templates.length };
-  });
+  sstvGallery.registerExport(); // main/sstv-gallery.js
   ipcMain.handle('sstv-templates-import', async () => {
     const { dialog } = require('electron');
     const res = await dialog.showOpenDialog(sstvPopoutWin || win, {
@@ -45338,45 +45266,7 @@ function cloudShackNotice(text, kind) {
     }
   });
 
-  ipcMain.handle('sstv-get-gallery', async () => {
-    try {
-      // The 50 most recently RECEIVED (not the alphabetically last).
-      const dir = await ensureSstvGalleryDirAsync();
-      if (!dir) return []; // logged: the folder did not answer; the window opens without it (#123)
-      const page = await SstvGallery.galleryPage(dir, { limit: 50, offset: 0 }, sstvGalleryDeps());
-      for (const e of page.errors) sendCatLog('[SSTV] Gallery picture unreadable: ' + e);
-      return page.images;
-    } catch (err) {
-      sendCatLog('[SSTV] Gallery read failed: ' + err.message);
-      return [];
-    }
-  });
-
-  ipcMain.handle('sstv-delete-image', async (_e, filename) => {
-    try {
-      const galleryDir = getSstvGalleryDir();   // no synchronous filesystem call (#123)
-      const filePath = path.join(galleryDir, path.basename(filename));
-      await fs.promises.unlink(filePath).catch(() => {});
-      await fs.promises.unlink(filePath.replace(/\.png$/i, '.json')).catch(() => {});
-      return true;
-    } catch { return false; }
-  });
-
-  ipcMain.handle('sstv-load-file', async () => {
-    const { dialog } = require('electron');
-    const result = await dialog.showOpenDialog(sstvPopoutWin || win, {
-      title: 'Select Image for SSTV',
-      filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'bmp', 'gif', 'webp'] }],
-      properties: ['openFile'],
-    });
-    if (result.canceled || !result.filePaths.length) return null;
-    const filePath = result.filePaths[0];
-    const data = await fs.promises.readFile(filePath);
-    const ext = path.extname(filePath).toLowerCase().replace('.', '');
-    const mime = ext === 'jpg' ? 'jpeg' : ext;
-    const dataUrl = `data:image/${mime};base64,${data.toString('base64')}`;
-    return { dataUrl, filePath };
-  });
+  sstvGallery.registerGallery(); // read, delete, pick a picture: main/sstv-gallery.js
 
   // Keep: the operator saves a weak decode that looks right to them. It is
   // their judgement, so it is saved as a normal picture, not "partial".
@@ -45386,13 +45276,7 @@ function cloudShackNotice(text, kind) {
     if (saved) sendCatLog(`[SSTV] Kept a weak decode at the operator's request: ${saved.filename || ''}`);
     return saved;
   });
-  ipcMain.handle('sstv-open-gallery-folder', async () => {
-    // Made off the main process with a time limit, like the gallery itself: a
-    // Pictures folder that does not answer is logged, never a frozen app (#123).
-    // Made every time, not only once: a folder deleted after the window opened
-    // made the button do nothing (#546). The window shows a failure.
-    return openFolderLogged(getSstvGalleryDir(), 'SSTV pictures folder', 'SSTV');
-  });
+  sstvGallery.registerOpenFolder(); // main/sstv-gallery.js
 
   // SSTV pop-out window
   // opts.freqKhz/mode: a frequency the window should select and tune instead
