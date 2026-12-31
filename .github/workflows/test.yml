@@ -79,6 +79,29 @@ jobs:
       - name: Helper loads LibFT4222 the way an operator has it installed
         run: bash scripts/test-ft4222-loader.sh
 
+  # The K4's network audio on Apple Silicon. `npm ci` rebuilds the Opus addon
+  # there and only there (scripts/install-k4-opus.js), and every other job runs
+  # on Linux, so a break would first show at release-tag time. The addon must
+  # encode and decode under Node and under the app's own Electron, and must not
+  # ask for a macOS newer than 12, the oldest this Electron runs on. macos-15,
+  # like the release's arm64 job.
+  k4-audio-mac:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22' # same as release.yml
+      - name: npm ci (rebuilds the K4 Opus addon and tests it once)
+        run: npm ci --no-audit --no-fund
+      - name: K4 audio encodes and decodes under Node
+        run: node scripts/check-k4-opus.js
+      - name: K4 audio encodes and decodes under the app's Electron
+        run: ELECTRON_RUN_AS_NODE=1 node_modules/.bin/electron scripts/check-k4-opus.js
+      - name: The addon asks for macOS 12 or older
+        run: node scripts/check-mac-minimum.js --max=12 --arch=arm64
+
   # The release workflow installs with npm ci (lockfile-pinned), which fails
   # hard if package.json and package-lock.json drift apart. Catch that on the
   # push that introduces the drift instead of at release-tag time.

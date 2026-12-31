@@ -396,6 +396,7 @@ const FilterStep = require('./lib/filter-step');
 const SplitUp = require('./lib/split-up'); // #689: split up N from the VFO window
 const SpotBandFilter = require('./lib/spot-band-filter');
 const SstvStartBand = require('./lib/sstv-start-band');
+const IdleHfBand = require('./lib/idle-hf-band'); // idle JTTY and JS8: 20 m by day, 40 m at night, only on a radio that has them
 const { activationStationFill } = require('./lib/activation-station'); // N7VBN: station side of activation records
 const { freqToBand, BANDS } = require('./lib/bands');
 const BandLastFreq = require('./lib/band-last-freq'); // a band button returns to the rig's last frequency there (#680)
@@ -1793,8 +1794,7 @@ function applyCwWpm(wpm, origin) {
 const { ownedValue, ownedValues } = require('./lib/owned-value');
 // The owner of the open windows, by name: null when it is closed. A main/ file is handed this.
 const windows = ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop', 'map', 'spots', 'actmap', 'conditions', 'logbook', 'pair', 'pairRequest']);
-// One owner each for ctyDb, remoteServer, patClient (Winlink) and _patServiceCodes: null when there is none.
-const ctyOwner = ownedValue(), serverOwner = ownedValue(), patOwner = ownedValue(), patCodesOwner = ownedValue();
+const ctyOwner = ownedValue(), serverOwner = ownedValue(), patOwner = ownedValue(), patCodesOwner = ownedValue(); // ctyDb, remoteServer, patClient (Winlink), _patServiceCodes: null when there is none
 // How a window opens: theme, frame, icon and its place (main/window-look.js).
 const windowLook = require('./main/window-look')({ appRoot: __dirname, screen, nativeTheme, getSettings: () => settings, saveSettings });
 const { isOnScreen, clampToWorkArea, rememberWindowPlace, placeWindow, getIconPath, resolveTheme, windowFrame, themeQuery, getThemeWindowBg } = windowLook;
@@ -16377,12 +16377,12 @@ function js8DefaultBand() {
   return isDaytimeAtStation() ? '20m' : '40m';
 }
 
-/** On JS8 start, land on a JS8 calling frequency if the rig isn't already on
- *  one — the bad UX Casey hit was starting JS8 and sitting on whatever the
- *  dial happened to be (band picker showing "Band", the net nowhere). */
+/** On JS8 start, land on a JS8 calling frequency if the rig isn't already on one,
+ *  not on whatever the dial happened to be (band picker showing "Band", the net nowhere). */
 function js8QsyOnStart() {
   if (js8OnJs8Dial()) return;
-  const band = js8DefaultBand();
+  const band = autoIdleJs8Active ? idleHfBand.band() : js8DefaultBand(); // Idle Mode: only a band this radio has
+  if (!band) { sendCatLog('[JS8] not tuned: ' + IdleHfBand.NOT_SET_UP); return; }
   sendCatLog(`[JS8] opening on ${band} (${js8DefaultBand() === '20m' ? 'daytime' : 'night'} default) — rig was off the JS8 dials`);
   js8TuneBand(band);
 }
@@ -38288,15 +38288,14 @@ function applyIdleModeChange(msg) {
 }
 
 const isDaytimeAtStation = () => isDaytimeAt(gridToLatLon(settings.grid), new Date());
+const idleHfBand = IdleHfBand.createIdleHfBand({ getBands: activeRigBands, isDaytime: isDaytimeAtStation, onJs8Dial: js8OnJs8Dial, log: sendCatLog });
 
-// Idle JTTY: move to the other band at sunrise/sunset, and say so IN the feed
-// — a marker row on the pop-out, ECHOCAT Web and the mobile device (it rides
-// the JTTY row stream, so the replay at connect carries it too), or a row of
-// silence on a new band reads as a dead band.
+// Idle JTTY: move to the other band at sunrise/sunset, and say so IN the feed (a marker row on every
+// surface, replayed at connect: it rides the JTTY row stream), or silence there reads as a dead band.
 function autoIdleJttyFollowSun() {
   const day = isDaytimeAtStation();
-  const band = day ? '20m' : '40m';
-  if (band === autoIdleJttyBand) return;
+  const band = idleHfBand.band();
+  if (!band || band === autoIdleJttyBand) return; // null: the radio (switched since) has neither band and stays put
   autoIdleJttyBand = band;
   const khz = JTTY_IDLE_DIALS[band];
   settings.jtcatLastBandFreq = khz;
@@ -38305,11 +38304,11 @@ function autoIdleJttyFollowSun() {
   } else {
     tuneRadio(khz, 'DIGU');
   }
-  const why = day ? 'sunrise' : 'sunset';
-  sendCatLog(`[Auto-RX] JTTY band change at ${why}: ${band} (${(khz / 1000).toFixed(3)} MHz)`);
+  const why = (band === '20m') === day ? (day ? 'at sunrise' : 'at sunset') : 'for the bands of this radio';
+  sendCatLog(`[Auto-RX] JTTY band change ${why}: ${band} (${(khz / 1000).toFixed(3)} MHz)`);
   const now = Date.now();
   jtcatJttyRxQueue({ id: 'band-' + now, marker: true, complete: true, utcMs: now, freqHz: 0, snrDb: 0,
-    band, freqKhz: khz, text: `Band changed to ${band} (${FreqDots.khzMhz(khz)}) at ${why}` });
+    band, freqKhz: khz, text: `Band changed to ${band} (${FreqDots.khzMhz(khz)}) ${why}` });
 }
 
 // --- The sideband SSTV uses on each band: main/sstv-sideband.js ---
@@ -38484,11 +38483,12 @@ function startAutoSstvTimer() {
     if (remoteWatching && !autoSstvActive) lastActivityTime = Date.now();
     const idle = Date.now() - lastActivityTime;
     if (!autoSstvActive && idle >= thresholdMs) {
-      if (idlePolePaused && cat && cat.resumePolling && !_idleRxCheckingRadio) {
-        // #1051: polling paused for inactivity cannot see a knob turn, so the
-        // radio is read again first: a dial that moved since is someone at the
-        // radio (idleRxNoteActivity) and the countdown starts again. The next
-        // tick starts Idle Mode only if nothing changed.
+      if (!isRemoteMode() && !winlinkListenSettings().on && idleHfBand.blocks(settings.idleRxMode, lastActivityTime)) {
+        _idleRxCheckingRadio = false; // JTTY or JS8 on a radio without 20 m or 40 m: nothing starts, polling stays as it is
+      } else if (idlePolePaused && cat && cat.resumePolling && !_idleRxCheckingRadio) {
+        // #1051: polling paused for inactivity cannot see a knob turn, so the radio is read
+        // again first: a dial that moved since is someone at the radio (idleRxNoteActivity) and
+        // the countdown starts again. The next tick starts Idle Mode only if nothing changed.
         cat.resumePolling();
         idlePolePaused = false;
         _idleRxCheckingRadio = true;
@@ -38600,8 +38600,7 @@ function triggerAutoSstv() {
     autoIdlePrevJtcatMode = settings.jtcatLastMode || 'FT8';
     autoIdleJtcatOpenedPopout = !(jtcatPopoutWin && !jtcatPopoutWin.isDestroyed());
     if (idleMode === 'wspr') {
-      // A band this radio is used on (artificialjumpprotection's IC-7100 had
-      // 20 m turned off and was sent there anyway).
+      // A band this radio is used on (an IC-7100 had 20 m turned off and was sent there anyway).
       const saved = settings.idleWsprBand || '20m';
       const band = IdleWsprBand.pickIdleWsprBand(saved, activeRigBands()) || saved;
       if (band !== saved) sendCatLog(`[Auto-RX] WSPR: ${saved} is not one of this radio's bands — listening on ${band} instead (tick the bands under Check all bands in Settings > Radio, Edit the rig)`);
@@ -38617,7 +38616,7 @@ function triggerAutoSstv() {
         (settings.wsprHopEnabled ? 'band hopping' : band + ' (' + dialMhz.toFixed(4) + ' MHz)'));
     } else if (idleMode === 'jtty') {
       // Receive only: the JTTY pane decodes and nothing transmits by itself.
-      const band = isDaytimeAtStation() ? '20m' : '40m';
+      const band = idleHfBand.band(); // never null here: the idle tick asked idleHfBand.blocks first
       const dialKhz = JTTY_IDLE_DIALS[band];
       autoIdleJttyBand = band;
       settings.jtcatLastMode = 'JTTY';
@@ -38632,7 +38631,7 @@ function triggerAutoSstv() {
       } else if (openJtcatPopout) {
         openJtcatPopout();
       }
-      sendCatLog('[Auto-RX] JTTY receive started — ' + band + ' (' + (dialKhz / 1000).toFixed(3) + ' MHz), 20m by day / 40m at night');
+      sendCatLog('[Auto-RX] JTTY receive started — ' + band + ' (' + (dialKhz / 1000).toFixed(3) + ' MHz)' + idleHfBand.rhythm());
     } else {
       const band = settings.idlePskBand || '20m';
       const dialKhz = PSK_IDLE_DIALS[band] || 14070;
