@@ -97,5 +97,25 @@ test('onRemoteServer applies to the current server immediately and to later ones
   assert.deepStrictEqual(seen, ['A', 'B']);
 });
 
+// The owner of the server is told before the hooks run, so a hook and what it calls find the files in main/
+// on the new server. Run here: the lines of connectRemote() that make the server, with a real owner.
+test('a new server reaches its owner first, then every hook, in the order they were added', () => {
+  const made = lines.slice(start, end).join('\n').match(/ {2}remoteServer = new RemoteServer\(\);\n[\s\S]*?\n {2}\}\n/);
+  const registry = src.match(/const _remoteServerHooks = \[\];\nfunction onRemoteServer\(fn\) \{[\s\S]*?\n\}/);
+  const told = src.match(/^function shareWithMain\(\) \{\n[^\n]*(serverOwner\.set\(remoteServer\);)/m);
+  assert.ok(made && registry && told, 'not found');
+  const seen = [], serverOwner = require('../lib/owned-value').ownedValue();
+  let n = 0, reader = null;
+  serverOwner.watch((s) => { reader = s; });
+  // eslint-disable-next-line no-new-func
+  const r = new Function('RemoteServer', 'serverOwner', 'sendCatLog', `let remoteServer = null;\n${registry[0]}
+    function shareWithMain() { ${told[1]} }\nreturn { onRemoteServer, connect() { ${made[0]} } };`)(function RemoteServer() { this.n = ++n; }, serverOwner, () => { seen.push('failed'); });
+  r.onRemoteServer((s) => { seen.push('first ' + s.n + (reader === s)); });
+  r.onRemoteServer(() => { throw new Error('a hook that fails'); });
+  r.onRemoteServer((s) => { seen.push('last ' + s.n + (reader === s)); });
+  r.connect(); r.connect();
+  assert.deepStrictEqual(seen, ['first 1true', 'failed', 'last 1true', 'first 2true', 'failed', 'last 2true']);
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
