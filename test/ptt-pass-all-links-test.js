@@ -85,7 +85,7 @@ function shack(o = {}) {
     calls, logs, toGuest, txStates, limit,
     console: { warn() {}, error() {}, log() {} },
     Date, Math, Number, String, setTimeout: () => 0, clearTimeout: () => {},
-    settings: { catTarget: o.target || { type: 'serial', path: 'COM-TEST' }, licenseClass: '', ssbOverData: !!o.ssbOverData, rigs: [] },
+    settings: { catTarget: o.target || { type: 'serial', path: 'COM-TEST' }, licenseClass: o.licenseClass || '', ssbOverData: !!o.ssbOverData, rigs: [] },
     cat, smartSdr, passEnforcement: o.pass || null, PassEnforcementLib,
     Privileges: require('../lib/privileges'),
     FreedvPtt: require('../lib/freedv-ptt'),
@@ -120,6 +120,7 @@ function shack(o = {}) {
     getActiveRigModelName: () => '',
     activeRigAudioJack: () => ({ jack: 'data', voiceSwitch: false, rig: null }),
     pttModeReport: () => ({ data: false }),
+    pttConfirmRestore: () => Promise.resolve(),
     flexPttSliceIndex: () => 0, assertFlexTxDaxForTx: rec('flex dax on'), restoreFlexTxDax: () => {}, logFlexTxRfSummary: () => {},
     voiceTxCheckEnd: () => {}, sstvTxPowerBegin: rec('sstv power'), sstvTxPowerEnd: () => {},
     fakeItRestoreDial: () => {}, txMetersRestOnRx: () => {},
@@ -130,14 +131,15 @@ function shack(o = {}) {
   };
   vm.createContext(ctx);
   vm.runInContext([
-    'let _remoteTxState = false, _passTxBlockedAt = 0, _ownTxRefusedLogAt = 0, _ownTxRefusedLast = "", _ownTxRefused = null;',
+    'let _remoteTxState = false, _passTxBlockedAt = 0, _passTxBlockedWhy = "", _ownTxRefusedLogAt = 0, _ownTxRefusedLast = "", _ownTxRefused = null;',
     'let _yaesuLanTxNoticeAt = 0, _voiceTxCheck = null, _ssbOverDataYaesuWarned = false, _ssbOverDataFmAmWarned = false;',
     'let _ssbModeBeforePtt = null, _ssbFreqBeforePtt = 0, _modeSuppressUntil = 0, _pttKeySeq = 0, _pttKeyPending = null, _pttReleasePending = false;',
     'let _winlinkDataAskedFor = 0, _winlinkSessionSeq = 0, _pttDataHeldLoggedFor = 0, _flexTxRf = null;',
     'const _micJackPttLogged = new Set(); const _fakeIt = { active: false };',
     'const _yaesuLanTx = { owner: null };',
-    // The DATA-mode confirm is not part of these cases: key at once, through the gate.
-    'function pttKeyAfterDataMode(since, wait, emission) { return Promise.resolve(gatedSetTransmit(true, emission)); }',
+    // The wait for the DATA mode is not part of these cases: the key-down that follows it is.
+    'function pttKeyAfterDataMode(since, wait, emission) { return Promise.resolve().then(() => pttKeyLate(emission)); }',
+    fnBody('function pttKeyLate('),
     fnBody('function pttAudioActive('),
     fnBody('function effectiveTxFreqHz('),
     fnBody('function passPowerState('),
@@ -145,6 +147,7 @@ function shack(o = {}) {
     fnBody('function passTxJustBlocked('),
     fnBody('function ownTxPrivilegeRefused('),
     fnBody('function passTxAllowed('),
+    fnBody('function passAllowsTx('),
     fnBody('function gatedSetTransmit('),
     fnBody('function gatedSmartSdrTransmit('),
     fnBody('function handleRemotePtt('),
@@ -287,11 +290,11 @@ test('a key-down the link gate refuses leaves the state "not transmitting" and i
   assert.deepStrictEqual(s.limit, ['disarm'], 'the release ran once, so nothing this key-down set up is left behind');
 });
 
-test('the pass is asked by the dispatcher before the no-CAT branch, and the link gates still ask', () => {
+test('the dispatcher asks the Guest Pass once for every radio connection, and each link gate asks too', () => {
   const body = fnBody('function handleRemotePtt(');
-  const ask = body.indexOf('if (state && !passTxAllowed(pttEmission || _currentMode)) return false;');
-  assert.ok(ask > 0, 'the dispatcher asks the pass');
-  assert.ok(ask < body.indexOf("if (target && target.type === 'none') {"), 'before the no-CAT branch');
+  const ask = body.indexOf('if (state && !passAllowsTx(pttEmission || _currentMode, opts.freqHz)) return false;');
+  assert.ok(ask > 0, 'the dispatcher asks the pass, at the frequency this key-down transmits on');
+  assert.ok(ask < body.indexOf("if (target && target.type === 'none') {"), 'for every kind of connection');
   assert.ok(ask < body.indexOf('cat.setModeOnly('), 'before any mode change');
   assert.ok(ask > body.indexOf('if (state && ownTxPrivilegeRefused('), 'after the owner\'s own licence check');
   for (const fn of ['function gatedSetTransmit(', 'function gatedSmartSdrTransmit(']) {
@@ -305,5 +308,124 @@ test('the phone\'s PTT handler closes the Icom LAN voice it opened when the key-
   assert.ok(/handleRemotePtt\(state, \{ \.\.\.icomLanVoicePttOpts\(\), voice: true \}\);\n\s*if \(state && !_remoteTxState\) icomNetworkVoiceTx\(false, /.test(body));
 });
 
-console.log(`\nPTT and the Guest Pass on every radio connection: ${pass} passed, ${fail} failed`);
-process.exit(fail === 0 ? 0 : 1);
+test('the VFO window\'s PTT closes the Icom LAN voice it opened when the key-down is refused', () => {
+  assert.ok(/handleRemotePtt\(!!state, \{ \.\.\.icomLanVoicePttOpts\(\), voice: true \}\);[^\n]*\n\s*if \(state && !_remoteTxState\) icomNetworkVoiceTx\(false, 'VFO window PTT refused'\);/.test(MAIN));
+});
+
+// --- the frequency a key-down is judged at ------------------------------------------
+test('a JTCAT slice is judged at its own frequency, once: a Technician keys FT8 on 28.074 with the dial on 14.074', () => {
+  const s = shack({ flex: true, target: { type: 'tcp', host: '127.0.0.1', port: 5002 }, pass: null, licenseClass: 'us_technician', freqHz: 14074000, mode: 'DIGU' });
+  assert.notStrictEqual(s.ptt(true, { emission: 'DATA', freqHz: 28074000, txKind: 'ft8' }), false, s.logs.join(' | '));
+  assert.ok(s.calls.some((c) => c[0] === 'smartSdr.setTransmit' && c[1] === true), 'keyed');
+  assert.ok(!s.logs.some((l) => /Refused/.test(l)), s.logs.join(' | '));
+});
+
+test('and is refused where that slice is outside the class, whatever the dial says', () => {
+  const s = shack({ flex: true, target: { type: 'tcp', host: '127.0.0.1', port: 5002 }, pass: null, licenseClass: 'us_technician', freqHz: 28074000, mode: 'DIGU' });
+  assert.strictEqual(s.ptt(true, { emission: 'DATA', freqHz: 14074000, txKind: 'ft8' }), false);
+  assert.deepStrictEqual(s.calls, []);
+  assert.ok(s.logs.some((l) => /14\.074/.test(l)), s.logs.join(' | '));
+});
+
+test('the Guest Pass judges the same frequency the licence check does', () => {
+  const pe = livePass();
+  const seen = [];
+  const real = pe.interceptCatCommand.bind(pe);
+  pe.interceptCatCommand = (c) => { seen.push(c.freqHz); return real(c); };
+  const s = shack({ pass: pe, freqHz: 14074000, mode: 'USB-D', watts: 20 });
+  s.ptt(true, { emission: 'DATA', freqHz: 28074000 });
+  assert.strictEqual(seen[0], 28074000, 'the dispatcher asked the pass at the transmit frequency: ' + seen.join(','));
+  const s2 = shack({ pass: pe, freqHz: 28074000, mode: 'USB-D', watts: 20 });
+  seen.length = 0;
+  s2.ptt(true, { emission: 'DATA' });
+  assert.strictEqual(seen[0], 28074000, 'with no frequency given it is the dial');
+});
+
+// --- tones: FT8, JS8, PSK, JTTY and the rest of JTCAT --------------------------------
+test('a refused JTCAT key-down comes back as refused on a radio that keys on audio (VOX, "the interface keys it")', () => {
+  // 14.074 MHz data is outside a Technician pass.
+  for (const target of [{ type: 'none', ptt: 'vox' }, { type: 'serial', path: 'COM-TEST', ptt: 'vox' }]) {
+    const s = shack({ target, pass: livePass(), freqHz: 14074000, mode: 'USB', watts: 20 });
+    assert.strictEqual(s.ptt(true, { audio: true, emission: 'DATA', txKind: 'ft8' }), false, JSON.stringify(target));
+    assertNotTransmitting(s, 'JTCAT, ' + target.type);
+    assert.strictEqual(s.toGuest.length, 1, 'the guest is told why');
+  }
+});
+
+test('"the interface keys it" on a CAT radio: a key-down the pass allows goes ahead', () => {
+  const s = shack({ target: { type: 'serial', path: 'COM-TEST', ptt: 'vox' }, pass: livePass(), freqHz: 28074000, mode: 'USB', watts: 20 });
+  assert.notStrictEqual(s.ptt(true, { audio: true, emission: 'DATA', txKind: 'ft8' }), false);
+  assert.strictEqual(s.read('_remoteTxState'), true);
+});
+
+test('both JTCAT transmit handlers stop at a refused key-down, before any audio is handed on', () => {
+  const single = MAIN.slice(MAIN.indexOf("ft8Engine.on('tx-start', (data) => {"), MAIN.indexOf("ft8Engine.on('tx-end', () => {"));
+  const k = single.search(/if \(!tciDirectTx && handleRemotePtt\(true, \{[^\n]*\}\) === false\) \{\n[^\n]*\n\s*jtcatRefuseTx\(jtcatPttRefused\(\)\);[^\n]*\n\s*return;/);
+  assert.ok(k > 0, 'the single-radio handler');
+  for (const audio of ["'jtcat-tx-audio'", 'armJtcatTxFailsafe(', 'k4JtcatTx(data', 'smartSdrAudio.']) {
+    const at = single.indexOf(audio, k);
+    assert.ok(at > k, audio + ' comes after the refusal check');
+    assert.ok(single.slice(single.indexOf('const modeForTx'), k).indexOf(audio) < 0, audio + ' is not reached before it');
+  }
+  const at = MAIN.indexOf("engine.on('tx-start', (data) => {");
+  const multi = MAIN.slice(at, MAIN.indexOf("engine.on('tx-end', () => {", at));
+  const m = multi.search(/const keyed = handleRemotePtt\(true, \{ emission: 'DATA', freqHz: [^\n]*\}\);\n\s*if \(keyed === false\) \{\n\s*jtcatPttRefused\(\);[^\n]*\n\s*if \(engine\._txActive\) engine\.txComplete\(\);\n\s*return;/);
+  assert.ok(m > 0, 'the multi-slice handler');
+  assert.ok(multi.indexOf("'jtcat-tx-audio'") > m && multi.indexOf("'jtcat-tx-audio'", 0) === multi.lastIndexOf("'jtcat-tx-audio'"));
+});
+
+test('the JTCAT window and the log get the reason the over was not sent', () => {
+  const R = require('../lib/jtcat-ptt-refused');
+  assert.strictEqual(R.reason({ passJustBlocked: true, passWhy: 'Out of band: 14.074 MHz' }), 'Guest Pass: Out of band: 14.074 MHz');
+  assert.ok(/Guest Pass/.test(R.reason({ passJustBlocked: true })));
+  assert.strictEqual(R.reason({ passJustBlocked: false, own: { why: 'outside the class', at: 1000 }, now: 1100 }), 'outside the class');
+  assert.strictEqual(R.reason({ passJustBlocked: false, own: { why: 'old', at: 1000 }, now: 9000 }), R.GENERIC);
+  assert.strictEqual(R.reason({}), R.GENERIC);
+  const sent = [], logs = [];
+  const ctx = { JtcatPttRefused: R, Date, sendCatLog: (m) => logs.push(m), passTxJustBlocked: () => true,
+    jtcatPopoutWin: { isDestroyed: () => false, webContents: { send: (ch, m) => sent.push([ch, m]) } } };
+  vm.createContext(ctx);
+  vm.runInContext('let _passTxBlockedWhy = "Out of band: 14.074 MHz", _ownTxRefused = null;\n' + fnBody('function jtcatPttRefused(') + '\nthis.why = jtcatPttRefused();', ctx);
+  assert.strictEqual(ctx.why, 'Guest Pass: Out of band: 14.074 MHz');
+  assert.strictEqual(JSON.stringify(sent), JSON.stringify([['jtcat-qso-state', { phase: 'error', error: ctx.why }]]));
+  assert.ok(logs[0].includes(ctx.why));
+  // What the pass said is kept by the same step that tells the guest.
+  assert.ok(/_passTxBlockedAt = Date\.now\(\); _passTxBlockedWhy = \(res && res\.userVisible\) \|\| '';/.test(fnBody('function passTxBlocked(')));
+});
+
+// --- a key-down that waited for the DATA mode -----------------------------------------
+const later = [];
+later.push(['a key-down that waited for the DATA mode and is then refused at the link ends "not transmitting"', async () => {
+  // A picture is sent in DATA mode: the mode is switched and the radio is keyed once it reports it. RTS
+  // keying on a link that cannot move the line: the gate refuses at that point.
+  const s = shack({ target: { type: 'serial', path: 'COM-TEST', ptt: 'rts' }, pass: null });
+  s.ptt(true, { audio: true, forceDataMode: true, emission: 'SSTV', txKind: 'sstv' });
+  assert.ok(s.calls.some((c) => c[0] === 'cat.setModeOnly'), 'the mode was switched first: ' + JSON.stringify(s.calls));
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(s.read('_remoteTxState'), false, 'the state does not say transmitting: ' + JSON.stringify(s.calls) + s.logs.join(' | '));
+  assert.strictEqual(s.txStates[s.txStates.length - 1], false, 'and the last state published is receive');
+  assert.strictEqual(s.limit[s.limit.length - 1], 'disarm', 'the time limit is not left armed');
+  assert.ok(s.calls.filter((c) => c[0] === 'cat.setModeOnly').length >= 2, 'the mode is put back');
+}]);
+later.push(['a key-down that waited for the DATA mode and is accepted stays keyed', async () => {
+  const s = shack({ pass: null });
+  s.ptt(true, { audio: true, forceDataMode: true, emission: 'SSTV', txKind: 'sstv' });
+  assert.ok(s.calls.some((c) => c[0] === 'cat.setModeOnly'), 'the mode was switched first');
+  await new Promise((r) => setImmediate(r));
+  assert.ok(s.calls.some((c) => c[0] === 'cat.setTransmit' && c[1] === true));
+  assert.strictEqual(s.read('_remoteTxState'), true);
+}]);
+test('the wait for the DATA mode keys through that same step on both of its paths', () => {
+  const body = fnBody('function pttKeyAfterDataMode(');
+  assert.strictEqual((body.match(/pttKeyLate\(emission\)/g) || []).length, 2);
+  assert.ok(!/gatedSetTransmit\(true/.test(body));
+});
+
+(async () => {
+  for (const [name, fn] of later) {
+    try { await fn(); pass++; console.log('  ok  ' + name); }
+    catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + (e.stack || e.message || e)); }
+  }
+  console.log(`\nPTT and the Guest Pass on every radio connection: ${pass} passed, ${fail} failed`);
+  process.exit(fail === 0 ? 0 : 1);
+})();
