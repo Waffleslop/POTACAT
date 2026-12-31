@@ -1,11 +1,12 @@
 // The parks the operator has worked: the POTA hunter CSV, the local list and the refs in the log (which it only reads).
 module.exports = function startWorkedParks({
-  app, path, fs, parseAllRawQsos, ParksDb, parsePotaParksCSV, sendCatLog,
+  windows, app, path, fs, parseAllRawQsos, ParksDb, parsePotaParksCSV, sendCatLog,
 }) {
 let settings = null;
 let win = null;
 let remoteServer = null;
-function share(now) { ({ settings, win, remoteServer } = now); }
+function share(now) { ({ settings, remoteServer } = now); }
+windows.watch('main', (w) => { win = w; });
 
 let workedParks = new Map(); // reference -> park data from POTA parks CSV
 // Supplemental file for parks worked via POTACAT (persists across restarts)
