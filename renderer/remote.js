@@ -16609,7 +16609,7 @@ var _paddleHoldTimer = { dit: null, dah: null };
     // invocations. Adding hook calls at the call sites is more reliable than
     // monkey-patching across the IIFE boundary.
     window.__vfUpdateRig = function(s) {
-      if (window.VfoLayout) vfCatTakeStatus(s);
+      if (window.VfoLayout) vfCatTakeStatus(s); if (window.RxDsp) RxDsp.web(document.getElementById('vf-rx-dsp'), s, sendToServer);
       if (s.filterWidth !== undefined && vfBwLabel) vfBwLabel.textContent = 'Filter ' + (typeof formatBw === 'function' ? formatBw(s.filterWidth) : s.filterWidth);
       if (s.rfgain !== undefined && vfRfGainSlider) {
         vfRfGainSlider.value = s.rfgain;

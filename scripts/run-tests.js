@@ -754,6 +754,7 @@ const TESTS = [
   'test/removed-features-test.js',
   'test/dxpedition-contests-test.js',
   'test/vfo-meters-test.js',
+  'test/yaesu-rx-dsp-test.js', // #570: contour, manual notch, IF shift and width readback; other radios are sent nothing new, nothing goes out while transmitting
   'test/dxe-remote-test.js',
   'test/oh7dsq-rx-after-tx-test.js',
   'test/trusdx-poll-test.js',

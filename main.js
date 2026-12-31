@@ -4273,7 +4273,7 @@ function _rigCapabilitiesForType(rigType) {
   // Try model-specific capabilities first
   const model = getActiveRigModel();
   if (model && model.caps) {
-    const caps = { ...model.caps };
+    const caps = rxDsp.capsFor({ ...model.caps });
     // Include power limits so UI can clamp sliders
     if (model.minPower != null) caps.minPower = model.minPower;
     if (model.maxPower != null) caps.maxPower = model.maxPower;
@@ -4802,7 +4802,7 @@ function sendCatStatus(s) {
       sendVfoState(); // the VFO window stops (or starts) showing the radio's dial
       // #1100: "Radio off: SDR only" on or off for every surface (the phone too).
       if (kiwiClient && kiwiClient.connected) broadcastKiwiStatus(listenSdr.live, listenSdr.live ? undefined : { available: true });
-      if (!linkUp) {
+      if (!linkUp) { rxDsp.clear();
         // A Flex Direct station has no USB to drop: "lost" there means the
         // radio holds no slice POTACAT can tune (it will create one).
         const flexDirect = !!(smartSdr && smartSdr.connected && smartSdr.mode === 'self');
@@ -5584,6 +5584,7 @@ function pushDxeSettingsToWindow() {
   if (win && !win.isDestroyed()) win.webContents.send('dxe-settings', { enableDxe: settings.enableDxe !== false, enableDxeSources: dxeSourcesForRemote() });
 }
 
+const rxDsp = require('./main/rx-dsp')({ getCat: () => cat, isRemoteMode, changed: () => broadcastRigState() }); // #570
 const METER_KEYS = ['smeter', 'swr', 'alc', 'power'];
 const _metersSeenSession = new Set();
 let _metersSaveTimer = null;
@@ -5839,7 +5840,7 @@ function bindRigStateEvents(controller) {
     _currentFilterWidth = hz;
     broadcastRigState();
   });
-  controller.on('vfo', sendCatVfo);
+  controller.on('vfo', sendCatVfo); controller.on('rxDsp', rxDsp.fromRadio);
   controller.on('split', sendCatSplit);
   controller.on('frequencyOther', sendCatFreqOther);
 }
@@ -7851,7 +7852,7 @@ function isRemoteLinked() {
 // Leaving remote mode: the mirrored shack state must not pose as this PC's
 // radio until the local rig reports (each value is its declaration default).
 function resetRemoteMirroredRigState() {
-  remoteRig.reset();
+  remoteRig.reset(); rxDsp.clear();
   _currentNbState = false;
   _currentRfGain = 0;
   _currentSquelch = 0;
@@ -8449,7 +8450,7 @@ function applyRemoteRigSnapshot(s) {
   if (s.rit !== undefined) _currentRitState = s.rit;
   if (s.breakIn !== undefined) _currentBreakInState = s.breakIn;
   if (s.vfo !== undefined) _currentVfo = s.vfo;
-  if (s.split !== undefined) _currentSplit = s.split;
+  if (s.split !== undefined) _currentSplit = s.split; rxDsp.fromShack(s);
 }
 
 function ensureRemoteClient() {
@@ -9406,7 +9407,7 @@ function serialHandshakeTrialSave(path) {
 }
 
 async function connectCat() {
-  _radioTxWatch.cat(false); // a dropped radio's last TX status is not a transmission (#200)
+  _radioTxWatch.cat(false); rxDsp.clear(); // a dropped radio's last TX status is not a transmission (#200)
   // A new connection (or another rig) starts with nothing seen this session;
   // what this rig reported before still comes from rig.metersSeen.
   _metersSeenSession.clear();
@@ -33968,7 +33969,7 @@ function sendVfoState() {
     freq: displayFreqHz() || 0,
     // RADE, not the DIGU/PKTUSB the radio sits in, while FreeDV runs (#716).
     mode: FreedvDisplayMode.freedvDisplayMode(_currentMode || '', freedvDisplayCodec()),
-    filterWidth: _currentFilterWidth || 0,
+    filterWidth: _currentFilterWidth || 0, rxDsp: rxDsp.fields(), contour: !!rxDsp.fields().contour, notch: !!rxDsp.fields().notch,
     nb: _currentNbState,
     atu: _currentAtuState,
     txPower: _currentTxPower,   // lets the popout snapshot power into a VFO profile
@@ -34055,7 +34056,7 @@ function vfoCatCaps() {
   try {
     const caps = getRigCapabilities(detectRigType()) || {};
     const out = {};
-    for (const k of ['nb', 'nr', 'anf', 'apf', 'preamp', 'att', 'comp', 'vox', 'mon', 'rit', 'split', 'splitUp', 'atu', 'nrl', 'nrs', 'rnn', 'nrf', 'wnb']) out[k] = !!caps[k];
+    for (const k of ['nb', 'nr', 'anf', 'apf', 'preamp', 'att', 'comp', 'vox', 'mon', 'rit', 'split', 'splitUp', 'atu', 'nrl', 'nrs', 'rnn', 'nrf', 'wnb', 'contour', 'manualNotch']) out[k] = !!caps[k];
     return out;
   } catch { return null; }
 }
@@ -34297,7 +34298,7 @@ function broadcastRemoteRadioStatus() {
     // the rest, mirroring broadcastRigState() to the desktop renderer.
     nr: _currentNrState,
     anf: _currentAnfState,
-    apf: _currentApfState,
+    apf: _currentApfState, ...rxDsp.fields(), // contour: and notch: on/off, their settings, ifShift (lib/rx-dsp.js); null = not known
     // Preamp/ATT were missed in the batch above — same stuck-toggle failure:
     // the mobile toggle settles on this echo, so without these it never
     // learns they're ON and every tap re-sends `true` (N4RDX IC-706MK2G,
@@ -48558,10 +48559,8 @@ function cloudShackNotice(text, kind) {
     // only supports FA/MD/NB. Warn if SmartSDR is down instead of silently
     // sending unsupported Kenwood commands that return '?' errors.
     const flexNeedsApi = rigType === 'flex' && !flexSdr();
-    const _flexWarnOnce = (() => {
-      let _last = 0;
-      return (msg) => { const now = Date.now(); if (now - _last > 5000) { _last = now; sendCatLog(msg); } };
-    })();
+    const _flexWarnOnce = (() => { let _last = 0;
+      return (msg) => { const now = Date.now(); if (now - _last > 5000) { _last = now; sendCatLog(msg); } }; })();
     // A TCI rig (Zeus / Thetis) takes its controls over the TCI link.
     if (rigType === 'tci' && tciRigControl(data)) return;
     switch (data.action) {
@@ -48947,6 +48946,7 @@ function cloudShackNotice(text, kind) {
         broadcastRigState();
         break;
       }
+      case 'set-contour': case 'set-contour-freq': case 'set-contour-level': case 'set-contour-width': case 'set-notch': case 'set-notch-freq': case 'set-notch-width': case 'set-if-shift': rxDsp.control(data); break;
       case 'set-apf': {
         if (flexNeedsApi) { _flexWarnOnce('APF requires SmartSDR API — not connected'); break; }
         const on = !!data.value;

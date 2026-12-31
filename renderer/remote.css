@@ -4288,6 +4288,17 @@ html, body {
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
 }
+/* Contour, notch and shift (lib/rx-dsp.js createPanel) */
+.rxdsp { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.rxdsp [hidden], .rxdsp[hidden] { display: none; }
+.rxdsp-row, .rxdsp-part { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rxdsp-part { flex: 1; font-size: 13px; color: var(--text); }
+.rxdsp-part input[type="range"] { flex: 1; min-width: 40px; }
+.rxdsp-val { min-width: 34px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rxdsp-btn { background: transparent; border: 1px solid var(--border); color: var(--text); padding: 6px 10px; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.rxdsp-btn:hover:not(:disabled) { background: var(--bg-hover); }
+.rxdsp-btn:disabled { opacity: 0.5; cursor: default; }
+.rxdsp-btn.on { background: var(--pota); color: #000; border-color: var(--pota); }
 .vf-bw-label {
   font-family: 'Courier New', monospace;
   font-size: 13px;
