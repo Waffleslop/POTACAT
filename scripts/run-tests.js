@@ -708,6 +708,9 @@ const TESTS = [
   'test/website-links-guard-test.js', // release.yml update-website pushes only version strings in the download block; anything else is a website handoff branch
   'test/contests-view-test.js',
   'test/remote-server-rewire-test.js',
+  'test/echocat-messages-test.js', // the ECHOCAT handlers in main/echocat-*.js, started as the app starts them and driven through the real server by an owner and by a guest
+  'test/sstv-gallery-files-test.js', // main/sstv-gallery.js started with fakes: the SSTV picture folder, and its file handlers kept inside it
+  'test/remote-audio-health-test.js', // main/remote-audio-health.js started with fakes: silence and recovery told to the phone once, squelch is not a fault
   'test/sstv-tx-data-mode-test.js',
   'test/contests-feed-test.js',
   'test/activation-share-test.js',
