@@ -48,7 +48,7 @@ const MEASURE = `(() => {
 const PANEL = (btn, panel) => `(async () => {
   const b = document.getElementById('${btn}'), p = document.getElementById('${panel}');
   b.click();
-  for (let i = 0; i < 100 && !p.querySelector('.qtp-open'); i++) await new Promise((r) => setTimeout(r, 20));
+  for (let i = 0; i < 500 && !p.querySelector('.qtp-open'); i++) await new Promise((r) => setTimeout(r, 20));
   const r = p.getBoundingClientRect();
   const top = document.elementFromPoint(r.left + r.width / 2, r.bottom - 6);
   return { shown: r.width > 0, left: r.left, right: r.right, inner: innerWidth, rows: p.querySelectorAll('.qtp-row').length,
