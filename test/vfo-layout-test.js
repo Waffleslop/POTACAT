@@ -71,7 +71,7 @@ test('Large VFO: the WebSDR sits under the knob by default; a saved order is kep
   const saved = ['knob', 'band', 'favorites', 'filter', 'filter-slider', 'txpower', 'controls', 'profiles', 'cw-controls', 'cw', 'voice', 'kiwi'];
   const o = L.normalizeOrder(saved, L.LARGE_KEYS);
   assert.strictEqual(o[o.length - 1], 'kiwi', 'an operator who moved blocks keeps their order');
-  assert.strictEqual(o[o.indexOf('controls') + 1], 'solar', 'solar, new as a block, lands after the CAT buttons');
+  assert.deepStrictEqual(o.slice(o.indexOf('controls') + 1, o.indexOf('controls') + 3), ['rx-dsp', 'solar'], 'new as blocks: contour, notch and shift, then solar, land after the CAT buttons');
 });
 
 test('Large VFO: radio power is a block of its own, last by default; an old saved order gets it last', () => {

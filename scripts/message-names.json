@@ -2097,6 +2097,7 @@
         "cat-power",
         "cat-smeter",
         "cat-status",
+        "cat-supply-voltage",
         "cat-swr",
         "cat-swr-ratio",
         "cat-tune-unconfirmed",
