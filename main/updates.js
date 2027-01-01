@@ -1,12 +1,16 @@
 // Updates: the check, the download, Restart to Upgrade, and a version's release
 // notes. Moved out of main.js as it was; lib/update-feedback.js words the
-// messages. Started once by main.js, which hands over what does not change and
-// calls share() when it assigns the main window or the Cloud tunnel. No 'use
-// strict': main.js has none, and a move changes nothing.
-module.exports = function startUpdates({ app, fs, path, ipcMain, sendCatLog, txAtQuit }) {
+// messages. Started once by main.js; the main window and the Cloud tunnel come
+// from their owners (lib/owned-value.js). No 'use strict': main.js has none, and
+// a move changes nothing.
+const fs = require('fs');
+const path = require('path');
+
+module.exports = function startUpdates({ windows, tunnelOwner, app, ipcMain, sendCatLog, txAtQuit }) {
 let win = null;
 let cloudTunnel = null;
-function share(now) { ({ win, cloudTunnel } = now); }
+windows.watch('main', (w) => { win = w; });
+tunnelOwner.watch((t) => { cloudTunnel = t; });
 
 // electron-updater is about 110 files: 0.1 s warm, close to 3 s from a cold
 // hard disk, all before the first window. Nothing needs it until the update
@@ -414,5 +418,5 @@ ipcMain.handle('get-release-notes', async (_event, version) => {
   });
 });
 
-return { checkForUpdates, share };
+return { checkForUpdates };
 };

@@ -1761,7 +1761,7 @@ function applyCwWpm(wpm, origin) {
 const { ownedValue, ownedValues } = require('./lib/owned-value');
 // The owner of the open windows, by name: null when it is closed. A main/ file is handed this.
 const windows = ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop', 'map', 'spots', 'actmap', 'conditions', 'logbook', 'pair', 'pairRequest']);
-const ctyOwner = ownedValue(), serverOwner = ownedValue(), patOwner = ownedValue(), patCodesOwner = ownedValue(), settingsOwner = ownedValue(); // for ctyDb, remoteServer, patClient (Winlink), _patServiceCodes and settings: null when there is none
+const ctyOwner = ownedValue(), serverOwner = ownedValue(), patOwner = ownedValue(), patCodesOwner = ownedValue(), settingsOwner = ownedValue(), tunnelOwner = ownedValue(); // for ctyDb, remoteServer, patClient (Winlink), _patServiceCodes, settings and cloudTunnel: null when there is none
 // How a window opens: theme, frame, icon and its place (main/window-look.js).
 const windowLook = require('./main/window-look')({ appRoot: __dirname, screen, nativeTheme, getSettings: () => settings, saveSettings });
 const { isOnScreen, clampToWorkArea, rememberWindowPlace, placeWindow, getIconPath, resolveTheme, windowFrame, themeQuery, getThemeWindowBg } = windowLook;
@@ -28863,9 +28863,7 @@ function cancelAllCwSends() {
 // subsequent ipcMain.handle registration in the .then() block, producing
 // the "No handler registered" errors for save-settings / save-qso /
 // QRZ lookup / rig switching reported in v1.5.17.
-const launcher = require('./main/launcher')({
-  appRoot: __dirname, app, path, fs, sendCatLog, resolveCloudflaredPath,
-});
+const launcher = require('./main/launcher')({ settingsOwner, tunnelOwner, appRoot: __dirname, app, sendCatLog });
 const {
   _refreshInstalledLauncher, launcherCloudSync, _installLauncher, _uninstallLauncher, _launcherStatus,
   launcherDiagLine, _startLauncher,
@@ -37881,7 +37879,7 @@ const {
 const echocatEvents = require('./main/echocat-events')({ onRemoteServer, fetchActiveEvents, setEventSubscription, setEventItemManual, sendCatLog });
 
 // --- Update check: main/updates.js ---
-const updates = require('./main/updates')({ app, fs, path, ipcMain, sendCatLog, txAtQuit });
+const updates = require('./main/updates')({ windows, tunnelOwner, app, ipcMain, sendCatLog, txAtQuit });
 const { checkForUpdates } = updates;
 
 // --- Pop-out windows: each file opens its own and tells the owner, `windows` ---
@@ -37907,9 +37905,7 @@ const conditionsWindow = require('./main/conditions-window')({
 /** Tells the files in main/ the new value of a variable they read. Called right
  *  after each assignment (test/main-process-names-test.js checks that). */
 function shareWithMain() {
-  windows.set('main', win); windows.set('jtcat', jtcatPopoutWin); ctyOwner.set(ctyDb); serverOwner.set(remoteServer); patOwner.set(patClient); patCodesOwner.set(_patServiceCodes); settingsOwner.set(settings);
-  launcher.share({ settings, cloudTunnel });
-  updates.share({ win, cloudTunnel });
+  windows.set('main', win); windows.set('jtcat', jtcatPopoutWin); ctyOwner.set(ctyDb); serverOwner.set(remoteServer); patOwner.set(patClient); patCodesOwner.set(_patServiceCodes); settingsOwner.set(settings); tunnelOwner.set(cloudTunnel);
 }
 
 // --- Anonymous telemetry ---
