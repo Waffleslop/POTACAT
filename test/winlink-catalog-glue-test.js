@@ -15,6 +15,7 @@ const RS = require('../lib/winlink-remote-shack');
 
 const ROOT = path.join(__dirname, '..');
 const startCatalog = require('../main/winlink-catalog');
+const { ownedValue } = require('../lib/owned-value');
 
 // ── a catalog reply, written by hand ───────────────────────────────────────
 function catalogBody(n) {
@@ -35,9 +36,8 @@ function station(o = {}) {
   const files = {};
   const entry = (m) => ({ mid: m.mid, to: m.to, subject: m.subject, date: m.date, from: m.from });
   const env = {
-    path, app: { getPath: () => 'USERDATA' },
+    app: { getPath: () => 'USERDATA' },
     fs: { readFileSync: (p) => { if (!(p in files)) throw new Error('ENOENT'); return files[p]; } },
-    WinlinkCatalog, settings,
     saveSettings: () => { flags.saves++; },
     winlinkState: { list: (box) => cache[box].slice() },
     winlinkLog: (l) => logs.push(l),
@@ -69,8 +69,10 @@ function station(o = {}) {
       return { ...entry(m), body: m.body };
     },
   };
-  const catalog = startCatalog(env);
-  catalog.share({ settings, patClient: client });
+  const settingsOwner = ownedValue(), patOwner = ownedValue();
+  const catalog = startCatalog({ ...env, settingsOwner, patOwner });
+  settingsOwner.set(settings);
+  patOwner.set(client);
   const fns = {
     get: catalog.winlinkCatalogGet, request: catalog.winlinkCatalogRequest,
     requestList: catalog.winlinkCatalogRequestList, star: catalog.winlinkCatalogStar,

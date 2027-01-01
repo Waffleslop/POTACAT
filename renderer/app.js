@@ -3097,8 +3097,7 @@ function winlinkStampRigAudio(rigs) {
     if (r && r.id === currentActiveRigId && window.winlinkListenStamp) r.winlinkListen = window.winlinkListenStamp();
     // The virtual cable VARA is wired to (phase 4): saved on the active rig like its audio devices.
     if (r && r.id === currentActiveRigId && setVaraCableIn && winlinkVaraSection && !winlinkVaraSection.classList.contains('hidden')) {
-      const inputId = setVaraCableIn.value || '', outputId = setVaraCableOut.value || '';
-      r.modemCable = (inputId || outputId) ? { inputId, outputId } : null;
+      r.modemCable = window.VaraCable.picked(r.modemCable, setVaraCableIn.value, setVaraCableOut.value);
     }
   }
   return rigs;
@@ -6651,16 +6650,15 @@ if (setMercuryEnable) {
       let r = null;
       try { r = await window.api.winlinkVaraSetup(kind, devs, labels); } catch (e) { r = { ok: false, error: e.message }; }
       if (btn) btn.disabled = false;
-      if (!r || !r.ok) {
-        varaSetupStatus.style.color = 'var(--accent-red,#e94560)';
-        varaSetupStatus.textContent = (r && r.error) || 'Could not set up VARA';
-        return;
-      }
-      varaSetupStatus.textContent = r.text;
-      // Mirror what main saved so a later Save in this panel keeps it.
-      if (kind === 'fm') { if (setVaraFmEnable) setVaraFmEnable.checked = true; if (setVaraFmPath && !setVaraFmPath.value) setVaraFmPath.value = r.path || ''; }
-      else { if (setVaraHfEnable) setVaraHfEnable.checked = true; if (setVaraHfPath && !setVaraHfPath.value) setVaraHfPath.value = r.path || ''; }
-      if (window.fillVaraCableDevices) window.fillVaraCableDevices(r.cable ? r.cable.inputId || '' : '', r.cable ? r.cable.outputId || '' : '');
+      if (!r || !r.ok) varaSetupStatus.style.color = 'var(--accent-red,#e94560)';
+      varaSetupStatus.textContent = r && r.ok ? r.text : (r && r.error) || 'Could not set up VARA';
+      if (!r || !('rigId' in r)) return; // nothing was saved
+      // Mirror what main saved, a setup that failed after it too, so a later Save in this panel keeps it.
+      const [box, file] = kind === 'fm' ? [setVaraFmEnable, setVaraFmPath] : [setVaraHfEnable, setVaraHfPath];
+      if (box && r.on) box.checked = true; if (file && !file.value) file.value = r.path;
+      for (const x of currentRigs) if (x && x.id === r.rigId) x.modemCable = r.cable;
+      // The two boxes are the active radio's: not when another one was chosen meanwhile.
+      if (r.rigId === currentActiveRigId && window.fillVaraCableDevices) window.fillVaraCableDevices(r.cable ? r.cable.inputId || '' : '', r.cable ? r.cable.outputId || '' : '');
     };
     const varaSetupHf = document.getElementById('vara-setup-hf');
     const varaSetupFm = document.getElementById('vara-setup-fm');
@@ -17667,13 +17665,8 @@ let _spotHistoryEl = null;
 function _hideSpotHistory() {
   if (_spotHistoryEl) { _spotHistoryEl.remove(); _spotHistoryEl = null; }
 }
-document.addEventListener('click', (e) => {
-  if (!_spotHistoryEl) return;
-  if (_spotHistoryEl.contains(e.target)) return;
-  if (e.target.classList && e.target.classList.contains('spot-history-btn')) return;
-  _hideSpotHistory();
-}, true);
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') _hideSpotHistory(); });
+// Closing it, and the toolbar menus, by a click or Esc: lib/menu-close-click.js (#1569).
+MenuCloseClick.install(document, { el: () => _spotHistoryEl, close: _hideSpotHistory });
 
 function _fmtSpotAgo(iso) {
   if (!iso) return '';
@@ -17690,6 +17683,7 @@ async function showSpotHistoryPopover(anchorEl, { source, callsign, reference, a
   _hideSpotHistory();
   const pop = document.createElement('div');
   pop.className = 'spot-history-popover';
+  pop.dataset.histKey = MenuCloseClick.historyKey(anchorEl);
   pop.innerHTML = `<div class="sh-header">
       <strong>${callsign}</strong>${reference ? ' · <span class="sh-ref">' + reference + '</span>' : ''}
       <span class="sh-source">${(source || '').toUpperCase()}</span>
@@ -19622,7 +19616,7 @@ window.api.onDownloadProgress(({ percent }) => {
   actionBtn.textContent = `Downloading... ${percent}%`;
 });
 
-window.api.onUpdateError((msg) => {
+window.api.onUpdateError((msg, text) => {
   const actionBtn = document.getElementById('update-action-btn');
   actionBtn.textContent = 'Upgrade';
   actionBtn.disabled = false;
@@ -19631,9 +19625,7 @@ window.api.onUpdateError((msg) => {
   // feedback (WZ1H on macOS v1.5.23). Surface a toast so the user knows
   // something failed and can grab the build manually if needed.
   if (typeof showLogToast === 'function') {
-    showLogToast('Auto-update failed: ' + (msg || 'unknown error') +
-      ' — download manually from github.com/Waffleslop/POTACAT/releases',
-      { duration: 8000 });
+    showLogToast(text, { duration: 8000 }); // lib/update-feedback.js words it
   }
 });
 
@@ -28779,47 +28771,9 @@ function resumeActivation(activation) {
     });
   });
   window.api.saveSettings({ activatorParkRefs, activatorCrossRefs });
-  // Restore contacts from log data — one qsoDataList record per activation
-  // ref, so re-export (combined or per-park) is complete again.
-  activatorContacts = activation.contacts.map(c => {
-    const timeOn = c.timeOn || '';
-    const hh = timeOn.substring(0, 2);
-    const mm = timeOn.substring(2, 4);
-    // The record's FREQ to the hertz; FreqDots rounds it for the list (#794).
-    const freqMhz = c.freq ? String(Number(parseFloat(c.freq).toFixed(6))) : '';
-    const base = {
-      callsign: c.callsign,
-      frequency: c.freq ? LogFreqField.exactKhzText(parseFloat(c.freq) * 1000) : '',
-      mode: c.mode || '',
-      band: c.band || '',
-      qsoDate: activation.date,
-      timeOn: c.timeOn || '',
-      rstSent: c.rstSent || '',
-      rstRcvd: c.rstRcvd || '',
-      stationCallsign: myCallsign || '',
-      operator: myCallsign || '',
-      // Preserve the P2P side so re-export keeps SIG/SIG_INFO
-      ...(c.sigInfo ? { sig: c.sig || 'POTA', sigInfo: c.sigInfo } : {}),
-    };
-    // Preserve each ref's real program — resuming a SOTA/WWFF activation
-    // used to re-tag every restored contact MY_SIG=POTA
-    const qsoDataList = refs.map(r => ({ ...base, mySig: r.sig || 'POTA', mySigInfo: r.ref }));
-    return {
-      callsign: c.callsign,
-      timeUtc: (hh && mm) ? `${hh}:${mm}` : '',
-      freqDisplay: freqMhz,
-      mode: c.mode || '',
-      band: c.band || '',
-      rstSent: c.rstSent || '',
-      rstRcvd: c.rstRcvd || '',
-      state: c.state || '',
-      name: c.name || '',
-      myParks: refs.map(r => r.ref),
-      theirParks: c.sigInfo ? [c.sigInfo] : [],
-      qsoData: qsoDataList[0],
-      qsoDataList,
-    };
-  });
+  // Restore contacts from log data — one qsoDataList record per park saved
+  // with the contact, so re-export (combined or per-park) is complete again.
+  activatorContacts = ActivationRows.resumedContacts(activation, myCallsign);
   // Hide history panel
   activatorHistoryPanel.classList.add('hidden');
   beginActivation();
@@ -29278,13 +29232,12 @@ async function showPastActivations() {
       return;
     }
     for (const act of activations) {
-      // Physical QSO count — a merged multi-park activation's contact rows
-      // still hold one row per their-park n-fer record; count unique
-      // call+time pairs so "10 QSOs to validate" reads true.
-      const count = new Set(act.contacts.map(c => c.callsign + '|' + c.timeOn)).size;
+      // Physical QSO count, and each park's own when they differ, so "10 QSOs
+      // to validate" reads true for what Export ADIF writes.
+      const count = ContactParks.summary(act);
       const refListLabel = activationRefList(act).map(r => r.ref).join(' + ');
       const dateStr = act.date ? `${act.date.substring(0, 4)}-${act.date.substring(4, 6)}-${act.date.substring(6, 8)}` : '?';
-      const validClass = count >= 10 ? 'valid' : '';
+      const validClass = count.valid ? 'valid' : '';
       const wrapper = document.createElement('div');
       wrapper.className = 'activator-history-wrapper';
       // Header row (clickable to expand)
@@ -29294,7 +29247,7 @@ async function showPastActivations() {
         <span class="activator-history-item-expand">&#x25B6;</span>
         <span class="activator-history-item-ref">${refListLabel}</span>
         <span class="activator-history-item-date">${dateStr}</span>
-        <span class="activator-history-item-count"><span class="${validClass}">${count} QSO${count !== 1 ? 's' : ''}</span></span>
+        <span class="activator-history-item-count"><span class="${validClass}">${count.text}</span></span>
         <button class="activator-history-item-resume">Resume</button>
       `;
       item.querySelector('.activator-history-item-resume').addEventListener('click', (e) => {
@@ -29385,41 +29338,9 @@ function activationRefList(act) {
     : [{ ref: act.parkRef, sig: act.sig || 'POTA' }];
 }
 
-/** Build the ADIF-shaped QSO list for one of `getPastActivations()`'s entries.
- *  Shared between the "Export ADIF" and "Upload to POTA.app" paths.
- *  Cross-products every contact across the activation's refs so a merged
- *  multi-park activation exports complete (SP5GB 2026-07-27). */
-function buildActivationAdifQsos(act) {
-  const refs = activationRefList(act);
-  return act.contacts.flatMap(c => refs.map(r => ({
-    callsign: c.callsign,
-    frequency: c.freq ? LogFreqField.exactKhzText(parseFloat(c.freq) * 1000) : '', // to the hertz (#794)
-    mode: c.mode || '',
-    // The record's own MODE/SUBMODE pair (MFSK/JS8), written back as it was (#381).
-    adifMode: c.adifMode || '',
-    logSource: c.logSource || '',
-    submode: c.submode || '',
-    band: c.band || '',
-    qsoDate: act.date,
-    timeOn: c.timeOn || '',
-    rstSent: c.rstSent || '',
-    rstRcvd: c.rstRcvd || '',
-    mySig: r.sig || 'POTA',
-    mySigInfo: r.ref,
-    stationCallsign: myCallsign || '',
-    operator: myCallsign || '',
-    name: c.name || '',
-    sig: c.sig || '',
-    sigInfo: c.sigInfo || '',
-    myRig: c.myRig || '',
-    myAntenna: c.myAntenna || '',
-    myGridsquare: c.myGridsquare || '',
-  })));
-}
-
 /** Export a past activation's QSOs as ADIF */
 async function exportPastActivation(act) {
-  const qsos = buildActivationAdifQsos(act);
+  const qsos = ActivationRows.exportQsos(act, myCallsign);
   try {
     const result = await window.api.exportActivationAdif({ qsos, parkRef: act.parkRef, myCallsign: myCallsign || '' });
     if (result && result.success) {
@@ -29437,7 +29358,7 @@ async function exportPastActivation(act) {
  *  (per Dan WD4DAN, who's on the POTA dev team — current API is private).
  */
 async function uploadPastActivationToPota(act) {
-  const qsos = buildActivationAdifQsos(act);
+  const qsos = ActivationRows.exportQsos(act, myCallsign);
   if (!qsos.length) {
     showLogToast('No QSOs in this activation', { warn: true });
     return;

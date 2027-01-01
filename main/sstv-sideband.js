@@ -1,10 +1,14 @@
 // The sideband SSTV uses on each band: the operator's choice from the SSTV window, for every tune SSTV makes.
+const FreqDots = require('../lib/freq-dots'); // display only: 14.074.00 MHz, the VFO way
+const SstvFreq = require('../lib/sstv-freq');
+const { isSstvChannel } = require('../lib/sstv-send');
+
 module.exports = function startSstvSideband({
-  SstvFreq, FreqDots, sendCatLog, saveSettings, isSstvChannel, isTransmitting, isPictureDue, isIdleSession, isMultiRunning,
+  settingsOwner, sendCatLog, saveSettings, isTransmitting, isPictureDue, isIdleSession, isMultiRunning,
   getWindow, getRadio, setRadioMode,
 }) {
 let settings = null;
-function share(now) { ({ settings } = now); }
+settingsOwner.watch((s) => { settings = s; });
 
 // Choices made without "Remember my decision": gone when the SSTV window closes.
 let forNow = {};
@@ -89,5 +93,5 @@ function register(ipcMain) {
   ipcMain.handle('sstv-sideband-set', (_e, d) => choose(d || {}));
 }
 
-return { share, register, modeFor, modeFromDevice, busy, windowClosed };
+return { register, modeFor, modeFromDevice, busy, windowClosed };
 };

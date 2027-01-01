@@ -29,6 +29,7 @@ const TESTS = [
   'test/ipc-messages-test.js', // every message a window sends is handled in the main process, exactly once
   'test/owned-value-test.js', // lib/owned-value.js: a value with one owner, every reader told when it is replaced; a main/ file started with a real one
   'test/log-files-now-test.js', // the main/ files that read the log or send contacts on use the operator, log, windows and server of now, never the ones before
+  'test/transmit-files-now-test.js', // CW macros, the SSTV sideband, the APRS internet link and Winlink use the settings, window and client of now, never the ones before
   'test/file-size-limit-test.js', // main.js and the other big files may not grow past scripts/file-size-limits.json; a new file has 1,500 lines at most
   'test/refactor-measures-test.js', // top-level variables, every function over 300 lines by name, what each main/ file is handed and the count of text tests may only go down (scripts/refactor-limits.json); no main/ file loads another
   'test/message-names-test.js', // the window and ECHOCAT message names in the code are the committed list (scripts/message-names.json)
@@ -553,6 +554,7 @@ const TESTS = [
   'test/winlink-idle-listen-test.js', // answer calls when idle: start/stop, the finish limit, the hour's transmit, the PTT watchdog
   'test/winlink-listen-guard-test.js', // Pat's --listen is written only from the listening policy path
   'test/winlink-vara-test.js',
+  'test/winlink-vara-cables-test.js', // the cables VARA setup found stay on the saved radio when Settings are saved meanwhile; a deleted radio or a choice by hand is said
   'test/vara-dial-test.js', // the first VARA call after a start: a dial VARA refused is placed again while nothing was keyed, never read as 'did not answer'; a box set to the radio's own sound card is not a virtual cable
   'test/winlink-vara-anywhere-test.js', // #287: VARA HF and VARA FM on Linux, macOS and Windows, at a host and port; a fake VARA TNC (real Pat when its binary is present)
   'test/winlink-connect-test.js', // #128: /api/connect over http.request with no headers timeout; VARA and ARDOP send the same request
@@ -760,6 +762,7 @@ const TESTS = [
   'test/jtcat-auto-respot-test.js', // opt-in re-spot of a hunted activator after a JTCAT contact
   'test/jtty-remote-test.js',
   'test/jtty-txfreq-remote-test.js',
+  'test/jtcat-slice-click-hold-test.js', // a slice waterfall click moves the mark and the transmitter together, hold on or off
   'test/nocat-rig-test.js',
   'test/commander-codec-test.js',
   'test/logger-cat-test.js',
@@ -929,6 +932,8 @@ const TESTS = [
   'test/cloud-phase2-ui-test.js',
   'test/onair-callsign-test.js',
   'test/activated-parks-test.js',
+  'test/past-activations-test.js',
+  'test/contact-parks-test.js',
   'test/serial-port-busy-hint-test.js',
   'test/local-paddle-route-test.js',
   'test/bands-everywhere-test.js',
@@ -964,6 +969,7 @@ const TESTS = [
   'test/decode-contract-test.js',
   'test/ft8-wasm-bracket-test.js',
   'test/layout-alignment-test.js',
+  'test/menu-close-click-test.js', // the click that closes a menu or the spot history pop-up does nothing else (rendered; skips without Electron)
   'test/header-wrap-layout-test.js', // the main header on a narrow or vertical screen: nothing off the edge, breaks between whole groups (rendered; skips without Electron)
   'test/jtcat-stations-test.js', // #557: the Stations view, one line per station heard (fold, expiry, clear, sort, row, click)
   'test/jtcat-stations-needed-test.js', // #557 part 2: needed marks from the roster under the map's scope, the Park column, Wanted in Stations
@@ -1080,6 +1086,7 @@ const TESTS = [
   'test/run-tests-runner-test.js', // #175: this runner keeps going past a failing file, names every failure, exits non-zero; parallel output never interleaves
   'test/run-tests-changed-test.js', // --changed picks the tests that mention a changed file; main.js narrowed by changed function names and strings
   'test/update-check-feedback-test.js', // #186: a manual Check for Updates always ends in a visible message (checking, up to date, found, or the error + download page)
+  'test/macos12-updates-test.js', // macOS 12 is never offered 2.0, takes updates from its own release, and hears "last planned version"
   'test/startup-prefetch-test.js', // the first window sooner: startup read-ahead, electron-updater on first use
   'test/tls-der-int-test.js', // ECHOCAT self-signed cert: the random serial is minimal DER (a leading 0x00 made OpenSSL reject ~1 in 512 certs)
   'test/rigctld-data-fm-test.js', // #259: DIGFM/DIGAM have rigctld tokens (PKTFM/PKTAM), so a packet key-down on FM sends the DATA mode

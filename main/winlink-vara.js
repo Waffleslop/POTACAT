@@ -1,10 +1,16 @@
 // VARA's settings: its ports, the PC it runs on, where the program is, and writing its sound devices. Starting VARA for a session stays in main.js.
+const fs = require('fs');
+const path = require('path');
+const VaraProcess = require('../lib/vara-process');
+const VaraSetup = require('../lib/vara-setup');
+const WinlinkPat = require('../lib/winlink-pat');
+
 module.exports = function startWinlinkVara({
-  path, fs, WinlinkPat, VaraProcess, VaraSetup, saveSettings, winlinkActiveRig, _findBinary, findArdop, winlinkAutoAudio,
-  listArdopDevices, winlinkLog, winlinkVaraReady, winlinkPush,
+  settingsOwner, saveSettings, winlinkActiveRig, _findBinary, findArdop, winlinkAutoAudio, listArdopDevices, winlinkLog,
+  winlinkVaraReady, winlinkPush,
 }) {
 let settings = null;
-function share(now) { ({ settings } = now); }
+settingsOwner.watch((s) => { settings = s; });
 
 function _winlinkVaraPort() {
   const n = parseInt(settings.winlinkVaraPort, 10);
@@ -41,6 +47,10 @@ function _winlinkVaraEnabled(kind) {
   if (settings.enableVaraHf != null) return settings.enableVaraHf === true;
   return settings.winlinkShowVara === true;
 }
+function _turnVaraOn(kind) { if (kind === 'fm') settings.enableVaraFm = true; else settings.enableVaraHf = true; }
+/** The program path in Settings, '' when it is left to POTACAT. */
+function _winlinkVaraPath(kind) { return String((kind === 'fm' ? settings.winlinkVaraFmPath : settings.winlinkVaraHfPath) || ''); }
+function _setVaraPath(kind, p) { if (kind === 'fm') settings.winlinkVaraFmPath = p; else settings.winlinkVaraHfPath = p; }
 function findVara(kind) {
   return _findBinary(VaraProcess.varaPathCandidates({ settings, kind }), VaraProcess.varaBinaryName(kind));
 }
@@ -56,7 +66,7 @@ function findVara(kind) {
  * after a backup, on named lines only. Runs from the Settings button (with
  * the renderer's device list and the rig's device labels), before a session
  * starts VARA, and on a rig switch — so VARA matches the radio in use.
- * @returns {Promise<{ok, route?, plan?, iniChanged?, bin?, port?, error?, step?}>}
+ * @returns {Promise<{ok, route?, plan?, iniChanged?, bin?, port?, kept?, error?, step?}>} kept: what was saved on which radio, and in Settings
  */
 async function winlinkVaraConfigure({ kind: k, devices, inputLabel, outputLabel, quiet } = {}) {
   const kind = k === 'fm' ? 'fm' : 'hf';
@@ -64,7 +74,9 @@ async function winlinkVaraConfigure({ kind: k, devices, inputLabel, outputLabel,
   if (process.platform !== 'win32') return { ok: false, error: `${name} runs on Windows only` };
   const bin = findVara(kind);
   if (!bin.found) return { ok: false, step: 'program', error: `${name} is not installed (looked for ${VaraProcess.varaBinaryName(kind)} in the usual places). Install it from rosmodem.wordpress.com, or set its path below, then click again.` };
-  const rig = winlinkActiveRig();
+  let rig = winlinkActiveRig();
+  const before = (rig && rig.modemCable) || null;
+  const wasOn = _winlinkVaraEnabled(kind), pathBefore = _winlinkVaraPath(kind);
   const { route, why } = VaraSetup.varaRouteFor({ audioSource: settings.audioSource });
   let plan;
   if (route === 'direct') {
@@ -96,6 +108,12 @@ async function winlinkVaraConfigure({ kind: k, devices, inputLabel, outputLabel,
   const port = kind === 'fm' ? _winlinkVaraFmPort() : _winlinkVaraPort();
   const probe = await VaraProcess.probeVaraPort(port, { timeoutMs: 1500 });
   if (probe.ok) return { ok: false, step: 'running', route, plan, error: `${name} is running. Close it (its settings file is written only while it is closed), then click Set up again.` };
+  // Settings may have been saved during the waits above: from here on, the radio as it is saved now.
+  if (rig) {
+    const now = VaraSetup.radioForCables({ name, rigs: settings.rigs, id: rig.id, before, cable: route === 'cable' ? plan.potacat : null });
+    if (!now.rig) return { ok: false, step: 'radio', error: now.error };
+    rig = now.rig;
+  }
   // VARA's own settings file, beside the program.
   const iniPath = path.join(path.dirname(bin.path), kind === 'fm' ? 'VARAFM.ini' : 'VARA.ini');
   let iniText = '';
@@ -128,13 +146,14 @@ async function winlinkVaraConfigure({ kind: k, devices, inputLabel, outputLabel,
       rig.modemCable = null;
     }
   }
-  if (kind === 'fm') settings.enableVaraFm = true; else settings.enableVaraHf = true;
-  if (bin.path && !(kind === 'fm' ? settings.winlinkVaraFmPath : settings.winlinkVaraHfPath)) {
-    if (kind === 'fm') settings.winlinkVaraFmPath = bin.path; else settings.winlinkVaraHfPath = bin.path;
-  }
+  // Turned off or emptied by hand during the waits above: that stays.
+  const turnOn = !wasOn || _winlinkVaraEnabled(kind);
+  const fillPath = !pathBefore && !_winlinkVaraPath(kind) ? bin.path || '' : '';
+  if (turnOn) _turnVaraOn(kind);
+  if (fillPath) _setVaraPath(kind, fillPath);
   saveSettings(settings);
   if (route === 'cable') winlinkLog(`${name} cables — radio→VARA ${plan.toVara.name} (POTACAT plays ${plan.potacat.outputLabel}; VARA records "${plan.vara.inputName}"), VARA→radio ${plan.fromVara.name} (VARA plays "${plan.vara.outputName}"; POTACAT records ${plan.potacat.inputLabel})`);
-  return { ok: true, route, plan, iniChanged: !!patched.changes.length, bin, port };
+  return { ok: true, route, plan, iniChanged: !!patched.changes.length, bin, port, kept: { radio: rig && { id: rig.id, before, cable: rig.modemCable }, turnedOn: !wasOn, filledPath: fillPath } };
 }
 
 /** The Settings button: configure for this radio, start VARA, read its log for the verdict. */
@@ -149,6 +168,25 @@ async function winlinkVaraSetup({ kind: k, devices, inputLabel, outputLabel } = 
   const c = await winlinkVaraConfigure({ kind, devices, inputLabel, outputLabel });
   if (!c.ok) return c;
   const { plan, bin, port } = c;
+  const { radio, turnedOn, filledPath } = c.kept;
+  // Settings saved while VARA started put back what it showed: the cables found, the box and the program path go in again. '' or why not.
+  const keepAgain = () => {
+    let notKept = '';
+    if (radio) {
+      const now = VaraSetup.radioForCables({ name, rigs: settings.rigs, ...radio, running: true });
+      if (!now.rig) notKept = now.error;
+      else if (JSON.stringify(now.rig.modemCable) !== JSON.stringify(radio.cable)) { now.rig.modemCable = radio.cable; saveSettings(settings); }
+    }
+    if (turnedOn && !_winlinkVaraEnabled(kind)) { _turnVaraOn(kind); saveSettings(settings); }
+    if (filledPath && !_winlinkVaraPath(kind)) { _setVaraPath(kind, filledPath); saveSettings(settings); }
+    return notKept;
+  };
+  // What is saved now, for the Settings page to show and keep: its next Save sends its own copy.
+  const saved = () => {
+    const rig = radio && (settings.rigs || []).find((r) => r && r.id === radio.id);
+    return { cable: radio ? (rig && rig.modemCable) || null : plan.potacat || null, rigId: radio ? radio.id : null, on: _winlinkVaraEnabled(kind), path: _winlinkVaraPath(kind) };
+  };
+  const failed = (step, ...why) => ({ ok: false, step, error: why.filter(Boolean).join(' '), ...saved() });
   let version = '';
   const launchedAt = Date.now();
   try {
@@ -156,11 +194,12 @@ async function winlinkVaraSetup({ kind: k, devices, inputLabel, outputLabel } = 
     const p2 = await VaraProcess.probeVaraPort(port, { timeoutMs: 1500 });
     version = (p2 && p2.version) || '';
   } catch (e) {
-    return { ok: false, step: 'start', error: e.message };
+    return failed('start', e.message, keepAgain());
   }
   // VARA checks its devices within ~10 s of starting and complains in its log
   // (older builds every 10 s). Only lines written after THIS launch count.
   await new Promise((r) => setTimeout(r, 12000));
+  const notKept = keepAgain();
   let problem = '';
   try {
     const logPath = path.join(path.dirname(bin.path), kind === 'fm' ? 'VARAFM.log' : 'VARAHF.log');
@@ -197,15 +236,19 @@ async function winlinkVaraSetup({ kind: k, devices, inputLabel, outputLabel } = 
       }
     }
   } catch { /* no log yet: nothing to report */ }
-  if (problem) { winlinkLog(`${name} setup: ${problem}`); return { ok: false, step: 'devices', error: problem, cable: plan.potacat || null }; }
+  if (problem || notKept) {
+    const r = failed(problem ? 'devices' : 'radio', problem, notKept);
+    winlinkLog(`${name} setup: ${r.error}`);
+    return r;
+  }
   const text = VaraSetup.describeSetup({ kind, plan, path: bin.path, port, version, iniChanged: c.iniChanged });
   winlinkLog(`${name} setup: ${text}`);
   winlinkPush();
-  return { ok: true, route: c.route, text, cable: plan.potacat || null, path: bin.path, version };
+  return { ok: true, route: c.route, text, ...saved(), version };
 }
 
 return {
-  share, _winlinkVaraPort, _winlinkVaraHost, _winlinkVaraHostBad, _winlinkVaraLaunches, _winlinkVaraFmPort, winlinkPotacatComPorts,
+  _winlinkVaraPort, _winlinkVaraHost, _winlinkVaraHostBad, _winlinkVaraLaunches, _winlinkVaraFmPort, winlinkPotacatComPorts,
   _winlinkVaraEnabled, findVara, winlinkVaraConfigure, winlinkVaraSetup,
 };
 };
