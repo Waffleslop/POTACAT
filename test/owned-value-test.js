@@ -119,7 +119,7 @@ const feedSettings = { myCallsign: 'W1AW', enableCwSpots: true, enablePskr: true
 const handedNothing = (more) => ({
   cwSpeeds: new Map(), currentEvents: () => [], qrz: {}, _SPOT_HISTORY_CAP: 5, onAirCall: () => 'W1AW', panadapterWantsSource: () => false,
   parseWatchlist: () => [], watchlistMatch: () => false, notifyWatchlistSpot() {}, sendMergedSpots() {}, sendPropStatus() {}, updateRemoteSettings() {},
-  saveSettings() {}, sendCatLog() {}, windows: ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop']), ctyOwner: ownedValue(), ...more,
+  saveSettings() {}, sendCatLog() {}, windows: ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop']), ctyOwner: ownedValue(), serverOwner: ownedValue(), ...more,
 });
 const pota = [{ activator: 'K1ABC', frequency: '14285', mode: 'SSB', reference: 'US-0001', spotTime: '2026-01-01T00:00:00' }];
 for (const [file, look] of [
@@ -134,7 +134,7 @@ for (const [file, look] of [
     ctyOwner, resolveCallsign: (call, d) => d.entities[0], ctyEntityByName: () => null,
     _potaSpotIds: new Set(), _potaSpotHistory: [], _wwffSpotIds: new Set(), _wwffSpotHistory: [],
   }));
-  m.share({ settings: feedSettings, remoteServer: null });
+  m.share({ settings: feedSettings });
   const uses = () => { asked.length = 0; look(m); return [...new Set(asked)].join(); };
   assert.strictEqual(uses(), '', 'none loaded yet');
   ctyOwner.set(db('old'));
@@ -166,7 +166,7 @@ for (const [file, given, look, want] of [
   let sent = {};
   const win = (name) => ({ isDestroyed: () => false, webContents: { send: (ch) => { (sent[name] = sent[name] || new Set()).add(ch); } } });
   const m = require(`../main/${file}`)(handedNothing({ windows, ...given }));
-  m.share({ settings: { ...feedSettings, enableCluster: true, clusterNodes: [node], piAccess: true }, remoteServer: null });
+  m.share({ settings: { ...feedSettings, enableCluster: true, clusterNodes: [node], piAccess: true } });
   const got = () => { sent = {}; look(m); return Object.fromEntries(Object.entries(sent).map(([k, v]) => [k, [...v].join(' ')])); };
   const as = (tag) => Object.fromEntries(Object.entries(want).map(([k, v]) => [k + tag, v]));
   assert.deepStrictEqual(got(), {}, 'none open yet');
@@ -180,6 +180,34 @@ for (const [file, given, look, want] of [
     assert.deepStrictEqual(got(), left, n + ' closed');
     windows.set(n, win(n + ' new'));
   }
+});
+
+// The ECHOCAT server: each file sends to the one that runs now, and to nobody while it is off.
+const offline = { get: () => ({ on(ev, fn) { if (ev === 'error') fn(new Error('no network in a test')); } }) };
+for (const [file, given, look, want] of [
+  ['spot-hides', {}, (m) => m.changeSpotSkips('K1ABC', '14285', true), 'sendSpotHides'],
+  ['spot-feeds', {}, (m) => { m.sendClusterStatus(); m.sendRbnSpots(); }, 'broadcastClusterState sendToClient'],
+  ['reporter-feeds', {}, (m) => m.sendPskrMapSpots(), 'sendToClient'],
+  ['directory', { app: { getPath: () => '' }, landmarksFeed, CHANNELS_CATALOG: {} }, (m) => m.pushDirectoryToRenderer(), 'broadcastDirectory'],
+  ['solar', { getWindows: () => ({}) }, (m) => {
+    const https = require('https'), real = https.get;
+    https.get = /** @type {any} */ (offline.get);
+    try { m.fetchAllSolar(); } finally { https.get = real; }
+  }, 'sendSolarData'],
+]) test(`main/${file}.js sends to the ECHOCAT server that runs now`, () => {
+  const serverOwner = ownedValue(), calls = [];
+  const server = (name) => new Proxy({ running: true }, { get: (o, k) => (k in o ? o[k] : () => { calls.push(name + ' ' + String(k)); }) });
+  const m = require(`../main/${file}`)(handedNothing({ serverOwner, ...given }));
+  if (m.share) m.share({ settings: feedSettings });
+  const got = () => { calls.length = 0; look(m); return calls.join(); };
+  const as = (name) => want.split(' ').map((k) => name + ' ' + k).join();
+  assert.strictEqual(got(), '', 'ECHOCAT is off');
+  serverOwner.set(server('old'));
+  assert.strictEqual(got(), as('old'));
+  serverOwner.set(null);
+  assert.strictEqual(got(), '', 'stopped');
+  serverOwner.set(server('new'));
+  assert.strictEqual(got(), as('new'));
 });
 
 console.log(`\nOwned value: ${pass} passed, ${fail} failed`);

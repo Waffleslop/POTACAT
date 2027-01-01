@@ -10,13 +10,14 @@ const Channels = require('../lib/channels');
 const Favorites = require('../lib/favorites');
 
 module.exports = function startDirectory({
-  windows, app, sendCatLog, saveSettings, landmarksFeed, CHANNELS_CATALOG,
+  windows, serverOwner, app, sendCatLog, saveSettings, landmarksFeed, CHANNELS_CATALOG,
 }) {
 let win = null;
 let settings = null;
 let remoteServer = null;
 windows.watch('main', (w) => { win = w; });
-function share(now) { ({ settings, remoteServer } = now); }
+serverOwner.watch((rs) => { remoteServer = rs; });
+function share(now) { ({ settings } = now); }
 
 let directoryNets = [];               // HF nets from community Google Sheet
 let directorySwl = [];                // SWL broadcasts from community Google Sheet

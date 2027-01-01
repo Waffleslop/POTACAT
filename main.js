@@ -1791,9 +1791,10 @@ function applyCwWpm(wpm, origin) {
   // unicast ack in remote-server) so we don't hand it back a "desktop change".
   if (origin !== 'remote' && remoteServer) remoteServer.broadcastCwConfig({ wpm: v });
 }
-// The owner of the open windows (lib/owned-value.js), by name: null when it is closed. A main/ file is handed this.
-const windows = require('./lib/owned-value').ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop', 'map', 'spots', 'actmap', 'conditions', 'logbook', 'pair', 'pairRequest']);
-const ctyOwner = require('./lib/owned-value').ownedValue(); // owns the country database (ctyDb): null until cty.dat is read at start-up
+const { ownedValue, ownedValues } = require('./lib/owned-value');
+// The owner of the open windows, by name: null when it is closed. A main/ file is handed this.
+const windows = ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop', 'map', 'spots', 'actmap', 'conditions', 'logbook', 'pair', 'pairRequest']);
+const ctyOwner = ownedValue(), serverOwner = ownedValue(); // the country database (ctyDb) and the ECHOCAT server (remoteServer): null when there is none
 // How a window opens: theme, frame, icon and its place (main/window-look.js).
 const windowLook = require('./main/window-look')({ appRoot: __dirname, screen, nativeTheme, getSettings: () => settings, saveSettings });
 const { isOnScreen, clampToWorkArea, rememberWindowPlace, placeWindow, getIconPath, resolveTheme, windowFrame, themeQuery, getThemeWindowBg } = windowLook;
@@ -10162,7 +10163,7 @@ async function connectCat() {
 
 // --- DX cluster, CW club spots, Reverse Beacon Network: main/spot-feeds.js ---
 const spotFeeds = require('./main/spot-feeds')({
-  windows, ctyOwner, currentEvents: () => currentEvents(), resolveCallsign, qrz, cwSpeeds, _SPOT_HISTORY_CAP, onAirCall, panadapterWantsSource,
+  windows, ctyOwner, serverOwner, currentEvents: () => currentEvents(), resolveCallsign, qrz, cwSpeeds, _SPOT_HISTORY_CAP, onAirCall, panadapterWantsSource,
   parseWatchlist, watchlistMatch, notifyWatchlistSpot, sendMergedSpots, sendPropStatus, updateRemoteSettings, saveSettings,
   sendCatLog,
 });
@@ -17132,7 +17133,7 @@ function pushJs8Tail(entry) {
 
 // --- PSK Reporter and FreeDV Reporter: main/reporter-feeds.js ---
 const reporterFeeds = require('./main/reporter-feeds')({
-  windows, ctyOwner, resolveCallsign, parseWatchlist, watchlistMatch, notifyWatchlistSpot, panadapterWantsSource, onAirCall, sendMergedSpots,
+  windows, ctyOwner, serverOwner, resolveCallsign, parseWatchlist, watchlistMatch, notifyWatchlistSpot, panadapterWantsSource, onAirCall, sendMergedSpots,
   sendPropStatus, sendCatLog,
 });
 const {
@@ -29026,7 +29027,7 @@ async function probeOriginForTunnel() {
 
 // --- Hidden spots: main/spot-hides.js ---
 const hiddenSpots = require('./main/spot-hides')({
-  windows, saveSettings,
+  windows, serverOwner, saveSettings,
 });
 const {
   spotHidesNow, spotSkipsNow, changeSpotSkips, changeSpotHides,
@@ -34502,7 +34503,7 @@ function disconnectKeyer() {
 }
 
 const solar = require('./main/solar')({
-  windows,
+  windows, serverOwner,
   getWindows: () => ({ vfoPopoutWin, conditionsPopoutWin }),
   sendCatLog,
 });
@@ -37952,7 +37953,7 @@ const { fetchDonorList, fetchExpeditions, fetchDxpeditionActivity, getClublogApi
 
 // --- Directory, channels and favourites: main/directory.js ---
 const directory = require('./main/directory')({
-  windows, app, sendCatLog, saveSettings, landmarksFeed, CHANNELS_CATALOG,
+  windows, serverOwner, app, sendCatLog, saveSettings, landmarksFeed, CHANNELS_CATALOG,
 });
 const {
   loadDirectoryCache, fetchDirectory, pushDirectoryToRenderer, buildUserNetsForBroadcast, landmarksPayload,
@@ -38007,7 +38008,7 @@ const conditionsWindow = require('./main/conditions-window')({
 /** Tells the files in main/ the new value of a variable they read. Called right
  *  after each assignment (test/main-process-names-test.js checks that). */
 function shareWithMain() {
-  windows.set('main', win); windows.set('jtcat', jtcatPopoutWin); ctyOwner.set(ctyDb);
+  windows.set('main', win); windows.set('jtcat', jtcatPopoutWin); ctyOwner.set(ctyDb); serverOwner.set(remoteServer);
   sstvSideband.share({ settings });
   cwMacroVars.share({ win });
   aprsInternet.share({ win, settings });
@@ -38015,12 +38016,12 @@ function shareWithMain() {
   spotFetch.share({ settings });
   winlinkVara.share({ settings });
   spotMerge.share({ settings });
-  hiddenSpots.share({ settings, remoteServer });
+  hiddenSpots.share({ settings });
   winlinkFiles.share({ settings });
   winlinkDiagnostics.share({ settings });
-  spotFeeds.share({ settings, remoteServer });
+  spotFeeds.share({ settings });
   parksWorked.share({ settings, remoteServer });
-  reporterFeeds.share({ settings, remoteServer });
+  reporterFeeds.share({ settings });
   workedRosterMap.share({ settings, ctyDb, remoteServer });
   contactDetails.share({ settings, ctyDb });
   setupSharing.share({ settings });
@@ -38029,7 +38030,6 @@ function shareWithMain() {
   watchlist.share({ settings });
   spotProcessing.share({ settings });
   dxcc.share({ settings, ctyDb });
-  solar.share({ remoteServer });
   winlinkFolders.share({ settings, patClient });
   gatewayLists.share({ settings, patClient, _patServiceCodes });
   winlinkCatalog.share({ settings, patClient });
@@ -38039,7 +38039,7 @@ function shareWithMain() {
   qrzHandlers.share({ settings, ctyDb });
   updates.share({ win, cloudTunnel });
   expeditions.share({ win, settings, remoteServer, jtcatPopoutWin });
-  directory.share({ settings, remoteServer });
+  directory.share({ settings });
   eventBoards.share({ settings, remoteServer });
 }
 
