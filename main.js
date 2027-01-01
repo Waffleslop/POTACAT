@@ -10735,8 +10735,8 @@ function winlinkModes() {
 
 // --- VARA's settings: main/winlink-vara.js ---
 const winlinkVara = require('./main/winlink-vara')({
-  path, fs, WinlinkPat, VaraProcess, VaraSetup, saveSettings, winlinkActiveRig, _findBinary, findArdop, winlinkAutoAudio,
-  listArdopDevices, winlinkLog, winlinkVaraReady, winlinkPush,
+  settingsOwner, saveSettings, winlinkActiveRig, _findBinary, findArdop, winlinkAutoAudio, listArdopDevices, winlinkLog,
+  winlinkVaraReady, winlinkPush,
 });
 const {
   _winlinkVaraPort, _winlinkVaraHost, _winlinkVaraHostBad, _winlinkVaraLaunches, _winlinkVaraFmPort, winlinkPotacatComPorts,
@@ -37999,7 +37999,6 @@ function shareWithMain() {
   sstvSideband.share({ settings });
   cwMacroVars.share({ win });
   aprsInternet.share({ win, settings });
-  winlinkVara.share({ settings });
   launcher.share({ settings, cloudTunnel });
   updates.share({ win, cloudTunnel });
 }

@@ -34,3 +34,15 @@ test('winlink-catalog: Winlink is asked through the client of now, for the setti
   patOwner.set(null);
   assert.equal(await why(), 'Pat is not running', 'stopped');
 });
+
+test('winlink-vara: the ports, the host and the program are those of the settings now', () => {
+  const settingsOwner = own({ winlinkVaraPort: 8310, winlinkVaraFmPort: 8320, cwKeyPort: 'COM7', enableVaraHf: true });
+  const vara = require('../main/winlink-vara')({
+    settingsOwner, saveSettings: silent, winlinkActiveRig: () => null, _findBinary: silent, findArdop: silent, winlinkAutoAudio: silent,
+    listArdopDevices: silent, winlinkLog: silent, winlinkVaraReady: silent, winlinkPush: silent,
+  });
+  const now = () => [vara._winlinkVaraPort(), vara._winlinkVaraFmPort(), vara._winlinkVaraHost('hf'), vara.winlinkPotacatComPorts().join(), vara._winlinkVaraEnabled('hf')];
+  assert.deepEqual(now(), [8310, 8320, '127.0.0.1', 'COM7', true]);
+  settingsOwner.set({ winlinkVaraPort: 8410, winlinkVaraFmPort: 8420, winlinkVaraHost: '127.0.0.2', cwKeyPort: 'COM9', enableVaraHf: false });
+  assert.deepEqual(now(), [8410, 8420, '127.0.0.2', 'COM9', false]);
+});
