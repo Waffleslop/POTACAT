@@ -535,6 +535,7 @@ const RadioTuneRoute = require('./lib/radio-tune-route'); // the path tuneRadio 
 const IcomNetworkDataMod = require('./lib/icom-network-data-mod'); // #853: which DATA MOD item gets LAN over the network (DATA1/2/3 on an IC-7610)
 const IcomUsbDataMod = require('./lib/icom-usb-data-mod'); // sweep 1a: DATA MOD to USB for a data session over USB, put back after
 const YaesuTxAudioInput = require('./lib/yaesu-tx-audio-input'); // #602 FT-891, FT-991A: MIC SELECT / PORT SELECT menus per rig, put back after
+const YaesuTxClarifier = require('./lib/yaesu-tx-clarifier'); // #1404 FT-891: CW XIT on the clarifier (menu 05-18 on TX), put back after
 const AprsRfFrequency = require('./lib/aprs-rf-frequency'); // APRS: the 2 m frequency by grid square (phase 2), 30 m worldwide (phase 3)
 const AprsRfFrames = require('./lib/aprs-rf-frames');       // APRS phase 2: Dire Wolf's AGW monitor frames -> APRS packets
 const AprsRadioReturn = require('./lib/aprs-radio-return'); // APRS phase 2: the radio goes back after listening
@@ -7346,9 +7347,59 @@ function restoreYaesuTxAudioInput(reason) {
   try { h.guard.restore(reason); } catch (e) { sendCatLog(h.tag + e.message); }
 }
 
+// #1404: CW XIT on the FT-891, whose clarifier moves transmit alone only while
+// menu 05-18 says TX. The controller's tune calls it; everything it changes
+// goes back (lib/yaesu-tx-clarifier.js).
+let _yaesuTxClarifier = null; // { clar, controller, tag }
+function yaesuTxClarifierAttach(controller, transport, target) {
+  _yaesuTxClarifier = null;
+  const model = getActiveRigModelName();
+  if (!YaesuTxClarifier.specFor(model) || !YaesuTxClarifier.appliesToLink(target && target.type)) return;
+  const rigId = settings.activeRigId || '';
+  const tag = `[${model} CW XIT] `;
+  const clar = YaesuTxClarifier.createTxClarifier(model, {
+    query: (cmd) => controller.queryRaw(cmd, { timeoutMs: 1500 }).catch(() => null),
+    send: (cmd) => controller.sendRaw(cmd),
+    remember: (held) => {
+      if (held) settings.yaesuTxClarifierHeld = Object.assign({ rigId }, held);
+      else delete settings.yaesuTxClarifierHeld;
+      try { saveSettings(settings); } catch {}
+    },
+    recall: () => { const h = settings.yaesuTxClarifierHeld; return h && h.rigId === rigId ? h : null; },
+    log: (line) => sendCatLog(tag + line),
+    notice: (message) => { if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message, duration: 15000 }); },
+  });
+  _yaesuTxClarifier = { clar, controller, tag };
+  controller.txClarifier = clar;
+  controller.on('mode', (mode) => clar.noteMode(mode));
+  transport.on('connect', () => {
+    setTimeout(() => {
+      if (cat !== controller || !controller.connected) return;
+      clar.recover().catch((e) => sendCatLog(tag + e.message));
+    }, 1000);
+  });
+}
+function restoreYaesuTxClarifier(reason) {
+  const h = _yaesuTxClarifier;
+  _yaesuTxClarifier = null;
+  if (!h) return;
+  if (!h.controller.connected) {
+    if (h.clar.held) sendCatLog(`${h.tag}the link is already closed (${reason}): POTACAT puts the radio's own clarifier settings back the next time it connects`);
+    return;
+  }
+  try { h.clar.restore(reason); } catch (e) { sendCatLog(h.tag + e.message); }
+}
+/** The CW XIT setting changed while the FT-891's offset is on: follow it at once. */
+function yaesuTxClarifierFollowSetting() {
+  const h = _yaesuTxClarifier;
+  if (!h || cat !== h.controller || !h.controller.connected || !h.clar.engaged) return;
+  h.controller.setXit(settings.cwXitShiftVfo ? 0 : (settings.cwXit || 0));
+}
+
 async function restoreIcomNetworkDataMod(reason = 'disconnect') {
   restoreIcomUsbDataMod(reason); // every disconnect path calls this one: the USB DATA MOD goes back first
   restoreYaesuTxAudioInput(reason); // and the FT-891 / FT-991A transmit audio input menus (#602)
+  restoreYaesuTxClarifier(reason); // and the FT-891's clarifier (#1404)
   const state = _icomNetworkDataModRestore;
   if (!state) return false;
   _icomNetworkDataModRestore = null;
@@ -8382,6 +8433,7 @@ function ensureRemoteClient() {
   // torn down. The user re-selects a local rig (→ connectCat) to come back.
   if (cat) {
     restoreYaesuTxAudioInput('remote shack'); // #602: the radio's own menus back before the port closes
+    restoreYaesuTxClarifier('remote shack'); // #1404
     try { cat.removeAllListeners(); cat.disconnect(); _rememberCatClose(cat); } catch {}
     cat = null;
   }
@@ -10093,6 +10145,7 @@ async function connectCat() {
       if (_serialHsTrial.get(target.path) !== 'ptt-rts') { _serialHsTrial.set(target.path, 'ptt-rts'); sendCatLog(SerialHsTrial.pttRtsSkipLine(target.path)); }
     } else if (hs.source !== 'rig' && SerialHsTrial.trialApplies(model, target)) armSerialHandshakeNoAnswerTrial(cat, transport, target, hs);
     if (model.protocol === 'kenwood') yaesuTxAudioInputAttach(cat, transport, target); // #602: FT-891 / FT-991A transmit audio input, put back on disconnect
+    if (model.protocol === 'kenwood') yaesuTxClarifierAttach(cat, transport, target); // #1404: CW XIT on the FT-891
     // Lines low at open on every Yaesu (holdSerialLinesLow): Windows raises DTR/RTS on open.
     transport.connect({ path: target.path, baudRate: target.baudRate || 9600, dtrOff: holdSerialLinesLow(model, target), connectDelay: model.connectDelay, serialHandshake: hs.handshake, stopBits: model.serialStopBits });
   }
@@ -30559,6 +30612,7 @@ function connectRemote() {
     settings.cwXit = val;
     saveSettings(settings);
     updateRemoteSettings();
+    yaesuTxClarifierFollowSetting();
     console.log('[Echo CAT] CW XIT ->', val, 'Hz');
   });
 
@@ -40132,7 +40186,7 @@ function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose, onModeChang
   }
 
   // CW XIT dispatch:
-  //   - useNativeXit: ask the rig (Yaesu XT/RU/RD or SmartSDR slice XIT) for a TX-only offset.
+  //   - useNativeXit: ask the rig (Yaesu XT/RU/RD, the FT-891's clarifier, or SmartSDR slice XIT) for a TX-only offset.
   //   - useVfoShift: legacy — add the offset to the VFO itself and disable any native XIT.
   //   - Otherwise (radio has no native XIT and SmartSDR isn't handling it): fall back to VFO shift.
   let tuneFreqHz = freqHz;
@@ -40149,6 +40203,8 @@ function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose, onModeChang
   if (shouldDisableNativeXit && cat.hasNativeXit) {
     nativeXit = 0;
   }
+  // The FT-891's offset is still on and the setting is now 0: a CW tune takes it off (#1404).
+  if (!settings.cwXit && cat.txClarifier && cat.txClarifier.engaged) nativeXit = 0;
 
   // Engine names with no entry in the CI-V, Kenwood/Yaesu or rigctld mode
   // tables: the codec resolved them to nothing, so the frequency moved and
@@ -48258,6 +48314,7 @@ const CloudShacks = require('./lib/cloud-shacks');
     // Other service codes: saved normalised, so a change of spacing is no change (lib/winlink-pat.js).
     if (newSettings && 'winlinkServiceCodes' in newSettings) newSettings.winlinkServiceCodes = WinlinkPat.serviceCodesText(newSettings.winlinkServiceCodes);
     if (newSettings && ('aprsIgate' in newSettings || 'myCallsign' in newSettings)) setImmediate(() => { try { aprsUplinkWant(null); aprsIgateSync(); aprsIgatePush(); aprsBeaconPush(); } catch {} });
+    if (newSettings && ('cwXit' in newSettings || 'cwXitShiftVfo' in newSettings)) setImmediate(yaesuTxClarifierFollowSetting); // #1404
     if (newSettings && 'jtcatFakeIt' in newSettings) setImmediate(() => { fakeItSyncEngine(); sendCatLog(`[JTCAT] Split operation Fake It: ${fakeItEnabled() ? 'on' : 'off'}`); });
     // An always-on feature has no off: a stale window's false never lands.
     for (const k of InstallDefaults.ALWAYS_ON) if (k in newSettings) newSettings[k] = true;

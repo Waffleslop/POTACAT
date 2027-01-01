@@ -551,7 +551,9 @@ Serial ports can only be used by one program at a time. If POTACAT can't connect
 
 ### CW XIT Offset
 
-When tuning to CW spots, you can set a transmit offset in Settings (CW XIT Offset, in Hz). This shifts your tune frequency so your transmit signal lands at the correct offset from the activator's frequency. Typical values are 0 to 700 Hz.
+When tuning to CW spots, you can set a transmit offset in Settings (CW XIT Offset, in Hz). On radios with a transmit offset POTACAT can set (Flex, newer Yaesu, and the FT-891 over its USB cable), only transmit moves and you keep hearing the activator on the spot's frequency. On other radios the offset is added to the VFO, so receive moves too.
+
+**FT-891:** the offset uses the radio's clarifier. While it is on, POTACAT sets menu 05-18 CLAR SELECT to TX. When you leave CW, set the offset to 0, or close POTACAT, it puts your own clarifier offset and menu setting back.
 
 ---
 
