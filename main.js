@@ -48236,7 +48236,7 @@ const CloudShacks = require('./lib/cloud-shacks');
     // that saves back the settings copy it loaded earlier must not put an
     // old palette back under a choice made since.
     delete newSettings.waterfallPalette;
-    delete newSettings.jtcatRxSource; JtcatDriveBands.dropCopies(newSettings); // JTCAT's receive audio (#243) and Drive (#1203) have one writer each too
+    delete newSettings.jtcatRxSource; JtcatDriveBands.dropCopies(newSettings); // one writer each too (#243, #1203)
     stampSstvTemplatesPatch(newSettings);
     dropMachineCredentials(newSettings); // paired shacks and devices are main's alone to write
     setImmediate(() => afterSstvSettingsSaved(newSettings));
