@@ -64,15 +64,16 @@ test('every park of a multi-park activation counts as activated, not only the fi
 // What the desktop's own export writes for the entry (renderer/app.js), without
 // what its main process adds from the park list, and the random id.
 const appJs = readSrc(path.join(__dirname, '..', 'renderer', 'app.js')).replace(/\r\n/g, '\n');
-const desktopQsos = new Function('LogFreqField', 'myCallsign', appJs.slice(appJs.indexOf('function activationRefList(act)'), appJs.indexOf("/** Export a past activation's QSOs as ADIF */")) + 'return buildActivationAdifQsos;')(require('../lib/log-freq-field'), 'K1ABC');
+const desktopQsos = new Function('LogFreqField', 'ContactParks', 'myCallsign', appJs.slice(appJs.indexOf('function activationRefList(act)'), appJs.indexOf("/** Export a past activation's QSOs as ADIF */")) + 'return buildActivationAdifQsos;')(require('../lib/log-freq-field'), require('../lib/contact-parks'), 'K1ABC');
 const parse = (adif) => { const f = path.join(tmp, 'x.adi'); fs.writeFileSync(f, adif); return parseAllRawQsos(f).map((q) => { const o = { ...q }; delete o.APP_POTACAT_UUID; return o; }); };
 test('the browser exports a past activation as the desktop does: each park, its own program', () => {
   const contact = { callsign: 'W1AAA', timeOn: '1200', freq: '14.0745', mode: 'JS8', adifMode: 'MFSK', submode: 'JS8', band: '20m', rstSent: '-05', rstRcvd: '-10', name: 'Al', sig: 'POTA', sigInfo: 'US-0100', myRig: 'Rig', myAntenna: 'EFHW', myGridsquare: 'FN31' };
   for (const parkRefs of [[{ ref: 'US-0001', sig: 'POTA' }, { ref: 'USFF-0001', sig: 'WWFF' }], [{ ref: 'W4C/CM-001', sig: 'SOTA' }], undefined]) {
-    const act = { parkRef: 'US-0001', sig: 'POTA', date: '20261201', parkRefs, contacts: [contact, { ...contact, callsign: 'W1BBB', timeOn: '120500', mode: 'CW', adifMode: 'CW', submode: '', sig: '', sigInfo: '' }] };
+    const myRefs = parkRefs || [{ ref: 'US-0001', sig: 'POTA' }]; // saved at every park
+    const act = { parkRef: 'US-0001', sig: 'POTA', date: '20261201', parkRefs, contacts: [{ ...contact, myRefs }, { ...contact, myRefs, callsign: 'W1BBB', timeOn: '120500', mode: 'CW', adifMode: 'CW', submode: '', sig: '', sigInfo: '' }] };
     const web = parse(PastActivationAdif.toAdif(act, 'K1ABC'));
     assert.deepStrictEqual(web, parse('x\n<EOH>\n' + desktopQsos(act).map(buildAdifRecord).join('\n')));
-    assert.deepStrictEqual(web.map((q) => [q.CALL, q.MY_SIG, q.MY_SIG_INFO]), ['W1AAA', 'W1BBB'].flatMap((c) => (parkRefs || [{ ref: 'US-0001', sig: 'POTA' }]).map((r) => [c, r.sig, r.ref])));
+    assert.deepStrictEqual(web.map((q) => [q.CALL, q.MY_SIG, q.MY_SIG_INFO]), ['W1AAA', 'W1BBB'].flatMap((c) => myRefs.map((r) => [c, r.sig, r.ref])));
   }
 });
 test('the browser card names every park, and the page gets the shared rule', () => {

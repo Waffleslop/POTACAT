@@ -8352,6 +8352,7 @@
       band: msg.band || '',
       rstSent: msg.rstSent || '',
       rstRcvd: msg.rstRcvd || '',
+      myRefs: ContactParks.fromRecords(msg.records),
     };
     const offIdx = sessionContacts.findIndex(c => c._offline && c.callsign === contact.callsign);
     if (offIdx >= 0) sessionContacts.splice(offIdx, 1);
@@ -8454,8 +8455,8 @@
     }
     paList.innerHTML = pastActivations.map(function (act, i) {
       var dateStr = formatPaDate(act.date);
-      var count = act.contacts.length;
-      var badge = count >= 10 ? ' pa-badge-success' : '';
+      var count = ContactParks.summary(act); // each park's own number when they differ
+      var badge = count.valid ? ' pa-badge-success' : '';
       var rows = act.contacts.map(function (c, j) {
         return '<div class="pa-contact-row">' +
           '<span class="pa-nr">' + (j + 1) + '</span>' +
@@ -8470,7 +8471,7 @@
         '<div class="pa-card-header" data-idx="' + i + '">' +
           '<span class="pa-ref">' + esc(PastActivationAdif.refText(act)) + '</span>' +
           '<span class="pa-date">' + dateStr + '</span>' +
-          '<span class="pa-count' + badge + '">' + count + ' QSO' + (count !== 1 ? 's' : '') + '</span>' +
+          '<span class="pa-count' + badge + '">' + esc(count.text) + '</span>' +
         '</div>' +
         '<div class="pa-detail hidden" data-detail="' + i + '">' +
           '<div class="pa-contacts">' + rows + '</div>' +
@@ -8520,7 +8521,7 @@
   });
 
   function exportPastActivationAdif(act) {
-    // lib/past-activation-adif.js: every park, each under its own program.
+    // lib/past-activation-adif.js: the parks saved with each contact, each under its own program.
     var blob = new Blob([PastActivationAdif.toAdif(act, myCallsign)], { type: 'text/plain' });
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
@@ -8654,6 +8655,15 @@
 
   exportAdifBtn.addEventListener('click', exportAdif);
 
+  /** One record for each park saved with the contact (lib/contact-parks.js), not the
+   *  park set now. A named place (no program, never saved) goes on as text. */
+  function pushContactAdif(lines, rec, c) {
+    for (const r of ContactParks.listed(c)) {
+      lines.push(rec + af('MY_SIG', r.sig) + af('MY_SIG_INFO', r.ref || (activationSig ? '' : activationRef))
+        + af('MY_GRIDSQUARE', phoneGrid) + '<EOR>\n');
+    }
+  }
+
   function exportAdif() {
     const lines = ['POTACAT ECHOCAT ADIF Export\n<ADIF_VER:5>3.1.4\n<PROGRAMID:7>POTACAT\n<EOH>\n'];
     for (const c of sessionContacts) {
@@ -8671,11 +8681,7 @@
       }
       if (c.rstSent) rec += af('RST_SENT', c.rstSent);
       if (c.rstRcvd) rec += af('RST_RCVD', c.rstRcvd);
-      if (activationSig) rec += af('MY_SIG', activationSig);
-      if (activationRef) rec += af('MY_SIG_INFO', activationRef);
-      if (phoneGrid) rec += af('MY_GRIDSQUARE', phoneGrid);
-      rec += '<EOR>\n';
-      lines.push(rec);
+      pushContactAdif(lines, rec, c);
     }
     for (const c of offlineQueue) {
       let rec = '';
@@ -8690,11 +8696,7 @@
         rec += af('QSO_DATE', dateStr);
         rec += af('TIME_ON', String(d.getUTCHours()).padStart(2, '0') + String(d.getUTCMinutes()).padStart(2, '0'));
       }
-      if (activationSig) rec += af('MY_SIG', activationSig);
-      if (activationRef) rec += af('MY_SIG_INFO', activationRef);
-      if (phoneGrid) rec += af('MY_GRIDSQUARE', phoneGrid);
-      rec += '<EOR>\n';
-      lines.push(rec);
+      pushContactAdif(lines, rec, c);
     }
     const blob = new Blob([lines.join('')], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);

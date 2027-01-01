@@ -402,6 +402,7 @@ const { freqToBand, BANDS } = require('./lib/bands');
 const BandLastFreq = require('./lib/band-last-freq'); // a band button returns to the rig's last frequency there (#680)
 const { splitHostPort } = require('./lib/host-port');
 const activationProgram = require('./lib/activation-program');
+const ContactParks = require('./lib/contact-parks'); // the parks saved with a contact, for the exports
 const { applyQsoEdit, modeEditFields } = require('./lib/qso-edit'); // Logbook cell edits (#509)
 const ActivationTuneAsk = require('./lib/activation-tune-ask'); // #146: a device's activation start asks before the radio moves
 const ActivationClock = require('./lib/activation-clock'); // #147: a forgotten activation ends at the UTC day change or after 6 h idle
@@ -17539,7 +17540,7 @@ function announceActivationContact(records, targets) {
         c.callsign && c.callsign.toUpperCase() === String(call).toUpperCase() && c.band === (first.band || ''));
       remoteServer.addSessionContact({
         callsign: call, timeUtc: timeOn, freqKhz: String(freqKhz || ''), mode: first.mode,
-        band: first.band || '', rstSent: first.rstSent, rstRcvd: first.rstRcvd, dupe,
+        band: first.band || '', rstSent: first.rstSent, rstRcvd: first.rstRcvd, dupe, myRefs: ContactParks.fromRecords(list),
       });
       remoteServer.sendSessionContacts();
     }
@@ -30753,7 +30754,7 @@ function connectRemote() {
         const isDupe = remoteServer.getSessionContacts().some((c) => c.callsign.toUpperCase() === call && c.band === band);
         const contact = remoteServer.addSessionContact({
           callsign: call, timeUtc: rec.timeOn, freqKhz: String(rec.frequency || ''), mode: rec.mode, band,
-          rstSent: rec.rstSent, rstRcvd: rec.rstRcvd, dupe: isDupe,
+          rstSent: rec.rstSent, rstRcvd: rec.rstRcvd, dupe: isDupe, myRefs: ContactParks.fromRecords(result.records.filter((r) => r.callsign === call)),
         });
         if (!first) first = contact;
       }

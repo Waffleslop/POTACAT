@@ -931,6 +931,7 @@ const TESTS = [
   'test/onair-callsign-test.js',
   'test/activated-parks-test.js',
   'test/past-activations-test.js',
+  'test/contact-parks-test.js',
   'test/serial-port-busy-hint-test.js',
   'test/local-paddle-route-test.js',
   'test/bands-everywhere-test.js',

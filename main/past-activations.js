@@ -10,6 +10,7 @@ const { activationSigOf } = require('../lib/qso-edit');
 const { adifAppMode } = require('../lib/adif-mode');
 const { parsePotaActivationsCSV } = require('../lib/pota-parks');
 const ParksDb = require('../lib/pota-parks-db');
+const ContactParks = require('../lib/contact-parks');
 
 module.exports = function startPastActivations({ app, ipcMain, getSettings, getWin, sendCatLog }) {
 // --- Past Activations (scan log for MY_SIG groups — POTA, SOTA, etc.) ---
@@ -54,6 +55,7 @@ function getPastActivations() {
         myRig: q.MY_RIG || '',
         myAntenna: q.MY_ANTENNA || '',
         myGridsquare: q.MY_GRIDSQUARE || '',
+        myRefs: [{ ref, sig: mySig }], // the parks saved with it: an export lists it for these only
       });
     }
     // Merge sibling groups: a multi-park activation writes one record per
@@ -72,28 +74,21 @@ function getPastActivations() {
       if (sibling) {
         sibling.parkRefs.push({ ref: g.parkRef, sig: g.sig });
         for (const c of g.contacts) {
-          // Contact rows dedupe on call|time|their-park so each park's copy
-          // of a QSO collapses to one row, while genuine P2P n-fer records
+          // Each park's copy of a QSO becomes one row that names its parks
+          // (lib/contact-parks.js), while genuine P2P n-fer records
           // (distinct SIG_INFO) stay separate — matching the live view.
-          const ck = c.callsign + '|' + c.timeOn + '|' + (c.sigInfo || '');
-          if (!sibling._contactKeys.has(ck)) {
-            sibling._contactKeys.add(ck);
-            sibling.contacts.push(c);
-          }
+          sibling._add(c);
           if (c.callsign && c.timeOn) sibling._qsoKeys.add(c.callsign + '|' + c.timeOn);
         }
       } else {
-        merged.push({
-          ...g,
-          parkRefs: [{ ref: g.parkRef, sig: g.sig }],
-          _qsoKeys: gKeys,
-          _contactKeys: new Set(g.contacts.map(c => c.callsign + '|' + c.timeOn + '|' + (c.sigInfo || ''))),
-        });
+        const contacts = [], add = ContactParks.rowAdder(contacts);
+        g.contacts.forEach(add);
+        merged.push({ ...g, contacts, parkRefs: [{ ref: g.parkRef, sig: g.sig }], _qsoKeys: gKeys, _add: add });
       }
     }
     for (const m of merged) {
       delete m._qsoKeys;
-      delete m._contactKeys;
+      delete m._add;
       m.contacts.sort((a, b) => (a.timeOn || '').localeCompare(b.timeOn || ''));
     }
     // Sort newest first
@@ -124,10 +119,10 @@ function loadActivatedParks() {
   }
   try {
     for (const a of getPastActivations()) {
-      const n = (a.contacts || []).length;
       for (const p of a.parkRefs) { // every park of a multi-park activation
         const ref = ParksDb.currentParkRef(String(p.ref || '').toUpperCase(), a.date);
         if (!ref) continue;
+        const n = ContactParks.countAt(a, p.ref);
         const prev = out.get(ref);
         if (!prev) out.set(ref, { date: a.date || '', qsoCount: n, source: 'log' });
         else { prev.source = 'both'; prev.qsoCount = Math.max(prev.qsoCount, n); }

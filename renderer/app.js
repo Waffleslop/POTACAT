@@ -28774,8 +28774,8 @@ function resumeActivation(activation) {
     });
   });
   window.api.saveSettings({ activatorParkRefs, activatorCrossRefs });
-  // Restore contacts from log data — one qsoDataList record per activation
-  // ref, so re-export (combined or per-park) is complete again.
+  // Restore contacts from log data — one qsoDataList record per park saved
+  // with the contact, so re-export (combined or per-park) is complete again.
   activatorContacts = activation.contacts.map(c => {
     const timeOn = c.timeOn || '';
     const hh = timeOn.substring(0, 2);
@@ -28796,9 +28796,9 @@ function resumeActivation(activation) {
       // Preserve the P2P side so re-export keeps SIG/SIG_INFO
       ...(c.sigInfo ? { sig: c.sig || 'POTA', sigInfo: c.sigInfo } : {}),
     };
-    // Preserve each ref's real program — resuming a SOTA/WWFF activation
-    // used to re-tag every restored contact MY_SIG=POTA
-    const qsoDataList = refs.map(r => ({ ...base, mySig: r.sig || 'POTA', mySigInfo: r.ref }));
+    // Only the parks saved with the contact, each under its real program —
+    // resuming a SOTA/WWFF activation used to re-tag every one MY_SIG=POTA
+    const qsoDataList = ContactParks.listed(c).map(r => ({ ...base, mySig: r.sig, mySigInfo: r.ref }));
     return {
       callsign: c.callsign,
       timeUtc: (hh && mm) ? `${hh}:${mm}` : '',
@@ -28809,7 +28809,7 @@ function resumeActivation(activation) {
       rstRcvd: c.rstRcvd || '',
       state: c.state || '',
       name: c.name || '',
-      myParks: refs.map(r => r.ref),
+      myParks: qsoDataList.map(q => q.mySigInfo).filter(Boolean),
       theirParks: c.sigInfo ? [c.sigInfo] : [],
       qsoData: qsoDataList[0],
       qsoDataList,
@@ -29273,13 +29273,12 @@ async function showPastActivations() {
       return;
     }
     for (const act of activations) {
-      // Physical QSO count — a merged multi-park activation's contact rows
-      // still hold one row per their-park n-fer record; count unique
-      // call+time pairs so "10 QSOs to validate" reads true.
-      const count = new Set(act.contacts.map(c => c.callsign + '|' + c.timeOn)).size;
+      // Physical QSO count, and each park's own when they differ, so "10 QSOs
+      // to validate" reads true for what Export ADIF writes.
+      const count = ContactParks.summary(act);
       const refListLabel = activationRefList(act).map(r => r.ref).join(' + ');
       const dateStr = act.date ? `${act.date.substring(0, 4)}-${act.date.substring(4, 6)}-${act.date.substring(6, 8)}` : '?';
-      const validClass = count >= 10 ? 'valid' : '';
+      const validClass = count.valid ? 'valid' : '';
       const wrapper = document.createElement('div');
       wrapper.className = 'activator-history-wrapper';
       // Header row (clickable to expand)
@@ -29289,7 +29288,7 @@ async function showPastActivations() {
         <span class="activator-history-item-expand">&#x25B6;</span>
         <span class="activator-history-item-ref">${refListLabel}</span>
         <span class="activator-history-item-date">${dateStr}</span>
-        <span class="activator-history-item-count"><span class="${validClass}">${count} QSO${count !== 1 ? 's' : ''}</span></span>
+        <span class="activator-history-item-count"><span class="${validClass}">${count.text}</span></span>
         <button class="activator-history-item-resume">Resume</button>
       `;
       item.querySelector('.activator-history-item-resume').addEventListener('click', (e) => {
@@ -29382,11 +29381,10 @@ function activationRefList(act) {
 
 /** Build the ADIF-shaped QSO list for one of `getPastActivations()`'s entries.
  *  Shared between the "Export ADIF" and "Upload to POTA.app" paths.
- *  Cross-products every contact across the activation's refs so a merged
- *  multi-park activation exports complete (SP5GB 2026-07-27). */
+ *  Each contact is written once for every park saved with it, and no other
+ *  (lib/contact-parks.js): a park added later does not claim earlier contacts. */
 function buildActivationAdifQsos(act) {
-  const refs = activationRefList(act);
-  return act.contacts.flatMap(c => refs.map(r => ({
+  return act.contacts.flatMap(c => ContactParks.listed(c).map(r => ({
     callsign: c.callsign,
     frequency: c.freq ? LogFreqField.exactKhzText(parseFloat(c.freq) * 1000) : '', // to the hertz (#794)
     mode: c.mode || '',
@@ -29399,7 +29397,7 @@ function buildActivationAdifQsos(act) {
     timeOn: c.timeOn || '',
     rstSent: c.rstSent || '',
     rstRcvd: c.rstRcvd || '',
-    mySig: r.sig || 'POTA',
+    mySig: r.sig,
     mySigInfo: r.ref,
     stationCallsign: myCallsign || '',
     operator: myCallsign || '',

@@ -116,16 +116,16 @@
       "createWindow": 308,
       "win.webContents.on('did-finish-load') callback": 175,
       "tuneRadio": 454,
-      "app.whenReady().then() callback": 10639,
-      "startSstv": 497,
-      "SstvSend.guard() callback": 242,
+      "app.whenReady().then() callback": 10486,
+      "startSstv": 474,
+      "SstvSend.guard() callback": 219,
       "ipcMain.on('jtcat-popout-reply') callback": 221,
       "ipcMain.on('kiwi-connect') callback": 207,
       "applyRigControl": 786,
       "ipcMain.handle('save-settings') callback": 812,
       "handleCatTest('test-icom-network') callback": 153,
       "ipcMain.on('jtcat-start-multi') callback": 304,
-      "engine.on('decode') callback": 165
+      "engine.on('decode') callback": 164
     },
     "main/logbook-uploads.js": {
       "register": 368
