@@ -451,6 +451,7 @@ async function n3fjpPull(reason) {
       // Missing from the latest 200, or from a reply cut short, is not proof of
       // an edit: the whole log is read (again) before a contact is changed.
       const again = N3fjpPull.parseListReply(await n3fjpQueue(() => N3fjpPull.requestList(host, port, N3fjpPull.listCommand({ recent: 0 })))).records;
+      /** @type {{ cut?: boolean, edits?: {from: object, to: object}[], next?: object[] }} */
       const c = again.length >= records.length ? N3fjpEdits.compare(seen, again, true, first.cut && again.length === records.length) : { cut: true };
       const likely = first.held || first.edits;
       edits = [];
