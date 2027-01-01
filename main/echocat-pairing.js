@@ -5,13 +5,14 @@
 const fs = require('fs');
 const path = require('path');
 const { groupByOperator, rowsOfOperator } = require('../lib/paired-device-store');
+const { createRevokedPairings, FILE_NAME } = require('../lib/revoked-pairings');
 const { profileCallFromDirName } = require('../lib/profile-dirs');
 
 /** @typedef {InstanceType<typeof import('../lib/remote-server').RemoteServer>} RemoteServer */
 module.exports = function startEchocatPairing({
   onRemoteServer, getSettings, saveSettings, getWin, profileDir, profileSettingsPath, _readJsonSafe, _writeJsonAtomic,
 }) {
-/** @type {RemoteServer | null} */
+/** The server whose list last changed. Until then the files hold all there is. @type {RemoteServer | null} */
 let server = null;
 /** Rows already reported as kept with the active operator, so the log says it once. */
 const keptSaid = new Set();
@@ -25,51 +26,81 @@ function operatorsHere() {
   } catch { return []; }
 }
 
-/** Take rows out of the files of operators they are no longer saved with: an old copy left behind would bring a
- *  revoked device back at the next start, or its old expiry. Rows nobody knows are left alone.
+/** @param {string} line */
+function log(line) {
+  if (server) server.emit('log', line); else console.log(line);
+}
+
+/** An operator whose settings file cannot be used, said once until it works again. */
+const fileSaid = new Set();
+/** @param {string} call @param {any} [err] */
+function fileTrouble(call, err) {
+  if (!err) { fileSaid.delete(call); return; }
+  if (fileSaid.has(call)) return;
+  fileSaid.add(call);
+  log(`[Pair] The settings file of ${call} could not be used for the list of paired devices (${err.code || err.message}); trying again at the next change`);
+}
+
+/** An operator's settings file, to change and write back. Throws when it is there but cannot be read. @param {string} call */
+function openFile(call) {
+  const pPath = profileSettingsPath(call);
+  const pSettings = _readJsonSafe(pPath, fs.existsSync(pPath) ? null : {});
+  if (!pSettings) throw new Error('it could not be read; not replaced'); // #1413
+  return { pPath, pSettings };
+}
+
+/** Every device revoked on this computer, kept apart from the settings files. */
+const revoked = createRevokedPairings(path.join(path.dirname(profileDir('X')), FILE_NAME), log);
+
+/** Take rows out of the files of operators they are no longer saved with: an old copy left behind would bring back
+ *  its old expiry. Rows nobody knows are left alone. A file that cannot be used is tried again at the next change.
  *  @param {string[]} calls @param {Set<string>} ids */
 function dropRows(calls, ids) {
   if (!ids.size) return;
   for (const call of calls) {
     try {
-      const pPath = profileSettingsPath(call);
-      const pSettings = fs.existsSync(pPath) ? _readJsonSafe(pPath, null) : null;
-      const rows = pSettings && Array.isArray(pSettings.pairedDevices) ? pSettings.pairedDevices : [];
+      const { pPath, pSettings } = openFile(call);
+      const rows = Array.isArray(pSettings.pairedDevices) ? pSettings.pairedDevices : [];
       const left = rows.filter((/** @type {any} */ d) => !(d && ids.has(d.id)));
-      if (left.length === rows.length) continue;
-      pSettings.pairedDevices = left;
-      _writeJsonAtomic(pPath, pSettings);
-    } catch (err) {
-      console.error('[multi-op] paired-devices clean-up failed for', call, err.message);
-    }
+      if (left.length !== rows.length) {
+        pSettings.pairedDevices = left;
+        _writeJsonAtomic(pPath, pSettings);
+      }
+      fileTrouble(call);
+    } catch (err) { fileTrouble(call, err); }
   }
 }
 
-/** An operator is about to be archived: their phones stay paired, saved with the active operator. Nothing is left
- *  in the archived file, so a device revoked later does not come back with the folder. @param {string} callsign */
+/** An operator is about to be archived. What happens to their phones is decided here and nowhere else: they stay
+ *  paired, saved with the active operator. (The Archive dialog in renderer/app.js says so.) Nothing is left in the
+ *  archived file. @param {string} callsign */
 function keepDevicesOf(callsign) {
   const call = String(callsign || '').toUpperCase();
+  let fileRows = [];
+  try { fileRows = openFile(call).pSettings.pairedDevices; } catch (err) { fileTrouble(call, err); }
   try {
-    const pSettings = _readJsonSafe(profileSettingsPath(call), {});
-    const rows = rowsOfOperator(pSettings.pairedDevices, server ? server.exportPairedDevices() : [], call);
-    if (!rows.length) return;
+    const rows = rowsOfOperator(fileRows, server ? server.exportPairedDevices() : [], call).filter((d) => !revoked.ids().has(d.id));
     const settings = getSettings();
     const mine = Array.isArray(settings.pairedDevices) ? settings.pairedDevices : [];
     const have = new Set(mine.map((/** @type {any} */ d) => d && d.id));
     settings.pairedDevices = mine.concat(rows.filter((d) => !have.has(d.id)));
-    saveSettings(settings);
-    dropRows([call], new Set(rows.map((d) => d.id)));
+    if (rows.length) saveSettings(settings);
+    dropRows([call], new Set([...rows.map((d) => d.id), ...revoked.ids()]));
   } catch (err) {
-    console.error('[multi-op] keeping the paired devices of', call, 'failed:', err.message);
+    log(`[Pair] The paired devices of ${call} could not be moved to the active operator (${err.code || 'error'})`);
   }
 }
 
 onRemoteServer((/** @type {RemoteServer} */ remoteServer) => {
-  server = remoteServer;
   // When the server adds or revokes a device, persist the new list.
   remoteServer.on('paired-devices-changed', (_list, { revokedId = '' } = {}) => {
     const settings = getSettings();
     const win = getWin();
+    server = remoteServer;
+    if (revokedId) revoked.add(revokedId); else revoked.save();
+    // The revoked list could not be read at start, and a file brought a device back: out again.
+    const back = remoteServer.exportPairedDevices().find((d) => revoked.ids().has(d.id));
+    if (back) { remoteServer.revokeDevice(back.id); return; }
     try {
       const allDevices = remoteServer.exportPairedDevices();
       // Fall back to myCallsign when the activeProfile pointer is empty/lost
@@ -79,12 +110,26 @@ onRemoteServer((/** @type {RemoteServer} */ remoteServer) => {
       const activeCall = String((settings && settings.activeProfile) || (settings && settings.myCallsign) || '').toUpperCase();
 
       // Group by profileCallsign; unstamped legacy devices fall back to active profile
-      // and so do devices whose operator has no folder here (lib/paired-device-store.js).
+      // and so do devices whose operator has no folder or no usable file here (lib/paired-device-store.js).
       const { active, others, kept } = groupByOperator(allDevices, activeCall, (call) => fs.existsSync(profileDir(call)));
       const news = kept.filter((d) => !keptSaid.has(d.id));
       if (news.length) {
         news.forEach((d) => keptSaid.add(d.id));
         remoteServer.emit('log', `[Pair] ${news.length} paired device${news.length === 1 ? '' : 's'} of an operator who is not on this computer: still paired, saved with the active operator`);
+      }
+
+      // Save other profiles' devices directly to their profile settings files. First, so that what
+      // cannot be saved there is saved with the active operator below.
+      for (const [call, devices] of Object.entries(others)) {
+        try {
+          const { pPath, pSettings } = openFile(call);
+          pSettings.pairedDevices = devices;
+          _writeJsonAtomic(pPath, pSettings);
+          fileTrouble(call);
+        } catch (err) {
+          active.push(...devices);
+          fileTrouble(call, err);
+        }
       }
 
       // Save current profile's devices through the normal settings path
@@ -105,23 +150,9 @@ onRemoteServer((/** @type {RemoteServer} */ remoteServer) => {
         }
       }
 
-      // Save other profiles' devices directly to their profile settings files
-      const unsaved = new Set();
-      for (const [call, devices] of Object.entries(others)) {
-        try {
-          const pPath = profileSettingsPath(call);
-          const pSettings = _readJsonSafe(pPath, fs.existsSync(pPath) ? null : {});
-          if (!pSettings) throw new Error('its settings file could not be read; not replaced'); // #1413
-          pSettings.pairedDevices = devices;
-          _writeJsonAtomic(pPath, pSettings);
-        } catch (err) {
-          devices.forEach((d) => unsaved.add(d.id));
-          console.error('[multi-op] paired-devices save failed for', call, err.message);
-        }
-      }
-      // An operator with no device left is not in that list: take out what was revoked or is saved elsewhere now.
+      // An operator with no device left is not in that list: take out what was revoked or is saved elsewhere by now.
       const idle = operatorsHere().filter((call) => call !== activeCall && !others[call]);
-      dropRows(idle, new Set([...allDevices.map((d) => d.id).filter((id) => !unsaved.has(id)), ...(revokedId ? [revokedId] : [])]));
+      dropRows(idle, new Set([...allDevices.map((d) => d.id), ...revoked.ids()]));
 
       if (win && !win.isDestroyed()) {
         win.webContents.send('echocat-paired-devices', remoteServer.listPairedDevices());
@@ -150,5 +181,5 @@ onRemoteServer((/** @type {RemoteServer} */ remoteServer) => {
   });
 });
 
-return { keepDevicesOf };
+return { keepDevicesOf, revokedIds: () => revoked.ids() };
 };

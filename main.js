@@ -1548,7 +1548,7 @@ const PairedDeviceStore = require('./lib/paired-device-store');
 // the profile directory they lived in, so existing pairings keep working.
 function loadAllProfilePairedDevices() {
   const rows = (p) => _readJsonSafe(p, {}).pairedDevices;
-  return PairedDeviceStore.loadAll(listProfiles(), (call) => rows(profileSettingsPath(call)), () => rows(SETTINGS_PATH));
+  return PairedDeviceStore.loadAll(listProfiles(), (call) => rows(profileSettingsPath(call)), () => rows(SETTINGS_PATH), echocatPairing.revokedIds());
 }
 
 let settings = null;
