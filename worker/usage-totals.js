@@ -66,9 +66,10 @@ function breakdown(ids, users) {
   return { versions, platforms };
 }
 
-/** Yesterday, and any earlier day that has markers and no count yet. */
+/** Yesterday, and any earlier day that has markers and no count yet. Returns what it wrote, by key. */
 async function countDays(kv, now, users, totals) {
   const have = new Set(await listNames(kv, 'summary:'));
+  const wrote = new Map();
   for (let n = MARKER_DAYS - 1; n >= 1; n--) {
     const day = daysBefore(now, n);
     if (n > 1 && have.has(`summary:${day}`)) continue;
@@ -77,12 +78,15 @@ async function countDays(kv, now, users, totals) {
     // What an install runs now is not what it ran on a day long past: only yesterday has the split and totals.
     const count = n === 1 ? { dau: ids.length, ...breakdown(ids, users), ...totals } : { dau: ids.length };
     await kv.put(`summary:${day}`, JSON.stringify(count), { expirationTtl: SUMMARY_TTL });
+    wrote.set(`summary:${day}`, count);
   }
+  return wrote;
 }
 
-/** Each month that is over and has no count yet. */
+/** Each month that is over and has no count yet. Returns what it wrote, by key. */
 async function countMonths(kv, now, users) {
   const have = new Set(await listNames(kv, 'summary-month:'));
+  const wrote = new Map();
   // The first day whose markers are all still there.
   const wholeFrom = daysBefore(now, MARKER_DAYS - 1);
   for (let n = MONTHS_BACK; n >= 1; n--) {
@@ -94,12 +98,16 @@ async function countMonths(kv, now, users) {
     // Its first markers are gone: say from which day it is whole, so it is not read as a full month.
     if (wholeFrom > `${month}-01`) count.countedFrom = wholeFrom;
     await kv.put(`summary-month:${month}`, JSON.stringify(count), { expirationTtl: SUMMARY_TTL });
+    wrote.set(`summary-month:${month}`, count);
   }
+  return wrote;
 }
 
-/** Every stored day or month under a prefix, oldest first, as [date, value]. */
-async function history(kv, prefix) {
+/** Every stored day or month under a prefix, oldest first, as [date, value]. A key can take a minute to show
+ *  in a list, or to read as its new value, so what this run wrote is added here. */
+async function history(kv, prefix, wrote) {
   const all = await readAll(kv, await listNames(kv, prefix), 'json');
+  for (const [name, value] of wrote) all.set(name, value);
   return [...all].map(([name, value]) => [name.slice(prefix.length), value])
     .sort((a, b) => a[0].localeCompare(b[0]));
 }
@@ -142,11 +150,11 @@ export async function runDailyTotals(kv, now) {
   const userNames = await listNames(kv, 'user:');
   const users = await readAll(kv, userNames, 'json');
 
-  await countDays(kv, now, users, totals);
-  await countMonths(kv, now, users);
+  const newDays = await countDays(kv, now, users, totals);
+  const newMonths = await countMonths(kv, now, users);
 
-  const daily = (await history(kv, 'summary:')).map(([date, v]) => ({ date, dau: v.dau || 0 }));
-  const monthly = (await history(kv, 'summary-month:')).map(([month, v]) => (
+  const daily = (await history(kv, 'summary:', newDays)).map(([date, v]) => ({ date, dau: v.dau || 0 }));
+  const monthly = (await history(kv, 'summary-month:', newMonths)).map(([month, v]) => (
     { month, mau: v.mau || 0, ...(v.countedFrom ? { countedFrom: v.countedFrom } : {}) }));
   const active = await activeNow(kv, now);
   const all = breakdown([...users.keys()].map((name) => name.slice('user:'.length)), users);
