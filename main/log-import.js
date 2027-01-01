@@ -1,3 +1,5 @@
+const { parseRawAdifBackup } = require('../lib/adif');
+
 // Register handlers when Electron is ready, in the original startup order.
 const path = require('path');
 const { isSqliteFile, parseSqliteFile, parseAllRawQsos } = require('../lib/adif');
@@ -17,7 +19,7 @@ function register() {
     const result = await dialog.showOpenDialog(parentWin, {
       title: 'Import Log File(s)',
       filters: [
-        { name: 'Log Files', extensions: ['adi', 'adif', 'sqlite', 'db'] },
+        { name: 'Log Files', extensions: ['adi', 'adif', 'sqlite', 'db', 'gz'] },
         { name: 'All Files', extensions: ['*'] },
       ],
       properties: ['openFile', 'multiSelections'],
@@ -25,6 +27,7 @@ function register() {
     if (result.canceled || result.filePaths.length === 0) return null;
 
     const incoming = [];
+    const backups = []; // POTACAT's own log backups
     const fileNames = [];
 
     for (const filePath of result.filePaths) {
@@ -32,6 +35,8 @@ function register() {
         if (isSqliteFile(filePath)) {
           const qsos = await parseSqliteFile(filePath);
           for (const qso of qsos) incoming.push(sqliteQsoToAdifFields(qso));
+        } else if (/\.gz$/i.test(filePath)) {
+          backups.push({ name: path.basename(filePath), qsos: parseRawAdifBackup(filePath) });
         } else {
           incoming.push(...parseAllRawQsos(filePath));
         }
@@ -48,8 +53,10 @@ function register() {
     }
 
     // All files are read before anything is written: one duplicate check
-    // across the whole set, one append, one journal write.
-    const { imported: totalImported, skipped: totalSkipped, updated: totalUpdated, unique: uniqueCallCount } = importQsoRecords(incoming);
+    // across the whole set, one append, one journal write. The date is in a
+    // backup's name: of a contact in two backups, the newer one counts.
+    const backup = backups.sort((a, b) => (a.name < b.name ? 1 : -1)).flatMap((b) => b.qsos);
+    const { imported: totalImported, skipped: totalSkipped, updated: totalUpdated, unique: uniqueCallCount } = importQsoRecords(incoming, { backup });
 
     // Reload worked callsigns from updated log and push to renderer
     loadWorkedQsos();
@@ -84,7 +91,7 @@ function register() {
       detailLines.push(`${totalUpdated.toLocaleString()} ${totalUpdated === 1 ? 'QSO' : 'QSOs'} already in your log updated with QSL or LoTW confirmations from this file.`);
     }
     if (totalSkipped > 0) {
-      detailLines.push(`${totalSkipped.toLocaleString()} skipped: already in your log (same call, mode, frequency and time).`);
+      detailLines.push(`${totalSkipped.toLocaleString()} skipped: already in your log${backups.length ? '' : ' (same call, mode, frequency and time)'}.`);
     }
     if (parksAdded > 0) {
       detailLines.push('');
