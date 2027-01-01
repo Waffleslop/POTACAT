@@ -131,6 +131,7 @@ const TESTS = [
   'test/cw-key-both-lines-test.js',
   'test/rigctld-crash-not-rf-505-test.js',
   'test/dxcluster-login-test.js',
+  'test/cluster-login-reason-test.js', // a refused cluster login, or a password that is asked for and not set: said in Settings, the terminal and the log, never a green dot
   'test/dxcluster-backoff-test.js',
   'test/audio-backpressure-test.js',
   'test/spot-mute-rules-test.js',
