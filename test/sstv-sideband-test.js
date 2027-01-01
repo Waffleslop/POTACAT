@@ -9,6 +9,7 @@ const F = require('../lib/sstv-freq');
 const SstvSend = require('../lib/sstv-send');
 const QuietWait = require('../lib/sstv-quiet-wait');
 const { readSrc } = require('./_src');
+const { ownedValue } = require('../lib/owned-value');
 const { mock } = require('node:test');
 
 const R = (p) => readSrc(path.join(__dirname, '..', p)).replace(/\r\n/g, '\n');
@@ -69,16 +70,17 @@ test('a picture sent from ECHOCAT goes out on the chosen sideband', () => {
 // main/sstv-sideband.js with a pretend radio.
 function rig(o = {}) {
   const st = { radio: { freqHz: 7171000, mode: 'LSB' }, tx: false, sent: [], saves: 0, pushed: [], settings: {}, ...o };
+  const settingsOwner = ownedValue();
   const mod = require('../main/sstv-sideband')({
-    SstvFreq: F, FreqDots: require('../lib/freq-dots'), sendCatLog: () => {}, saveSettings: () => { st.saves++; },
-    isSstvChannel: SstvSend.isSstvChannel, isTransmitting: () => st.tx, isPictureDue: () => !!st.due,
+    settingsOwner, sendCatLog: () => {}, saveSettings: () => { st.saves++; },
+    isTransmitting: () => st.tx, isPictureDue: () => !!st.due,
     isIdleSession: () => !!st.idle, isMultiRunning: () => !!st.multi,
     getWindow: () => ({ isDestroyed: () => false, webContents: { send: (ch, d) => st.pushed.push(d) } }),
     getRadio: () => st.radio, setRadioMode: (m, khz, origin) => { st.sent.push([m, khz]); st.origin = origin; st.radio = { ...st.radio, mode: m }; },
   });
   const h = {};
   mod.register({ handle: (ch, fn) => { h[ch] = fn; } });
-  mod.share({ settings: st.settings });
+  settingsOwner.set(st.settings);
   return { st, mod, set: (d) => h['sstv-sideband-set'](null, d), get: () => h['sstv-sideband-get']() };
 }
 

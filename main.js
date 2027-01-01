@@ -510,7 +510,6 @@ const WinlinkSummaryStore = require('./lib/winlink-summary-store'); // the sessi
 const WinlinkFav = require('./lib/winlink-favourites');
 const WinlinkMine = require('./lib/winlink-my-gateways'); // #585: the shack's check of a typed gateway
 const WinlinkTemplates = require('./lib/winlink-templates');
-const WinlinkCatalog = require('./lib/winlink-catalog');
 const WinlinkContacts = require('./lib/winlink-contacts');
 const WinlinkReach = require('./lib/winlink-reach');
 const PotaEmailSpot = require('./lib/pota-email-spot');
@@ -3646,13 +3645,12 @@ function pushCloudState() {
   try { if (remoteServer && typeof remoteServer.setCloudState === 'function') remoteServer.setCloudState(cloudStateNow()); } catch { /* best effort */ }
 }
 const typedCalls = new TypedCallTracker();
-const CwRemoteExpand = require('./lib/cw-remote-expand');
 const CwBanks = require('./lib/cw-banks'); // #741 the Run and S&P CW banks
 const GridMacros = require('./lib/grid-macros'); // re-spot {QTH} with no grid set
 const CwGreeting = require('./lib/cw-greeting'); // {greeting} = GM/GA/GE by the other station's local time
 // --- CW macro variables for the VFO window and ECHOCAT devices: main/cw-macro-vars.js ---
 const cwMacroVars = require('./main/cw-macro-vars')({
-  CwMacroVars: require('./lib/cw-macro-vars'), CwRemoteExpand, JtcatParser, typedCalls, qrz, sendCatLog, sendCwTextToRadio,
+  windows, typedCalls, qrz, sendCatLog, sendCwTextToRadio,
   getTunedSpot: () => _lastVfoTunedSpot,
 });
 /**
@@ -10740,8 +10738,8 @@ function winlinkModes() {
 
 // --- VARA's settings: main/winlink-vara.js ---
 const winlinkVara = require('./main/winlink-vara')({
-  path, fs, WinlinkPat, VaraProcess, VaraSetup, saveSettings, winlinkActiveRig, _findBinary, findArdop, winlinkAutoAudio,
-  listArdopDevices, winlinkLog, winlinkVaraReady, winlinkPush,
+  settingsOwner, saveSettings, winlinkActiveRig, _findBinary, findArdop, winlinkAutoAudio, listArdopDevices, winlinkLog,
+  winlinkVaraReady, winlinkPush,
 });
 const {
   _winlinkVaraPort, _winlinkVaraHost, _winlinkVaraHostBad, _winlinkVaraLaunches, _winlinkVaraFmPort, winlinkPotacatComPorts,
@@ -13231,7 +13229,7 @@ function aprsListenSet(on, opts = {}) {
 
 // --- APRS over the internet: main/aprs-internet.js ---
 const aprsInternet = require('./main/aprs-internet')({
-  app, AprsIgate, aprsListen, sendCatLog, aprsWinSend, js8PushStatus, aprsMessagesRun, aprsMessagesPush,
+  windows, settingsOwner, app, aprsListen, sendCatLog, aprsWinSend, js8PushStatus, aprsMessagesRun, aprsMessagesPush,
   aprsGuestListening: () => aprsEcho.guestListening(),
   currentPassEnforcement: () => passEnforcement,
   currentAprsMessenger: () => aprsMsgr,
@@ -16024,7 +16022,7 @@ function winlinkTemplate(op, t) {
 }
 
 const winlinkCatalog = require('./main/winlink-catalog')({
-  path, app, winlinkMailboxDir, WinlinkCatalog, fs, _writeJsonAtomic, _settingsWriteStatus, saveSettings,
+  settingsOwner, patOwner, app, winlinkMailboxDir, fs, _writeJsonAtomic, _settingsWriteStatus, saveSettings,
   winlinkState, winlinkPopoutSend, winlinkPush, winlinkSend, winlinkLog,
 });
 const {
@@ -16711,7 +16709,7 @@ function js8MailboxSave() {
 
 // The one path a JS8 message is sent by, and what waits behind it.
 const { js8Transmit, js8WatchWaiting, js8DropTx } = require('./main/js8-send')({
-  js8Addr, PassEnforcementLib, sendCatLog, js8Engine, onAirCall, js8AutoPickQuietFreq, js8PushThreads, js8PushStatus,
+  js8Addr, sendCatLog, js8Engine, onAirCall, js8AutoPickQuietFreq, js8PushThreads, js8PushStatus,
   now: () => ({ settings, passLease, radioOwner, js8Threads, js8PopoutWin, remoteServer }),
 });
 
@@ -37937,12 +37935,7 @@ const conditionsWindow = require('./main/conditions-window')({
  *  after each assignment (test/main-process-names-test.js checks that). */
 function shareWithMain() {
   windows.set('main', win); windows.set('jtcat', jtcatPopoutWin); ctyOwner.set(ctyDb); serverOwner.set(remoteServer); patOwner.set(patClient); patCodesOwner.set(_patServiceCodes); settingsOwner.set(settings);
-  sstvSideband.share({ settings });
-  cwMacroVars.share({ win });
-  aprsInternet.share({ win, settings });
-  winlinkVara.share({ settings });
   launcher.share({ settings, cloudTunnel });
-  winlinkCatalog.share({ settings, patClient });
   updates.share({ win, cloudTunnel });
 }
 
@@ -38216,7 +38209,7 @@ function autoIdleJttyFollowSun() {
 
 // --- The sideband SSTV uses on each band: main/sstv-sideband.js ---
 const sstvSideband = require('./main/sstv-sideband')({
-  SstvFreq: require('./lib/sstv-freq'), FreqDots, sendCatLog, saveSettings: (s) => saveSettings(s), isSstvChannel: SstvSend.isSstvChannel,
+  settingsOwner, sendCatLog, saveSettings: (s) => saveSettings(s),
   isPictureDue: () => !!((_sstvQuietGate && _sstvQuietGate.waiting()) || (sstvEngine && sstvEngine.encoding)),
   isIdleSession: () => isIdleRxSelfAction(sstvPopoutWin && !sstvPopoutWin.isDestroyed() && sstvPopoutWin.webContents), isMultiRunning: () => !!sstvManager,
   isTransmitting: () => _isEffectivelyTransmitting() || winlinkAnyTx() || _remoteSstvTx,

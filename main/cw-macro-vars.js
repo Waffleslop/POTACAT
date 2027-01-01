@@ -1,9 +1,13 @@
 // A CW macro's variables for the windows and devices that do not hold them: asked of the main window at each send.
+const CwMacroVars = require('../lib/cw-macro-vars');
+const CwRemoteExpand = require('../lib/cw-remote-expand');
+const JtcatParser = require('../renderer/jtcat-parser');
+
 module.exports = function startCwMacroVars({
-  CwMacroVars, CwRemoteExpand, JtcatParser, typedCalls, qrz, sendCatLog, sendCwTextToRadio, getTunedSpot,
+  windows, typedCalls, qrz, sendCatLog, sendCwTextToRadio, getTunedSpot,
 }) {
 let win = null;
-function share(now) { ({ win } = now); }
+windows.watch('main', (w) => { win = w; });
 
 const asker = CwMacroVars.createAsker({
   send: (id, call) => {
@@ -56,5 +60,5 @@ function register(ipcMain) {
   ipcMain.handle('cw-macro-vars', (_e, call) => asker.ask(call));
 }
 
-return { share, register, sendDeviceCwText, stopDeviceCwText: device.stop };
+return { register, sendDeviceCwText, stopDeviceCwText: device.stop };
 };
