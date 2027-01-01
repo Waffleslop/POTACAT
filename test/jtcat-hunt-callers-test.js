@@ -429,6 +429,10 @@ const inQso = (call) => ({ mode: 'reply', phase: 'r+report', call, _hunt: true }
     c.q.txSwitch(false); c.now += 600000; c.q.leaveHeld();
     assert.strictEqual(c.popout.call, 'K9XYZ');
     assert.deepStrictEqual(c.sent, []);
+    // Nor a CQ the operator called with Hunt on: it waits for TX on.
+    const cq = shack({ popout: { mode: 'cq', phase: 'cq', call: null } });
+    cq.q.txSwitch(false); cq.now += 600000; cq.q.leaveHeld();
+    assert.ok(cq.popout);
     // TX on, or Hunt off: not this rule's business.
     for (const set of [(x) => x.q.txSwitch(true), (x) => { x.hunt = false; }]) {
       const x = shack({ popout: hunting('K9XYZ') });

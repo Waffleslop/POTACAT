@@ -755,6 +755,20 @@ test('wiring (#1320): TX off holds Hunt before callers and CQs; Cancel and Skip 
   assert.ok(/ft8Send\(\{ type: 'jtcat-cancel-qso' \}\); ft8Send\(\{ type: 'jtcat-enable-tx', enabled: false \}\);/.test(web), 'the web page\'s TX button');
 });
 
+test('vm: Send 73 makes the QSO the operator\'s, and the 73 is put on its slot with TX on', () => {
+  for (const mark of ['_hunt', '_auto']) {
+    const ctx = { _jtcatStateMachine: require('../lib/jtcat-state-machine'), sendCatLog() {} };
+    vm.createContext(ctx);
+    vm.runInContext(fnSrc('function jtcatSendStashed73('), ctx);
+    const q = { mode: 'reply', phase: 'r+report', call: 'N8PFK', myCall: 'W5XY', report: '-05', sentReport: '-10', txRetries: 9, [mark]: true };
+    const eng = { _txEnabled: false, setTxSlot(s) { this.slot = s; } };
+    let sent = '';
+    assert.strictEqual(ctx.jtcatSendStashed73({ q, slot: 'odd' }, eng, (m) => { sent = m; }), true);
+    assert.match(sent, /^N8PFK W5XY (RR)?73$/);
+    assert.deepStrictEqual([q._hunt || q._auto, q.txRetries, eng.slot, eng._txEnabled], [false, 0, 'odd', true]);
+  }
+});
+
 (async () => {
   for (const run of pending) await run();
   console.log('\n' + passed + ' passed, ' + failures.length + ' failed');

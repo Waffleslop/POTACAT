@@ -21792,7 +21792,7 @@ function jtcatTakeUnconfirmed(surface) {
 // The 73 going out logs it (jtcatNoteTxSent).
 function jtcatSendStashed73(u, eng, setTxMsg) {
   if (!_jtcatStateMachine.sendFinal73(u.q, setTxMsg, { log: sendCatLog })) return false;
-  u.q.txRetries = 0;
+  Object.assign(u.q, { txRetries: 0, _hunt: false, _auto: false }); // the operator's now: no TX-off rule of Hunt's ends it
   if (u.slot === 'even' || u.slot === 'odd') eng.setTxSlot(u.slot);
   eng._txEnabled = true;
   if (typeof eng.tryImmediateTx === 'function') eng.tryImmediateTx();
