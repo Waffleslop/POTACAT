@@ -67,7 +67,7 @@
     "main/winlink-gateways.js": 9,
     "main/winlink-position.js": 2,
     "main/winlink-vara.js": 15,
-    "main/worked-parks.js": 10,
+    "main/worked-parks.js": 5,
     "main/worked-roster.js": 17
   },
   "reach": {
@@ -146,7 +146,7 @@
     "main/winlink-gateways.js": 9,
     "main/winlink-position.js": 2,
     "main/winlink-vara.js": 15,
-    "main/worked-parks.js": 10,
+    "main/worked-parks.js": 5,
     "main/worked-roster.js": 17
   },
   "textTests": 819,

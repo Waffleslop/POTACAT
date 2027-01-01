@@ -1,12 +1,19 @@
 // The parks the operator has worked: the POTA hunter CSV, the local list and the refs in the log (which it only reads).
+const fs = require('fs');
+const path = require('path');
+const { parseAllRawQsos } = require('../lib/adif');
+const ParksDb = require('../lib/pota-parks-db');
+const { parsePotaParksCSV } = require('../lib/pota-parks');
+
 module.exports = function startWorkedParks({
-  windows, app, path, fs, parseAllRawQsos, ParksDb, parsePotaParksCSV, sendCatLog,
+  windows, settingsOwner, serverOwner, app, sendCatLog,
 }) {
 let settings = null;
 let win = null;
 let remoteServer = null;
-function share(now) { ({ settings, remoteServer } = now); }
 windows.watch('main', (w) => { win = w; });
+settingsOwner.watch((s) => { settings = s; });
+serverOwner.watch((rs) => { remoteServer = rs; });
 
 let workedParks = new Map(); // reference -> park data from POTA parks CSV
 // Supplemental file for parks worked via POTACAT (persists across restarts)
@@ -133,6 +140,6 @@ function loadWorkedParks() {
 function currentWorkedParks() { return workedParks; }
 
 return {
-  share, saveLocalWorkedPark, loadWorkedParks, currentWorkedParks,
+  saveLocalWorkedPark, loadWorkedParks, currentWorkedParks,
 };
 };

@@ -82,3 +82,19 @@ test('expeditions: lists go to the windows and the server of now, and the Club L
   settingsOwner.set({ clublogApiKey: 'new' });
   assert.equal(await ex.getClublogApiKey(), 'new');
 });
+
+test('worked-parks: the parks of the operator who is on, sent to the server that runs', () => {
+  const serverOwner = ownedValue(), settingsOwner = own({ adifLogPath: logA }), sent = [];
+  const parks = require('../main/worked-parks')({ windows: ownWindows(), settingsOwner, serverOwner, app, sendCatLog: silent });
+  const load = () => { sent.length = 0; parks.loadWorkedParks(); return [...parks.currentWorkedParks().keys()].join(); };
+  assert.equal(load(), 'US-0001');
+  assert.deepEqual(sent, [], 'ECHOCAT is off');
+  serverOwner.set(server('old', sent));
+  settingsOwner.set({ adifLogPath: logB });
+  assert.equal(load(), 'US-0002');
+  assert.deepEqual(sent, ['old sendWorkedParks']);
+  serverOwner.set(server('new', sent)); load();
+  assert.deepEqual(sent, ['new sendWorkedParks']);
+  serverOwner.set(null); load();
+  assert.deepEqual(sent, [], 'closed');
+});

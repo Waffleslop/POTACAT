@@ -6,6 +6,7 @@
 const assert = require('assert');
 const { ownedValue, ownedValues } = require('../lib/owned-value');
 
+const owning = (value) => { const o = ownedValue(); o.set(value); return o; };
 let pass = 0, fail = 0;
 function test(name, fn) {
   try { fn(); pass++; console.log('  ok  ' + name); }
@@ -95,10 +96,8 @@ test('main/worked-parks.js sends to the main window that is open now', () => {
   const windows = ownedValues(['main']), sent = [];
   const win = (name) => ({ isDestroyed: () => false, webContents: { send: (ch) => sent.push(name + ' ' + ch) } });
   const parks = require('../main/worked-parks')({
-    windows, app: { getPath: () => '' }, path: require('path'), fs: { existsSync: () => false },
-    parseAllRawQsos: () => [], ParksDb: {}, parsePotaParksCSV: () => new Map(), sendCatLog: () => {},
+    windows, settingsOwner: owning({}), serverOwner: ownedValue(), app: { getPath: () => require('path').join(__dirname, 'no-such-folder') }, sendCatLog: () => {},
   });
-  parks.share({ settings: {}, remoteServer: null });
   const load = () => { sent.length = 0; parks.loadWorkedParks(); return sent.join(); };
   assert.strictEqual(load(), '', 'no window yet');
   windows.set('main', win('one'));
@@ -116,7 +115,6 @@ require('../lib/dxcluster').DxClusterClient.prototype.connect = stubbed;
 require('../lib/pskreporter').PskrClient.prototype.connect = stubbed;
 const feedSettings = { myCallsign: 'W1AW', clublogApiKey: 'key', enableCwSpots: true, enablePskr: true, spotHides: [], clusterNodes: [] };
 /** What a feed file is handed, with nothing behind it. */
-const owning = (value) => { const o = ownedValue(); o.set(value); return o; };
 const handedNothing = (more) => ({
   settingsOwner: owning(feedSettings),
   cwSpeeds: new Map(), currentEvents: () => [], qrz: {}, _SPOT_HISTORY_CAP: 5, onAirCall: () => 'W1AW', panadapterWantsSource: () => false,
@@ -229,6 +227,7 @@ const settingsReaders = [
   ['reporter-feeds', {}, (m) => { m.connectPskr(); m.disconnectPskr(); }],
   ['watchlist', { Notification: class {} }, (m) => m.fetchAllWatchlistGroupsRemote()],
   ['directory', { app: { getPath: () => '' }, landmarksFeed, CHANNELS_CATALOG: {} }, (m) => m.favoritesPayload()],
+  ['worked-parks', { app: { getPath: () => '' } }, (m) => m.loadWorkedParks()],
   ['expeditions', { app: {} }, (m) => { m.getClublogApiKey(); }],
   ['dxcc', { app: { getPath: () => '' }, ctyOwner: owning({ entities: [] }) }, (m) => { m.buildDxccData(); }],
 ];

@@ -27,7 +27,7 @@ const KNOWN = { 'main.js': ['getPastActivations', 'loadActivatedParks'] };
 // some by main.js: take a name out when its file loads its own; none is added.
 const STILL_HANDED = ['aprs-internet', 'contact-details', 'cw-macro-vars', 'events', 'js8-send',
   'launcher', 'log-import', 'logbook-forwarding', 'logbook-uploads', 'qrz', 'rotor', 'sstv-sideband', 'updates',
-  'winlink-catalog', 'winlink-vara', 'worked-parks', 'worked-roster'];
+  'winlink-catalog', 'winlink-vara', 'worked-roster'];
 
 let pass = 0, fail = 0;
 function test(name, fn) {
