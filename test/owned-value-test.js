@@ -230,6 +230,7 @@ const settingsReaders = [
   ['winlink-catalog', { patOwner: ownedValue(), app: { getPath: () => '' }, fs: { readFileSync() { throw new Error('none'); } }, winlinkState: { list: () => [] }, _settingsWriteStatus: new Map() }, (m) => m.winlinkCatalogStamp()],
   ['winlink-vara', {}, (m) => m._winlinkVaraPort()],
   ['aprs-internet', { app: { isPackaged: true }, aprsListen: {} }, (m) => m.aprsIgateStatus()],
+  ['sstv-sideband', {}, (m) => m.modeFor(7171)],
   ['logbook-forwarding', {}, (m) => { m.forwardToLogbook({}); }],
   ['logbook-uploads', { ipcMain: { handle() {} }, LotwAuto: { createQuietTimer() {} } }, (m) => { m.register().lotwUpload({}); }],
   ['events', { app: { getPath: () => '' } }, (m) => m.buildEventCatalogPayload()],

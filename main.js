@@ -37995,7 +37995,6 @@ const conditionsWindow = require('./main/conditions-window')({
  *  after each assignment (test/main-process-names-test.js checks that). */
 function shareWithMain() {
   windows.set('main', win); windows.set('jtcat', jtcatPopoutWin); ctyOwner.set(ctyDb); serverOwner.set(remoteServer); patOwner.set(patClient); patCodesOwner.set(_patServiceCodes); settingsOwner.set(settings);
-  sstvSideband.share({ settings });
   launcher.share({ settings, cloudTunnel });
   updates.share({ win, cloudTunnel });
 }
@@ -38270,7 +38269,7 @@ function autoIdleJttyFollowSun() {
 
 // --- The sideband SSTV uses on each band: main/sstv-sideband.js ---
 const sstvSideband = require('./main/sstv-sideband')({
-  SstvFreq: require('./lib/sstv-freq'), FreqDots, sendCatLog, saveSettings: (s) => saveSettings(s), isSstvChannel: SstvSend.isSstvChannel,
+  settingsOwner, sendCatLog, saveSettings: (s) => saveSettings(s),
   isPictureDue: () => !!((_sstvQuietGate && _sstvQuietGate.waiting()) || (sstvEngine && sstvEngine.encoding)),
   isIdleSession: () => isIdleRxSelfAction(sstvPopoutWin && !sstvPopoutWin.isDestroyed() && sstvPopoutWin.webContents), isMultiRunning: () => !!sstvManager,
   isTransmitting: () => _isEffectivelyTransmitting() || winlinkAnyTx() || _remoteSstvTx,

@@ -103,3 +103,22 @@ test('cw-macro-vars: the window open now is asked, and only its answer counts', 
   assert.equal(JSON.stringify(await ask()), none);
   assert.deepEqual(sent, [], 'closed');
 });
+
+test('sstv-sideband: a tune uses the sideband saved in the settings now, and a choice is saved there', () => {
+  const first = { sstvSidebandByBand: { '40m': 'USB' } }, second = { sstvSidebandByBand: { '40m': 'LSB' } };
+  const settingsOwner = own(first), saved = [], modes = [], handle = {};
+  const sstv = require('../main/sstv-sideband')({
+    settingsOwner, sendCatLog: silent, saveSettings: (s) => saved.push(s), isTransmitting: () => false, isPictureDue: () => false,
+    isIdleSession: () => false, isMultiRunning: () => false, getWindow: () => null, getRadio: () => ({ freqHz: 7171000, mode: 'LSB' }),
+    setRadioMode: (mode) => modes.push(mode),
+  });
+  sstv.register({ handle: (ch, fn) => { handle[ch] = fn; } });
+  assert.equal(sstv.modeFromDevice(7171, 'LSB', true), 'USB');
+  settingsOwner.set(second);
+  assert.equal(sstv.modeFromDevice(7171, 'USB', true), 'LSB');
+  handle['sstv-sideband-set'](null, { band: '40m', choice: 'USB', remember: true });
+  assert.deepEqual(modes, ['USB']);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0], second);
+  assert.equal(second.sstvSidebandByBand['40m'], 'USB');
+});

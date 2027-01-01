@@ -26,7 +26,7 @@ const KNOWN = { 'main.js': ['getPastActivations', 'loadActivatedParks'] };
 // A main/ file loads its own lib/ and Node modules. These older ones are still handed
 // some by main.js: take a name out when its file loads its own; none is added.
 const STILL_HANDED = ['js8-send',
-  'launcher', 'logbook-uploads', 'qrz', 'rotor', 'sstv-sideband', 'updates',
+  'launcher', 'logbook-uploads', 'qrz', 'rotor', 'updates',
   'winlink-catalog'];
 
 let pass = 0, fail = 0;
