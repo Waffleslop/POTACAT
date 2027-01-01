@@ -968,6 +968,7 @@ const TESTS = [
   'test/header-wrap-layout-test.js', // the main header on a narrow or vertical screen: nothing off the edge, breaks between whole groups (rendered; skips without Electron)
   'test/jtcat-stations-test.js', // #557: the Stations view, one line per station heard (fold, expiry, clear, sort, row, click)
   'test/jtcat-stations-needed-test.js', // #557 part 2: needed marks from the roster under the map's scope, the Park column, Wanted in Stations
+  'test/jtcat-qso-board-test.js', // the QSO board: a card per station by QSO step, attempts, reports, stopped and logged
   'test/jtcat-zoom-test.js', // #684: the JTCAT window remembers its zoom
   'test/jtcat-auto-compact-test.js', // #857: the JTCAT window picks a compact layout by itself when short (hysteresis; an explicit Full/Compact wins; never resizes the window)
   'test/jtcat-own-tx-offset-test.js', // #503: our own TX rows show the offset that slot went out on
