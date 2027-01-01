@@ -1136,12 +1136,10 @@ let workedOverlayLastState = null; // main's worked-overlay-state, kept for F6/F
  */
 function spotWantedStates(s) {
   if (!workedRoster || !window.WorkedRoster || !window.WatchlistGroups) return [];
-  const codes = WatchlistGroups.spotStates(s.locationDesc)
-    .filter((t) => t.startsWith('US-') || t.startsWith('CA-'))
-    .map((t) => t.slice(3));
-  if (!codes.length) return [];
+  const places = WatchlistGroups.spotStates(s.locationDesc);
+  if (!places.length) return [];
   const opts = { scope: workedOverlayScope, band: s.band, mode: spotModeKey(s), confirmedOnly: workedOverlayConfirmedOnly };
-  return codes.filter((c) => WorkedRoster.isWanted(workedRoster, 'state', c, opts));
+  return WorkedRoster.wantedForWas(workedRoster, places, opts);
 }
 const dxccCountEl = document.getElementById('dxcc-count');
 const dxccPlaceholder = document.getElementById('dxcc-placeholder');
