@@ -150,5 +150,7 @@
     "main/worked-roster.js": 12
   },
   "textTests": 819,
-  "raised": []
+  "raised": [
+    {"measure":"textTests","by":1,"why":"test/jtcat-slice-click-hold-test.js runs the slice waterfall click and the handler behind it against a real engine; both sit inside files that cannot be loaded alone (#1570)"}
+  ]
 }
