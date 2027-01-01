@@ -35,7 +35,7 @@
   "handed": {
     "main/aprs-internet.js": 13,
     "main/contact-details.js": 15,
-    "main/cw-macro-vars.js": 9,
+    "main/cw-macro-vars.js": 6,
     "main/directory.js": 8,
     "main/dxcc.js": 5,
     "main/events.js": 10,
@@ -81,7 +81,7 @@
     "main/conditions-window.js": 12,
     "main/contact-details.js": 15,
     "main/counties.js": 8,
-    "main/cw-macro-vars.js": 9,
+    "main/cw-macro-vars.js": 6,
     "main/directory.js": 8,
     "main/dxcc.js": 5,
     "main/echocat-activation-map.js": 8,

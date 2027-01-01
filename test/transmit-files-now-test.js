@@ -78,3 +78,28 @@ test('aprs-internet: the internet link signs in with the callsign set now, and t
     assert.equal(told(), '', 'closed');
   } finally { aprsIs.AprsIsClient = real; }
 });
+
+test('cw-macro-vars: the window open now is asked, and only its answer counts', async () => {
+  const sent = [], windows = ownedValues(['main']), on = {}, handle = {};
+  const cw = require('../main/cw-macro-vars')({
+    windows, typedCalls: { current: () => 'W1AW' }, qrz: null, sendCatLog: silent, sendCwTextToRadio: silent, getTunedSpot: () => null,
+  });
+  cw.register({ on: (ch, fn) => { on[ch] = fn; }, handle: (ch, fn) => { handle[ch] = fn; } });
+  const ask = () => handle['cw-macro-vars'](null, 'W1AW');
+  const none = JSON.stringify(await ask());
+  assert.deepEqual(sent, [], 'no window yet');
+  const first = win('old', sent), second = win('new', sent);
+  for (const [w, other] of [[first, second], [second, first]]) {
+    windows.set('main', w);
+    sent.length = 0;
+    const answer = ask();
+    assert.deepEqual(sent.map(([name]) => name), [w === first ? 'old' : 'new']);
+    on['cw-macro-vars-answer']({ sender: other.webContents }, sent[0][2], { name: 'WRONG' });
+    on['cw-macro-vars-answer']({ sender: w.webContents }, sent[0][2], { name: 'RIGHT' });
+    assert.match(JSON.stringify(await answer), /RIGHT/);
+  }
+  windows.set('main', null);
+  sent.length = 0;
+  assert.equal(JSON.stringify(await ask()), none);
+  assert.deepEqual(sent, [], 'closed');
+});

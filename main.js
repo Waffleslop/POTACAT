@@ -3641,13 +3641,12 @@ function pushCloudState() {
   try { if (remoteServer && typeof remoteServer.setCloudState === 'function') remoteServer.setCloudState(cloudStateNow()); } catch { /* best effort */ }
 }
 const typedCalls = new TypedCallTracker();
-const CwRemoteExpand = require('./lib/cw-remote-expand');
 const CwBanks = require('./lib/cw-banks'); // #741 the Run and S&P CW banks
 const GridMacros = require('./lib/grid-macros'); // re-spot {QTH} with no grid set
 const CwGreeting = require('./lib/cw-greeting'); // {greeting} = GM/GA/GE by the other station's local time
 // --- CW macro variables for the VFO window and ECHOCAT devices: main/cw-macro-vars.js ---
 const cwMacroVars = require('./main/cw-macro-vars')({
-  CwMacroVars: require('./lib/cw-macro-vars'), CwRemoteExpand, JtcatParser, typedCalls, qrz, sendCatLog, sendCwTextToRadio,
+  windows, typedCalls, qrz, sendCatLog, sendCwTextToRadio,
   getTunedSpot: () => _lastVfoTunedSpot,
 });
 /**
@@ -37997,7 +37996,6 @@ const conditionsWindow = require('./main/conditions-window')({
 function shareWithMain() {
   windows.set('main', win); windows.set('jtcat', jtcatPopoutWin); ctyOwner.set(ctyDb); serverOwner.set(remoteServer); patOwner.set(patClient); patCodesOwner.set(_patServiceCodes); settingsOwner.set(settings);
   sstvSideband.share({ settings });
-  cwMacroVars.share({ win });
   launcher.share({ settings, cloudTunnel });
   updates.share({ win, cloudTunnel });
 }
