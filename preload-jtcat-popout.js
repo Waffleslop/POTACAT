@@ -210,6 +210,7 @@ contextBridge.exposeInMainWorld('api', {
   qsoPopoutOpenDates: (from, to) => ipcRenderer.send('qso-popout-open-dates', { from, to }),
   jtcatSetAutoCqMode: (mode) => ipcRenderer.send('jtcat-popout-auto-cq-mode', mode),
   onJtcatAutoCqState: (cb) => ipcRenderer.on('jtcat-auto-cq-state', (_e, data) => cb(data)),
+  onJtcatTxOn: (cb) => ipcRenderer.on('jtcat-tx-on', (_e, data) => cb(data)),
   onJtcatHuntStatus: (cb) => ipcRenderer.on('jtcat-hunt-status', (_e, data) => cb(data)),
   onJtcatSessionLimit: (cb) => ipcRenderer.on('jtcat-session-limit', (_e, data) => cb(data)),
   onJtcatHuntFiltersSaved: (cb) => ipcRenderer.on('jtcat-hunt-filters-saved', (_e, data) => cb(data)),

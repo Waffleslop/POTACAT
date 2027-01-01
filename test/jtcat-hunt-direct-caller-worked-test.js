@@ -68,7 +68,13 @@ async function huntAnswers({ reworkDays, entries, spottedRefs }) {
   vm.runInContext(
     slice('function jtcatReworkDaysSetting(', '/** Should an automatic path refuse') +
     slice('async function jtcatTryAnswerDirectCaller(', '// One give-up executor') +
-    '\nthis.answer = jtcatTryAnswerDirectCaller;', ctx);
+    '\nthis.answer = jtcatTryAnswerDirectCaller; this.workedInfo = jtcatWorkedInfo;', ctx);
+  // The real chooser, with main.js's worked-before test.
+  ctx.jtcatHuntCallers = require('../lib/jtcat-hunt-callers').createHuntCallers({
+    engines: () => [ctx.ft8Engine], hunting: () => true, runOn: () => false, answers: () => false, // nobody waiting: straight from the decode
+    bandMode: ctx.jtcatCurrentBandMode, sessionKey: (c, b, m) => [c, b, m].join('|'), slotOk: () => true,
+    blocked: (c, b, m) => ctx.workedInfo(c, b, m).blocking,
+  });
   const results = [{ text: MY + ' ' + THEM + ' FN03', df: 1200, db: -8, slot: 'odd' }];
   const engaged = await ctx.answer(results, MY, 'FN42');
   if (engaged) assert.deepStrictEqual(marks, [THEM]);
@@ -118,7 +124,7 @@ const qso = (date, band, mode, ref) => ({ date, band: band || '20M', mode: mode 
   await test('every automatic path reads the one definition: no bare workedQsos.has in Hunt\'s direct-caller filter', async () => {
     const direct = slice('async function jtcatTryAnswerDirectCaller(', '// One give-up executor');
     assert.ok(!/workedQsos\.has\(/.test(direct), 'bare all-time test is gone');
-    assert.ok(/jtcatWorkedInfo\(parts\[1\], callerBm\.band, callerBm\.mode\)\.blocking/.test(direct));
+    assert.ok(/blocked: [\s\S]{0,200}jtcatWorkedInfo\(call, band, mode\)\.blocking,/.test(slice('const jtcatHuntCallers = require(', '\n});')));
     // Hunt's CQ pick and Run's callers already read it.
     assert.ok(/\|\| \(\(call\) => jtcatIsWorkedCall\(call, dupeBandMode\.band, dupeBandMode\.mode\)\);/.test(main));
     assert.ok(/if \(jtcatWorkedInfo\(call, band, mode\)\.blocking\) return 'already worked ' \+ where;/.test(main));

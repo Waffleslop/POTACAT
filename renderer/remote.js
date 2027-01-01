@@ -9642,7 +9642,7 @@
     ft8TxBtn.classList.toggle('active', ft8TxEnabled);
     if (!ft8TxEnabled) {
       // Halt TX — also cancel any active QSO
-      ft8Send({ type: 'jtcat-cancel-qso' });
+      ft8Send({ type: 'jtcat-cancel-qso' }); ft8Send({ type: 'jtcat-enable-tx', enabled: false }); // and TX off: Hunt waits (#1320)
     } else {
       ft8Send({ type: 'jtcat-enable-tx', enabled: true });
     }

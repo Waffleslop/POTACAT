@@ -979,6 +979,8 @@ const TESTS = [
   'test/jtcat-own-tx-offset-test.js', // #503: our own TX rows show the offset that slot went out on
   'test/jtcat-chimes-test.js', // optional JTCAT chimes: a station calls me, TX stopped by itself (off by default, one sound engine, sound only)
   'test/jtcat-run-callers-test.js', // Run answers the stations that called during a QSO before calling CQ again (W5XY 2026-11-25)
+  'test/jtcat-hunt-callers-test.js',
+  'test/jtcat-tx-state-test.js', // the JTCAT window's TX button follows the engine, not the QSO (#1320)
   'test/jtcat-rr73-resend-test.js', // #1243: RR73 again when the other station repeats its report (off by default, at most 2, never a second log)
   'test/jtcat-msk144-qso-test.js', // #685: MSK144 auto-sequence (RRR, Sh, R GRID, cap 20, Tx until 73 at most ten, TX off sends nothing)
   'test/net-reminder-row-test.js', // a Net Reminders row always names its net (#284)

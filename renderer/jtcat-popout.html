@@ -1441,7 +1441,7 @@
     <div class="jp-opt-section">Contacts</div>
     <button id="jp-answer-callers" class="jp-opt-row active">
       <span class="jp-opt-label">Answer stations that call me</span>
-      <span class="jp-opt-help">While Hunt is on and idle, reply to anyone calling your callsign directly — e.g. a station you gave up on that finishes its QSO and calls you back. In Run, when a contact ends, answer the best station that called during it before calling CQ again. A station you have worked is skipped for as long as "Call a station again after" says.</span>
+      <span class="jp-opt-help">While Hunt is on, reply to stations calling your callsign directly. Those that call during a contact are answered when it ends, in the order they called. If a station you gave up on answers late while Hunt is calling someone who has not replied, Hunt goes back to them once. In Run, when a contact ends, answer the best station that called during it before calling CQ again. A station you have worked is skipped for as long as "Call a station again after" says.</span>
     </button>
     <button id="jp-resend-rr73" class="jp-opt-row">
       <span class="jp-opt-label">Send RR73 again when the other station repeats its report</span>
@@ -1616,6 +1616,7 @@
   <script src="../lib/jtcat-snr-floor.js"></script>
   <script src="../lib/jtcat-calling-time.js"></script>
   <script src="../lib/jtcat-session-limit.js"></script>
+  <script src="../lib/jtcat-tx-state.js"></script>
   <script src="../lib/watchlist-groups.js"></script>
   <script src="../lib/chime-sounds.js"></script>
   <script src="../lib/map-arc.js"></script>

@@ -69,6 +69,36 @@ Rule: a setting that is operating policy is per profile; a setting about this ma
   the QSO). A repeat heard in the same cycle as a CQ Hunt would answer goes first; once Hunt has started a new QSO
   the watch ends. Run's fresh CQ is interrupted by a resend; an operator's own CQ ends the watch.
 
+### Hunt's waiting callers (jtcatAnswerCallers; #323, #1320)
+- lib/jtcat-hunt-callers.js holds all of it (main.js hands it what it reads and does); lib/jtcat-hunt-status.js is the
+  Hunt line. Hunt has its own queue of the Run class, fed each cycle while Hunt is on. When no QSO is running,
+  jtcatTryAnswerDirectCaller answers `next()`: same window, "confirmed" rule, worked-before, Never answer and slot lock
+  as Run, but in the order they called (huntOrder), not "Who goes first".
+- A station Hunt gave up on (q._hunt, gaveUp) that answers while Hunt is calling another who has not replied:
+  lateAnswer drops that call and answers them, once per station. Never an operator's own pick, never a
+  station that has answered, never while the radio is transmitting.
+- A station the operator cancels or skips is not answered or called by Hunt until Hunt is switched off (drop, skips), and
+  that holds while Hunt's fallback Run fills in: not picked, and not counted as a reason to go back to Hunt. In a Run the
+  operator started, every station may be answered.
+- next() hands the state machine the chosen caller's decode only: it answers the first decode that calls us, so the
+  whole list let a cancelled or Never answer station in. The Field Day branch reads skipCall too (Never answer and
+  cancelled; a station worked before is still answered there, because an earlier day's contact is not a Field Day dupe).
+- TX off by the operator: Hunt starts nothing (no caller, no CQ, no fallback Run), and no RR73 resend (#1243) and no
+  armed spot target goes out either (quiet), until the operator turns TX on or starts Hunt, a Run, a CQ or a reply
+  (operatorStarts). An engine whose TX is on proves nothing: automatic sends turn it on. The Hunt line says it is
+  waiting, and clears at once when TX is on or Hunt ends. A Cancel alone is not TX off.
+- TX off in Hunt or its fallback Run (leaveHeld, at TX off and each decode cycle, also with "Hunt calls CQ" switched off
+  meanwhile): the fallback's CQ is dropped and Hunt is back at once, so nothing old goes out when TX comes on. A contact
+  Hunt or the fallback started itself (_hunt, _auto) is kept for the callers' window (60 s FT8) in case TX comes on
+  again, then left with a log line. The operator's own pick is never left, in the window or on the phone; the fallback
+  Run stays on, silent, until it is over, because ending it would empty the engine's message.
+- TX off during an over lets that message finish with PTT on, as everywhere: the fallback ends at the next decode cycle
+  after it. Never release PTT there without jtcat-tx-abort: the tones would go on.
+- The JTCAT window's TX button follows the engine (lib/jtcat-tx-state.js, jtcat-tx-on), and is on while Hunt may turn TX
+  on by itself. Told again when an engine is rebuilt (mode family).
+  Never set it from a QSO message, except while the window drives another shack.
+- Emptied by Hunt off, Halt, TX off (and kept empty until TX is on again), a Run, or the setting off. Not in Field Day or hound mode.
+
 ### Chimes (jtcatChimeCall, jtcatChimeStop; machine-wide; Casey 2026-11-24)
 - Options > Sounds: "Chime when a station calls me" and "Chime when transmitting stops by itself". Each is a
   select of sounds with Off first and a Test button. Both are off by default; a missing key reads off.
