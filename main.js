@@ -4230,6 +4230,7 @@ function _rigCapabilitiesForType(rigType) {
   }
 }
 
+const streak = require('./main/streak')({ windows, settingsOwner, worked: () => workedQsos });
 const watchlist = require('./main/watchlist')({
   windows, settingsOwner, Notification, updateRemoteSettings, saveSettings, sendCatLog,
 });
@@ -51217,8 +51218,7 @@ const CloudShacks = require('./lib/cloud-shacks');
     }
   });
 
-  // QSOs today (#1239): the Today panel's totals, read from the same log file
-  // the Logbook and the phone's all-qsos read. Read-only.
+  // QSOs today (#1239): the Today panel's totals, from the log file the Logbook and the phone read, and the streak. Read-only.
   ipcMain.handle('qsos-today-summary', () => {
     const dateKey = QsosToday.utcDateKey(Date.now());
     let records = [];
@@ -51226,9 +51226,9 @@ const CloudShacks = require('./lib/cloud-shacks');
       const logPath = qsoLogPath();
       if (fs.existsSync(logPath)) records = parseAllRawQsos(logPath);
     } catch { records = []; }
-    return QsosToday.summarize(QsosToday.todayRecords(records, dateKey), dateKey, {
+    return { ...QsosToday.summarize(QsosToday.todayRecords(records, dateKey), dateKey, {
       freqToBand, mode: (q) => adifAppMode(q.MODE, q.SUBMODE),
-    });
+    }), streak: streak.forPanel() };
   });
 
   ipcMain.handle('update-qso', async (event, { idx, fields: edit, identity }) => {

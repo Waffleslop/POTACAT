@@ -352,7 +352,7 @@ async function saveSettingsDialog() {
     colorRows: colorRowsEnabled,
     enableSolar: solarEnabled,
     showMeterBox: meterBoxVisible,
-    showQsosToday: showQsosTodayVal, showHeaderKA,
+    showQsosToday: showQsosTodayVal, showHeaderKA, ...streakPill.readSettings(),
     enableBandActivity: bandActivityEnabled,
     showBearing: showBearingEnabled,
     enableSplitView: enableSplitViewVal,

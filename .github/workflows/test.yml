@@ -160,6 +160,10 @@ jobs:
         env:
           LAYOUT_REQUIRED: '1'
         run: xvfb-run -a node test/jtcat-today-layout-test.js
+      - name: Rendered daily streak (main window, all themes)
+        env:
+          LAYOUT_REQUIRED: '1'
+        run: xvfb-run -a node test/streak-layout-test.js
       - name: Rendered main header on narrow screens (dark + light)
         env:
           LAYOUT_REQUIRED: '1'

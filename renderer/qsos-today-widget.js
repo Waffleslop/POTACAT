@@ -8,7 +8,8 @@
  * window.QsosTodayWidget.create({ button, number, panel, summary, openDates })
  *   summary()           -> promise of QsosToday.summarize()'s totals
  *   openDates(from, to) -> the Logbook on those dates (YYYY-MM-DD)
- * returns { show(count, dayKey), hide(), close() }.
+ * returns { show(count, dayKey), hide(), close(), toggle(button) }. toggle: another button that opens the same panel
+ * (the streak's). The totals may carry `streak` (main/streak.js forPanel).
  */
 (function (root) {
   'use strict';
@@ -20,11 +21,43 @@
     return e;
   }
 
+  /** The streak in the panel: current and best, and the question about reminders until it has been answered. */
+  function streakBlock(k) {
+    const box = qtpEl('div', 'qtp-streak');
+    box.appendChild(qtpEl('div', 'qtp-section', 'STREAK'));
+    const row = qtpEl('div', 'qtp-streak-row');
+    row.appendChild(qtpEl('span', 'qtp-streak-now' + (k.doneToday ? '' : ' waiting'), k.current ? Streak.daysText(k.current) : 'None yet'));
+    row.appendChild(qtpEl('span', 'qtp-streak-best', 'Best ' + k.best));
+    box.appendChild(row);
+    if (!k.doneToday) box.appendChild(qtpEl('div', 'qtp-streak-note', k.current ? 'A contact today makes it ' + (k.current + 1) + '.' : 'A contact today starts one.'));
+    if (k.forgivenDay) box.appendChild(qtpEl('div', 'qtp-streak-note', QsosToday.dateKeyLabel(k.forgivenDay) + ' was missed and forgiven.'));
+    if (!k.asked) {
+      const ask = qtpEl('div', 'qtp-ask');
+      ask.appendChild(qtpEl('div', null, k.phone
+        ? 'ECHOCAT on your phone can remind you each day. Remind you on this computer too?'
+        : 'Two quiet reminders a day, until you have a contact?'));
+      const answer = (label, save) => {
+        const b = qtpEl('button', 'qtp-ask-btn', label);
+        b.type = 'button';
+        b.addEventListener('click', async () => {
+          try { await window.api.saveSettings(save); } catch { return; } // not saved: the question stays
+          ask.textContent = save.streakReminders ? 'Reminders are on. Settings > Display turns them off.' : 'No reminders. Settings > Display turns them on.';
+        });
+        ask.appendChild(b);
+      };
+      answer('Yes, remind me', { streakReminders: true, ...(k.phone ? { streakRemindHere: true } : {}) });
+      answer('No thanks', { streakReminders: false });
+      box.appendChild(ask);
+    }
+    return box;
+  }
+
   function create(o) {
     const btn = o.button, num = o.number, panel = o.panel;
     let last = null;        // { day, count } last shown, for the flash
     let flashTimer = null;
     let seq = 0;
+    let opener = btn;       // the button the panel hangs from
     const isOpen = () => !panel.classList.contains('hidden');
 
     function show(count, day) {
@@ -70,6 +103,7 @@
       total.appendChild(qtpEl('span', 'qtp-total-n', String(s.total)));
       total.appendChild(qtpEl('span', 'qtp-total-word', s.total === 1 ? 'contact' : 'contacts'));
       panel.appendChild(total);
+      if (s.streak) panel.appendChild(streakBlock(s.streak));
       const chips = (title, list) => {
         if (!list || !list.length) return;
         panel.appendChild(qtpEl('div', 'qtp-section', title));
@@ -109,34 +143,39 @@
       panel.appendChild(link);
     }
 
-    function open() {
-      const r = btn.getBoundingClientRect();
+    function open(from) {
+      opener = from || btn;
+      const r = opener.getBoundingClientRect();
       panel.style.top = Math.round(r.bottom + 6) + 'px';
       panel.style.left = Math.round(Math.max(8, Math.min(r.left, window.innerWidth - 300 - 8))) + 'px';
       panel.classList.remove('hidden');
-      btn.setAttribute('aria-expanded', 'true');
+      opener.setAttribute('aria-expanded', 'true');
       render();
     }
 
     function close() {
       if (!isOpen()) return;
       panel.classList.add('hidden');
-      btn.setAttribute('aria-expanded', 'false');
+      opener.setAttribute('aria-expanded', 'false');
+    }
+
+    function toggle(from) {
+      if (isOpen()) close(); else open(from);
     }
 
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (isOpen()) close(); else open();
+      toggle();
     });
     document.addEventListener('mousedown', (e) => {
-      if (isOpen() && !panel.contains(e.target) && !btn.contains(e.target)) close();
+      if (isOpen() && !panel.contains(e.target) && !btn.contains(e.target) && !opener.contains(e.target)) close();
     });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && isOpen()) { close(); btn.focus(); }
+      if (e.key === 'Escape' && isOpen()) { close(); opener.focus(); }
     });
     window.addEventListener('resize', close);
 
-    return { show, hide, close };
+    return { show, hide, close, toggle };
   }
 
   root.QsosTodayWidget = { create };
