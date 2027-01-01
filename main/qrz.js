@@ -1,11 +1,16 @@
 // Register handlers when Electron is ready, in the original startup order.
+const fs = require('fs');
+const path = require('path');
+const { parseAdifStream } = require('../lib/adif');
+
 module.exports = function startQrzHandlers({
-  ipcMain, qrz, resolveCallsign, getCallAreaCoords, QrzClient, sendCatLog, parseAdifStream,
-  importQsoRecords, loadWorkedQsos, path, app, fs,
+  settingsOwner, ctyOwner, ipcMain, qrz, resolveCallsign, getCallAreaCoords, QrzClient, sendCatLog,
+  importQsoRecords, loadWorkedQsos, app,
 }) {
 let settings = null;
 let ctyDb = null;
-function share(now) { ({ settings, ctyDb } = now); }
+settingsOwner.watch((s) => { settings = s; });
+ctyOwner.watch((db) => { ctyDb = db; });
 
 function register() {
   // --- QRZ single callsign lookup (for Quick Log) ---
@@ -33,7 +38,17 @@ function register() {
   });
 
   // --- QRZ Logbook API ---
-  ipcMain.handle('qrz-check-sub', async (_e, force) => {
+  // `typed`: what the username and password boxes hold when the operator presses
+  // Recheck, saved or not. That is what gets tested (#1394).
+  ipcMain.handle('qrz-check-sub', async (_e, force, typed) => {
+    if (force && typed) {
+      const user = String(typed.username || '').trim().toUpperCase(); // as Save stores it
+      const password = String(typed.password || '');
+      if (!user || !password) return { subscriber: false, expiry: '', error: 'QRZ not configured', text: 'Enter your QRZ username and password first.' };
+      const saved = qrz.configured && settings.enableQrz && user === String(settings.qrzUsername || '').toUpperCase() && password === settings.qrzPassword;
+      if (!saved) return checkUnsaved(user, password);
+      qrz.retryNow(); // the operator asked: no waiting out an earlier refusal
+    }
     if (!qrz.configured || !settings.enableQrz) {
       return { subscriber: false, expiry: '', error: 'QRZ not configured' };
     }
@@ -55,6 +70,21 @@ function register() {
       return { subscriber: false, expiry: '', error: err.message, text: describeQrzLogin({ loggedIn: false, error: err.message, username }).text };
     }
   });
+
+  // Details not saved yet get a sign-in of their own, so the client the lookups
+  // use keeps its saved ones, its session and its wait after a refusal.
+  async function checkUnsaved(username, password) {
+    const { describeQrzLogin } = require('../lib/qrz');
+    const probe = new QrzClient();
+    probe.configure(username, password);
+    try {
+      await probe.login();
+      return { subscriber: probe.isSubscriber, expiry: probe.subscriptionExpiry,
+        text: describeQrzLogin({ loggedIn: true, subExp: probe.subscriptionExpiry, username }).text + ' Press Save to use these details.' };
+    } catch (err) {
+      return { subscriber: false, expiry: '', error: err.message, text: describeQrzLogin({ loggedIn: false, error: err.message, username }).text };
+    }
+  }
 
   ipcMain.handle('qrz-verify-api-key', async (_e, key) => {
     if (!key) return { ok: false, message: 'No API key provided' };
@@ -111,5 +141,5 @@ function register() {
   return { qrzDownloadLogbook };
 }
 
-return { share, register };
+return { register };
 };

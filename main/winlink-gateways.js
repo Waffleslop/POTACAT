@@ -1,11 +1,20 @@
+const fs = require('fs');
+const WinlinkPat = require('../lib/winlink-pat');
+const WinlinkModes = require('../lib/winlink-modes');
+const WinlinkReach = require('../lib/winlink-reach');
+const WinlinkMailView = require('../lib/winlink-mail-view');
+const WinlinkFav = require('../lib/winlink-favourites');
+const WinlinkHistory = require('../lib/winlink-history');
+
 module.exports = function startWinlinkGateways({
-  WinlinkPat, winlinkLog, WinlinkModes, saveSettings, WinlinkReach, winlinkReachOpts, winlinkState,
-  WinlinkMailView, _voacapService, fs, winlinkPaths, WinlinkFav, WinlinkHistory,
+  patOwner, patCodesOwner, settingsOwner, winlinkLog, saveSettings, winlinkReachOpts, winlinkState, _voacapService, winlinkPaths,
 }) {
 let settings = null;
 let patClient = null;
 let _patServiceCodes = null;
-function share(now) { ({ settings, patClient, _patServiceCodes } = now); }
+patOwner.watch((p) => { patClient = p; });
+patCodesOwner.watch((codes) => { _patServiceCodes = codes; });
+settingsOwner.watch((s) => { settings = s; });
 
 // Pat's gateway list is ONE cache file for every mode (its data dir,
 // rmslist.json), and Pat writes it by truncating and copying into it in place
@@ -145,6 +154,6 @@ async function winlinkHistoryGet() {
 }
 
 return {
-  share, winlinkGateways, winlinkHistoryGet,
+  winlinkGateways, winlinkHistoryGet,
 };
 };

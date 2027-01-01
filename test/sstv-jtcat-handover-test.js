@@ -55,7 +55,8 @@ test('an SSTV window you or the app open hands the radio over; auto-SSTV does no
 test('auto-SSTV at night listens on 7.171 LSB', () => {
   // The day/night channels live in lib/sstv-start-band.js since #292.
   const S = require('../lib/sstv-start-band');
-  assert.deepStrictEqual(S.autoChannel(null, false), { freqKhz: 7171, mode: 'LSB' });
+  assert.deepStrictEqual(S.autoChannel(null, false), { freqKhz: 7171 });
+  assert.strictEqual(require('../lib/sstv-freq').modeForKhz(7171), 'LSB');
   assert.ok(/SstvStartBand\.autoChannel\(activeRigBands\(\), daytime\)/.test(body('function getSstvAutoFreq(')));
 });
 

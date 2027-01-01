@@ -12,8 +12,17 @@
 //     100-250 (whole statements) need from the rest of the file, and give to it
 const fs = require('fs');
 
+// The checks below ask for the same files many times, so each answer is kept: one
+// parse per text, one list per syntax tree. Nobody may change what these give back.
+const once = (f, kept = new WeakMap()) => (ast) => { if (!kept.has(ast)) kept.set(ast, f(ast)); return kept.get(ast); };
+
 let acorn;
+const trees = new Map(); // source text -> its syntax tree
 function parse(src) {
+  if (!trees.has(src)) trees.set(src, parseNow(src));
+  return trees.get(src);
+}
+function parseNow(src) {
   if (!acorn) acorn = require('internal/deps/acorn/acorn/dist/acorn');
   return acorn.parse(src, { ecmaVersion: 'latest', sourceType: 'commonjs' in acorn ? 'commonjs' : 'script', allowReturnOutsideFunction: true, allowHashBang: true, locations: true });
 }
@@ -32,7 +41,7 @@ const FN = /^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/;
 
 /** Every use of a name, resolved: { name, node, write, scope } where scope is
  *  the declaring scope or null (undeclared: a global, or a mistake). */
-function uses(ast) {
+const uses = once((ast) => {
   const found = [];
   const mk = (parent, fn) => ({ parent, fn, names: new Set() });
   // Declarations first (hoisting), then references.
@@ -115,7 +124,21 @@ function uses(ast) {
   hoistVars({ type: 'Program', body: ast.body }, top); lexical(ast.body, top);
   ast.body.forEach((x) => walk(x, top));
   return { found, top };
-}
+});
+
+/** The same uses, ready to look up: by the node, and the first assignment of a variable.
+ *  Searching the list for each name handed over took most of the test's time. */
+const index = once((ast) => {
+  const { found } = uses(ast), at = new Map(), writes = new Map();
+  for (const u of found) {
+    if (!at.has(u.node)) at.set(u.node, u);
+    if (!u.write || !u.scope) continue;
+    if (!writes.has(u.scope)) writes.set(u.scope, new Map());
+    const m = writes.get(u.scope);
+    if (!m.has(u.name)) m.set(u.name, u);
+  }
+  return { useOf: (node) => at.get(node), firstWrite: (u) => (writes.get(u.scope) || new Map()).get(u.name) };
+});
 
 /** @returns {Map<string, number>} undeclared name -> the first line that uses it */
 function undeclared(src, known = new Set()) {
@@ -148,7 +171,7 @@ const mainRequire = (n) => n && n.type === 'CallExpression' && n.callee.name ===
 /** The main/ files main.js starts: { file, call }. There is one accepted shape, a
  *  top-level `const x = require('./main/x')({ a, b });`, so that nothing below can
  *  be missed for being written another way; any other require of main/ is `odd`. */
-function starts(ast) {
+const starts = once((ast) => {
   const calls = [], odd = [], good = new Set();
   for (const s of ast.body) for (const d of (s.type === 'VariableDeclaration' && s.declarations) || []) {
     const c = d.init;
@@ -164,17 +187,17 @@ function starts(ast) {
     for (const k of Object.keys(n)) if (k !== 'loc') each(n[k]);
   })(ast);
   return { calls, odd };
-}
+});
 
 /** Names handed by value to a main/ file's start function that main.js assigns
  *  again somewhere: the moved code would keep the old value. */
 function staleHandovers(src) {
-  const ast = parse(src), { found } = uses(ast), { calls, odd } = starts(ast);
+  const ast = parse(src), { useOf, firstWrite } = index(ast), { calls, odd } = starts(ast);
   const out = odd.map((l) => `line ${l}: start a main/ file with const x = require('./main/x')({ a, b });`);
   for (const { call } of calls) for (const p of call.arguments[0].properties) {
     if (p.value.type !== 'Identifier') continue;
-    const u = found.find((x) => x.node === p.value);
-    const w = u && u.scope && found.find((x) => x.write && x.name === u.name && x.scope === u.scope);
+    const u = useOf(p.value);
+    const w = u && u.scope && firstWrite(u);
     if (w) out.push(`${u.name} (assigned at line ${w.node.loc.start.line})`);
   }
   return out;
@@ -183,7 +206,7 @@ function staleHandovers(src) {
 /** The same faults seen from a main/ file: it assigns a name it was handed (main.js
  *  keeps the old value), or returns by value a variable that it assigns later. */
 function staleReturns(src) {
-  const ast = parse(src), { found } = uses(ast), out = [];
+  const ast = parse(src), { found } = uses(ast), { useOf, firstWrite } = index(ast), out = [];
   const start = ast.body.map((s) => s.type === 'ExpressionStatement' && s.expression.type === 'AssignmentExpression' && s.expression.right).find((f) => f && /Function/.test(f.type));
   if (!start || start.params.length !== 1 || start.params[0].type !== 'ObjectPattern') return ['module.exports = function startX({ ... }) { ... } is missing'];
   const params = new Set(start.params.flatMap((p) => patternNames(p)));
@@ -192,29 +215,124 @@ function staleReturns(src) {
   const ret = (start.body.body || []).filter((s) => s.type === 'ReturnStatement' && s.argument && s.argument.type === 'ObjectExpression').flatMap((s) => s.argument.properties);
   for (const p of ret) {
     if (!p.value || p.value.type !== 'Identifier') continue;
-    const u = found.find((x) => x.node === p.value);
-    const w = u && u.scope && found.find((x) => x.write && x.name === u.name && x.scope === u.scope);
+    const u = useOf(p.value);
+    const w = u && u.scope && firstWrite(u);
     if (w) out.push(`${u.name} is returned by value and assigned later (line ${w.node.loc.start.line}): return a function that reads it`);
   }
   return out;
 }
 
-/** Names main.js shares through shareWithMain() whose assignment is not followed
- *  at once by a shareWithMain() call: the main/ files would keep the old value. */
+/** Variables with an owner that are assigned without telling it at once: a reader
+ *  would keep the old value, with no error. Two ways to tell:
+ *  - a variable shareWithMain() sends, by x.share({ v }) or by owner.set('name', v):
+ *    the next statement is shareWithMain();
+ *  - a variable set anywhere else by owner.set(v) or owner.set('name', v): the next
+ *    statement is that same set. */
 function unshared(src) {
-  const ast = parse(src), { found, top } = uses(ast);
+  const ast = parse(src), { found } = uses(ast);
   const fn = ast.body.find((s) => s.type === 'FunctionDeclaration' && s.id.name === 'shareWithMain');
-  if (!fn) return [];
-  const shared = new Set();
-  for (const s of fn.body.body) for (const p of s.expression.arguments[0].properties) shared.add(p.value.name);
-  const isCall = (s) => s && s.type === 'ExpressionStatement' && s.expression.type === 'CallExpression' && s.expression.callee.name === 'shareWithMain';
-  const good = new Set(); // the target of `x = ...;` with the call right after it
+  const useOf = new Map(found.map((u) => [u.node, u]));
+  const called = (s) => (s && s.type === 'ExpressionStatement' && s.expression.type === 'CallExpression' ? s.expression : null);
+  // The variable in owner.set(v) or owner.set('name', v), and the words of the call.
+  const ownerSet = (c) => {
+    if (!c || c.type !== 'CallExpression' || c.callee.type !== 'MemberExpression' || c.callee.computed || c.callee.property.name !== 'set') return null;
+    const a = c.arguments, v = a[a.length - 1], u = v && v.type === 'Identifier' && useOf.get(v);
+    if (!u || !u.scope || (a.length === 2 && typeof a[0].value !== 'string') || a.length > 2 || !owners.has(c.callee.object.name)) return null;
+    return { u, text: src.slice(c.start, c.end) };
+  };
+  // Owners: made by lib/owned-value.js here, or handed to a main/ file as `windows`.
+  const owners = new Set(['windows']);
+  for (const s of ast.body) if (s.type === 'VariableDeclaration') for (const d of s.declarations) if (d.init && d.id.type === 'Identifier' && /^(require\('\.\/lib\/owned-value'\)\.)?ownedValues?\(/.test(src.slice(d.init.start, d.init.end))) owners.add(d.id.name);
+
+  const want = []; // { scope, name, next: what the statement after an assignment must be }
+  for (const s of fn ? fn.body.body : []) {
+    const c = called(s), o = ownerSet(c);
+    if (o) { want.push({ scope: o.u.scope, name: o.u.name, next: 'shareWithMain()' }); continue; }
+    if (!c || c.callee.type !== 'MemberExpression' || c.callee.property.name !== 'share' || c.arguments.length !== 1 || c.arguments[0].type !== 'ObjectExpression') throw new Error(`shareWithMain() line ${s.loc.start.line}: only x.share({ ... }) or owner.set(...)`);
+    for (const p of c.arguments[0].properties) { const u = useOf.get(p.value); want.push({ scope: u && u.scope, name: p.value.name, next: 'shareWithMain()' }); }
+  }
+  const after = new Map(); // the target of `x = ...;` -> the text of the call right after it
+  (function each(n) {
+    if (!n || typeof n !== 'object' || n === fn) return;
+    if (!Array.isArray(n)) {
+      const o = ownerSet(n);
+      if (o) want.push({ scope: o.u.scope, name: o.u.name, next: o.text });
+      for (const k of Object.keys(n)) if (k !== 'loc') each(n[k]);
+      return;
+    }
+    n.forEach((s, i) => {
+      const next = called(n[i + 1]);
+      if (next && s && s.type === 'ExpressionStatement' && s.expression.type === 'AssignmentExpression') after.set(s.expression.left, src.slice(next.start, next.end));
+      each(s);
+    });
+  })(ast);
+  return found.filter((u) => u.write && u.scope && want.some((w) => w.scope === u.scope && w.name === u.name && after.get(u.node) !== w.next)).map((u) => `${u.name} (line ${u.node.loc.start.line})`);
+}
+
+/** Owned values that do not reach their readers, over main.js and main/ together
+ *  ({ file: source }; main.js first, under 'main.js'). An owner of one value, made by
+ *  ownedValue(), goes by its own name:
+ *  - a name on the owner's list that no file sets, or two files set;
+ *  - a name a main/ file sets and main.js neither watches nor asks for: it never sees that window;
+ *  - a copy (what a watcher assigns) that is written anywhere but in its watcher. */
+function ownerFaults(sources) {
+  const out = [], names = [], single = new Set(), setBy = new Map(), seenByMain = new Set();
+  for (const [file, src] of Object.entries(sources)) {
+    const ast = parse(src), { found } = uses(ast);
+    const useOf = new Map(found.map((u) => [u.node, u]));
+    if (file === 'main.js') for (const s of ast.body) if (s.type === 'VariableDeclaration') for (const d of s.declarations) if (d.init && d.id.type === 'Identifier' && /^(require\('\.\/lib\/owned-value'\)\.)?ownedValue\(/.test(src.slice(d.init.start, d.init.end))) { single.add(d.id.name); names.push(d.id.name); }
+    const copies = new Map(); // scope + name of a copy -> { name, inside: the nodes its watchers assign }
+    (function each(n) {
+      if (!n || typeof n !== 'object') return;
+      if (Array.isArray(n)) { n.forEach(each); return; }
+      const c = n.type === 'CallExpression' ? n : null, a = c && c.arguments;
+      if (c && file === 'main.js' && /^(require\('\.\/lib\/owned-value'\)\.)?ownedValues$/.test(src.slice(c.callee.start, c.callee.end))) names.push(...a[0].elements.map((e) => e.value));
+      const one = c && c.callee.type === 'MemberExpression' && single.has(c.callee.object.name);
+      if (one || (c && c.callee.type === 'MemberExpression' && c.callee.object.name === 'windows' && a[0] && typeof a[0].value === 'string')) {
+        const name = one ? c.callee.object.name : a[0].value, what = c.callee.property.name, fn = a[one ? 0 : 1];
+        if (what === 'set') setBy.set(name, (setBy.get(name) || new Set()).add(file));
+        if (what === 'get' && file === 'main.js') seenByMain.add(name);
+        const f = what === 'watch' && fn && fn.params && fn.params[0] && fn.body.type === 'BlockStatement' ? fn : null;
+        for (const s of f ? f.body.body : []) {
+          const e = s.type === 'ExpressionStatement' && s.expression, u = e && e.type === 'AssignmentExpression' && e.right.name === f.params[0].name && useOf.get(e.left);
+          if (!u || !u.scope) continue;
+          if (file === 'main.js') seenByMain.add(name);
+          if (!copies.has(u.scope)) copies.set(u.scope, new Map());
+          const m = copies.get(u.scope);
+          m.set(u.name, (m.get(u.name) || new Set()).add(u.node));
+        }
+      }
+      for (const k of Object.keys(n)) if (k !== 'loc') each(n[k]);
+    })(ast);
+    for (const u of found) {
+      const inside = u.write && copies.has(u.scope) && copies.get(u.scope).get(u.name);
+      if (inside && !inside.has(u.node)) out.push(`${file} line ${u.node.loc.start.line}: ${u.name} is a copy; only its watcher may assign it`);
+    }
+  }
+  for (const n of names) if (!setBy.has(n)) out.push(`${n}: no file sets it`);
+  for (const [n, by] of setBy) {
+    if (by.size > 1) out.push(`${n}: set by ${[...by].join(' and ')}`);
+    if (!by.has('main.js') && !seenByMain.has(n)) out.push(`${n}: main.js neither watches it nor asks for it`);
+  }
+  return out;
+}
+
+/** Watchers in a main/ file (windows.watch('map', (w) => { mapWin = w; })) that do
+ *  anything but keep their copy: more could throw while the value is being replaced. */
+function busyWatchers(src) {
+  const out = [];
   (function each(n) {
     if (!n || typeof n !== 'object') return;
-    if (!Array.isArray(n)) { for (const k of Object.keys(n)) if (k !== 'loc') each(n[k]); return; }
-    n.forEach((s, i) => { if (s && s.type === 'ExpressionStatement' && s.expression.type === 'AssignmentExpression' && isCall(n[i + 1])) good.add(s.expression.left); each(s); });
-  })(ast);
-  return found.filter((u) => u.write && u.scope === top && shared.has(u.name) && !good.has(u.node)).map((u) => `${u.name} (line ${u.node.loc.start.line})`);
+    if (Array.isArray(n)) { n.forEach(each); return; }
+    if (n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && n.callee.property.name === 'watch') {
+      const f = n.arguments[n.arguments.length - 1], b = f && f.body && f.body.type === 'BlockStatement' && f.body.body;
+      const e = b && b.length === 1 && b[0].type === 'ExpressionStatement' && b[0].expression;
+      const keeps = e && f.params.length === 1 && e.type === 'AssignmentExpression' && e.operator === '=' && e.left.type === 'Identifier' && e.right.type === 'Identifier' && e.right.name === f.params[0].name;
+      if (!keeps) out.push(`line ${n.loc.start.line}`);
+    }
+    for (const k of Object.keys(n)) if (k !== 'loc') each(n[k]);
+  })(parse(src));
+  return out;
 }
 
 /** Where main.js and one main/ file disagree: a name the file asks for that main.js
@@ -236,6 +354,18 @@ function interfaceGaps(mainSrc, file, modSrc) {
   return out;
 }
 
+/** The first `name.share(...)` call for each name, in the order of the text. */
+const shareCalls = once((ast) => {
+  const out = new Map();
+  (function each(n) {
+    if (!n || typeof n !== 'object') return;
+    if (Array.isArray(n)) { n.forEach(each); return; }
+    if (n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && n.callee.property.name === 'share' && !out.has(n.callee.object.name)) out.set(n.callee.object.name, n);
+    for (const k of Object.keys(n)) if (k !== 'loc') each(n[k]);
+  })(ast);
+  return out;
+});
+
 /** What a main/ file's share() reads, against what main.js shares with it: a name
  *  left out becomes undefined in the file, with no error. */
 function shareGaps(mainSrc, file, modSrc) {
@@ -250,7 +380,7 @@ function shareGaps(mainSrc, file, modSrc) {
   const share = find(parse(modSrc), (n) => n.type === 'FunctionDeclaration' && n.id.name === 'share');
   if (!share || !call) return out;
   const own = main.body.flatMap((s) => (s.type === 'VariableDeclaration' && s.declarations) || []).find((d) => d.init === call.call);
-  const sent = find(main, (n) => n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && n.callee.property.name === 'share' && n.callee.object.name === own.id.name);
+  const sent = shareCalls(main).get(own.id.name);
   if (!sent) return [`main.js never shares with ${file}`];
   const reads = names(find(share.body, (n) => n.type === 'ObjectPattern')), gives = names(sent.arguments[0]);
   for (const n of reads) if (!gives.has(n)) out.push(`${file} reads ${n} in share(), main.js does not share it`);
@@ -278,7 +408,24 @@ function earlyHandovers(src) {
   return out;
 }
 
-module.exports = { parse, uses, undeclared, edges, staleHandovers, staleReturns, starts, unshared, interfaceGaps, shareGaps, earlyHandovers };
+/** What main.js hands to a main/ file that is a lib/ or Node module, or a part of one:
+ *  the file can load that itself. Electron is not counted: outside the app it is not there. */
+function handedModules(src) {
+  const ast = parse(src), { calls } = starts(ast), own = new Set(), out = [];
+  const { builtinModules } = require('module');
+  const isModule = (n) => {
+    while (n && n.type === 'MemberExpression') n = n.object;
+    const p = n && n.type === 'CallExpression' && n.callee.name === 'require' && (n.arguments[0] || {}).value;
+    return !!p && (/^\.\/lib\//.test(p) || builtinModules.includes(p.replace(/^node:/, '')));
+  };
+  for (const s of ast.body) if (s.type === 'VariableDeclaration') for (const d of s.declarations) if (isModule(d.init)) patternNames(d.id).forEach((n) => own.add(n));
+  for (const { file, call } of calls) for (const p of call.arguments[0].properties) {
+    if (isModule(p.value) || (p.value.type === 'Identifier' && own.has(p.value.name))) out.push({ file, name: p.key.name || p.key.value });
+  }
+  return out;
+}
+
+module.exports = { parse, uses, undeclared, edges, staleHandovers, staleReturns, starts, unshared, ownerFaults, busyWatchers, interfaceGaps, shareGaps, earlyHandovers, handedModules, shareCalls };
 
 if (require.main === module) {
   const [file, ...rest] = process.argv.slice(2);

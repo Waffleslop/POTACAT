@@ -131,7 +131,7 @@ test('both cwx send paths pass the origin to the mute', () => {
   assert.strictEqual(n, 2, 'each _muteFlexCwSidetoneForCwx call passes opts.fromRemote');
 });
 test('ECHOCAT cw-text marks its text fromRemote; desktop IPC marks it not', () => {
-  assert.ok(/sendCwTextToRadio\(expandRemoteCwText\(text\), \{ live: !!live, fromRemote: true \}\)/.test(mainSrc));
+  assert.ok(/sendCwTextToRadio\(t, \{ live: !!live, fromRemote: true \}\)/.test(mainSrc));
   const ipc = mainSrc.slice(mainSrc.indexOf("ipcMain.on('send-cw-text'"));
   const handler = ipc.slice(0, ipc.indexOf('});'));
   assert.ok(/sendCwTextToRadio\(text, Object\.assign\(\{\}, opts, \{ fromRemote: false \}\)\)/.test(handler));

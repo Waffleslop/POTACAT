@@ -92,13 +92,19 @@ test('48 kHz picture audio goes to 12 kHz by a 4-sample average', () => {
 
 test('main.js: the SSTV dispatch has the K4 branch, and HALT stops it on the wire', () => {
   assert.ok(/const useK4NetworkTx = !useDaxTx && !useIcomNetworkTx && !useYaesuLanTx && K4JtcatTx\.sstvUsesK4Network\(/.test(main));
-  assert.ok(/\} else if \(useK4NetworkTx\) \{\s*k4SstvTx\(outSamples, outDurSec\);/.test(main));
+  assert.ok(/\} else if \(useK4NetworkTx\) \{\s*k4SstvTx\(k4Over, outDurSec\);/.test(main));
   const halt = main.slice(main.indexOf('function sstvHaltTxNow('), main.indexOf('function sstvHaltTxNow(') + 400);
   assert.ok(/k4SstvTxCancel\('HALT'\)/.test(halt));
-  const fn = main.slice(main.indexOf('function k4SstvTx('), main.indexOf('function k4SstvTx(') + 4000);
-  assert.ok(/keepGoing: \(\) => !_remoteTxState \? 'PTT released'/.test(fn), 'the picture stops when PTT is released');
-  assert.ok(/conditionDirectTxAudio\(K4JtcatTx\.decimate48to12\(samples48\), sstvTxGain, 1\.0\)/.test(fn), 'gain only, no clipping');
+  const prep = main.slice(main.indexOf('function k4SstvPrepare('), main.indexOf('function k4SstvTx('));
+  assert.ok(/k4SstvOver\.prepare\(K4JtcatTx\.decimate48to12\(samples48\)/.test(prep));
+  assert.ok(!/handleRemotePtt/.test(prep), 'preparing never touches PTT');
+  const fn = main.slice(main.indexOf('function k4SstvTx('), main.indexOf('function sstvOutAudio('));
+  assert.ok(/keyed: \(\) => _remoteTxState/.test(fn), 'the picture stops when PTT is released');
   assert.ok(/handleRemotePtt\(false\)/.test(fn));
+  // #2132: the picture's audio is ready before the key; if it is not, nothing is keyed.
+  const send = main.slice(main.indexOf('const sstvKeyAndSend = SstvSend.guard('));
+  const at = send.search(/k4Over = k4SstvPrepare\(out\.samples\);\n\s*if \(!k4Over\.ok\) return;/);
+  assert.ok(at > 0 && at < send.indexOf('handleRemotePtt(true'));
 });
 
 test('this test is in the list CI runs', () => {

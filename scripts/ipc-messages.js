@@ -96,7 +96,7 @@ function problems(s, known = {}) {
   return bad;
 }
 
-module.exports = { handlers, preload, survey, problems };
+module.exports = { handlers, preload, survey, problems, each, str };
 
 if (require.main === module) {
   const s = survey(path.join(__dirname, '..'));

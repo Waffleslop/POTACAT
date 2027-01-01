@@ -1,12 +1,21 @@
 // Earlier contacts with a call (an index of the log, which it only reads) and the Contact details window.
+const fs = require('fs');
+const path = require('path');
+const ContactCard = require('../lib/contact-card');
+const JtcatParser = require('../renderer/jtcat-parser');
+const { parseAllRawQsos } = require('../lib/adif');
+const { adifAppMode } = require('../lib/adif-mode');
+const { resolveOperatingCall, resolveZones } = require('../lib/cty');
+const { dxccCodeForEntity } = require('../lib/dxcc-codes');
+
 module.exports = function startContactDetails({
-  appRoot, app, path, fs, BrowserWindow, ContactCard, contactWeather, JtcatParser, qrz, parseAllRawQsos, adifAppMode, qsoLogPath,
-  resolveOperatingCall, resolveZones, getCallAreaCoords, dxccCodeForEntity, sendCatLog, getThemeWindowBg, windowFrame, getIconPath,
-  rememberWindowPlace, themeQuery,
+  settingsOwner, ctyOwner, appRoot, app, BrowserWindow, contactWeather, qrz, qsoLogPath, getCallAreaCoords, sendCatLog,
+  getThemeWindowBg, windowFrame, getIconPath, rememberWindowPlace, themeQuery,
 }) {
 let settings = null;
 let ctyDb = null;
-function share(now) { ({ settings, ctyDb } = now); }
+settingsOwner.watch((s) => { settings = s; });
+ctyOwner.watch((db) => { ctyDb = db; });
 
 let contactCardWin = null;   // Contact details: Details in the Logbook and in Log QSO (lib/contact-card.js)
 let contactCardReq = null;   // what it shows: { call, idx, identity }
@@ -230,7 +239,7 @@ function openContactCard(msg) {
 function contactCardWindow() { return contactCardWin; }
 
 return {
-  share, buildQsoDetailsIndex, appendToQsoDetailsIndex, lookupPastQsos, contactPrefixInfo, contactCardData, contactCardRefresh,
+  buildQsoDetailsIndex, appendToQsoDetailsIndex, lookupPastQsos, contactPrefixInfo, contactCardData, contactCardRefresh,
   openContactCard, contactCardWindow,
 };
 };

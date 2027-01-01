@@ -69,6 +69,8 @@ function tuneSandbox(pttImpl) {
     yaesuLanBufferTxReady: () => false,
     releaseYaesuLanTx: () => {},
     yaesuLanTransport: () => null,
+    // Not a K4 (#2132, test/k4-tune-test.js).
+    k4JtcatTxTarget: () => false, k4Tune: { cancel() {} },
     Date,
     Math,
     Number,

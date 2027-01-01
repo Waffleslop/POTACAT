@@ -251,7 +251,7 @@ test('#227: the mic reaches the LAN: dax-tx-chunk routes it, both windows stream
   const cfg = bodyOf(main, 'function _buildAudioBridgeConfig() {', 'return {');
   assert.ok(/\n\s*yaesuLanVoiceRoute\(\);/.test(cfg), 'ECHOCAT bridge: daxTxDirect by route, not readiness');
   assert.ok(/\(s\.audioSource === 'yaesu-lan' && s\.catTarget && s\.catTarget\.type === 'yaesu-lan'\)/.test(vfo), 'VFO window: direct mic path');
-  assert.ok(/if \(settings\.audioSource === 'yaesu-lan'\) releaseAllYaesuLanTx\('stuck-TX limit'\);/.test(main));
+  assert.ok(/if \(settings\.audioSource === 'yaesu-lan'\) releaseAllYaesuLanTx\(reason\);/.test(main));
 });
 
 test('#227: JTCAT sends its buffer over the LAN: no session or a busy LAN, no key-down; every end path gives the LAN back', () => {
@@ -259,8 +259,9 @@ test('#227: JTCAT sends its buffer over the LAN: no session or a busy LAN, no ke
   assert.ok(/const yaesuLanDirectTxOk = settings\.audioSource === 'yaesu-lan' && yaesuLanBufferTxReady\(\);/.test(start));
   const abort = start.indexOf('JTCAT TX aborted before PTT: the LAN session is not up');
   const claim = start.indexOf("const busy = claimYaesuLanTx('jtcat', 'JTCAT TX', ['jtcat']);");
-  const key = start.indexOf("lanOwner: yaesuLanDirectTxOk ? 'jtcat' : undefined });");
+  const key = start.indexOf("lanOwner: yaesuLanDirectTxOk ? 'jtcat' : undefined })"); // the key-down (its result is checked on that line)
   assert.ok(abort > 0 && claim > abort && key > claim, 'refused before the claim, the claim before the key-down');
+  assert.ok(/undefined \}\) === false\) \{\n\s*if \(yaesuLanDirectTxOk\) releaseYaesuLanTx\('jtcat', 'the key-down was refused'\);/.test(start), 'a refused key-down gives the LAN back');
   assert.ok(/if \(busy\) \{\n\s*if \(ft8Engine && ft8Engine\._txActive\) setTimeout\(\(\) => jtcatRefuseTx\(busy\), 0\);\n\s*return;/.test(start), 'a busy LAN skips the slot');
   assert.ok(/\} else if \(yaesuLanDirectTxOk\) \{[\s\S]*?t\.sendTxAudio\(txAudio\.samples, \{ offsetMs: data\.offsetMs \|\| 0, inputSampleRate: 12000, startDelayMs, tailSilenceMs: 200 \}\)/.test(start));
   assert.ok(/txAudio\.outputPeak < 0\.01\)[\s\S]{0,300}endYaesuLanTx\('jtcat', 'silent waveform'\)/.test(start), 'a silent waveform is never keyed on');
@@ -298,7 +299,7 @@ test('#227: SSTV sends its picture over the LAN; HALT and tx-complete stop it on
 
 test('#227: a voice macro goes over the LAN: main keys it, sends it and unkeys it at the end itself', () => {
   const app = read('renderer/app.js');
-  assert.ok(/if \(s\.audioSource === 'yaesu-lan' && s\.catTarget && s\.catTarget\.type === 'yaesu-lan' && window\.api\.voiceMacroLan\) \{\s*playVoiceAudioLan\(/.test(app));
+  assert.ok(/if \(\(\(s\.audioSource === 'yaesu-lan' && s\.catTarget && s\.catTarget\.type === 'yaesu-lan'\)\s*\|\| \(s\.catTarget && s\.catTarget\.type === 'k4-network' && !s\.remoteAudioOutput\)\) && window\.api\.voiceMacroLan\) \{\s*playVoiceAudioLan\(/.test(app));
   assert.ok(/function playVoiceAudioLan\(bytes, idx, btn, label\) \{\s*voicePlaybackCtx = new AudioContext\(\{ sampleRate: 16000 \}\);/.test(app), 'the browser resamples, filtered');
   const lan = bodyOf(main, "ipcMain.on('voice-macro-lan', (_e, payload) => {", '\n  });');
   assert.ok(lan.indexOf('if (!yaesuLanBufferTxReady())') < lan.indexOf("claimYaesuLanTx('macro'"));
@@ -312,7 +313,7 @@ test('#227: a voice macro goes over the LAN: main keys it, sends it and unkeys i
 test('#227: the VFO window\'s macro bar takes the same LAN path, and is stopped in its own window (VK4KTW, FTDX10)', () => {
   const vfo = read('renderer/vfo-popout.html');
   const play = bodyOf(vfo, 'async function playVoiceMacro(idx, btn, outputDeviceId) {', '\nfunction playVoiceMacroLan(');
-  assert.ok(/if \(s\.audioSource === 'yaesu-lan' && s\.catTarget && s\.catTarget\.type === 'yaesu-lan' && window\.api\.voiceMacroLan\) \{/.test(play));
+  assert.ok(/if \(\(\(s\.audioSource === 'yaesu-lan' && s\.catTarget && s\.catTarget\.type === 'yaesu-lan'\)\s*\|\| \(s\.catTarget && s\.catTarget\.type === 'k4-network' && !s\.remoteAudioOutput\)\) && window\.api\.voiceMacroLan\) \{/.test(play));
   assert.ok(play.indexOf('playVoiceMacroLan(raw, idx, btn)') < play.indexOf("confirm('Voice macros play audio"),
     'no "no output device" question on the LAN: the LAN is the output');
   assert.ok(/function playVoiceMacroLan\(bytes, idx, btn\) \{\s*voicePlaybackCtx = new AudioContext\(\{ sampleRate: 16000 \}\);/.test(vfo));

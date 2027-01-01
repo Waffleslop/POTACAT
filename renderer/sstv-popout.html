@@ -47,7 +47,9 @@
     .top-drive { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-secondary); font-family: Consolas, monospace; }
     /* Drive: wide enough to set by hand, never squeezed, its value beside it (#279). */
     .top-drive { flex-shrink: 0; }
-    .top-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; margin-left: auto; }
+    /* Wrap the controls as a group only after the meter tracks reach their minimum. */
+    .top-right { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: 1 1 min-content; --meter-size: 134px; }
+    .top-right .btn { flex: none; }
     .top-drive input { width: 90px; margin: 0; flex-shrink: 0; accent-color: var(--accent-green, #4ecca3); }
     .top-drive output { min-width: 4ch; text-align: right; color: var(--text-primary); }
     .chips { display: flex; gap: 3px; align-items: center; }
@@ -58,10 +60,25 @@
     .freq { font-family: Consolas, 'Courier New', monospace; font-size: 14px; color: var(--text-primary); padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border-primary); background: var(--bg-primary); white-space: nowrap; cursor: pointer; }
     .freq small { color: var(--text-dim); font-size: 11px; margin-left: 4px; }
     .top select { font-size: 13px; background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-primary); border-radius: 4px; padding: 4px 6px; }
-    .meter { display: flex; align-items: center; gap: 4px; font-family: Consolas, monospace; font-size: 12px; color: var(--text-secondary); }
-    .meter i { display: block; width: 36px; height: 6px; border-radius: 3px; background: #0c0f1f; position: relative; overflow: hidden; }
-    .meter i::after { content: ""; position: absolute; inset: 0; width: var(--v, 0%); background: var(--c, var(--accent-green, #4ecca3)); }
-    .meter b { font-weight: 600; color: var(--text-primary); min-width: 34px; }
+    .meter { display: flex; flex: 0 1 var(--meter-size); white-space: nowrap; align-items: center; gap: 4px; font-family: Consolas, monospace; font-size: 12px; color: var(--text-secondary); }
+    .meter i { display: block; flex: 1; min-width: 22px; height: 6px; border-radius: 3px; background: #0c0f1f; position: relative; overflow: hidden; }
+    .meter i:empty::after { content: ""; position: absolute; inset: 0; width: var(--v, 0%); background: var(--c, var(--accent-green, #4ecca3)); }
+    .meter b { font-weight: 600; color: var(--text-primary); min-width: 4ch; }
+    /* Reserve the extra digit in 100 W without shortening the power track. */
+    #m-pwr { flex-basis: calc(var(--meter-size) + 1ch); }
+    #m-pwr b { min-width: 5ch; }
+    #alc-bar { display: block; height: 100%; width: 0; }
+    @media (min-width: 1024px) and (max-width: 1180px) {
+      .top { column-gap: 5px; }
+      .bands .jtcat-band-btn { min-width: 24px; padding-inline: 4px; }
+      .top-right { gap: 6px; }
+      .top-right .btn, .top .freq { padding-inline: 5px; }
+      .top select { padding-inline: 4px; }
+      .meter { gap: 3px; }
+    }
+    @media (max-width: 1023px) {
+      .top-right { --meter-size: 190px; }
+    }
 
     .pop { position: absolute; z-index: 30; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 6px; background: var(--bg-header); border: 1px solid var(--border-primary); box-shadow: 0 12px 30px rgba(0,0,0,0.5); font-size: 12px; color: var(--text-secondary); }
     .pop h4 { margin: 4px 0 0; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
@@ -238,23 +255,23 @@
       <div class="pop" id="freq-pop" hidden>
         <select id="freq-select" class="sstv-freq-select" title="SSTV calling frequency" size="12">
           <optgroup label="80m">
-            <option value="3730" data-mode="LSB">3.730 (EU)</option>
-            <option value="3845" data-mode="LSB">3.845 (NA)</option>
+            <option value="3730">3.730 (EU)</option>
+            <option value="3845">3.845 (NA)</option>
           </optgroup>
           <optgroup label="40m">
-            <option value="7165" data-mode="LSB">7.165</option>
-            <option value="7171" data-mode="LSB">7.171 (calling)</option>
+            <option value="7165">7.165</option>
+            <option value="7171">7.171 (calling)</option>
           </optgroup>
           <optgroup label="20m">
-            <option value="14227" data-mode="USB">14.227</option>
-            <option value="14230" data-mode="USB" selected>14.230 (calling)</option>
-            <option value="14233" data-mode="USB">14.233</option>
+            <option value="14227">14.227</option>
+            <option value="14230" selected>14.230 (calling)</option>
+            <option value="14233">14.233</option>
           </optgroup>
-          <optgroup label="17m"><option value="18161" data-mode="USB">18.161</option></optgroup>
-          <optgroup label="15m"><option value="21340" data-mode="USB">21.340 (calling)</option></optgroup>
-          <optgroup label="12m"><option value="24975" data-mode="USB">24.975</option></optgroup>
-          <optgroup label="10m"><option value="28680" data-mode="USB">28.680 (calling)</option></optgroup>
-          <optgroup label="6m"><option value="50680" data-mode="USB">50.680</option></optgroup>
+          <optgroup label="17m"><option value="18161">18.161</option></optgroup>
+          <optgroup label="15m"><option value="21340">21.340 (calling)</option></optgroup>
+          <optgroup label="12m"><option value="24975">24.975</option></optgroup>
+          <optgroup label="10m"><option value="28680">28.680 (calling)</option></optgroup>
+          <optgroup label="6m"><option value="50680">50.680</option></optgroup>
         </select>
         <div class="row">
           <input type="text" id="freq-input" class="sstv-freq-input" placeholder="kHz or MHz" title="Another frequency: 14230 (kHz) or 145.800 (MHz). 2 m and up tunes in FM. Press Enter">
@@ -287,11 +304,11 @@
         <option value="pd240">PD-240 · 248 s</option>
       </optgroup>
     </select>
-    <span class="spacer"></span>
     <div class="top-right">
     <label class="top-drive" title="Audio level SSTV sends to the radio">Drive <input type="range" id="tx-gain" min="0" max="100" step="1" value="50"> <output id="tx-gain-val" for="tx-gain">50%</output></label>
     <span class="meter" id="m-swr" title="SWR, live while transmitting">SWR <i></i> <b>—</b></span>
     <span class="meter" id="m-pwr" title="Forward power, live while transmitting">PWR <i></i> <b>—</b></span>
+    <span class="meter hidden" id="m-alc" title="Automatic level control reported by the radio while transmitting">ALC <i><span id="alc-bar"></span></i> <b>—</b></span>
     <button type="button" class="btn atu" id="atu-btn" title="Run the radio's antenna tuner" hidden>ATU Tune</button>
     <button type="button" class="btn gear" id="gear-btn" title="SSTV settings" aria-label="SSTV settings">&#9881;</button>
     </div>
@@ -307,6 +324,10 @@
       <label>Receive <select id="audio-input"></select></label>
       <label>Transmit <select id="audio-output"></select></label>
       <div class="dim">SSTV follows the radio's audio (Settings &gt; Radio, Edit the rig, Audio Devices). Pick a device here only if SSTV should use a different one.</div>
+      <h4 id="sb-head">Sideband</h4>
+      <label>SSTV uses <select id="sb-select" aria-describedby="sb-note"><option value="auto">Automatic</option><option value="LSB">LSB</option><option value="USB">USB</option></select></label>
+      <label class="check"><span><input type="checkbox" id="sb-remember"> Remember my decision</span></label>
+      <div class="dim" id="sb-note"></div>
       <h4>Transmit power</h4>
       <label>Transmit power for SSTV <span class="pwr-row"><input type="number" id="sstv-tx-power" min="0" max="2000" step="1" inputmode="decimal" placeholder="radio's power" aria-describedby="sstv-tx-power-help sstv-tx-power-state"> W</span></label>
       <div class="dim" id="sstv-tx-power-help">Leave empty to use the radio's current power. With a level here, POTACAT sets it before each picture and puts the radio's own power back afterwards.</div>
@@ -449,6 +470,7 @@
   <script src="../lib/waterfall-palettes.js"></script>
   <script src="waterfall.js"></script>
   <script src="../lib/sstv-audio-device.js"></script>
+  <script src="../lib/alc-meter.js"></script>
   <script src="../lib/sstv-drive.js"></script>
   <script src="../lib/sstv-tx-power.js"></script>
   <script src="../lib/rig-family.js"></script>
@@ -461,5 +483,6 @@
   <script src="../lib/mac-mic-access.js"></script>
   <script src="../lib/rx-direct-source.js"></script>
   <script src="sstv-popout.js"></script>
+  <script src="sstv-sideband.js"></script>
 </body>
 </html>

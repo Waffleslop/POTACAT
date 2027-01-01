@@ -78,8 +78,13 @@ contextBridge.exposeInMainWorld('api', {
   swrGuardOverride: () => ipcRenderer.send('swr-guard-override'),
   onCatSwr: (cb) => ipcRenderer.on('cat-swr', (_e, v) => cb(v)),
   onCatSwrRatio: (cb) => ipcRenderer.on('cat-swr-ratio', (_e, v) => cb(v)),
+  onCatAlc: (cb) => ipcRenderer.on('cat-alc', (_e, v) => cb(v)),
   onCatFwdPower: (cb) => ipcRenderer.on('cat-fwd-power', (_e, v) => cb(v)),
   sstvContext: () => ipcRenderer.invoke('sstv-context'),
+  // The sideband for each band: { forNow, saved, note } (lib/sstv-freq.js resolveSideband).
+  sstvSidebandGet: () => ipcRenderer.invoke('sstv-sideband-get'),
+  sstvSidebandSet: (d) => ipcRenderer.invoke('sstv-sideband-set', d),
+  onSstvSideband: (cb) => ipcRenderer.on('sstv-sideband', (_e, st) => cb(st)),
   sstvGallerySetCall: (filename, call) => ipcRenderer.invoke('sstv-gallery-set-call', { filename, call }),
   sstvLogContact: (d) => ipcRenderer.send('sstv-log-contact', d),
   sstvTemplatesExport: () => ipcRenderer.invoke('sstv-templates-export'),

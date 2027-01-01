@@ -83,8 +83,8 @@ test('idle SSTV: the SSTV window tunes as part of the session, to the band idle 
   assert.ok(/webContents\.send\('sstv-refocus-qsy', target\)/.test(MAIN), 'an already-open window gets it too');
   const pop = R('renderer/sstv-popout.js');
   // Since #292 the open-time tune goes through sstvAutoQsy, which takes main's band first.
-  assert.ok(/sstvAutoQsy\(q\.get\('freqKhz'\) \? \{ freqKhz: q\.get\('freqKhz'\), mode: q\.get\('mode'\) \} : null\)/.test(pop), 'a new window tunes to it instead of its dropdown default');
-  assert.ok(/function sstvAutoQsy\(target\) \{\n\s+if \(target && target\.freqKhz\) \{ selectAndTune\(target\.freqKhz, target\.mode\); return; \}/.test(pop));
+  assert.ok(/await sstvAutoQsy\(q\.get\('freqKhz'\) \|\| q\.get\('noTune'\) \? \{ freqKhz: q\.get\('freqKhz'\), mode: q\.get\('mode'\), noTune: !!q\.get\('noTune'\) \} : null\)/.test(pop), 'a new window tunes to it instead of its dropdown default');
+  assert.ok(/function sstvAutoQsy\(target\) \{[\s\S]{0,400}\n\s+if \(target && target\.freqKhz\) \{ selectAndTune\(target\.freqKhz, target\.mode\); return; \}/.test(pop));
 });
 
 test('a quality-gate reject reaches the bug-report log and ends the decode', () => {

@@ -93,6 +93,7 @@
 
     .lp-ref-section { margin-top: 6px; }
     .lp-ref-section.hidden { display: none; }
+    #lp-park-note.hidden { display: none; }
 
     .lp-rst-input { width: 100%; padding: 4px 6px; font-size: 13px; font-variant-numeric: tabular-nums; background: var(--bg-input, #0f1419); border: 1px solid var(--border-primary, #333); color: var(--text-primary); border-radius: 3px; }
     .lp-notes-input { width: 100%; padding: 4px 6px; font-size: 13px; background: var(--bg-input, #0f1419); border: 1px solid var(--border-primary, #333); color: var(--text-primary); border-radius: 3px; box-sizing: border-box; }
@@ -189,6 +190,9 @@
       <div id="lp-ref-name" style="font-size:11px;color:var(--text-secondary);margin-top:3px;min-height:13px;"></div>
     </div>
 
+    <!-- The reference came with another station, so it was cleared (lib/log-park-owner.js, #1431). -->
+    <div id="lp-park-note" class="hidden" role="status" style="margin-top:4px;font-size:14px;line-height:1.5;color:var(--text-primary);"><span></span> <button type="button" style="margin-left:4px;padding:3px 10px;font-size:14px;color:var(--text-primary);background:var(--bg-input,#0f1419);border:1px solid var(--accent-orange,#f0a500);border-radius:4px;cursor:pointer;"></button></div>
+
     <!-- Re-spot section — visible only for types with a respot endpoint
          (POTA / WWFF / LLOTA). Default checked (mirrors the spot-row Log
          dialog and BL); user can uncheck for one-off logs that shouldn't
@@ -283,6 +287,7 @@
   <script src="../lib/worked-matrix.js"></script>
   <script src="../lib/log-tx-power.js"></script>
   <script src="../lib/grid-macros.js"></script>
+  <script src="../lib/log-park-owner.js"></script>
   <script src="log-popout.js"></script>
 </body>
 </html>

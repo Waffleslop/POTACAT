@@ -1,11 +1,15 @@
 // Hidden and skipped spots: the one list that the desktop window, ECHOCAT Web and the mobile app all show.
+const SpotHides = require('../lib/spot-hides');
+
 module.exports = function startSpotHides({
-  SpotHides, saveSettings,
+  windows, serverOwner, settingsOwner, saveSettings,
 }) {
 let win = null;
 let settings = null;
 let remoteServer = null;
-function share(now) { ({ win, settings, remoteServer } = now); }
+windows.watch('main', (w) => { win = w; });
+serverOwner.watch((rs) => { remoteServer = rs; });
+settingsOwner.watch((s) => { settings = s; });
 
 // --- Hidden spots: ONE list, here (K8IKO 2026-10-01) ---
 // The desktop window, ECHOCAT Web and the mobile app all render this list and
@@ -50,6 +54,6 @@ function changeSpotHides(op) {
 }
 
 return {
-  share, spotHidesNow, spotSkipsNow, changeSpotSkips, changeSpotHides,
+  spotHidesNow, spotSkipsNow, changeSpotSkips, changeSpotHides,
 };
 };

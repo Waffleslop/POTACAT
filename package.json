@@ -12,6 +12,7 @@
   },
   "main": "main.js",
   "scripts": {
+    "postinstall": "node scripts/install-k4-opus.js",
     "start": "node scripts/utf8-console.js && electron .",
     "build-ft8": "cd lib/ft8_native && node-gyp rebuild",
     "build-freedv": "cd lib/freedv_native && node-gyp rebuild",
@@ -21,6 +22,7 @@
     "dist": "electron-builder",
     "dist:win": "electron-builder --win",
     "dist:mac": "electron-builder --mac",
+    "postdist:mac": "node scripts/check-mac-bundle.js",
     "dist:linux": "electron-builder --linux",
     "dist:linux:deb": "electron-builder --linux deb",
     "dist:linux:rpm": "electron-builder --linux rpm",
@@ -28,6 +30,8 @@
     "release": "node scripts/release.js",
     "launcher": "node scripts/launcher.js",
     "test": "node scripts/run-tests.js",
+    "lint": "node scripts/lint.js",
+    "typecheck": "node scripts/typecheck.js",
     "test:websdr-live": "node test/websdr-test.js",
     "launcher:install": "node scripts/launcher-install.js",
     "launcher:uninstall": "node scripts/launcher-install.js --uninstall",
@@ -234,11 +238,15 @@
     }
   },
   "devDependencies": {
+    "@types/node": "^22.19.15",
     "cmake-js": "^8.0.0",
     "electron": "^39.0.0",
     "electron-builder": "^26.7.0",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
     "png-to-ico": "^3.0.1",
-    "sharp": "^0.34.5"
+    "sharp": "^0.34.5",
+    "typescript": "^7.1.2"
   },
   "dependencies": {
     "@discordjs/opus": "^0.10.0",

@@ -763,6 +763,10 @@
             <canvas id="pwr-bar" width="120" height="14"></canvas>
             <span id="pwr-text" class="meter-val">—</span>
           </div>
+          <div id="supply-row" class="meter-row hidden" title="DC supply voltage as the radio measures it. It dips while transmitting.">
+            <span class="meter-label">DC</span>
+            <span id="supply-text" class="meter-val meter-supply"></span>
+          </div>
         </div>
         <!-- Floating CW Macro box — draggable -->
         <div id="cw-macro-bar" class="cw-macro-box hidden">
@@ -868,6 +872,7 @@
           <label class="bl-respot-label" id="bl-respot-label"><input type="checkbox" id="bl-respot" checked> Spot</label>
           <span id="bl-esm-badge" class="esm-badge hidden" aria-live="polite"></span>
           <button type="button" id="bl-log-btn" class="bl-log-btn">Log</button>
+          <div id="bl-park-note" class="log-park-note hidden" role="status"><span></span> <button type="button"></button></div><!-- lib/log-park-owner.js (#1431) -->
         </div>
       </div>
       <div id="split-splitter" class="hidden"></div>
@@ -2494,6 +2499,15 @@
           <span class="help-text" id="power-off-wake-note" style="display:block;margin:2px 0 4px 24px;"></span>
           <span class="help-text" style="display:block;margin:2px 0 0 24px;">When this box is ticked, POTACAT, ECHOCAT and a guest get a Power Off button for this radio. It starts ticked where POTACAT can turn the radio back on and unticked where it cannot, and your own choice is kept. Power On only works if the radio keeps its computer connection alive while it is off. If yours does not, untick this box or keep the radio's power button within reach.</span>
         </div>
+        <div id="rig-cat-swr" hidden style="margin:12px 0;">
+          <label class="checkbox-label"><input type="checkbox" id="set-cat-swr-guard"> Halt transmission on high SWR</label>
+          <div style="margin:6px 0 0 24px;">
+            <label style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">Maximum SWR
+              <input type="number" id="set-cat-swr-limit" min="1.5" max="5" step="0.1" value="2.5" required disabled style="width:72px;" aria-describedby="cat-swr-help"> : 1
+            </label>
+            <span class="help-text" id="cat-swr-help" style="display:block;line-height:1.4;">Stops what POTACAT and ECHOCAT transmit, voice and CW included, when two SWR readings in a row are over the limit. That takes a few seconds, because POTACAT reads the meter about every two seconds. The Tune tone in JTCAT is stopped too. CW from a paddle is covered only with a CW Key Port: without one, POTACAT cannot read the meter while you key. If the radio sends no reading, nothing is stopped. <span id="cat-swr-range"></span></span>
+          </div>
+        </div>
         <div id="rig-amp-drive" style="margin-top:8px;">
           <label class="checkbox-label"><input type="checkbox" id="set-amp-drive-on"> An amplifier is connected: limit the drive power</label>
           <label style="display:block;margin:4px 0 0 24px;">Never drive above (W):
@@ -2551,7 +2565,7 @@
             </select>
           </label>
           <span class="help-text" id="packet-mode-note" style="display:block;margin:2px 0 0 0;"></span>
-          <span class="help-text" style="display:block;margin:2px 0 0 0;">The mode the radio is in while Winlink sends packet (and VARA FM). FM (voice) suits an interface on the microphone jack, or a radio that takes its rear or USB audio in FM. FM data is the radio's own data or packet FM mode, for a radio that takes rear or USB audio only there. Automatic: FM data on an Icom, FM (voice) on every other radio. The mode the radio was in comes back when the session is over.</span>
+          <span class="help-text" style="display:block;margin:2px 0 0 0;">The mode the radio is in while Winlink sends packet (and VARA FM). FM (voice) suits an interface on the microphone jack, or a radio that takes its rear or USB audio in FM. FM data is the radio's own data or packet FM mode, for a radio that takes rear or USB audio only there. Automatic: FM data on an Icom, PKT on a Yaesu FT-817, 818, 857 or 897, FM (voice) on every other radio. The mode the radio was in comes back when the session is over.</span>
         </div>
         <div id="rig-lan-voice-ssb" class="hidden" style="margin-top:8px;">
           <label class="checkbox-label"><input type="checkbox" id="set-lan-voice-ssb"> Voice over the LAN stays in USB / LSB</label>
@@ -3078,8 +3092,24 @@
             <input type="text" id="set-adif-log-path" readonly style="flex:1;">
             <button type="button" id="adif-log-browse-btn">Browse</button>
           </div>
-          <span class="help-text" style="display:block;margin-top:4px;">Local backup of all QSOs logged from POTACAT</span>
+          <span class="help-text" style="display:block;margin-top:4px;">The file POTACAT saves your contacts in</span>
         </label>
+        <div id="log-backups" class="log-backups" role="group" aria-labelledby="log-backups-title">
+          <strong id="log-backups-title">Log Backups</strong>
+          <label class="checkbox-label"><input type="checkbox" id="log-backups-on"> Back up my log automatically</label>
+          <p id="log-backups-last" role="status"></p>
+          <p id="log-backups-problem" class="log-backups-problem" role="alert" hidden></p>
+          <p>Backup folder: <span id="log-backups-folder"></span></p>
+          <div class="log-backups-buttons">
+            <button type="button" id="log-backups-now">Back up now</button>
+            <button type="button" id="log-backups-open">Open folder</button>
+            <button type="button" id="log-backups-choose">Change folder</button>
+            <button type="button" id="log-backups-standard" hidden>Use standard folder</button>
+          </div>
+          <p id="log-backups-kept"></p>
+          <p>To get a lost contact back, press <strong>Import Log</strong> below, go to the backup folder shown above and pick a copy by its date. Contacts missing from your log are added. Contacts still in your log are left as they are.</p>
+          <p>To undo a wrong edit, delete that contact first. Then import a copy marked "before a change".</p>
+        </div>
         <div style="margin-top:10px;">
           <strong style="display:block;margin-bottom:4px;">Import Log</strong>
           <button type="button" id="adif-import-btn">Import Log</button>
@@ -5275,6 +5305,7 @@
         <div id="log-ref-name-wwbota" style="font-size:12px;color:var(--accent-green);margin-top:2px;min-height:16px;white-space:pre-line;"></div>
       </div>
     </div>
+    <div id="log-park-note" class="log-park-note hidden" role="status"><span></span> <button type="button"></button></div><!-- lib/log-park-owner.js (#1431) -->
     <div class="log-row">
       <label>Frequency (kHz):
         <input type="text" id="log-frequency">
@@ -5763,9 +5794,11 @@
   <script src="../node_modules/leaflet/dist/leaflet.js"></script>
   <script src="../lib/freq-dots.js"></script>
   <script src="../lib/swr-display.js"></script>
+  <script src="../lib/supply-voltage.js"></script>
   <script src="../lib/pass-wording.js"></script>
   <script src="../lib/net-reminder-row.js"></script>
   <script src="../lib/rig-family.js"></script>
+  <script src="../lib/cat-swr-guard.js"></script>
   <script src="../lib/rig-model-connection.js"></script>
   <script src="../lib/rig-record.js"></script>
   <script src="../lib/rig-full-power-check.js"></script>
@@ -5789,6 +5822,8 @@
   <script src="../lib/grid-macros.js"></script>
   <script src="../lib/banner-station-geo.js"></script>
   <script src="../lib/rig-bands.js"></script>
+  <script src="../lib/sstv-start-band.js"></script>
+  <script src="../lib/cluster-node-status.js"></script>
   <script src="../lib/qsos-today.js"></script>
   <script src="../lib/header-ka.js"></script>
   <script src="qsos-today-widget.js"></script>
@@ -5846,6 +5881,7 @@
   <script src="../lib/park-grid.js"></script>
   <script src="../lib/p2p-park-entry.js"></script>
   <script src="../lib/rst-advance.js"></script>
+  <script src="../lib/log-park-owner.js"></script>
   <script src="../lib/prop-empty-state.js"></script>
   <script src="../lib/dxpedition-contests.js"></script>
   <script src="../lib/worked-roster.js"></script>
@@ -5866,6 +5902,8 @@
   <script src="../lib/qso-sounds.js"></script>
   <script src="../lib/sound-guard.js"></script>
   <script src="sounds.js"></script>
+  <script src="app/great-circle.js"></script>
+  <script src="log-backups.js"></script>
   <script src="app/settings-open.js"></script>
   <script src="app/settings-save.js"></script>
   <script src="app.js"></script>
