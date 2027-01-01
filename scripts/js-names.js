@@ -226,7 +226,7 @@ function staleReturns(src) {
  *  that are assigned without telling it at once: a reader would keep the old value, with no
  *  error. The next statement must be that same set. It counts for the value the variable
  *  starts with too, unless that is null, which is what an owner starts with. A set of
- *  anything but such a variable is a fault too. */
+ *  anything but a variable, or of another variable than its other sets give, is a fault too. */
 function unshared(src) {
   const ast = parse(src), { found } = uses(ast);
   const useOf = new Map(found.map((u) => [u.node, u]));
@@ -249,7 +249,11 @@ function unshared(src) {
     if (!n || typeof n !== 'object') return;
     if (!Array.isArray(n)) {
       const o = ownerSet(n);
-      if (o && o.u.scope.declared.has(o.u.name)) want.push({ scope: o.u.scope, name: o.u.name, next: o.text });
+      if (o && o.u.scope.declared.has(o.u.name)) {
+        const key = o.text.slice(0, o.text.lastIndexOf(o.u.name)), first = want.find((w) => w.key === key);
+        if (first && (first.scope !== o.u.scope || first.name !== o.u.name)) loose.push(`${o.text} gives another variable than line ${first.line} (line ${n.loc.start.line})`);
+        want.push({ scope: o.u.scope, name: o.u.name, next: o.text, key, line: n.loc.start.line });
+      }
       else if (n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && n.callee.property.name === 'set' && owners.has(n.callee.object.name)) loose.push(`${src.slice(n.start, n.end)} gives no variable (line ${n.loc.start.line})`);
       for (const k of Object.keys(n)) if (k !== 'loc') each(n[k]);
       return;

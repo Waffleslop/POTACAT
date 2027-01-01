@@ -60,6 +60,7 @@ test('main.js tells the owner each new value of a variable that has one', () => 
   assert.deepStrictEqual(unshared(src("windows.set('v', w);")).length, 2, 'two names for one variable: each assignment misses one');
   for (const other of ['null', '{ ...w }', 'new W()']) assert.strictEqual(unshared(src(`windows.set('w', w); windows.set('w', ${other});`)).length, 1, other);
   assert.strictEqual(unshared(src("windows.set('w', w);") + "\nfunction p(x) { windows.set('w', x); }").length, 1, 'a parameter');
+  for (const other of ['const x = { ...w };', 'let w = null;']) assert.ok(unshared(src("windows.set('w', w);") + `\nfunction p() { ${other} windows.set('w', ${other.split(' ')[1]}); }`).some((f) => /another variable/.test(f)), 'a local: ' + other);
   // The value it starts with. An owner starts with null.
   assert.deepStrictEqual(unshared(src("windows.set('w', w);", '[1]')), ['w (line 1)']);
   assert.deepStrictEqual(unshared(src("windows.set('w', w);", '[1]').replace('= [1];', "= [1]; windows.set('w', w);")), []);
