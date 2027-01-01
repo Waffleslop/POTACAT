@@ -425,6 +425,38 @@ test('an owner who never set a level has the one they had written down, not the 
   assert.strictEqual(c.level(), 0.5);
 });
 
+test('a level the owner never chose is not kept for a band by a pass', () => {
+  const c = shack({ settings: { activeRigId: 'A' }, live: 1 });
+  c.dial(14.074);
+  c.pass = 'active'; c.set(0.5, 'guest');
+  c.pass = 'ended'; c.after();
+  c.dial(7.074); c.set(0.04, 'popout');
+  c.dial(14.074);
+  assert.strictEqual(c.level(), 0.04, 'not back to full');
+});
+
+test('two passes in a row: the band the first one ended on is the owner\'s', () => {
+  const c = shack();
+  c.dial(7.074); c.set(0.81, 'popout');
+  c.dial(14.074); c.set(0.04, 'popout');
+  delete c.settings.jtcatTxGainByBand.A['20m'];
+  c.pass = 'active'; c.dial(21.074);
+  c.pass = 'ended'; c.after();
+  c.pass = 'active'; c.dial(7.074); assert.strictEqual(c.level(), 0.81);
+  c.pass = 'ended'; c.after();
+  c.dial(21.074);
+  assert.strictEqual(c.level(), 0.04);
+});
+
+test('a level set while driving another shack is no band\'s here, also after a pass that changed nothing', () => {
+  const c = shack();
+  c.dial(7.074); c.set(0.04, 'popout'); c.dial(14.074);
+  c.remote = true; c.set(1, 'popout'); c.remote = false;
+  c.pass = 'active'; c.after(); c.pass = 'ended'; c.after();
+  c.pass = 'active'; c.set(0.5, 'guest');
+  assert.strictEqual(JSON.stringify(c.settings.jtcatTxGainByBand), '{"A":{"40m":0.04}}');
+});
+
 test('a window opened during a pass shows the level in force; otherwise the settings speak', () => {
   const c = shack();
   assert.deepStrictEqual(c.drive.shown(), {});
