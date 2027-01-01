@@ -764,6 +764,7 @@ const TESTS = [
   'test/jtcat-auto-respot-test.js', // opt-in re-spot of a hunted activator after a JTCAT contact
   'test/jtty-remote-test.js',
   'test/jtty-txfreq-remote-test.js',
+  'test/jtcat-slice-click-hold-test.js', // a slice waterfall click moves the mark and the transmitter together, hold on or off
   'test/nocat-rig-test.js',
   'test/commander-codec-test.js',
   'test/logger-cat-test.js',
