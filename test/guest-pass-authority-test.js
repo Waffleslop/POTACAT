@@ -227,6 +227,7 @@ test('pass-leave: the order of things', () => {
   assert.strictEqual(has, false);
   assert.deepStrictEqual(rs.emitted.map((e) => e.ev), ['pass-guest-left', 'ptt', 'client-disconnected']);
   let asked = 0;
+  rs._passValidator = async () => null;
   rs._authenticatePass = async () => { asked++; };
   for (const type of Object.keys(protocol.MESSAGES)) if (type !== 'pass-leave') rs._handleMessage(ws, { type, mode: 'pass', passCode: 'x' }, null);
   assert.strictEqual(asked, 0);
