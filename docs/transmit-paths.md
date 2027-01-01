@@ -35,7 +35,7 @@ Every key-down in section 3 ends in one of these. Each has a trace
 | DXLab Commander | `RigController.setTransmit` then `CommanderCodec.setTransmit` | `CmdTX` and `CmdRX` |
 | RTS or DTR on the CAT port | `RigController.setTransmitLine` | the pin up, the pin down |
 | Flex, SmartSDR API | `SmartSdrClient.setTransmit` (lib/smartsdr.js) | `xmit 1` and `xmit 0` |
-| Flex or Elecraft K4 over the legacy TCP client | `CatClient.setTransmit` (lib/cat.js) | covered by test/cat-client-transmit-test.js, not by a trace |
+| Flex or Elecraft K4 over the legacy TCP client | `CatClient.setTransmit` (lib/cat.js) | covered by test/cat-client-transmit-test.js, not by a trace. On a K4, FT8 and SSTV audio is ready before the key-down (lib/k4-over.js, test/k4-over-test.js) |
 | TCI (Thetis, Zeus) | `keyDown` and `finish` in lib/tci-tx.js | `trx:0,true,tci;` and `trx:0,false;` |
 | No CAT, sound-card PTT pin (CM108) | `cm108Ptt` in main/tx-at-quit.js; the main window drives the pin | a `cm108-ptt` message to the window |
 | No CAT, RTS/DTR on a PTT port | `nocatSerialPtt` in main.js | the pin on the PTT port |
@@ -167,6 +167,7 @@ listed so that a move does not change them by accident, and so the maintainer ca
 | U9 | The SWR guard trips | `tripSwrGuard`: cancels CW, then releases; with the per-radio CAT SWR limit (#1499) it goes through `stopStationTx`. Later key-downs, CW text and the paddle are refused | yes for the Flex-style trip: CAT and Flex, and the refusal after it. The CAT SWR limit's trip: no (test/cat-swr-guard-test.js covers it) |
 | U10 | Key-down refused: closing, SWR, FreeDV, tuner calibration, licence, SDR listen, Guest Pass | the dispatcher and the link gates | yes, each refusal sends nothing |
 | U11 | The radio link drops while keyed and comes back | `RigController` sends receive on every connect and no longer says "transmitting" after a drop (#1511); main.js remembers a release it could not send (`_pttReleasePending`) and sends it on link-up | the controller: yes. `_pttReleasePending`: no |
+| U20 | A K4 on the network link that POTACAT left in transmit (it died during an over, or the release was lost with the link) | a mark on disk while POTACAT may have the K4 keyed (lib/k4-tx-hold.js); on connect lib/cat.js sends `RX;` once to a K4 with the mark, unless an over of ours is going. A K4 without it is sent nothing: its operator may be transmitting. A mark older than 12 hours is dropped. For the same reason a JTCAT over refused before any `TX;` sends a K4 no `RX;` (`jtcatUnkeyAtTxEnd`, test/k4-refused-over-test.js) | no; test/k4-tx-hold-test.js runs the real client on a local socket |
 | U12 | CW text stop | `cancelAllCwSends`, `RigController.stopCwText`, `SmartSdrClient.cwStop` (which sends `cwx clear` when a message is queued in the radio, #1508) | the radio commands: yes, each family. `cancelAllCwSends` runs inside the rig-switch, closing, Guest Pass and emergency-stop traces |
 | U13 | JTCAT halt | `jtcatHaltTxNow` | no: recorded as one line where another route calls it |
 | U14 | SSTV halt | `sstvHaltTxNow` | runs for real inside U2, U6, U7, U8; its window message is not traced |
@@ -176,8 +177,8 @@ listed so that a move does not change them by accident, and so the maintainer ca
 | U18 | A modem session ends or fails while keyed | `winlinkUnkeyNow`, the Winlink transmit failsafe (30 s), the APRS beacon's unkey, `disconnectMercury`, the Mercury failsafe | no |
 | U19 | JTCAT's own failsafe: a transmission that outlives its waveform | `armJtcatTxFailsafe` | no |
 
-Behind these 19 routes there are 48 places in main.js that call `handleRemotePtt(false)`. The
-table groups them by what causes the release; it does not list each call. Every one of the 48
+Behind these 20 routes there are 45 places in main.js that call `handleRemotePtt(false)`. The
+table groups them by what causes the release; it does not list each call. Every one of the 45
 ends in the same release route, which is traced for each rig family. What is traced per route
 is whether the cause reaches that call.
 

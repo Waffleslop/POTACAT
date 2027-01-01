@@ -148,7 +148,7 @@ function realLib(name) {
 // ── what is run for real, and what stands in ──────────────────────────────
 /** Run for real: from main.js's own text, or from the main/ file they moved to (see the top of this file). */
 const REAL_FUNCTIONS = [
-  'handleRemotePtt', 'gatedSetTransmit', 'gatedSmartSdrTransmit',
+  'handleRemotePtt', 'jtcatUnkeyAtTxEnd', 'k4JtcatPrepare', 'gatedSetTransmit', 'gatedSmartSdrTransmit',
   'txLimit', 'txLimitNote', 'txLimitTrip', 'stopStationTx', 'pttRouteLabel',
   'releaseTxBeforeRigSwitch', 'passLeaseStopTransmitters', 'tripSwrGuard', 'swrGuardMax', 'sstvHaltTxNow', 'cancelAllCwSends',
   'passTxAllowed', 'passAllowsTx', 'ownTxPrivilegeRefused', 'passTxBlocked', 'passTxJustBlocked',
