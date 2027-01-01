@@ -3091,7 +3091,7 @@
           var rgVal = document.getElementById('ft8-rx-gain-val');
           if (rgEl) {
             rgEl.value = rgPct;
-            if (rgVal) rgVal.textContent = rgPct + '%';
+            if (rgVal) LevelBox.setText(rgVal, rgPct + '%');
           }
           try { localStorage.setItem('echocat-ft8-rx-gain', rgPct); } catch (e) {}
         }
@@ -3107,7 +3107,7 @@
           var tgVal = document.getElementById('ft8-tx-gain-val');
           if (tgEl) {
             tgEl.value = tgPct;
-            if (tgVal) tgVal.textContent = tgPct + '%';
+            if (tgVal) LevelBox.setText(tgVal, tgPct + '%');
           }
           try { localStorage.setItem('echocat-ft8-tx-gain', tgPct); } catch (e) {}
         }
@@ -10065,7 +10065,7 @@
   if (ft8RxGain) {
     ft8RxGain.addEventListener('input', function() {
       var pct = parseInt(ft8RxGain.value, 10);
-      ft8RxGainVal.textContent = pct + '%';
+      LevelBox.setText(ft8RxGainVal, pct + '%');
       localStorage.setItem('echocat-ft8-rx-gain', pct);
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: 'jtcat-rx-gain', value: pct / 100 }));
@@ -10075,15 +10075,15 @@
   if (ft8TxGain) {
     ft8TxGain.addEventListener('input', function() {
       var pct = parseInt(ft8TxGain.value, 10);
-      ft8TxGainVal.textContent = pct + '%';
+      LevelBox.setText(ft8TxGainVal, pct + '%');
       localStorage.setItem('echocat-ft8-tx-gain', pct);
-      // Square curve — same as desktop JTCAT
-      var gain = (pct / 100) * (pct / 100);
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'jtcat-tx-gain', value: gain }));
+      if (ws && ws.readyState === WebSocket.OPEN) { // square curve, as in the JTCAT window
+        ws.send(JSON.stringify({ type: 'jtcat-tx-gain', value: (pct / 100) * (pct / 100) }));
       }
     });
   }
+  LevelBox.tapToType(ft8RxGain, ft8RxGainVal); // type an exact value, as in the JTCAT window (#1203)
+  LevelBox.tapToType(ft8TxGain, ft8TxGainVal);
 
   // Waterfall toggle
   const ft8WfToggle = document.getElementById('ft8-wf-toggle');

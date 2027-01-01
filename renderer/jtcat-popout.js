@@ -6150,7 +6150,7 @@ function _applyPopoutTheme(payload) {
     pct = Math.max(0, Math.min(100, pct));
     if (jpRxGain) {
       jpRxGain.value = pct;
-      jpRxGainVal.textContent = pct + '%';
+      LevelBox.setText(jpRxGainVal, pct + '%');
     }
     popoutRxGainLevel = pct / 100;
     if (popoutRxGainNode) popoutRxGainNode.gain.value = popoutRxGainLevel;
@@ -6293,6 +6293,8 @@ function _applyPopoutTheme(payload) {
   }
   function jpRfPaintValue(w, known) {
     if (!jpRfVal) return;
+    // The radio's power is read all the time: do not take the box away mid-type.
+    if (LevelBox.holdRepaint(jpRfVal, function() { jpRfPaintValue(w, known); })) return;
     jpRfKnown = !!known;
     if (!known) { jpRfVal.textContent = '\u2014'; jpRfVal.style.color = ''; jpRfVal.title = 'RF power not reported by the radio yet'; return; }
     jpRfVal.textContent = jpRfFormat(w);
@@ -6408,7 +6410,7 @@ function _applyPopoutTheme(payload) {
     jpTxDriveGroup.style.opacity = inert ? '0.45' : '';
     jpTxDriveGroup.title = inert
       ? 'Audio drive has no effect on the SmartSDR Direct route (the DAX TX feed is sent at full scale). Use TX Pwr \u2014 the radio\u2019s RF power \u2014 instead.'
-      : 'Audio drive % into the radio (logarithmic \u2014 fine control at the low end). Sets modulation level, not RF power; TX Pwr is the radio\u2019s power.';
+      : 'Audio drive % into the radio (logarithmic \u2014 fine control at the low end). Sets modulation level, not RF power; TX Pwr is the radio\u2019s power. Remembered for each radio and band. Click the number to type a value.';
   }
   var jpTxGain = document.getElementById('jp-tx-gain');
   var jpTxGainVal = document.getElementById('jp-tx-gain-val');
@@ -6421,7 +6423,7 @@ function _applyPopoutTheme(payload) {
     pct = Math.max(0, Math.min(100, pct));
     if (jpTxGain) {
       jpTxGain.value = pct;
-      jpTxGainVal.textContent = pct + '%';
+      LevelBox.setText(jpTxGainVal, pct + '%');
     }
     popoutTxGainLevel = txPwrToGain(pct);
     if (persistLocal) { try { localStorage.setItem('jtcat-tx-gain', pct); } catch (e) {} }
@@ -6495,37 +6497,10 @@ function _applyPopoutTheme(payload) {
     ctrl.addEventListener('wheel', onWheel, { passive: false });
     if (sel) sel.addEventListener('wheel', onWheel, { passive: false });
     valEl.addEventListener('wheel', onWheel, { passive: false });
-    valEl.style.cursor = 'text';
     if (!valEl.title) valEl.title = 'Scroll to adjust, click to type a value';
-    valEl.addEventListener('click', function () {
-      var el = liveCtrl();
-      if (el.disabled || el.tagName === 'SELECT' || valEl.querySelector('input')) return;
-      var box = document.createElement('input');
-      box.type = 'number';
-      box.min = el.min; box.max = el.max; box.step = el.step || 1;
-      box.value = String(Number(el.value));
-      box.style.cssText = 'width:52px;font-size:11px;background:var(--bg-tertiary,#0f1419);color:var(--text-primary);border:1px solid var(--border-primary);border-radius:3px;padding:0 3px;';
-      var old = valEl.textContent;
-      valEl.textContent = '';
-      valEl.appendChild(box);
-      box.focus(); box.select();
-      var done = false;
-      function finish(commit) {
-        if (done) return; done = true;
-        var v = Number(box.value);
-        if (commit && isFinite(v) && box.value.trim() !== '') {
-          v = Math.max(Number(el.min) || 0, Math.min(Number(el.max) || 100, v));
-          el.value = v;
-          fire(el);
-        } else {
-          valEl.textContent = old;
-        }
-      }
-      box.addEventListener('keydown', function (k) {
-        if (k.key === 'Enter') { k.preventDefault(); finish(true); }
-        else if (k.key === 'Escape') { k.preventDefault(); finish(false); }
-      });
-      box.addEventListener('blur', function () { finish(true); });
+    LevelBox.typeInto(valEl, { // lib/level-box.js: what is sent, and when
+      ctrl: liveCtrl, fire: fire,
+      css: 'width:52px;font-size:11px;background:var(--bg-tertiary,#0f1419);color:var(--text-primary);border:1px solid var(--border-primary);border-radius:3px;padding:0 3px;',
     });
   }
   jpWheelAndType(jpRxGain, jpRxGainVal);

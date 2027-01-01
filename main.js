@@ -993,6 +993,7 @@ const GLOBAL_KEYS = new Set([
   'audioInputDeviceId', 'audioOutputDeviceId',  // OS audio device picks
   'jtcatRxGain',       // JTCAT RX gain 0–1 — synced slider, machine audio property
   'jtcatRxGainByBand', // per-band memory for the above (same machine property)
+  'jtcatTxGainByBand', // the level below, kept per radio and band (lib/jtcat-drive-bands.js, #1203)
   'jtcatTxGain',       // JTCAT TX drive 0–1 (gain, square-curve domain) — synced
                        // slider, machine audio property like jtcatRxGain
   'jtcatWaterfallSpeed', // waterfall lines/sec — display property of this screen
@@ -1728,35 +1729,29 @@ function jtcatRxGainFollowBand(hz) {
 // the moment of keying is the one recorded here). Every change is LOGGED
 // with its origin, once per adjustment — the line that would have found
 // Ted's problem from the bug report alone.
-// At or below this slider percent the square curve gives a gain under
-// 0.0025 (-52 dB): no radio's MOD level makes RF out of that. Not a refusal —
-// an operator may want a keyed carrier with no tone — but every TX at this
-// level is flagged in the log, on both sides of the IPC.
-const JTCAT_TX_SILENT_PCT = 5;
+// Whose level it is, and what is kept per radio and band (#1203): lib/jtcat-drive-bands.js.
+// settings.jtcatTxGain stays the owner's while a Guest Pass guest has set another.
+const JtcatDriveBands = require('./lib/jtcat-drive-bands');
+const jtcatDrive = JtcatDriveBands.createDrive({
+  settings: () => settings, level: () => _jtcatDirectTxGainLevel, apply: (v, origin) => applyJtcatTxGain(v, origin),
+  bandOf: (hz) => freqToBand(hz / 1e6), remote: () => isRemoteMode(), sending: () => jtcatAnyTxActive(),
+  passState: () => (passEnforcement ? passEnforcement.getState() : 'idle'),
+});
 let _jtcatTxGainSaveTimer = null;
-function jtcatTxGainPct(gain) { return Math.round(Math.sqrt(Math.max(0, gain)) * 100); }
+/** origin: 'main', 'popout', 'remote' (the owner's), 'guest', or 'band' (a level put back). */
 function applyJtcatTxGain(value, origin) {
-  let v = Number(value);
-  if (!Number.isFinite(v)) return;
-  v = Math.max(0, Math.min(1, v));
-  settings.jtcatTxGain = v;
+  const v = jtcatDrive.set(value, origin);
+  if (v == null) return;
   _jtcatDirectTxGainLevel = v;
   clearTimeout(_jtcatTxGainSaveTimer);
   _jtcatTxGainSaveTimer = setTimeout(() => {
     try { saveSettings(settings); } catch {}
     // Sliders stream input events; log the settled value once.
-    const who = origin === 'remote' ? 'ECHOCAT client' : origin === 'popout' ? 'JTCAT window' : origin === 'main' ? 'main window' : String(origin || 'unknown');
-    const pct = jtcatTxGainPct(v);
-    // This is the FT8 AUDIO level, not RF watts. During a Guest Pass the RF
-    // power stays at the pass's cap, set at the radio; say so, because the
-    // line read as "100 % power" while a 25 W pass ran (NA4DQ 2026-11-05).
-    const passCap = passEnforcement && passEnforcement.getState() !== 'idle' ? Number((passEnforcement.getSessionStatus() || {}).maxPowerW) || 0 : 0;
-    sendCatLog(`[JTCAT] TX power set to ${pct}% by the ${who}` + (pct <= JTCAT_TX_SILENT_PCT ? ' — WARNING: effectively silent, the radio will key with no audio (0 W)' : '')
-      + (passCap > 0 ? ` (the FT8 audio level; the radio's RF power stays capped at the pass's ${passCap} W)` : ''));
+    sendCatLog(jtcatDrive.line(v, origin, passEnforcement && passEnforcement.getState() !== 'idle' ? Number((passEnforcement.getSessionStatus() || {}).maxPowerW) || 0 : 0));
   }, 1200);
   if (origin !== 'main' && win && !win.isDestroyed()) win.webContents.send('jtcat-set-tx-gain', v);
   if (origin !== 'popout' && jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-set-tx-gain', v);
-  if (origin !== 'remote' && remoteServer) remoteServer.broadcastJtcatTxGainState({ value: v });
+  if (origin !== 'remote' && origin !== 'guest' && remoteServer) remoteServer.broadcastJtcatTxGainState({ value: v });
 }
 
 // The one authoritative writer for CW speed — same shape as applyJtcatRxGain.
@@ -5025,6 +5020,8 @@ function sendCatFrequency(hz) {
   // Same reasoning, same sink: JTCAT's RX level is remembered per band, so a
   // band change restores the level that band was last run at.
   jtcatRxGainFollowBand(hz);
+  // And its Drive, per radio and band (#1203); a listen SDR's dial is not the radio's.
+  if (!(sdrHoldsDial() && hz === listenSdr.hz)) jtcatDrive.followBand(hz);
   // JTCAT's band follows a dial turned onto another band's FT8/FT4/FT2
   // watering hole (#115); anything else stays refused by the TX guard.
   jtcatDialFollow(hz);
@@ -31614,8 +31611,8 @@ function connectRemote() {
   remoteServer.on('jtcat-rx-gain', ({ value }) => {
     applyJtcatRxGain(value, 'remote');
   });
-  remoteServer.on('jtcat-tx-gain', ({ value }) => {
-    applyJtcatTxGain(value, 'remote');
+  remoteServer.on('jtcat-tx-gain', ({ value, guest }) => {
+    applyJtcatTxGain(value, guest ? 'guest' : 'remote');
   });
 
   // SSTV from ECHOCAT phone — receive photo, tune, encode, transmit. #357
@@ -41303,9 +41300,7 @@ app.whenReady().then(() => {
   // TX power is persisted now (applyJtcatTxGain). Before this the level
   // reset to 100% on every launch and whatever client connected first
   // re-imposed its own copy — headless included.
-  if (typeof settings.jtcatTxGain === 'number' && Number.isFinite(settings.jtcatTxGain)) {
-    _jtcatDirectTxGainLevel = Math.max(0, Math.min(1, settings.jtcatTxGain));
-  }
+  if (Number.isFinite(settings.jtcatTxGain)) _jtcatDirectTxGainLevel = Math.max(0, Math.min(1, settings.jtcatTxGain));
   // #300: Winlink's transmit level is its own now. Until then it was JTCAT's Drive;
   // an operator who never set one keeps exactly that, written down once.
   if (WinlinkTxLevel.seedTxGain(settings, _jtcatDirectTxGainLevel)) saveSettings(settings);
@@ -41783,6 +41778,7 @@ const CloudShacks = require('./lib/cloud-shacks');
       // APRS: a Guest Pass pauses the iGate and the pass ending resumes it (Casey 2026-11-19).
       try { aprsIgateSync(); aprsIgatePush(); } catch { /* APRS not set up yet */ }
       if (state === 'paused') scopeGuestRestoreOwner('the owner took the radio');
+      jtcatDrive.afterGuest(); // the owner's Drive, once the radio is theirs again
       if (win && !win.isDestroyed()) {
         win.webContents.send('pass-enforcement-state', passEnforcement.getSessionStatus());
       }
@@ -47047,7 +47043,7 @@ const CloudShacks = require('./lib/cloud-shacks');
   ipcMain.handle('sound-tx-state', () => soundTxState());
   // themeNow: the theme in force (Appearance System decided here), for a
   // window that reads the theme from the settings (#376).
-  ipcMain.handle('get-settings', () => ({ ...settingsForWindow(settings), appVersion: getAppDisplayVersion(), remoteShack: isRemoteMode(), shackGrid: isRemoteMode() ? remoteShackGrid : '', themeNow: themeQuery() }));
+  ipcMain.handle('get-settings', () => ({ ...settingsForWindow(settings), ...jtcatDrive.shown(), appVersion: getAppDisplayVersion(), remoteShack: isRemoteMode(), shackGrid: isRemoteMode() ? remoteShackGrid : '', themeNow: themeQuery() }));
   // The rig editor's Test connection for a Zeus / Thetis TCI server: waits
   // for the server's `ready` and sends nothing (lib/tci-rig.js probeTci).
   ipcMain.handle('probe-tci-rig', async (_e, target) => {
@@ -48240,7 +48236,7 @@ const CloudShacks = require('./lib/cloud-shacks');
     // that saves back the settings copy it loaded earlier must not put an
     // old palette back under a choice made since.
     delete newSettings.waterfallPalette;
-    delete newSettings.jtcatRxSource; // JTCAT's receive audio has one writer too, jtcat-set-rx-source (#243)
+    delete newSettings.jtcatRxSource; JtcatDriveBands.dropCopies(newSettings); // one writer each too (#243, #1203)
     stampSstvTemplatesPatch(newSettings);
     dropMachineCredentials(newSettings); // paired shacks and devices are main's alone to write
     setImmediate(() => afterSstvSettingsSaved(newSettings));

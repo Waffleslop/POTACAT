@@ -925,6 +925,8 @@ const TESTS = [
   'test/cloud-api-keys-test.js',
   'test/adif-clean-test.js',
   'test/cloud-tab-ui-test.js',
+  'test/jtcat-drive-bands-test.js', // JTCAT Drive kept per radio and band, and the owner's level around a Guest Pass (#1203)
+  'test/level-box-test.js', // the box to type a level in: what is sent when it is left (#1203)
   'test/jtcat-slider-wheel-test.js',
   'test/alc-meter-test.js',
   'test/pwr-scale-test.js',

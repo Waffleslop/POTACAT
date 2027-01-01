@@ -99,8 +99,8 @@ test('on the guest\'s desktop the shack\'s refusal reaches the log, the VFO wind
 });
 
 test('the FT8 audio level line says the RF power stays at the pass cap', () => {
-  const f = slice('function applyJtcatTxGain(', 'function applyJtcatTxGain(') + main.slice(main.indexOf('function applyJtcatTxGain('), main.indexOf('function applyJtcatTxGain(') + 2500);
-  assert.ok(/\(the FT8 audio level; the radio's RF power stays capped at the pass's \$\{passCap\} W\)/.test(f));
+  const line = require('../lib/jtcat-drive-bands').createDrive({}).line(1, 'guest', 25);
+  assert.ok(/\(the FT8 audio level; the radio's RF power stays capped at the pass's 25 W\)/.test(line));
 });
 
 (async () => {

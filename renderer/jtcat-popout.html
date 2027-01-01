@@ -1207,7 +1207,7 @@
         <select id="jp-rf-power-select" class="hidden" aria-labelledby="jp-rf-power-label" style="font-size:11px;background:var(--bg-tertiary,#0f1419);color:var(--text-primary);border:1px solid var(--border-primary);border-radius:3px;padding:0 2px;"></select>
         <span id="jp-rf-power-val" class="jp-meter-val">&mdash;</span>
       </span>
-      <span id="jp-tx-drive-group" class="jp-meter-group" title="Audio drive % into the radio (logarithmic — fine control at the low end). Sets modulation level, not RF power; TX Pwr is the radio's power.">
+      <span id="jp-tx-drive-group" class="jp-meter-group" title="Audio drive % into the radio (logarithmic — fine control at the low end). Sets modulation level, not RF power; TX Pwr is the radio's power. Remembered for each radio and band. Click the number to type a value.">
         <label for="jp-tx-gain">Drive</label>
         <input type="range" id="jp-tx-gain" min="0" max="100" value="100">
         <span id="jp-tx-gain-val" class="jp-meter-val">100%</span>
@@ -1650,6 +1650,7 @@
   <script src="../lib/qsos-today.js"></script>
   <script src="qsos-today-widget.js"></script>
   <script src="../lib/alc-meter.js"></script>
+  <script src="../lib/level-box.js"></script>
   <script src="../lib/pwr-scale.js"></script>
   <script src="jtcat-popout.js"></script>
 </body>
