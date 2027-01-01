@@ -333,6 +333,7 @@ const TESTS = [
   'test/logbook-qrz-links-test.js', // Logbook QRZ links (Casey 2026-12-02): call -> qrz.com/db/<base call> in Logbook, Contact details and ECHOCAT Web; double-click still edits; footer says what to do; Details re-asks a call QRZ gave nothing for after 10 min
   'test/prefix-overlay-test.js',
   'test/dxpedition-dials-test.js',
+  'test/usage-totals-test.js',
   'test/renderer-global-api-test.js',
   'test/heard-grids-test.js',
   'test/jtcat-rr73-click-log-test.js', // #1060: a click on their RR73 while busy with another station or CQ logs with the reports exchanged earlier; none on record = not logged, with a notice
