@@ -77,6 +77,13 @@ test('an owned value reaches its readers: one file sets it, main.js sees it, and
   assert.match(faults(main(watch), file(undefined, 'function q() { win = null; }')).join(), /^main\/x\.js line 1: win is a copy/);
   assert.deepStrictEqual(faults(main(watch + ' function q(mapWin) { mapWin = 2; }'), file()), [], 'another mapWin');
   assert.deepStrictEqual(faults(main(watch + " function q() { windows.set('map', 2); }"), file()), ['map: set by main.js and main/x.js']);
+  // An owner of one value.
+  const one = (set = 'dbOwner.set(db);') => `const dbOwner = require('./lib/owned-value').ownedValue();\nlet db = null;\nfunction shareWithMain() { ${set} }\n`;
+  const reader = (more = '') => `module.exports = function startX({ dbOwner }) { let db = null; dbOwner.watch((d) => { db = d; }); ${more} return { };\n};`;
+  assert.deepStrictEqual(faults(one(), reader()), []);
+  assert.deepStrictEqual(faults(one(''), reader()), ['dbOwner: no file sets it']);
+  assert.match(faults(one(), reader('function q() { db = null; }')).join(), /^main\/x\.js line 1: db is a copy/);
+  assert.deepStrictEqual(faults(one(), reader('function q() { dbOwner.set(2); }')), ['dbOwner: set by main.js and main/x.js']);
 });
 test('a variable with an owner is given to it right after each assignment; a main/ file that watches only keeps its copy', () => {
   for (const f of files) assert.deepStrictEqual(unshared(readFileOnly(path.join(ROOT, f))), [], f);

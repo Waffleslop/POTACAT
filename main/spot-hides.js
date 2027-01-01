@@ -2,12 +2,13 @@
 const SpotHides = require('../lib/spot-hides');
 
 module.exports = function startSpotHides({
-  saveSettings,
+  windows, saveSettings,
 }) {
 let win = null;
 let settings = null;
 let remoteServer = null;
-function share(now) { ({ win, settings, remoteServer } = now); }
+windows.watch('main', (w) => { win = w; });
+function share(now) { ({ settings, remoteServer } = now); }
 
 // --- Hidden spots: ONE list, here (K8IKO 2026-10-01) ---
 // The desktop window, ECHOCAT Web and the mobile app all render this list and

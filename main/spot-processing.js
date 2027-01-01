@@ -7,11 +7,12 @@ const LogFreqField = require('../lib/log-freq-field');
 const { parseFreqKhz: parseTilesFreqKhz } = require('../lib/tiles');
 
 module.exports = function startSpotProcessing({
-  _potaSpotIds, _potaSpotHistory, _SPOT_HISTORY_CAP, resolveCallsign, ctyEntityByName, _wwffSpotIds, _wwffSpotHistory,
+  ctyOwner, _potaSpotIds, _potaSpotHistory, _SPOT_HISTORY_CAP, resolveCallsign, ctyEntityByName, _wwffSpotIds, _wwffSpotHistory,
 }) {
 let settings = null;
 let ctyDb = null;
-function share(now) { ({ settings, ctyDb } = now); }
+ctyOwner.watch((db) => { ctyDb = db; });
+function share(now) { ({ settings } = now); }
 
 // --- Spot processing ---
 

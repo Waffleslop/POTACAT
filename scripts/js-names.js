@@ -270,26 +270,29 @@ function unshared(src) {
 }
 
 /** Owned values that do not reach their readers, over main.js and main/ together
- *  ({ file: source }; main.js under 'main.js'):
+ *  ({ file: source }; main.js first, under 'main.js'). An owner of one value, made by
+ *  ownedValue(), goes by its own name:
  *  - a name on the owner's list that no file sets, or two files set;
  *  - a name a main/ file sets and main.js neither watches nor asks for: it never sees that window;
  *  - a copy (what a watcher assigns) that is written anywhere but in its watcher. */
 function ownerFaults(sources) {
-  const out = [], names = [], setBy = new Map(), seenByMain = new Set();
+  const out = [], names = [], single = new Set(), setBy = new Map(), seenByMain = new Set();
   for (const [file, src] of Object.entries(sources)) {
     const ast = parse(src), { found } = uses(ast);
     const useOf = new Map(found.map((u) => [u.node, u]));
+    if (file === 'main.js') for (const s of ast.body) if (s.type === 'VariableDeclaration') for (const d of s.declarations) if (d.init && d.id.type === 'Identifier' && /^(require\('\.\/lib\/owned-value'\)\.)?ownedValue\(/.test(src.slice(d.init.start, d.init.end))) { single.add(d.id.name); names.push(d.id.name); }
     const copies = new Map(); // scope + name of a copy -> { name, inside: the nodes its watchers assign }
     (function each(n) {
       if (!n || typeof n !== 'object') return;
       if (Array.isArray(n)) { n.forEach(each); return; }
       const c = n.type === 'CallExpression' ? n : null, a = c && c.arguments;
       if (c && file === 'main.js' && /^(require\('\.\/lib\/owned-value'\)\.)?ownedValues$/.test(src.slice(c.callee.start, c.callee.end))) names.push(...a[0].elements.map((e) => e.value));
-      if (c && c.callee.type === 'MemberExpression' && c.callee.object.name === 'windows' && a[0] && typeof a[0].value === 'string') {
-        const name = a[0].value, what = c.callee.property.name;
+      const one = c && c.callee.type === 'MemberExpression' && single.has(c.callee.object.name);
+      if (one || (c && c.callee.type === 'MemberExpression' && c.callee.object.name === 'windows' && a[0] && typeof a[0].value === 'string')) {
+        const name = one ? c.callee.object.name : a[0].value, what = c.callee.property.name, fn = a[one ? 0 : 1];
         if (what === 'set') setBy.set(name, (setBy.get(name) || new Set()).add(file));
         if (what === 'get' && file === 'main.js') seenByMain.add(name);
-        const f = what === 'watch' && a[1] && a[1].params && a[1].params[0] && a[1].body.type === 'BlockStatement' ? a[1] : null;
+        const f = what === 'watch' && fn && fn.params && fn.params[0] && fn.body.type === 'BlockStatement' ? fn : null;
         for (const s of f ? f.body.body : []) {
           const e = s.type === 'ExpressionStatement' && s.expression, u = e && e.type === 'AssignmentExpression' && e.right.name === f.params[0].name && useOf.get(e.left);
           if (!u || !u.scope) continue;

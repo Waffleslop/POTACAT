@@ -10,13 +10,14 @@ const { fetchSpots: fetchParcSpots } = require('../lib/parc');
 const { fetchSpots: fetchTilesSpots } = require('../lib/tiles');
 
 module.exports = function startSpotFetch({
-  sendCatLog, panadapterWantsSource, processPotaSpots, processSotaSpots, processWwffSpots, processLlotaSpots, processWwbotaSpots,
+  windows, sendCatLog, panadapterWantsSource, processPotaSpots, processSotaSpots, processWwffSpots, processLlotaSpots, processWwbotaSpots,
   processGmaSpots, processParcSpots, processTilesSpots, sendMergedSpots, currentWsjtx, scheduleWsjtxHighlights, parseWatchlist,
   watchlistMatch, notifyWatchlistSpot,
 }) {
 let win = null;
 let settings = null;
-function share(now) { ({ win, settings } = now); }
+windows.watch('main', (w) => { win = w; });
+function share(now) { ({ settings } = now); }
 
 // Tiles polling has its own cadence, decoupled from the user's spot-
 // refresh interval — the tilesontheair.com operator foots the Supabase
