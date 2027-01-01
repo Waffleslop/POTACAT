@@ -164,6 +164,10 @@ jobs:
         env:
           LAYOUT_REQUIRED: '1'
         run: xvfb-run -a node test/header-wrap-layout-test.js
+      - name: Menus and the spot history pop-up close without acting on what is under them
+        env:
+          LAYOUT_REQUIRED: '1'
+        run: xvfb-run -a node test/menu-close-click-test.js
       - name: Modem audio bridge (real bridge window, fake audio device, real modem socket)
         env:
           LAYOUT_REQUIRED: '1'

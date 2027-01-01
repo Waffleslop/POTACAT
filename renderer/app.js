@@ -17662,13 +17662,8 @@ let _spotHistoryEl = null;
 function _hideSpotHistory() {
   if (_spotHistoryEl) { _spotHistoryEl.remove(); _spotHistoryEl = null; }
 }
-document.addEventListener('click', (e) => {
-  if (!_spotHistoryEl) return;
-  if (_spotHistoryEl.contains(e.target)) return;
-  if (e.target.classList && e.target.classList.contains('spot-history-btn')) return;
-  _hideSpotHistory();
-}, true);
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') _hideSpotHistory(); });
+// Closing it, and the toolbar menus, by a click or Esc: lib/menu-close-click.js (#1569).
+MenuCloseClick.install(document, { el: () => _spotHistoryEl, close: _hideSpotHistory });
 
 function _fmtSpotAgo(iso) {
   if (!iso) return '';
@@ -17685,6 +17680,7 @@ async function showSpotHistoryPopover(anchorEl, { source, callsign, reference, a
   _hideSpotHistory();
   const pop = document.createElement('div');
   pop.className = 'spot-history-popover';
+  pop.dataset.histKey = MenuCloseClick.historyKey(anchorEl);
   pop.innerHTML = `<div class="sh-header">
       <strong>${callsign}</strong>${reference ? ' · <span class="sh-ref">' + reference + '</span>' : ''}
       <span class="sh-source">${(source || '').toUpperCase()}</span>
