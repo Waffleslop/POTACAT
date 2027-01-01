@@ -2861,7 +2861,7 @@ function _applyPopoutTheme(payload) {
           txHzEl.textContent = hz;
           txHzEl.style.left = pct + '%';
           // Set TX freq on the engine for this slice
-          window.api.jtcatSetTxFreq(hz);
+          window.api.jtcatSetTxFreq(hz, true); // operator move — honored under Hold TX Freq, re-pins
           // Focus this slice for TX
           if (jtcatManager) window.api.saveSettings({ _multiTxSlice: sliceId });
         });
