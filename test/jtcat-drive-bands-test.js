@@ -85,7 +85,7 @@ test('a guest\'s changes are not kept, and the owner\'s level comes back when th
     const c = shack();
     c.dial(14.074);
     if (kept) c.set(0.25, 'popout');
-    const mine = c.level(), map = JSON.stringify(c.settings.jtcatTxGainByBand);
+    const mine = c.level(), map = JSON.stringify({ A: { '20m': mine } }); // the owner's own, filed by the pass if it was not kept
     c.pass = 'active';
     c.set(1, 'guest'); c.dial(7.074); c.set(0.9, 'guest'); c.dial(14.074);
     c.pass = 'ended';
@@ -194,7 +194,7 @@ test('a pass that visited a band with a kept level leaves the owner the level fr
       const c = shack();
       c.dial(7.074); c.set(0.81, 'popout');
       c.dial(21.074); c.live = c.settings.jtcatTxGain = 0.04; // in force, nothing kept here
-      const kept = JSON.stringify(c.settings.jtcatTxGainByBand);
+      const kept = '{"A":{"40m":0.81,"15m":0.04}}'; // 15m: the owner's level, where the owner was
       c.pass = 'active'; c.after();
       c.dial(7.074);
       assert.strictEqual(c.level(), 0.81, 'the band\'s own level');
@@ -234,6 +234,109 @@ test('taken back, moved by the owner, and ended: no jump when the pass runs out'
   assert.strictEqual(before, 0.5, 'the owner\'s own on a band with none kept');
   c.pass = 'ended'; c.after();
   assert.strictEqual(c.level(), before);
+});
+
+// Fault: 20m came back at 40m's level once the pass had ended on 40m.
+test('the band the owner was on when a pass first changed Drive gets its level back later; no other band is filed', () => {
+  const start = () => {
+    const c = shack();
+    c.dial(7.074); c.set(0.81, 'popout');
+    c.dial(14.074); c.live = c.settings.jtcatTxGain = 0.04; // in force, not kept
+    c.pass = 'active';
+    return c;
+  };
+  const ways = {
+    'band load': (c) => c.dial(7.074),
+    'through a band with none kept': (c) => { c.dial(21.074); c.dial(7.074); },
+    'guest sets on the way': (c) => { c.dial(21.074); c.set(1, 'guest'); c.dial(7.074); },
+    'guest sets while the move waits for an over': (c) => { c.tx = true; c.dial(7.074); c.set(1, 'guest'); c.tx = false; },
+    'guest sets first': (c) => { c.set(1, 'guest'); c.dial(7.074); },
+    'owner moves while they have it back': (c) => { c.pass = 'paused'; c.after(); c.dial(7.074); },
+  };
+  for (const how of Object.keys(ways)) {
+    const c = start();
+    ways[how](c);
+    c.pass = 'ended'; c.after();
+    assert.strictEqual(c.level(), 0.81, how);
+    assert.strictEqual(JSON.stringify(c.settings.jtcatTxGainByBand), '{"A":{"40m":0.81,"20m":0.04}}', how);
+    c.dial(14.074);
+    assert.strictEqual(c.level(), 0.04, how);
+  }
+  // A pass that changes nothing files nothing; nor does one with no band known, or another shack's level.
+  const c = start();
+  c.dial(21.074); c.dial(14.074); c.pass = 'ended'; c.after();
+  assert.strictEqual(JSON.stringify(c.settings.jtcatTxGainByBand), '{"A":{"40m":0.81}}');
+  const n = shack({ pass: 'active' });
+  n.dial(14.074); n.set(1, 'guest');
+  assert.strictEqual(n.settings.jtcatTxGainByBand, undefined);
+  for (const back of [true, false]) {
+    const r = shack();
+    r.dial(14.074); r.remote = true; r.set(0.9, 'popout');
+    r.remote = !back; r.pass = 'active'; r.set(1, 'guest');
+    assert.strictEqual(r.settings.jtcatTxGainByBand, undefined);
+  }
+  const away = shack();
+  away.dial(14.074); away.remote = true; away.pass = 'active'; away.set(1, 'guest');
+  assert.strictEqual(away.settings.jtcatTxGainByBand, undefined);
+  // Only the first change: a band the owner went to later in the pass is not filed.
+  const l = start();
+  l.dial(7.074); l.pass = 'paused'; l.after(); l.dial(21.074);
+  l.pass = 'active'; l.set(1, 'guest');
+  assert.strictEqual(JSON.stringify(l.settings.jtcatTxGainByBand), '{"A":{"40m":0.81,"20m":0.04}}');
+  // One already kept is not written over by the level in force.
+  const k = start();
+  k.settings.jtcatTxGainByBand.A['20m'] = 0.3;
+  k.set(1, 'guest');
+  assert.strictEqual(k.settings.jtcatTxGainByBand.A['20m'], 0.3);
+});
+
+// Fault: it went up to the level from before the pass.
+test('a band with nothing kept is never louder than the level in force, for a guest or an owner who took the radio back', () => {
+  const on40 = () => {
+    const c = shack();
+    c.dial(7.074); c.set(0.04, 'popout');
+    c.dial(21.074); c.live = c.settings.jtcatTxGain = 0.81;
+    c.pass = 'active'; c.dial(7.074);
+    assert.strictEqual(c.level(), 0.04);
+    return c;
+  };
+  const g = on40();
+  g.dial(14.074);
+  assert.strictEqual(g.level(), 0.04, 'guest');
+  const o = on40();
+  o.pass = 'paused'; o.after(); o.dial(14.074);
+  assert.strictEqual(o.level(), 0.04, 'owner');
+  o.pass = 'ended'; o.after();
+  assert.strictEqual(o.level(), 0.04, 'and the pass running out does not raise it');
+  assert.strictEqual(o.nextStart().level(), 0.04);
+  // The radio was never the guest's to change: moved by the owner during the pause only.
+  const p = shack();
+  p.dial(7.074); p.set(0.04, 'popout');
+  p.dial(21.074); p.live = p.settings.jtcatTxGain = 0.81;
+  p.pass = 'paused'; p.dial(7.074); p.dial(14.074);
+  p.pass = 'ended'; p.after();
+  assert.strictEqual(p.level(), 0.04);
+  // Handed back after that, and raised by the guest: the end is the owner's again.
+  const h = on40();
+  h.pass = 'paused'; h.after(); h.pass = 'active'; h.dial(14.074); h.set(1, 'guest');
+  h.pass = 'ended'; h.after();
+  assert.strictEqual(h.level(), 0.81, 'the one from before the pass');
+});
+
+test('a level the guest chose stays when the guest moves to a band with none kept', () => {
+  for (const v of [1, 0.01]) {
+    const c = shack();
+    c.dial(14.074); c.set(0.25, 'popout');
+    c.pass = 'active'; c.set(v, 'guest');
+    c.dial(21.074);
+    assert.strictEqual(c.level(), v);
+  }
+  // Not once the owner has the radio, also if the over they took it back in has just ended.
+  const c = shack();
+  c.dial(14.074); c.set(0.25, 'popout');
+  c.pass = 'active'; c.set(1, 'guest');
+  c.pass = 'paused'; c.dial(21.074);
+  assert.strictEqual(c.level(), 0.25);
 });
 
 test('the pass ends during an over, with a band change waiting: the new band counts', () => {
