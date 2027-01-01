@@ -225,7 +225,8 @@ function staleReturns(src) {
 /** Variables with an owner (a variable given to one by owner.set(v) or owner.set('name', v))
  *  that are assigned without telling it at once: a reader would keep the old value, with no
  *  error. The next statement must be that same set. It counts for the value the variable
- *  starts with too, unless that is null, which is what an owner starts with. */
+ *  starts with too, unless that is null, which is what an owner starts with. A set of
+ *  anything but such a variable is a fault too. */
 function unshared(src) {
   const ast = parse(src), { found } = uses(ast);
   const useOf = new Map(found.map((u) => [u.node, u]));
@@ -241,13 +242,15 @@ function unshared(src) {
   const owners = new Set(['windows']);
   for (const s of ast.body) if (s.type === 'VariableDeclaration') for (const d of s.declarations) if (d.init && d.id.type === 'Identifier' && /^(require\('\.\/lib\/owned-value'\)\.)?ownedValues?\(/.test(src.slice(d.init.start, d.init.end))) owners.add(d.id.name);
 
+  const loose = []; // a set of anything but a variable of the file: the file's own copy stays behind
   const want = []; // { scope, name, next: what the statement after an assignment must be }
   const after = new Map(); // the target of `x = ...;`, or a `let x = ...`, -> the text of the call right after it
   (function each(n) {
     if (!n || typeof n !== 'object') return;
     if (!Array.isArray(n)) {
       const o = ownerSet(n);
-      if (o) want.push({ scope: o.u.scope, name: o.u.name, next: o.text });
+      if (o && o.u.scope.declared.has(o.u.name)) want.push({ scope: o.u.scope, name: o.u.name, next: o.text });
+      else if (n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && n.callee.property.name === 'set' && owners.has(n.callee.object.name)) loose.push(`${src.slice(n.start, n.end)} gives no variable (line ${n.loc.start.line})`);
       for (const k of Object.keys(n)) if (k !== 'loc') each(n[k]);
       return;
     }
@@ -263,7 +266,7 @@ function unshared(src) {
     const d = w.scope.declared.get(w.name);
     if (d && d.init && d.init.value !== null && !written.some((u) => u.node === d)) written.push({ scope: w.scope, name: w.name, node: d });
   }
-  return written.filter((u) => want.some((w) => w.scope === u.scope && w.name === u.name && after.get(u.node) !== w.next)).map((u) => `${u.name} (line ${u.node.loc.start.line})`);
+  return loose.concat(written.filter((u) => want.some((w) => w.scope === u.scope && w.name === u.name && after.get(u.node) !== w.next)).map((u) => `${u.name} (line ${u.node.loc.start.line})`));
 }
 
 /** Owned values that do not reach their readers, over main.js and main/ together
