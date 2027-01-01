@@ -80,11 +80,19 @@ Rule: a setting that is operating policy is per profile; a setting about this ma
 - A station the operator cancels or skips is not answered or called by Hunt until Hunt is switched off (drop, skips), and
   that holds while Hunt's fallback Run fills in: not picked, and not counted as a reason to go back to Hunt. In a Run the
   operator started, every station may be answered.
-- TX off by the operator: Hunt starts nothing (no caller, no CQ, no fallback Run) until TX is on again, the operator
-  calls someone, or Hunt is switched on (txHeld); the Hunt line says it is waiting, and clears at once when TX is on or
-  Hunt ends. A fallback Run does not call CQ again either: it goes back to Hunt, which waits. A Cancel alone is not TX off.
+- next() hands the state machine the chosen caller's decode only: it answers the first decode that calls us, so the
+  whole list let a cancelled or Never answer station in. The Field Day branch reads skipCall too (Never answer and
+  cancelled; a station worked before is still answered there, because an earlier day's contact is not a Field Day dupe).
+- TX off by the operator: Hunt starts nothing (no caller, no CQ, no fallback Run), and no RR73 resend (#1243) and no
+  armed spot target goes out either (quiet), until the operator turns TX on or starts Hunt, a Run, a CQ or a reply
+  (operatorStarts). An engine whose TX is on proves nothing: automatic sends turn it on. The Hunt line says it is
+  waiting, and clears at once when TX is on or Hunt ends. A Cancel alone is not TX off.
+- TX off in Hunt's fallback Run (holdFallback): in its CQ, or paused, it goes back to Hunt at once and the CQ is dropped,
+  so nothing old goes out when TX comes on. A contact under way is kept for the callers' window (60 s FT8) in case TX
+  comes on again, then left.
 - The JTCAT window's TX button follows the engine (lib/jtcat-tx-state.js, jtcat-tx-on), and is on while Hunt may turn TX
-  on by itself. Never set it from a QSO message, except while the window drives another shack.
+  on by itself. Told again when an engine is rebuilt (mode family).
+  Never set it from a QSO message, except while the window drives another shack.
 - Emptied by Hunt off, Halt, TX off (and kept empty until TX is on again), a Run, or the setting off. Not in Field Day or hound mode.
 
 ### Chimes (jtcatChimeCall, jtcatChimeStop; machine-wide; Casey 2026-11-24)

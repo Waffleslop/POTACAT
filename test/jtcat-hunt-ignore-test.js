@@ -73,7 +73,7 @@ test('a QSO that gives up at the tries cap puts its call on the skip list; a CQ 
 test('Never answer also covers stations calling me and Run\'s callers', () => {
   // What Hunt's callers are held to (lib/jtcat-hunt-callers.js; run in test/jtcat-hunt-callers-test.js).
   assert.ok(/blocked: \(call, band, mode\) => HuntFilters\.isIgnored\(call, jtcatIgnoreList\(\)\) \|\| jtcatLogReviews\.holds\(call, band, mode\)\n\s+\|\| jtcatWorkedInfo\(call, band, mode\)\.blocking,/.test(main));
-  assert.ok(/deps\.skipCall = \(call\) => jtcatIsWorkedCall\(call, band, mode\) \|\| HuntFilters\.isIgnored\(call, jtcatIgnoreList\(\)\) \|\|/.test(main));
+  assert.ok(/deps\.skipCall = \(call\) => \(!q\.fd && jtcatIsWorkedCall\(call, band, mode\)\) \|\| HuntFilters\.isIgnored\(call, jtcatIgnoreList\(\)\) \|\|/.test(main));
 });
 
 test('both settings are per profile, bridged, and re-send the state', () => {

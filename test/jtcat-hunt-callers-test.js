@@ -32,11 +32,12 @@ function shack(o) {
   c.q = createHuntCallers({
     engines: () => [c.eng, ...(c.slices || [])],
     qso: (s) => c[s], hunting: () => c.hunt, fillingIn: () => c.filling, runOn: () => c.run, answers: () => c.answers && !c.fd,
-    myCall: () => ME, bandMode: () => ({ band: c.band, mode: 'FT8' }), sessionKey: (a, b, m) => `${a}|${b}|${m}`, windowMs: () => 60000,
+    myCall: () => ME, bandMode: (e) => ({ band: (e && e.band) || c.band, mode: 'FT8' }), sessionKey: (a, b, m) => `${a}|${b}|${m}`, windowMs: () => 60000,
     blocked: (x) => c.worked.includes(x) || c.held.includes(x) || c.ignored.includes(x),
     slotOk: (slot) => TxSlot.workableUnderLock(c.lock, slot),
     mayStart: () => !c.swr && c.mayStart,
-    letGo: (s) => { c[s] = null; }, status, log: (m) => log.push(m),
+    letGo: (s) => { c[s] = null; }, status,
+    backToHunt: () => { Object.assign(c, { filling: false, run: false, hunt: true, popout: null, remote: null }); c.eng._txEnabled = false; }, log: (m) => log.push(m),
   }, () => c.now);
   c.gaveUpOn = (call) => c.q.gaveUp({ call, _hunt: true });
   // One decode cycle in the order the decode handler runs it, and its answer.
@@ -151,7 +152,7 @@ const inQso = (call) => ({ mode: 'reply', phase: 'r+report', call, _hunt: true }
     c.popout = null;
     assert.strictEqual(await c.cycle([]), false);
     assert.strictEqual(c.eng._txEnabled, false);
-    c.popout = inQso('K9XYZ'); c.eng._txEnabled = true;
+    c.popout = inQso('K9XYZ'); c.q.txSwitch(true);
     await c.cycle([dec('W1ME N8PFK EM79', -10)]);
     c.popout = null;
     assert.strictEqual(await c.cycle([]), true);
@@ -203,7 +204,7 @@ const inQso = (call) => ({ mode: 'reply', phase: 'r+report', call, _hunt: true }
     for (const x of ['EM79', '-07', 'R-07']) assert.strictEqual(await c.cycle([dec('W1ME N8PFK ' + x, 3)]), false);
     assert.strictEqual(c.eng._txEnabled, false);
     assert.deepStrictEqual(c.sent, []);
-    c.eng._txEnabled = true; // TX on, or a call of the operator's own
+    c.q.operatorStarts('K9XYZ'); // a call of the operator's own
     assert.strictEqual(await c.cycle([dec('W1ME N8PFK EM79', 3)]), true);
   });
 
@@ -248,8 +249,7 @@ const inQso = (call) => ({ mode: 'reply', phase: 'r+report', call, _hunt: true }
     c.q.txSwitch(true);
     assert.strictEqual(shown(c), '', 'the TX button');
     c = await held();
-    c.eng._txEnabled = true; // the operator called somebody
-    await c.cycle([]);
+    c.q.operatorStarts('K9XYZ');
     assert.strictEqual(shown(c), '', 'a call of the operator\'s own');
     c = await held();
     c.q.started();
@@ -280,6 +280,118 @@ const inQso = (call) => ({ mode: 'reply', phase: 'r+report', call, _hunt: true }
     assert.strictEqual(c.q.txShown(), true);
     Object.assign(c, { hunt: false, popout: null }); c.eng._txEnabled = false;
     assert.strictEqual(c.q.txShown(), false, 'Hunt off, nothing enabled');
+  });
+
+  await test('a cancelled, ignored or worked station calling in the same cycle does not get the answer meant for another', async () => {
+    for (const fd of [true, false]) { // fd: nobody is in the queue, the decode itself is answered
+      for (const how of ['dropped', 'ignored', 'held', 'worked']) {
+        const c = shack({ fd });
+        if (how === 'dropped') c.q.drop('K9XYZ'); else c[how] = ['K9XYZ'];
+        const got = c.q.next([dec('W1ME K9XYZ EM79', 9), dec('W1ME N8PFK EM79', -15)], ME);
+        assert.strictEqual(got.call, 'N8PFK', how);
+        const qso = { mode: 'cq', phase: 'cq', call: null, myCall: ME };
+        SM.advanceJtcatQso(qso, got.results, (m) => { qso.sent = m; }, () => {}, {});
+        assert.strictEqual(qso.sent, 'N8PFK W1ME -15', how);
+      }
+    }
+    // The strongest is only closing a contact: whoever calls is answered.
+    const c = shack();
+    assert.strictEqual(c.q.next([dec('W1ME K9XYZ RR73', 9), dec('W1ME N8PFK EM79', -15)], ME).call, 'N8PFK');
+    assert.strictEqual(c.q.next([dec('W1ME K9XYZ 73', 9)], ME), null);
+  });
+
+  await test('only the operator lifts TX off: an engine turned on by a resend or a final 73 does not', async () => {
+    const c = shack();
+    c.q.txSwitch(false);
+    c.eng._txEnabled = true; // something automatic
+    assert.strictEqual(c.q.txHeld(), true);
+    assert.strictEqual(await c.cycle([dec('W1ME N8PFK EM79', 3)]), false);
+    c.popout = hunting('K2BBB'); c.gaveUpOn('K1AAA');
+    await c.cycle([dec('W1ME K1AAA -07', -11)]);
+    assert.strictEqual(c.popout.call, 'K2BBB', 'nor does Hunt leave its call for a late answer');
+    for (const lift of [() => c.q.txSwitch(true), () => c.q.operatorStarts(), () => c.q.operatorStarts('K9XYZ'), () => c.q.started()]) {
+      c.q.txSwitch(false);
+      lift();
+      assert.strictEqual(c.q.txHeld(), false);
+    }
+  });
+
+  await test('nothing automatic goes out (quiet) with TX off in Hunt or its fallback; other operating is not touched', () => {
+    const c = shack();
+    assert.strictEqual(c.q.quiet(), false);
+    c.q.txSwitch(false);
+    assert.strictEqual(c.q.quiet(), true);
+    Object.assign(c, { hunt: false, filling: true });
+    assert.strictEqual(c.q.quiet(), true);
+    c.filling = false;
+    assert.strictEqual(c.q.quiet(), false);
+  });
+
+  const filling = (qso) => shack({ hunt: false, filling: true, run: true, popout: qso });
+  await test('TX off in the fallback\'s CQ: Hunt is back at once, waiting, with the line; no CQ is left to go out later', async () => {
+    const c = filling({ mode: 'cq', phase: 'cq', call: null });
+    c.q.txSwitch(false);
+    assert.deepStrictEqual([c.filling, c.hunt, c.popout], [false, true, null]);
+    assert.match(c.line[c.line.length - 1].text, /TX is off/);
+    assert.strictEqual(await c.cycle([dec('W1ME N8PFK EM79', -10)]), false, 'nobody is taken meanwhile');
+    c.q.txSwitch(true);
+    assert.strictEqual(await c.cycle([]), false, 'and nobody from then is answered');
+    assert.deepStrictEqual(c.sent, []);
+  });
+
+  await test('TX off in a fallback contact: kept for a minute, then left; TX on in time, it goes on', async () => {
+    const c = filling(inQso('K9XYZ'));
+    c.q.txSwitch(false);
+    assert.strictEqual(c.popout.call, 'K9XYZ');
+    c.now += 59000; c.q.holdFallback();
+    assert.strictEqual(c.popout.call, 'K9XYZ');
+    c.q.txSwitch(false); // pressed again: the minute does not start over
+    c.now += 1000; c.q.holdFallback();
+    assert.deepStrictEqual([c.popout, c.hunt], [null, true]);
+    assert.ok(c.log.some((l) => /left the contact with K9XYZ, not logged/.test(l)));
+    // A contact that just closed is left to the cycle that marks it worked.
+    const done = filling(Object.assign(inQso('N8PFK'), { phase: 'done' }));
+    done.q.txSwitch(false); done.now += 61000; done.q.holdFallback();
+    assert.strictEqual(done.popout.call, 'N8PFK');
+    const on = filling(inQso('K9XYZ'));
+    on.q.txSwitch(false); on.now += 30000; on.q.txSwitch(true);
+    on.now += 60000; on.q.holdFallback();
+    assert.strictEqual(on.popout.call, 'K9XYZ');
+  });
+
+  await test('the queue is emptied by Hunt off and by TX off: nobody from before is answered', async () => {
+    const waiting = async () => {
+      const c = shack({ popout: inQso('K9XYZ') });
+      await c.cycle([dec('W1ME N8PFK EM79', -10)]);
+      await c.cycle([dec('W1ME N8PFK EM79', -10)]);
+      return c;
+    };
+    const off = await waiting();
+    off.q.clear(); off.popout = null; // Hunt off and on again
+    assert.strictEqual(await off.cycle([]), false);
+    const tx = await waiting();
+    tx.q.txSwitch(false); tx.q.txSwitch(true); // no cycle in between
+    tx.popout = null;
+    assert.strictEqual(await tx.cycle([]), false);
+    // Heard while TX is off, TX on before the next cycle.
+    const held = shack({ popout: inQso('K9XYZ') });
+    held.q.txSwitch(false);
+    await held.cycle([dec('W1ME N8PFK EM79', -10)]); await held.cycle([dec('W1ME N8PFK EM79', -10)]);
+    held.q.txSwitch(true); held.popout = null;
+    assert.strictEqual(await held.cycle([]), false);
+    const kept = await waiting();
+    kept.popout = null;
+    assert.strictEqual(await kept.cycle([]), true, 'otherwise they are');
+  });
+
+  await test('a station given up on is remembered for the band of the slice it was called on', async () => {
+    const c = shack({ popout: hunting('K2BBB') });
+    c.q.gaveUp({ call: 'K1AAA', _hunt: true }, { band: '40M' });
+    await c.cycle([dec('W1ME K1AAA -07', -11)]);
+    assert.strictEqual(c.popout.call, 'K2BBB', 'not on 20 m');
+    c.band = '40M';
+    await c.cycle([dec('W1ME K1AAA -07', -11)]);
+    assert.strictEqual(c.popout.call, 'K1AAA');
   });
 
   console.log(`\nHunt callers: ${pass} passed, ${fail} failed`);

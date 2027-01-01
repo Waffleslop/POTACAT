@@ -527,12 +527,6 @@ test('TX off holds the fallback Run: no CQ after a QSO, none on resuming from a 
   on.ctx.setQso(doneWith('K1ABC'));
   await on.ctx.cycle([], 'P1');
   assert.deepStrictEqual(on.built, ['CQ']);
-  // A Run the operator started is theirs.
-  const own = harness();
-  own.ctx.setQso(doneWith('K1ABC'));
-  own.ctx.hunt.txSwitch(false);
-  await own.ctx.cycle([], 'P1');
-  assert.deepStrictEqual(own.built, ['CQ']);
 });
 
 test('TX off: Hunt does not fall back to calling CQ; TX on again, it does', () => {
@@ -548,6 +542,128 @@ test('TX off: Hunt does not fall back to calling CQ; TX on again, it does', () =
   assert.strictEqual(started, 1);
 });
 
+test('TX off in the fallback\'s CQ, pressed on the window or the phone: Hunt waits, and the window is told', () => {
+  for (const [from, to] of [["ipcMain.on('jtcat-enable-tx'", '\n  });\n'], ["remoteServer.on('jtcat-enable-tx'", '\n  });\n']]) {
+    const h = fallback();
+    let push = 0, handler = null;
+    const on = { on: (ch, fn) => { handler = fn; } };
+    Object.assign(h.ctx, { ipcMain: on, remoteServer: on, jtcatNoteOperatorAtRadio() {}, jtcatRr73WatchClear() {}, jtcatTxStatePush: () => { push++; }, jtcatHuntCallers: h.ctx.hunt });
+    const a = main.indexOf(from);
+    vm.runInContext(main.slice(a, main.indexOf(to, a) + to.length), h.ctx);
+    const press = (v) => (from.startsWith('ipc') ? handler({}, v) : handler({ enabled: v }));
+    h.ctx.setQso({ mode: 'cq', phase: 'cq', call: null, myCall: ME });
+    h.engine._txEnabled = true;
+    press(false);
+    assert.strictEqual(h.ctx.jtcatHuntFallbackMode, '');
+    assert.strictEqual(h.ctx.jtcatAutoCqMode, 'all');
+    assert.strictEqual(h.ctx.getQso(), null);
+    assert.strictEqual(h.engine._txEnabled, false);
+    assert.strictEqual(push, 1);
+    press(true);
+    assert.strictEqual(push, 2);
+    assert.strictEqual(h.ctx.hunt.txHeld(), false);
+    // In a fallback contact: the cycle's own tick leaves it after a minute.
+    const real = Date.now; // the lib keeps this process's clock
+    let late = 0;
+    Date.now = () => real() + late;
+    let g;
+    try { g = fallback(); } finally { Date.now = real; }
+    g.ctx.setQso({ mode: 'cq', phase: 'cq-report', call: 'N8PFK', myCall: ME });
+    g.ctx.hunt.txSwitch(false);
+    g.ctx.fallbackTick([], 'FT8');
+    assert.strictEqual(g.ctx.getQso().call, 'N8PFK');
+    late = 61000;
+    g.ctx.fallbackTick([], 'FT8');
+    assert.strictEqual(g.ctx.getQso(), null);
+  }
+});
+
+test('stopped while the next CQ is encoded (Halt, TX off): no CQ is left behind, and Hunt is not switched on by it', async () => {
+  const slow = (h, during) => { h.ctx.jtcatBuildCqQso = async () => { h.engine._txEnabled = true; during(); return { mode: 'cq', phase: 'cq', call: null, txMsg: 'CQ W5XY EM12' }; }; };
+  const h = fallback();
+  h.ctx.setQso(doneWith('K1ABC'));
+  slow(h, () => h.ctx.hunt.txSwitch(false));
+  assert.strictEqual(await h.ctx.rearmCq('popout'), false);
+  assert.strictEqual(h.ctx.getQso(), null);
+  assert.strictEqual(h.engine._txEnabled, false);
+  // The first CQ of the fallback, the same; and a Halt there leaves Hunt off.
+  for (const how of ['tx', 'halt']) {
+    const s = harness({ jtcatHuntCqFallback: true });
+    Object.assign(s.ctx, { JtcatRunRefusal: require('../lib/jtcat-run-refusal'), jtcatModeHopEnabled: () => false, clearSpotTarget() {}, jtcatQuietPick: () => ({ hz: 1500 }),
+      jtcatSessionLimitStart() {}, JtcatQuietFreq: { describePick: () => '' }, JTCAT_HUNT_FALLBACK_PERIODS: 3, jtcatFullAutoCq: false, jtcatAutoCqMode: 'all' });
+    s.engine.setTxFreq = () => {};
+    vm.runInContext(fnSrc('async function startFullAutoCq(') + fnSrc('async function jtcatHuntFallbackStart('), s.ctx);
+    slow(s, () => { if (how === 'tx') s.ctx.hunt.txSwitch(false); else { s.ctx.jtcatHuntFallbackMode = ''; vm.runInContext("stopFullAutoCq('Halt')", s.ctx); } });
+    await vm.runInContext('jtcatHuntFallbackStart()', s.ctx);
+    assert.strictEqual(s.ctx.getQso(), null, how);
+    assert.strictEqual(s.engine._txEnabled, false);
+    assert.strictEqual(s.ctx.jtcatAutoCqMode, how === 'tx' ? 'all' : 'off');
+  }
+});
+
+test('Field Day in the fallback Run: a cancelled or Never answer station is not answered, a worked one is, as before', async () => {
+  const run = async (set) => {
+    const h = fallback();
+    set(h);
+    h.ctx.setQso({ mode: 'cq', phase: 'cq', call: null, fd: true, myExch: '2A STX', myCall: ME, txMsg: 'CQ FD W5XY EM12', txRetries: 0 });
+    vm.runInContext("processPopoutJtcatQso([{ text: 'W5XY N8PFK 3A OH', db: -5, df: 900, slot: 'odd' }, { text: 'W5XY KD0AA 1D MN', db: -15, df: 1500, slot: 'odd' }])", h.ctx);
+    return h.ctx.getQso().call;
+  };
+  assert.strictEqual(await run(() => {}), 'N8PFK');
+  assert.strictEqual(await run((h) => h.ctx.hunt.drop('N8PFK')), 'KD0AA');
+  assert.strictEqual(await run((h) => { h.ctx.jtcatIgnoreList = () => ['N8PFK']; }), 'KD0AA');
+  assert.strictEqual(await run((h) => h.ctx.workedSet.add('N8PFK')), 'N8PFK');
+});
+
+test('a late answer waits for main.js\'s own limits: the SWR guard, the session limit, and when callers are answered at all', () => {
+  const late = (set) => {
+    const h = harness();
+    Object.assign(h.ctx, { jtcatFullAutoCq: false, jtcatAutoCqMode: 'all' });
+    h.engine._txEnabled = true;
+    h.ctx.setQso({ mode: 'reply', phase: 'reply', call: 'K2BBB', _hunt: true });
+    h.ctx.hunt.gaveUp({ call: 'K1AAA', _hunt: true }, h.engine);
+    h.ctx.hunt.tick([{ text: 'W5XY K1AAA -07', db: -11, df: 1500, slot: 'odd' }]);
+    set(h);
+    return h.ctx.hunt.lateAnswer();
+  };
+  assert.strictEqual(late(() => {}), true);
+  assert.strictEqual(late((h) => { h.ctx.jtcatSwrLatchBlocksHunt = () => true; }), false, 'SWR guard');
+  assert.strictEqual(late((h) => { h.ctx.JtcatSessionLimit.mayStartNew = () => false; }), false, 'session limit');
+  assert.strictEqual(late((h) => { h.ctx.settings.jtcatAnswerCallers = false; }), false, 'setting off');
+  assert.strictEqual(late((h) => { h.ctx.settings.jtcatHoundMode = true; }), false, 'hound');
+  assert.strictEqual(late((h) => { h.engine._autoSeq = false; }), false, 'Auto-Seq off');
+  assert.strictEqual(late((h) => { h.ctx.jtcatFdContext = () => ({ myExch: '2A STX' }); }), false, 'Field Day');
+});
+
+test('TX off in Hunt: no RR73 resend and no spot target call; without Hunt they are as before', () => {
+  const resend = (held) => {
+    const h = harness({ jtcatResendRr73: true });
+    Object.assign(h.ctx, { jtcatFullAutoCq: false, jtcatAutoCqMode: 'all', jtcatHuntCallers: h.ctx.hunt, remoteJtcatSetTxMsg() {} });
+    h.ctx.settings.jtcatAnswerCallers = false; // a caller would win over the resend
+    const a = main.indexOf("const JtcatRr73Resend = require("), b = main.indexOf('function popoutJtcatOnDone(', a);
+    vm.runInContext(main.slice(a, b).replace('./lib/', '../lib/') + '\nthis.arm = jtcatRr73WatchOnDone; this.watchTick = jtcatRr73WatchTick; this.watch = _jtcatRr73Watch;', h.ctx);
+    const q = { mode: 'cq', phase: 'done', call: 'K1ABC', myCall: ME, txMsg: 'K1ABC W5XY RR73', _txSentMsg: 'K1ABC W5XY RR73', _closeOn: 'R-07', _closeSlot: 'even', _logged: true, txRetries: 0 };
+    const rep = [{ text: 'W5XY K1ABC R-07', db: -5, df: 1500, slot: 'odd' }];
+    return { h, q, rep };
+  };
+  let r = resend();
+  assert.strictEqual(r.h.ctx.arm('popout', r.q, rep(r), r.h.engine), true, 'TX on: sent again');
+  r = resend();
+  r.h.ctx.hunt.txSwitch(false);
+  assert.strictEqual(r.h.ctx.arm('popout', r.q, rep(r), r.h.engine), false);
+  assert.strictEqual(r.h.ctx.watch.popout, null, 'nor watched: it would go out when TX comes on');
+  assert.strictEqual(r.h.engine._txEnabled, false);
+  // Armed before TX went off.
+  r = resend();
+  r.h.ctx.arm('popout', r.q, null, r.h.engine);
+  assert.ok(r.h.ctx.watch.popout);
+  r.h.ctx.hunt.txSwitch(false);
+  assert.strictEqual(r.h.ctx.watchTick('popout', rep(r), r.h.engine), false);
+  assert.strictEqual(r.h.engine._txEnabled, false);
+  assert.ok(/tgt\.status === 'armed' && !popoutJtcatQso && !remoteJtcatQso && !jtcatFullAutoCq && !jtcatHuntCallers\.quiet\(\)\) \{/.test(main), 'the spot target watcher');
+  function rep(x) { return x.rep; }
+});
+
 test('wiring (#1320): TX off holds Hunt before callers and CQs; Cancel and Skip drop the station on both surfaces', () => {
   assert.ok(/if \(jtcatAutoCqMode !== 'off' && !popoutJtcatQso && !remoteJtcatQso\) \{[\s\S]{0,200}if \([^\n]* && !jtcatHuntCallers\.txHeld\(\)\) \{[\s\S]{0,500}jtcatTryAnswerDirectCaller\([\s\S]{0,300}jtcatWorkableCallers\(/.test(main));
   assert.strictEqual(main.split('jtcatHuntCallers.txSwitch(enabled);').length, 3);
@@ -555,9 +671,21 @@ test('wiring (#1320): TX off holds Hunt before callers and CQs; Cancel and Skip 
     assert.ok(main.includes(`jtcatHuntCallers.drop(${s}JtcatQso && ${s}JtcatQso.call);`), s + ' Cancel');
     assert.ok(main.includes(`${s}JtcatQso = null; jtcatHuntCallers.drop(q.call);`), s + ' Skip');
   }
-  assert.ok(fnSrc('async function jtcatSupersedeQsos(').includes('jtcatHuntCallers.undrop(newCall);'));
+  assert.ok(fnSrc('async function jtcatSupersedeQsos(').includes('jtcatHuntCallers.operatorStarts(newCall);'));
   assert.ok(fnSrc('function jtcatHandleRetryStall(').includes('jtcatHuntCallers.gaveUp(qso, o.engine);'));
   assert.ok(/!wasHunting\) jtcatHuntCallers\.started\(\);/.test(fnSrc('function setJtcatHuntMode(')));
+  // Hunt's own call is marked as Hunt's: without it no late answer is ever gone back to.
+  assert.ok(/jtcatHuntStatusWorking\(best\.call\);[\s\S]{0,1800}const qso = \{[^}]*_hunt: true/.test(main));
+  // Hunt off forgets who called.
+  assert.ok(/if \(m === 'off'\) \{\n {4}jtcatAutoCqWorkedSession\.clear\(\);\n {4}jtcatHuntCallers\.clear\(\);/.test(fnSrc('function setJtcatHuntMode(')));
+  // The operator's own starts lift TX off: a CQ on both surfaces, Run (never the fallback).
+  assert.strictEqual(main.split('ft8Engine._txEnabled = true; jtcatHuntCallers.operatorStarts();').length, 3);
+  assert.ok(/if \(!auto\) jtcatHuntCallers\.operatorStarts\(\);/.test(fnSrc('async function startFullAutoCq(')));
+  // The window's TX button is told after each change it cannot see in the engine.
+  assert.strictEqual(main.split("jtcatManager.on('tx-enabled', jtcatTxStatePush)").length, 3, 'single-band and multi-slice');
+  assert.ok(/jtcatHuntStatusClear\(\);\s*jtcatTxStatePush\(\);/.test(fnSrc('function broadcastAutoCqState(')), 'Hunt on or off');
+  assert.ok(fnSrc('function stopJtcat(').includes('jtcatTxStatePush();'));
+  assert.ok(/send\('jtcat-auto-cq-state', jtcatAutoCqStatePayload\(\)\); jtcatTxStatePush\(\);/.test(main), 'a window just opened');
   const feed = main.indexOf('jtcatHuntCallers.tick(data.results || []);');
   const done = main.indexOf("if (remoteJtcatQso && remoteJtcatQso.phase === 'done') {", feed);
   const late = main.indexOf('jtcatHuntCallers.beforePick(data.mode);', done);
