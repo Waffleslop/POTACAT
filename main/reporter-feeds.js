@@ -6,7 +6,7 @@ const { freqToBand } = require('../lib/bands');
 const { gridToLatLon, haversineDistanceMiles, bearing } = require('../lib/grid');
 
 module.exports = function startReporterFeeds({
-  windows, ctyOwner, serverOwner, resolveCallsign, parseWatchlist, watchlistMatch, notifyWatchlistSpot, panadapterWantsSource, onAirCall, sendMergedSpots,
+  windows, ctyOwner, serverOwner, settingsOwner, resolveCallsign, parseWatchlist, watchlistMatch, notifyWatchlistSpot, panadapterWantsSource, onAirCall, sendMergedSpots,
   sendPropStatus, sendCatLog,
 }) {
 let win = null;
@@ -18,7 +18,7 @@ ctyOwner.watch((db) => { ctyDb = db; });
 windows.watch('main', (w) => { win = w; });
 windows.watch('prop', (w) => { propPopoutWin = w; });
 serverOwner.watch((rs) => { remoteServer = rs; });
-function share(now) { ({ settings } = now); }
+settingsOwner.watch((s) => { settings = s; });
 
 let freedvReporter = null; // FreeDV Reporter (qso.freedv.org) client
 let freedvReporterSpots = []; // accumulates FreeDV spots
@@ -450,7 +450,6 @@ function currentFreedvReporterSpots() { return freedvReporterSpots; }
 function clearPskrMapSpots() { pskrMapSpots = []; }
 
 return {
-  share,
   sendPskrStatus, connectPskr, disconnectPskr, connectFreedvReporter, disconnectFreedvReporter, pskrMapPollState, sendPskrMapStatus,
   sendPskrMapSpots, nudgePskrMapAfterTx, connectPskrMap, disconnectPskrMap, clearPskrMapSpots,
   pskrClient, currentPskrSpots, pskrMapClient, currentPskrMapSpots, currentFreedvReporterSpots,

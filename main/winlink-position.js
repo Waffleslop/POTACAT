@@ -5,10 +5,10 @@ const WinlinkPat = require('../lib/winlink-pat');
 const WinlinkGpsd = require('../lib/winlink-gpsd'); // #346: the Settings grid's centre for Pat's forms, as a GPSd on 127.0.0.1
 
 module.exports = function startWinlinkPosition({
-  winlinkLog,
+  settingsOwner, winlinkLog,
 }) {
 let settings = null;
-function share(now) { ({ settings } = now); }
+settingsOwner.watch((s) => { settings = s; });
 
 /**
  * Which propagation engine Pat gets (lib/winlink-pat.js predictionConfig):
@@ -78,6 +78,6 @@ function stopWinlinkGpsd() {
 function currentWinlinkGpsd() { return _winlinkGpsd; }
 
 return {
-  share, winlinkPredictionConfig, _voacapService, winlinkCheckVoacapService, currentWinlinkGpsd, startWinlinkGpsd, stopWinlinkGpsd,
+  winlinkPredictionConfig, _voacapService, winlinkCheckVoacapService, currentWinlinkGpsd, startWinlinkGpsd, stopWinlinkGpsd,
 };
 };
