@@ -2,7 +2,7 @@
 // The main/ files that read the log or send contacts on keep copies of values main.js replaces: the
 // settings (and with them the operator's log path and sign-ins), the country database, the windows and
 // the ECHOCAT server. Each file here runs for real, and is asked before and after a replacement: a stale
-// copy would read another operator's log, sign in as them, or send to a server that is closed.
+// copy would miss changed settings (the old log, the old sign-in) or send to a server that is closed.
 // Nothing leaves this computer: https is a stand-in, UDP and TCP go to 127.0.0.1.
 const assert = require('node:assert/strict');
 const { test, after } = require('node:test');
