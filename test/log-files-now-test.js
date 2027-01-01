@@ -3,11 +3,11 @@
 // settings (and with them the operator's log path and sign-ins), the country database, the windows and
 // the ECHOCAT server. Each file here runs for real, and is asked before and after a replacement: a stale
 // copy would read another operator's log, sign in as them, or send to a server that is closed.
-// Nothing leaves this computer: https is a stand-in.
+// Nothing leaves this computer: https is a stand-in, UDP and TCP go to 127.0.0.1.
 const assert = require('node:assert/strict');
 const { test, after } = require('node:test');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
-const https = require('https');
+const https = require('https'), net = require('node:net'), dgram = require('node:dgram');
 const { EventEmitter } = require('node:events');
 const { ownedValue, ownedValues } = require('../lib/owned-value');
 
@@ -210,4 +210,51 @@ test('logbook-uploads: LoTW is asked with the sign-in of the operator who is on,
     assert.equal(u.saved[1], second);
   });
   assert.equal(u.routes.get('lotw-locations')({}, {}).configured, 'two-home');
+});
+
+/** logbook-forwarding, its two start timers not keeping this test alive. */
+function forwarding(settingsOwner, more = {}) {
+  const real = { setTimeout, setInterval };
+  for (const k of ['setTimeout', 'setInterval']) global[k] = /** @type {any} */ ((fn, ms) => real[k](fn, ms).unref());
+  try {
+    return require('../main/logbook-forwarding')({
+      settingsOwner, sendCatLog: silent, extraUdpBridge: {}, hamrsBridge: {}, qsoLogPath: () => logA, qsoLogSink: silent, app, mutateQsoLog: silent,
+      importQsoRecords: () => ({ imported: 0, skipped: 0 }), saveSettings: silent, loadWorkedQsos: silent, loadWorkedParks: silent, addClublog: silent,
+      refreshAfterImport: silent, ...more,
+    });
+  } finally { Object.assign(global, real); }
+}
+const qso = { callsign: 'W1AW', frequency: '14285', mode: 'SSB', qsoDate: '20260105', timeOn: '120000', band: '20m' };
+test('logbook-forwarding: a contact goes to the logbook set now, with the home grid and sign-in set now', async () => {
+  const listen = () => new Promise((resolve) => { const s = dgram.createSocket('udp4'), got = []; s.on('message', (m) => got.push(String(m))); s.bind(0, '127.0.0.1', () => resolve({ s, got, port: s.address().port })); });
+  const a = await listen(), b = await listen();
+  const of = (port, grid, key) => ({ sendToLogbook: true, logbookType: 'hrd', logbookHost: '127.0.0.1', logbookPort: String(port), grid, qrzApiKey: key, myCallsign: key });
+  const settingsOwner = own(of(a.port, 'FN31', 'ONE')), f = forwarding(settingsOwner);
+  const { QrzClient } = require('../lib/qrz'), real = QrzClient.uploadQso, keys = [];
+  QrzClient.uploadQso = /** @type {any} */ (async (key, _rec, call) => { keys.push(key + call); });
+  try {
+    await f.forwardToLogbook(qso); await f.sendToQrzLogbook(qso); await tick();
+    settingsOwner.set(of(b.port, 'EM12', 'TWO'));
+    await f.forwardToLogbook(qso); await f.sendToQrzLogbook(qso);
+    await f.forwardPulledQsoToLoggers({ CALL: 'K1ABC', QSO_DATE: '20260105', TIME_ON: '120000', FREQ: '14.285', MODE: 'SSB' }); await tick();
+  } finally { QrzClient.uploadQso = real; a.s.close(); b.s.close(); }
+  assert.deepEqual([a.got.length, b.got.length], [1, 2]);
+  assert.ok(a.got[0].includes('FN31') && b.got[0].includes('EM12') && b.got[1].includes('K1ABC'));
+  assert.deepEqual(keys, ['ONEONE', 'TWOTWO']);
+});
+test('logbook-forwarding: the N3FJP pull asks the address set now and marks it done in the settings that hold at the end', async () => {
+  const saved = [], settingsOwner = own({ n3fjpPull: false }), f = forwarding(settingsOwner, { saveSettings: (s) => saved.push(s) });
+  const before = { n3fjpPull: true, sendToLogbook: true, logbookType: 'n3fjp', logbookHost: '127.0.0.1', logbookPort: '0' };
+  assert.equal(await f.n3fjpPull('test'), null, 'switched off');
+  const after = { ...before };
+  let asked = 0;
+  const srv = net.createServer((s) => { asked++; settingsOwner.set(after); s.on('error', silent); s.end(); }); // Settings are saved while N3FJP answers
+  await new Promise((resolve) => { srv.listen(0, '127.0.0.1', () => resolve(null)); });
+  before.logbookPort = after.logbookPort = String(/** @type {net.AddressInfo} */ (srv.address()).port);
+  settingsOwner.set(before);
+  try { assert.deepEqual(await f.n3fjpPull('test'), { imported: 0, skipped: 0, dropped: 0 }); } finally { srv.close(); }
+  assert.equal(asked, 1);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0], after);
+  assert.deepEqual([before.n3fjpPullFullDone, after.n3fjpPullFullDone], [undefined, true]);
 });

@@ -227,6 +227,7 @@ const settingsReaders = [
   ['reporter-feeds', {}, (m) => { m.connectPskr(); m.disconnectPskr(); }],
   ['watchlist', { Notification: class {} }, (m) => m.fetchAllWatchlistGroupsRemote()],
   ['directory', { app: { getPath: () => '' }, landmarksFeed, CHANNELS_CATALOG: {} }, (m) => m.favoritesPayload()],
+  ['logbook-forwarding', {}, (m) => { m.forwardToLogbook({}); }],
   ['logbook-uploads', { ipcMain: { handle() {} }, LotwAuto: { createQuietTimer() {} } }, (m) => { m.register().lotwUpload({}); }],
   ['events', { app: { getPath: () => '' } }, (m) => m.buildEventCatalogPayload()],
   ['qrz', { ipcMain: { handle() {} } }, (m) => { m.register().qrzDownloadLogbook(); }],

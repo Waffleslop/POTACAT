@@ -1,11 +1,22 @@
+const fs = require('fs');
+const path = require('path');
+const LogFreqField = require('../lib/log-freq-field');
+const { adifAppMode } = require('../lib/adif-mode');
+const { buildAdifRecord } = require('../lib/adif-writer');
+const LoggerForward = require('../lib/logger-forward');
+const StationCounty = require('../lib/station-county');
+const { buildWrlContactInfo } = require('../lib/wrl-packet');
+const QsoLog = require('../lib/qso-log');
+const N3fjpEdits = require('../lib/n3fjp-edits'); // a contact edited in N3FJP updates ours (#1370)
+const N3fjpDeleted = require('../lib/n3fjp-deleted');
+const { QrzClient } = require('../lib/qrz');
+
 module.exports = function startLogbookForwarding({
-  LogFreqField, adifAppMode, buildAdifRecord, sendCatLog, extraUdpBridge, LoggerForward, StationCounty,
-  hamrsBridge, buildWrlContactInfo, QsoLog, qsoLogPath, qsoLogSink, path, app, fs, mutateQsoLog, N3fjpEdits,
-  N3fjpDeleted, importQsoRecords, saveSettings, loadWorkedQsos, loadWorkedParks, QrzClient, addClublog,
-  refreshAfterImport,
+  settingsOwner, sendCatLog, extraUdpBridge, hamrsBridge, qsoLogPath, qsoLogSink, app, mutateQsoLog,
+  importQsoRecords, saveSettings, loadWorkedQsos, loadWorkedParks, addClublog, refreshAfterImport,
 }) {
 let settings = null;
-function share(now) { ({ settings } = now); }
+settingsOwner.watch((s) => { settings = s; });
 
 // --- Logbook forwarding ---
 
@@ -608,7 +619,7 @@ async function sendToQrzLogbook(qsoData, s = settings) {
 }
 
 return {
-  share, n3fjpCip, loggerForwardDeps, forwardPulledQsoToLoggers, n3fjpPull, rawQsoToQsoData, forwardToLogbook,
+  n3fjpCip, loggerForwardDeps, forwardPulledQsoToLoggers, n3fjpPull, rawQsoToQsoData, forwardToLogbook,
   sendToQrzLogbook,
 };
 };
