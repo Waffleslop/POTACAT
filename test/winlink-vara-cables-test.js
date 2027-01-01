@@ -31,8 +31,8 @@ const devices = [['CABLE', 'VB-Audio Virtual Cable', 'a'], ['Hi-Fi Cable', 'VB-A
 const byHand = { inputId: 'hand-in', outputId: 'hand-out' };
 const copy = (v) => JSON.parse(JSON.stringify(v));
 
-/** One press of the button. saveDuring: 'list' (before VARA's file is written) or 'start' (while VARA starts). rigs(list): what Settings saves. */
-async function setUp({ during = '', rigs = (list) => list, modemCable = undefined, audioSource = 'icom-network' } = {}) {
+/** One press of the button; alone: only the step that a session and a change of radio also run. saveDuring: 'list' (before VARA's file is written) or 'start' (while VARA starts). rigs(list): what Settings saves. */
+async function setUp({ during = '', rigs = (list) => list, modemCable = undefined, audioSource = 'icom-network', alone = false } = {}) {
   const ini = path.join(dir, 'VARA.ini');
   fs.rmSync(ini, { force: true });
   const settingsOwner = ownedValue(), log = [];
@@ -47,7 +47,7 @@ async function setUp({ during = '', rigs = (list) => list, modemCable = undefine
     listArdopDevices: async () => { save('list'); return audioSource === 'icom-network' ? { ok: false } : { ok: true, devices: { capture: [{ name: 'Radio In' }], playback: [{ name: 'Radio Out' }] } }; },
     winlinkLog: (l) => log.push(l), winlinkVaraReady: async () => save('start'), winlinkPush() {},
   });
-  const r = await vara.winlinkVaraSetup({ kind: 'hf', devices });
+  const r = await (alone ? vara.winlinkVaraConfigure : vara.winlinkVaraSetup)({ kind: 'hf', devices });
   return { r, log, disk, rig: disk && disk.rigs.find((x) => x.id === 'r1'), live: settingsOwner.get(), iniWritten: fs.existsSync(ini), other };
 }
 const found = { inputId: 'b-in', outputId: 'a-out' };
@@ -61,6 +61,13 @@ test('nothing saved meanwhile: the cables and their names are on the radio, and 
   const { modemCable, ...rest } = rig;
   assert.deepEqual(rest, { id: 'r1', name: 'Shack', power: 50 });
   assert.deepEqual(disk.rigs[1], other);
+});
+
+test('the step a session and a change of radio run by themselves writes to the saved radio too', async () => {
+  const { r, rig, live } = await setUp({ alone: true, during: 'list' });
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual(ends(rig.modemCable), found);
+  assert.deepEqual(live.rigs[0], rig);
 });
 
 for (const during of ['list', 'start']) {
