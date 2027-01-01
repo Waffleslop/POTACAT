@@ -227,6 +227,7 @@ const settingsReaders = [
   ['reporter-feeds', {}, (m) => { m.connectPskr(); m.disconnectPskr(); }],
   ['watchlist', { Notification: class {} }, (m) => m.fetchAllWatchlistGroupsRemote()],
   ['directory', { app: { getPath: () => '' }, landmarksFeed, CHANNELS_CATALOG: {} }, (m) => m.favoritesPayload()],
+  ['worked-roster', { dialHz: () => 0, dialMode: () => '' }, (m) => m.workedOverlayState()],
   ['worked-parks', { app: { getPath: () => '' } }, (m) => m.loadWorkedParks()],
   ['expeditions', { app: {} }, (m) => { m.getClublogApiKey(); }],
   ['dxcc', { app: { getPath: () => '' }, ctyOwner: owning({ entities: [] }) }, (m) => { m.buildDxccData(); }],

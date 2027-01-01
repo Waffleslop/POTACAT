@@ -98,3 +98,24 @@ test('worked-parks: the parks of the operator who is on, sent to the server that
   serverOwner.set(null); load();
   assert.deepEqual(sent, [], 'closed');
 });
+
+test('worked-roster: scope and saving follow the settings, names the countries, tints the server', () => {
+  const first = { workedOverlayScope: 'any' }, second = { workedOverlayScope: 'band' }, saved = [], sent = [];
+  const settingsOwner = own(first), ctyOwner = ownedValue(), serverOwner = ownedValue();
+  const roster = require('../main/worked-roster')({
+    settingsOwner, ctyOwner, serverOwner, appRoot: dir, resolveCallsign, qrz: null, saveSettings: (s) => saved.push(s), sendCatLog: silent,
+    currentWorkedQsos: () => new Map(), dialHz: () => 0, dialMode: () => '', getWindows: () => [],
+  });
+  assert.equal(roster.rosterEntityOf('W1AW'), '', 'no country database yet');
+  for (const name of ['old', 'new']) { ctyOwner.set(ctyOf(name)); assert.equal(roster.rosterEntityOf('W1AW'), name + ' W'); }
+  assert.equal(roster.workedOverlayState().scope, 'any');
+  settingsOwner.set(second);
+  assert.equal(roster.workedOverlayState().scope, 'band');
+  roster.applyWorkedOverlayPatch({ states: true });
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0], second);
+  assert.deepEqual([first.workedOverlayStates, second.workedOverlayStates], [undefined, true]);
+  for (const name of ['old', 'new']) { serverOwner.set(server(name, sent)); roster.sendWorkedOverlayToClients(); }
+  serverOwner.set(null); roster.sendWorkedOverlayToClients();
+  assert.deepEqual(sent, ['old sendWorkedOverlay', 'new sendWorkedOverlay']);
+});

@@ -68,7 +68,7 @@
     "main/winlink-position.js": 2,
     "main/winlink-vara.js": 15,
     "main/worked-parks.js": 5,
-    "main/worked-roster.js": 17
+    "main/worked-roster.js": 12
   },
   "reach": {
     "main/activation-map-window.js": 10,
@@ -147,7 +147,7 @@
     "main/winlink-position.js": 2,
     "main/winlink-vara.js": 15,
     "main/worked-parks.js": 5,
-    "main/worked-roster.js": 17
+    "main/worked-roster.js": 12
   },
   "textTests": 819,
   "raised": []

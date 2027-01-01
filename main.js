@@ -34919,7 +34919,7 @@ function loadWorkedQsos() {
 
 // --- Worked roster and map tints: main/worked-roster.js ---
 const workedRosterMap = require('./main/worked-roster')({
-  appRoot: __dirname, path, fs, WorkedRoster, GridState, resolveCallsign, freqToBand, qrz, saveSettings, sendCatLog,
+  settingsOwner, ctyOwner, serverOwner, appRoot: __dirname, resolveCallsign, qrz, saveSettings, sendCatLog,
   currentWorkedQsos: () => workedQsos, dialHz: () => _currentFreqHz, dialMode: () => _currentMode,
   getWindows: () => [win, popoutWin, jtcatPopoutWin, jtcatMapPopoutWin],
 });
@@ -38012,7 +38012,6 @@ function shareWithMain() {
   cwMacroVars.share({ win });
   aprsInternet.share({ win, settings });
   winlinkVara.share({ settings });
-  workedRosterMap.share({ settings, ctyDb, remoteServer });
   contactDetails.share({ settings, ctyDb });
   launcher.share({ settings, cloudTunnel });
   winlinkCatalog.share({ settings, patClient });
