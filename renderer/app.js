@@ -28776,45 +28776,7 @@ function resumeActivation(activation) {
   window.api.saveSettings({ activatorParkRefs, activatorCrossRefs });
   // Restore contacts from log data — one qsoDataList record per park saved
   // with the contact, so re-export (combined or per-park) is complete again.
-  activatorContacts = activation.contacts.map(c => {
-    const timeOn = c.timeOn || '';
-    const hh = timeOn.substring(0, 2);
-    const mm = timeOn.substring(2, 4);
-    // The record's FREQ to the hertz; FreqDots rounds it for the list (#794).
-    const freqMhz = c.freq ? String(Number(parseFloat(c.freq).toFixed(6))) : '';
-    const base = {
-      callsign: c.callsign,
-      frequency: c.freq ? LogFreqField.exactKhzText(parseFloat(c.freq) * 1000) : '',
-      mode: c.mode || '',
-      band: c.band || '',
-      qsoDate: activation.date,
-      timeOn: c.timeOn || '',
-      rstSent: c.rstSent || '',
-      rstRcvd: c.rstRcvd || '',
-      stationCallsign: myCallsign || '',
-      operator: myCallsign || '',
-      // Preserve the P2P side so re-export keeps SIG/SIG_INFO
-      ...(c.sigInfo ? { sig: c.sig || 'POTA', sigInfo: c.sigInfo } : {}),
-    };
-    // Only the parks saved with the contact, each under its real program —
-    // resuming a SOTA/WWFF activation used to re-tag every one MY_SIG=POTA
-    const qsoDataList = ContactParks.listed(c).map(r => ({ ...base, mySig: r.sig, mySigInfo: r.ref }));
-    return {
-      callsign: c.callsign,
-      timeUtc: (hh && mm) ? `${hh}:${mm}` : '',
-      freqDisplay: freqMhz,
-      mode: c.mode || '',
-      band: c.band || '',
-      rstSent: c.rstSent || '',
-      rstRcvd: c.rstRcvd || '',
-      state: c.state || '',
-      name: c.name || '',
-      myParks: qsoDataList.map(q => q.mySigInfo).filter(Boolean),
-      theirParks: c.sigInfo ? [c.sigInfo] : [],
-      qsoData: qsoDataList[0],
-      qsoDataList,
-    };
-  });
+  activatorContacts = ActivationRows.resumedContacts(activation, myCallsign);
   // Hide history panel
   activatorHistoryPanel.classList.add('hidden');
   beginActivation();
@@ -29379,40 +29341,9 @@ function activationRefList(act) {
     : [{ ref: act.parkRef, sig: act.sig || 'POTA' }];
 }
 
-/** Build the ADIF-shaped QSO list for one of `getPastActivations()`'s entries.
- *  Shared between the "Export ADIF" and "Upload to POTA.app" paths.
- *  Each contact is written once for every park saved with it, and no other
- *  (lib/contact-parks.js): a park added later does not claim earlier contacts. */
-function buildActivationAdifQsos(act) {
-  return act.contacts.flatMap(c => ContactParks.listed(c).map(r => ({
-    callsign: c.callsign,
-    frequency: c.freq ? LogFreqField.exactKhzText(parseFloat(c.freq) * 1000) : '', // to the hertz (#794)
-    mode: c.mode || '',
-    // The record's own MODE/SUBMODE pair (MFSK/JS8), written back as it was (#381).
-    adifMode: c.adifMode || '',
-    logSource: c.logSource || '',
-    submode: c.submode || '',
-    band: c.band || '',
-    qsoDate: act.date,
-    timeOn: c.timeOn || '',
-    rstSent: c.rstSent || '',
-    rstRcvd: c.rstRcvd || '',
-    mySig: r.sig,
-    mySigInfo: r.ref,
-    stationCallsign: myCallsign || '',
-    operator: myCallsign || '',
-    name: c.name || '',
-    sig: c.sig || '',
-    sigInfo: c.sigInfo || '',
-    myRig: c.myRig || '',
-    myAntenna: c.myAntenna || '',
-    myGridsquare: c.myGridsquare || '',
-  })));
-}
-
 /** Export a past activation's QSOs as ADIF */
 async function exportPastActivation(act) {
-  const qsos = buildActivationAdifQsos(act);
+  const qsos = ActivationRows.exportQsos(act, myCallsign);
   try {
     const result = await window.api.exportActivationAdif({ qsos, parkRef: act.parkRef, myCallsign: myCallsign || '' });
     if (result && result.success) {
@@ -29430,7 +29361,7 @@ async function exportPastActivation(act) {
  *  (per Dan WD4DAN, who's on the POTA dev team — current API is private).
  */
 async function uploadPastActivationToPota(act) {
-  const qsos = buildActivationAdifQsos(act);
+  const qsos = ActivationRows.exportQsos(act, myCallsign);
   if (!qsos.length) {
     showLogToast('No QSOs in this activation', { warn: true });
     return;

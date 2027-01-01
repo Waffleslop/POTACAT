@@ -1,8 +1,8 @@
 {
   "strict": {
     "main.js": 51926,
-    "renderer/app.js": 34343,
-    "renderer/remote.js": 17977,
+    "renderer/app.js": 34274,
+    "renderer/remote.js": 17975,
     "lib/remote-server.js": 9427,
     "renderer/jtcat-popout.js": 7886
   },

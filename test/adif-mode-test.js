@@ -213,6 +213,23 @@ test('ECHOCAT Web inlines lib/adif-mode.js and writes its exports through it', (
   assert.ok(/AdifMode\.adifModeSubmode\(/.test(R('lib/past-activation-adif.js')), 'and a past activation goes through it in lib/past-activation-adif.js');
   assert.ok(/const mode = esc\(AdifMode\.recordMode\(q\)\);/.test(web), 'Logbook row shows the mode by name');
 });
+test('every activation export writes the parks saved with each contact (lib/contact-parks.js, #1442)', () => {
+  const app = R('renderer/app.js'), web = R('renderer/remote.js'), html = R('renderer/remote.html'), index = R('renderer/index.html'), server = R('lib/remote-server.js');
+  const before = (s, a, b) => assert.ok(s.includes(a) && s.indexOf(a) < s.indexOf(b), a + ' comes before ' + b);
+  assert.strictEqual(app.split('= ActivationRows.exportQsos(act, myCallsign);').length, 3, 'Export ADIF and Upload to POTA.app');
+  assert.ok(app.includes('activatorContacts = ActivationRows.resumedContacts(activation, myCallsign);'), 'Resume');
+  assert.ok(app.includes('const qsos = activatorContacts.flatMap(c => c.qsoDataList || (c.qsoData ? [c.qsoData] : []));'), 'the live export writes the saved records');
+  for (const lib of ['contact-parks', 'log-freq-field']) before(index, `src="../lib/${lib}.js"`, 'src="../lib/activation-rows.js"');
+  before(index, 'src="../lib/activation-rows.js"', 'src="app.js"');
+  assert.ok(web.includes('esc(PastActivationAdif.refText(act))') && web.includes('PastActivationAdif.toAdif(act, myCallsign)'), 'ECHOCAT Web, a past activation');
+  assert.strictEqual(web.split('pushContactAdif(lines, rec, c);').length, 3, 'ECHOCAT Web, the running one: saved and waiting contacts');
+  assert.ok(!/af\('MY_SIG', activationSig\)/.test(web), 'never the park set now');
+  for (const lib of ['adif-mode', 'contact-parks']) before(html, `<!-- ${lib}-js -->`, '<!-- past-activation-adif-js -->');
+  for (const lib of ['contact-parks', 'past-activation-adif']) assert.ok(server.includes(`['${lib}-js', '${lib}.js']`));
+  const blocks = R('main.js').split('remoteServer.addSessionContact({').slice(1);
+  assert.ok(blocks.length === 2 && blocks.every((b) => /myRefs: ContactParks\.fromRecords\(/.test(b.slice(0, 400))), 'the desktop tells ECHOCAT the parks');
+  assert.ok(web.includes('myRefs: ContactParks.fromRecords(msg.records)'));
+});
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

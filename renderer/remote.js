@@ -8655,12 +8655,10 @@
 
   exportAdifBtn.addEventListener('click', exportAdif);
 
-  /** One record for each park saved with the contact (lib/contact-parks.js), not the
-   *  park set now. A named place (no program, never saved) goes on as text. */
+  /** One record for each park saved with the contact (lib/contact-parks.js), not the park set now. */
   function pushContactAdif(lines, rec, c) {
-    for (const r of ContactParks.listed(c)) {
-      lines.push(rec + af('MY_SIG', r.sig) + af('MY_SIG_INFO', r.ref || (activationSig ? '' : activationRef))
-        + af('MY_GRIDSQUARE', phoneGrid) + '<EOR>\n');
+    for (const r of ContactParks.listedLive(c, activationSig ? '' : activationRef)) {
+      lines.push(rec + af('MY_SIG', r.sig) + af('MY_SIG_INFO', r.ref) + af('MY_GRIDSQUARE', phoneGrid) + '<EOR>\n');
     }
   }
 

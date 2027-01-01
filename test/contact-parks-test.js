@@ -8,21 +8,17 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const ContactParks = require('../lib/contact-parks');
-const AdifMode = require('../lib/adif-mode');
 const PastActivationAdif = require('../lib/past-activation-adif');
-const LogFreqField = require('../lib/log-freq-field');
+const ActivationRows = require('../lib/activation-rows');
 const { buildAdifRecord } = require('../lib/adif-writer');
 const { parseAllRawQsos } = require('../lib/adif');
 const { expandContact } = require('../lib/qso-expand');
-const { readSrc } = require('./_src');
 
 let passed = 0, failed = 0;
 function test(name, fn) {
   try { fn(); passed++; console.log('  ok  ' + name); }
   catch (e) { failed++; console.log('  FAIL ' + name + '\n       ' + (e.message || e)); }
 }
-const R = (f) => readSrc(path.join(__dirname, '..', f)).replace(/\r\n/g, '\n');
-const cut = (src, a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); assert.ok(i >= 0 && j > i, 'not found: ' + a); return src.slice(i, j); };
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'potacat-parks-'));
 const read = (adif) => { const f = path.join(tmp, 'x.adi'); fs.writeFileSync(f, adif); return parseAllRawQsos(f); };
 const listing = (qsos) => qsos.map((q) => `${q.CALL} ${q.MY_SIG || ''} ${q.MY_SIG_INFO || ''}`.trim()).sort();
@@ -32,14 +28,10 @@ const field = (k, v) => `<${k}:${v.length}>${v}`;
 const rec = (call, time, park, more = {}) => Object.entries({ CALL: call, QSO_DATE: '20261201', TIME_ON: time, BAND: '20m', MODE: 'CW', FREQ: '14.0305', ...(park ? { MY_SIG: 'POTA', MY_SIG_INFO: park } : {}), ...more }).map(([k, v]) => field(k, v)).join('') + '<EOR>\n';
 const activations = (...recs) => { fs.writeFileSync(path.join(tmp, 'potacat_qso_log.adi'), 'test\n<EOH>\n' + recs.join('')); return past.getPastActivations(); };
 
-// The code the windows run, taken from their files.
-const app = R('renderer/app.js'), web = R('renderer/remote.js');
-const desktopQsos = new Function('LogFreqField', 'ContactParks', 'myCallsign', cut(app, 'function activationRefList(act)', "/** Export a past activation's QSOs as ADIF */") + 'return buildActivationAdifQsos;')(LogFreqField, ContactParks, 'K1ABC');
-const desktopFile = (act) => read('x\n<EOH>\n' + desktopQsos(act).map(buildAdifRecord).join('\n'));
+const desktopFile = (act) => read('x\n<EOH>\n' + ActivationRows.exportQsos(act, 'K1ABC').map(buildAdifRecord).join('\n'));
 const webFile = (act) => read(PastActivationAdif.toAdif(act, 'K1ABC'));
-const resumed = new Function('ContactParks', 'LogFreqField', 'activation', "const myCallsign = 'K1ABC'; let activatorContacts;" + cut(app, '  activatorContacts = activation.contacts.map(', '  // Hide history panel') + 'return activatorContacts;');
 const liveFile = (contacts) => read('x\n<EOH>\n' + contacts.flatMap((c) => c.qsoDataList).map(buildAdifRecord).join('\n'));
-const everyExport = (act) => [desktopFile(act), webFile(act), liveFile(resumed(ContactParks, LogFreqField, act))].map(listing);
+const everyExport = (act) => [desktopFile(act), webFile(act), liveFile(ActivationRows.resumedContacts(act, 'K1ABC'))].map(listing);
 
 // US-0002 was added after the first two contacts.
 const LATE = [rec('W1AAA', '120000', 'US-0001'), rec('W1BBB', '120500', 'US-0001'), rec('W1CCC', '121000', 'US-0001'), rec('W1CCC', '121000', 'US-0002')];
@@ -95,7 +87,6 @@ test('the live activation: what is logged before and after a park is added', () 
   const a = { ref: 'US-0001', sig: 'POTA' }, b = { ref: 'US-0002', sig: 'POTA' };
   const live = [[entry('W1AAA'), [a]], [entry('W1BBB'), [a, b]]].map(([e, myRefs]) => ({ qsoDataList: expandContact(e, { myRefs }) }));
   assert.deepStrictEqual(listing(liveFile(live)), ['W1AAA POTA US-0001', 'W1BBB POTA US-0001', 'W1BBB POTA US-0002']);
-  assert.ok(app.includes('const qsos = activatorContacts.flatMap(c => c.qsoDataList || (c.qsoData ? [c.qsoData] : []));'), 'the live export writes the saved records');
 });
 test('the card counts what the file holds: each park when they differ, green only when all have 10', () => {
   assert.deepStrictEqual(ContactParks.summary(activations(...LATE)[0]), { total: 3, text: '3 QSOs (US-0001: 3, US-0002: 1)', valid: false });
@@ -107,34 +98,16 @@ test('the card counts what the file holds: each park when they differ, green onl
   assert.deepStrictEqual([...past.loadActivatedParks()].map(([ref, p]) => [ref, p.qsoCount]), [['US-0001', 3], ['US-0002', 1]], "the park picker's number");
 });
 
-// ECHOCAT Web's export of the running activation, run as the page runs it.
-function webLive({ session = [], queue = [], ref = 'US-0002', sig = 'POTA' }) {
-  let text = '';
-  new Function('ContactParks', 'AdifMode', 'sessionContacts', 'offlineQueue', 'activationRef', 'activationSig', 'phoneGrid', 'Blob', 'URL', 'document', 'showLogToast',
-    cut(web, '  /** One record for each park saved with the contact', '  // Refresh spot ages every 30s') + 'exportAdif();')(
-    ContactParks, AdifMode, session, queue, ref, sig, 'FN31', class { constructor(parts) { text = parts.join(''); } }, { createObjectURL: () => '', revokeObjectURL() {} }, { createElement: () => ({ click() {} }) }, () => {});
-  return listing(read(text));
-}
 test('ECHOCAT Web, running activation: the parks saved, not the park set now', () => {
-  const c = (callsign, myRefs) => ({ callsign, freqKhz: '14030.5', mode: 'CW', band: '20m', timeUtc: '120000', ...(myRefs ? { myRefs } : {}) });
-  const a = { ref: 'US-0001', sig: 'POTA' }, b = { ref: 'US-0002', sig: 'POTA' };
-  assert.deepStrictEqual(webLive({ session: [c('W1AAA', [a]), c('W1BBB', [a, b]), c('W1CCC', [])] }), ['W1AAA POTA US-0001', 'W1BBB POTA US-0001', 'W1BBB POTA US-0002', 'W1CCC']);
-  assert.deepStrictEqual(webLive({ queue: [{ callsign: 'W1AAA', freqKhz: '14030.5', mode: 'CW', _ts: '2026-12-01T12:00:00Z', mySig: 'POTA', mySigInfo: 'US-0001' }] }), ['W1AAA POTA US-0001'], 'a contact waiting for the desktop');
-  assert.deepStrictEqual(webLive({ session: [c('W1AAA', [])], ref: 'My garden', sig: '' }), ['W1AAA  My garden'], 'a named place is still noted');
+  const a = { ref: 'US-0001', sig: 'POTA' }, none = [{ ref: '', sig: '' }];
+  assert.deepStrictEqual(ContactParks.listedLive({ callsign: 'W1AAA', myRefs: [a] }, ''), [a]);
+  assert.deepStrictEqual(ContactParks.listedLive({ callsign: 'W1AAA', mySig: 'POTA', mySigInfo: 'US-0001' }, ''), [a], 'a contact waiting for the desktop');
+  assert.deepStrictEqual(ContactParks.listedLive({ callsign: 'W1AAA', myRefs: [] }, ''), none);
+  assert.deepStrictEqual(ContactParks.listedLive({ callsign: 'W1AAA', myRefs: [] }, 'My garden'), [{ ref: 'My garden', sig: '' }], 'a named place is still noted');
 });
-test('the desktop tells ECHOCAT which parks each contact was saved with', () => {
-  const main = R('main.js');
-  assert.strictEqual(main.split('remoteServer.addSessionContact({').length - 1, 2);
-  for (const block of main.split('remoteServer.addSessionContact({').slice(1)) assert.match(block.slice(0, 400), /myRefs: ContactParks\.fromRecords\(/);
-  assert.match(cut(web, 'function handleLogOkContact(msg)', '// --- Contact List ---'), /myRefs: ContactParks\.fromRecords\(msg\.records\)/);
+test('the parks on the saved records, each once', () => {
   assert.deepStrictEqual(ContactParks.fromRecords([{ mySig: 'POTA', mySigInfo: 'US-0001' }, { mySig: 'POTA', mySigInfo: 'US-0001' }, { mySig: 'WWFF', mySigInfo: 'KFF-0001' }, {}]), [{ ref: 'US-0001', sig: 'POTA' }, { ref: 'KFF-0001', sig: 'WWFF' }]);
-});
-test('both pages load the rule before what uses it', () => {
-  const html = R('renderer/remote.html');
-  assert.ok(html.includes('<!-- contact-parks-js -->') && html.indexOf('<!-- contact-parks-js -->') < html.indexOf('<!-- past-activation-adif-js -->'));
-  assert.ok(R('lib/remote-server.js').includes("['contact-parks-js', 'contact-parks.js']"));
-  const index = R('renderer/index.html');
-  assert.ok(index.includes('src="../lib/contact-parks.js"') && index.indexOf('src="../lib/contact-parks.js"') < index.indexOf('src="app.js"'));
+  assert.deepStrictEqual(ContactParks.fromRecords(undefined), []);
 });
 
 fs.rmSync(tmp, { recursive: true, force: true });

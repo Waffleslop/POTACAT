@@ -15,7 +15,7 @@ const start = require('../main/past-activations');
 const PastActivationAdif = require('../lib/past-activation-adif');
 const { buildAdifRecord } = require('../lib/adif-writer');
 const { parseAllRawQsos } = require('../lib/adif');
-const { readSrc } = require('./_src');
+const { exportQsos } = require('../lib/activation-rows');
 
 let passed = 0, failed = 0;
 function test(name, fn) {
@@ -61,10 +61,9 @@ test('every park of a multi-park activation counts as activated, not only the fi
   assert.strictEqual(past.getPastActivations().length, 1, 'one activation');
   assert.deepStrictEqual([...past.loadActivatedParks().keys()].sort(), ['US-0001', 'US-0007']);
 });
-// What the desktop's own export writes for the entry (renderer/app.js), without
-// what its main process adds from the park list, and the random id.
-const appJs = readSrc(path.join(__dirname, '..', 'renderer', 'app.js')).replace(/\r\n/g, '\n');
-const desktopQsos = new Function('LogFreqField', 'ContactParks', 'myCallsign', appJs.slice(appJs.indexOf('function activationRefList(act)'), appJs.indexOf("/** Export a past activation's QSOs as ADIF */")) + 'return buildActivationAdifQsos;')(require('../lib/log-freq-field'), require('../lib/contact-parks'), 'K1ABC');
+// What the desktop's own export writes for the entry (lib/activation-rows.js),
+// without what its main process adds from the park list, and the random id.
+const desktopQsos = (act) => exportQsos(act, 'K1ABC');
 const parse = (adif) => { const f = path.join(tmp, 'x.adi'); fs.writeFileSync(f, adif); return parseAllRawQsos(f).map((q) => { const o = { ...q }; delete o.APP_POTACAT_UUID; return o; }); };
 test('the browser exports a past activation as the desktop does: each park, its own program', () => {
   const contact = { callsign: 'W1AAA', timeOn: '1200', freq: '14.0745', mode: 'JS8', adifMode: 'MFSK', submode: 'JS8', band: '20m', rstSent: '-05', rstRcvd: '-10', name: 'Al', sig: 'POTA', sigInfo: 'US-0100', myRig: 'Rig', myAntenna: 'EFHW', myGridsquare: 'FN31' };
@@ -76,13 +75,8 @@ test('the browser exports a past activation as the desktop does: each park, its 
     assert.deepStrictEqual(web.map((q) => [q.CALL, q.MY_SIG, q.MY_SIG_INFO]), ['W1AAA', 'W1BBB'].flatMap((c) => myRefs.map((r) => [c, r.sig, r.ref])));
   }
 });
-test('the browser card names every park, and the page gets the shared rule', () => {
+test('the browser card names every park', () => {
   assert.strictEqual(PastActivationAdif.refText({ parkRefs: [{ ref: 'US-0001' }, { ref: 'US-0007' }] }), 'US-0001 + US-0007');
-  const R = (f) => readSrc(path.join(__dirname, '..', f));
-  const web = R('renderer/remote.js'), html = R('renderer/remote.html');
-  assert.ok(web.includes('esc(PastActivationAdif.refText(act))') && web.includes('PastActivationAdif.toAdif(act, myCallsign)'));
-  assert.ok(R('lib/remote-server.js').includes("['past-activation-adif-js', 'past-activation-adif.js']"));
-  assert.ok(html.indexOf('<!-- adif-mode-js -->') < html.indexOf('<!-- past-activation-adif-js -->') && html.includes('<!-- adif-mode-js -->'));
 });
 test('ECHOCAT: the list and the map go to the device that asked, not to a guest or another device', () => {
   const got = [];
