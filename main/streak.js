@@ -12,6 +12,7 @@ const CHECK_MS = 30000;
 
 module.exports = function startStreak({ windows, settingsOwner, worked }) {
   let win = null, settings = null;
+  let shown = null; // the notification on the screen: kept, or its click can stop working
   windows.watch('main', (w) => { win = w; });
   settingsOwner.watch((s) => { settings = s; });
 
@@ -35,7 +36,8 @@ module.exports = function startStreak({ windows, settingsOwner, worked }) {
       win.show();
       win.focus();
     });
-    note.show();
+    shown = note;
+    shown.show();
   }
 
   const reminder = Streak.createReminder({

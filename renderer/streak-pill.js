@@ -11,7 +11,7 @@
 
   function create({ button, number, onClick }) {
     let enabled = true, worked = null, timer = null;
-    let answered = false; // the question about reminders
+    let opened = {}; // the reminder boxes as Settings opened
 
     function render() {
       const s = enabled && worked ? Streak.ofWorked(worked, Streak.utcDate(Date.now())) : null;
@@ -38,16 +38,19 @@
       setEnabled(on) { enabled = on; render(); },
       update(list) { worked = list; render(); },
       fillSettings(s) {
-        answered = typeof s.streakReminders === 'boolean';
+        opened = { streakReminders: s.streakReminders === true, streakRemindHere: s.streakRemindHere === true };
         box('set-show-streak').checked = s.showStreak !== false;
-        box('set-streak-reminders').checked = s.streakReminders === true;
-        box('set-streak-remind-here').checked = s.streakRemindHere === true;
+        box('set-streak-reminders').checked = opened.streakReminders;
+        box('set-streak-remind-here').checked = opened.streakRemindHere;
       },
-      /** What Save writes. Reminders never answered stay unanswered while their box is off. */
+      /** What Save writes: a reminder box only when it was changed, so an answer given in a Today panel meanwhile, or none yet, stays. */
       readSettings() {
-        const showStreak = box('set-show-streak').checked, on = box('set-streak-reminders').checked;
-        this.setEnabled(showStreak);
-        return { showStreak, ...(on || answered ? { streakReminders: on } : {}), streakRemindHere: box('set-streak-remind-here').checked };
+        const out = { showStreak: box('set-show-streak').checked };
+        const now = { streakReminders: box('set-streak-reminders').checked, streakRemindHere: box('set-streak-remind-here').checked };
+        for (const k of Object.keys(now)) if (now[k] !== opened[k]) out[k] = now[k];
+        opened = now;
+        this.setEnabled(out.showStreak);
+        return out;
       },
     };
   }

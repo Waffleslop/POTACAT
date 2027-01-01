@@ -41,7 +41,7 @@
         b.type = 'button';
         b.addEventListener('click', async () => {
           try { await window.api.saveSettings(save); } catch { return; } // not saved: the question stays
-          ask.textContent = save.streakReminders ? 'Reminders are on. Settings > Display turns them off.' : 'No reminders. Settings > Display turns them on.';
+          ask.textContent = save.streakReminders ? 'Reminders are on. Settings > Display turns them off.' : (k.phone ? 'No reminders on this computer.' : 'No reminders.') + ' Settings > Display turns them on.';
         });
         ask.appendChild(b);
       };
@@ -80,7 +80,8 @@
 
     function hide() {
       btn.classList.add('hidden');
-      close();
+      if (opener === btn) close();
+      else if (isOpen()) render(); // opened from the streak, which still shows
     }
 
     async function render() {

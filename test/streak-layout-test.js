@@ -59,11 +59,15 @@ test('switched off: no number and no block in the panel', () => {
   assert.strictEqual(d.hidden.shown, false);
   assert.strictEqual(d.closed, true, 'Escape closes the panel opened from the streak');
 });
-test('Settings: the streak is on and reminders off to begin with; a Save leaves an unasked question unasked', () => {
+test('Settings: the streak is on and reminders off to begin with; a Save writes a reminder box only when it was changed', () => {
   assert.deepStrictEqual(d.form, {
-    untouched: { showStreak: true, streakRemindHere: false }, yes: { showStreak: true, streakReminders: true, streakRemindHere: false },
-    off: { showStreak: true, streakReminders: false, streakRemindHere: true }, hidden: { showStreak: false, streakRemindHere: false },
+    untouched: { showStreak: true }, yes: { showStreak: true, streakReminders: true },
+    off: { showStreak: true, streakReminders: false }, hidden: { showStreak: false },
   });
+  assert.deepStrictEqual(d.dialog, [true, true, false], 'the real Settings window shows what is saved');
+});
+test('with TODAY switched off, the panel opened from the streak stays open and follows the log', () => {
+  assert.deepStrictEqual(d.todayOff, { open: '2 days in a row', then: '3 days in a row' });
 });
 
 function luminance(rgb) {

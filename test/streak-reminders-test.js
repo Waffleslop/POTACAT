@@ -10,10 +10,10 @@ const z = (s) => Date.parse('2027-01-' + s + ':00Z');
 const EAST = -300, LONDON = 0, TOKYO = 540;
 /** A reminder on a clock `offset` minutes ahead of UTC; run() checks every minute from one time to the other. */
 function bench(offset, over = {}) {
-  const shown = [], o = { wanted: true, done: false, ...over };
+  const shown = [], o = { wanted: true, done: false, offset, ...over };
   const r = Streak.createReminder({
-    wanted: () => o.wanted, done: () => o.done, offsetAt: () => offset,
-    clock: (ms) => new Date(ms + offset * 60000).toISOString().slice(11, 16), show: (w) => shown.push(w.title),
+    wanted: () => o.wanted, done: () => o.done, offsetAt: () => o.offset,
+    clock: (ms) => new Date(ms + o.offset * 60000).toISOString().slice(11, 16), show: (w) => shown.push(w.title),
   });
   const run = (from, to) => { for (let t = z(from); t <= z(to); t += 60000) r.check(t); return shown.splice(0); };
   return { o, r, run };
@@ -65,12 +65,30 @@ test('asleep: on waking, only the latest that still applies, in words that are t
 test('a clock set back shows nothing twice', () => {
   const b = bench(EAST);
   assert.deepEqual(b.run('14T21:00', '14T22:01'), [IN_2H]);
-  assert.deepEqual(b.run('14T21:59', '14T21:59'), []);
+  assert.deepEqual(b.run('14T21:55', '14T22:30'), []);
+});
+test('another time zone during the day: each comes once', () => {
+  const b = bench(TOKYO);
+  assert.deepEqual(b.run('13T23:50', '14T12:45'), [NEW_DAY, 'The UTC day ends at 09:00']);
+  b.o.offset = EAST;
+  assert.deepEqual(b.run('14T12:46', '14T23:59'), []);
+  const c = bench(EAST);
+  assert.deepEqual(c.run('13T23:50', '14T00:10'), [NEW_DAY]);
+  c.o.offset = LONDON;
+  assert.deepEqual(c.run('14T00:11', '14T23:59'), ['The UTC day ends at 00:00']);
+});
+test('woken just before the second one: only that one', () => {
+  const b = bench(EAST);
+  b.run('13T23:00', '13T23:10');
+  assert.deepEqual(b.run('14T21:59', '14T22:01'), [IN_2H]);
 });
 test('a phone is paired: an iPhone or Android whose pairing has not run out, nothing else', () => {
   const now = z('14T00:00'), on = (...d) => Streak.phonePaired(d, now);
   assert.ok(on({ platform: 'ios' }) && on({ platform: 'android', expiresAt: now + 1 }) && on({ platform: 'iOS', expiresAt: null }));
   assert.ok(!on() && !on({ platform: 'win32' }, { platform: 'web' }, {}, null) && !on({ platform: 'ios', expiresAt: now }));
+  const ago = (days) => new Date(now - days * 86400000).toISOString();
+  assert.ok(on({ platform: 'ios', addedAt: ago(90), lastSeen: ago(13) }) && on({ platform: 'ios', addedAt: ago(1), lastSeen: null }));
+  assert.ok(!on({ platform: 'ios', addedAt: ago(90), lastSeen: ago(15) }), 'not here for two weeks');
   assert.equal(Streak.phonePaired(undefined, now), false);
 });
 

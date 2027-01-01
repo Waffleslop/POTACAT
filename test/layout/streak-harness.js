@@ -34,6 +34,9 @@ ipcMain.handle('qsos-today-summary', () => {
   return { ...Q.summarize(records, day, {}), streak: extra === null ? null : { ...Streak.ofWorked(worked, day), asked: true, phone: false, ...extra } };
 });
 
+// Whatever else the real Settings window asks on opening: an empty answer.
+for (const [ch, answer] of [['get-default-log-path', ''], ['get-local-ips', []], ['list-ports', []]]) ipcMain.handle(ch, () => answer);
+
 const STATE = `(() => {
   const p = document.getElementById('streak-pill'), b = p.getBoundingClientRect(), t = document.getElementById('qsos-today').getBoundingClientRect();
   return { shown: b.width > 0, text: document.getElementById('streak-n').textContent, waiting: p.classList.contains('waiting'), title: p.title,
@@ -100,10 +103,23 @@ app.whenReady().then(async () => {
       hidden: await form({}, box('set-show-streak', false)),
     };
     out.hidden = await js(STATE);
+    // TODAY switched off: the panel opened from the streak stays when the log changes, and follows it.
+    extra = {};
+    await js('streakPill.setEnabled(true); setQsosTodayEnabled(false); true');
+    await give('xx.'); const open = await js(PANEL);
+    await give('xxx'); await sleep(200);
+    out.todayOff = { open: open.now, then: await js("(() => { const p = document.getElementById('qsos-today-panel'); return p.classList.contains('hidden') ? 'closed' : p.querySelector('.qtp-streak-now').textContent; })()") };
+    await js(CLOSE);
+    // The real Settings window, opened and saved with nothing changed but the streak.
+    settings = { showQsosToday: true, showStreak: true, streakReminders: true };
+    out.dialog = await js(`(async () => {
+      document.querySelectorAll('.modal').forEach((e) => { e.style.display = ''; });
+      await openSettingsDialog('display');
+      const on = ['set-show-streak', 'set-streak-reminders', 'set-streak-remind-here'].map((id) => document.getElementById(id).checked);
+      return on;
+    })()`).catch((e) => 'could not open: ' + e.message);
     if (SHOTS) {
-      await js(`(() => { document.getElementById('settings-dialog').showModal(); const e = document.getElementById('set-show-streak');
-        for (let x = e; x && x.id !== 'settings-dialog'; x = x.parentElement) { x.classList.remove('hidden'); x.classList.add('active'); if (getComputedStyle(x).display === 'none') x.style.display = 'block'; }
-        e.scrollIntoView({ block: 'center' }); return true; })()`);
+      await js("document.getElementById('set-show-streak').scrollIntoView({ block: 'center' }); true");
       await shot('settings');
     }
     process.stdout.write('STREAK_JSON:' + JSON.stringify(out) + '\n');
