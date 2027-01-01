@@ -364,6 +364,7 @@ contextBridge.exposeInMainWorld('api', {
   qrzCheckSub: (force, typed) => ipcRenderer.invoke('qrz-check-sub', force, typed),
   qrzVerifyApiKey: (key) => ipcRenderer.invoke('qrz-verify-api-key', key),
   getReleaseNotes: (version) => ipcRenderer.invoke('get-release-notes', version),
+  logBackups: (action) => ipcRenderer.invoke('log-backups', action),
   importAdif: () => ipcRenderer.invoke('import-adif'),
   parseAdif: () => ipcRenderer.invoke('parse-adif'),
   onDxccData: (cb) => ipcRenderer.on('dxcc-data', (_e, data) => cb(data)),
