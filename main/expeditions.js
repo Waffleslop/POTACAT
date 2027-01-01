@@ -1,14 +1,19 @@
 // The supporter list, and the DXpeditions being announced, uploading and on the
 // air, with the two Club Log requests that sat among them. Moved out of main.js
 // as it was (no 'use strict': main.js has none). Started once by main.js, which
-// calls share() when it assigns one of the variables below. The lists belong to
+// hands it the owners of the variables below. The lists belong to
 // this file; main.js asks for them with meta(), dials() and lastPayload().
-module.exports = function startExpeditions({ app, jtcatDxpeditionDials }) {
+const { jtcatDxpeditionDials } = require('../lib/dxpedition-dials');
+
+module.exports = function startExpeditions({ windows, settingsOwner, serverOwner, app }) {
 let win = null;
 let settings = null;
 let remoteServer = null;
 let jtcatPopoutWin = null;
-function share(now) { ({ win, settings, remoteServer, jtcatPopoutWin } = now); }
+windows.watch('main', (w) => { win = w; });
+settingsOwner.watch((s) => { settings = s; });
+serverOwner.watch((rs) => { remoteServer = rs; });
+windows.watch('jtcat', (w) => { jtcatPopoutWin = w; });
 
 let donorCallsigns = new Set(); // supporter callsigns from potacat.com
 let expeditionCallsigns = new Set(); // active DX expeditions from Club Log + danplanet iCal
@@ -388,7 +393,7 @@ async function fetchExpeditions() {
 let _lastExpeditionPayload = null;
 
 return {
-  fetchDonorList, fetchExpeditions, fetchDxpeditionActivity, getClublogApiKey, postToClublog, share,
+  fetchDonorList, fetchExpeditions, fetchDxpeditionActivity, getClublogApiKey, postToClublog,
   meta: () => expeditionMeta, dials: () => _jtcatDxpDials, lastPayload: () => _lastExpeditionPayload,
 };
 };

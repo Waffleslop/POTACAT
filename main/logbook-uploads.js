@@ -1,11 +1,16 @@
 // Register handlers when Electron is ready, in the original startup order.
+const fs = require('fs');
+const path = require('path');
+const { parseAllRawQsos } = require('../lib/adif');
+const { parkStatesFromLocation } = require('../lib/pota');
+
 module.exports = function startLogbookUploads({
-  app, fs, path, ipcMain, LotwAuto, activationParkRefList, sendCatLog, parseAllRawQsos,
-  stationLocationFillFor, parkStatesFromLocation, saveSettings, mutateQsoLog, loadWorkedQsos,
+  settingsOwner, app, ipcMain, LotwAuto, activationParkRefList, sendCatLog,
+  stationLocationFillFor, saveSettings, mutateQsoLog, loadWorkedQsos,
   getClublogApiKey, postToClublog, parkByRef, getClublogOutbox, getQsoWindow,
 }) {
 let settings = null;
-function share(now) { ({ settings } = now); }
+settingsOwner.watch((s) => { settings = s; });
 
 function register() {
   // ── LoTW via the operator's TQSL (docs/tqsl-lotw-plan.md, Phase 1) ─────────
@@ -376,5 +381,5 @@ function register() {
   return { lotwAutoTimer, lotwUpload, lotwDownloadConfirmations, clublogUpload };
 }
 
-return { share, register };
+return { register };
 };
