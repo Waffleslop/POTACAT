@@ -186,6 +186,46 @@ test('a type refused inside its case keeps the typed reply the phone displays â€
   assert.strictEqual(ws.sent[4].ok, false);
   assert.deepStrictEqual(ws.sent.filter(m => m.type === 'refused'), []);
 });
+test('logbook messages: who gets which', () => {
+  const qsos = [{ idx: 0, CALL: 'N8PFK', QSO_DATE: '20270101' }];
+  const run = (guest, caps) => {
+    const ws = fakeWs({ guest });
+    ws._clientCapabilities = caps;
+    const rs = serverWith(ws);
+    assert.strictEqual(rs.hasLogClient(), !guest);
+    rs.sendQsoAdded(qsos[0], 1); rs.sendAllQsos(qsos);
+    rs.sendQsoUpdated({ success: true, idx: 0, fields: qsos[0] }); rs.sendQsoDeleted({ success: true, idx: 0 });
+    rs.sendWorkedQsos([['N8PFK', [{ date: '20270101', band: '20M' }]]]); rs.sendWorkedParks(['US-0001']);
+    rs.addSessionContact({ callsign: 'N8PFK' }); rs.sendSessionContacts();
+    rs._requestWs = ws;
+    rs.sendPastActivations([{ parkRef: 'US-0001' }]); rs.sendActivationMapData({ contacts: qsos });
+    rs.sendAwardTable(ws, { rows: [] });
+    rs.sendLogResult({ success: true, callsign: 'K9XYZ' });
+    return ws.sent.map((m) => m.type);
+  };
+  for (const caps of [[], ['qso-delta', 'chunked-all-qsos', 'chunked-worked-qsos', 'worked-incremental']]) {
+    const got = run(true, caps);
+    assert.deepStrictEqual(got, ['log-ok'], 'only the answer to what the guest logs, not ' + got);
+    const owner = new Set(run(false, caps));
+    for (const t of A.OWNER_LOG_MESSAGES) if (t !== 'qso-added' && t !== 'worked-qsos-skipped') assert.ok(owner.has(t), t);
+    assert.strictEqual(owner.has('qso-added'), caps.length > 0);
+  }
+  for (const t of A.OWNER_LOG_MESSAGES) assert.ok(protocol.validate({ type: t }, protocol.Dir.S2C).known !== false, t);
+});
+test('pass-leave: the order of things', () => {
+  const ws = fakeWs({ guest: true });
+  const rs = serverWith(ws);
+  let atLeft = null;
+  rs.on('pass-guest-left', () => { atLeft = { client: rs.hasClient(), auth: ws._authenticated }; rs.sendToClient({ type: 'settings-update', settings: {} }); });
+  rs._pttActive = true; rs._pttOwnerWs = ws;
+  rs._handleMessage(ws, { type: 'pass-leave' }, null);
+  assert.deepStrictEqual(atLeft, { client: false, auth: false });
+  const before = rs.emitted.length;
+  for (const m of [{ type: 'get-all-qsos' }, { type: 'set-mode', mode: 'USB' }, { type: 'ptt', state: true }, { type: 'owner-presence', operating: true }]) rs._handleMessage(ws, m, null);
+  assert.strictEqual(rs.emitted.length, before, 'nothing reached main');
+  assert.deepStrictEqual(ws.sent.map((m) => m.type), ['pass-left']);
+  assert.deepStrictEqual(rs.emitted.map((e) => e.ev), ['ptt', 'client-disconnected', 'pass-guest-left'], 'the radio is let go first');
+});
 test('the log is rate-limited per type per socket; the device is told every time', () => {
   const ws = fakeWs({ guest: true });
   const rs = serverWith(ws);

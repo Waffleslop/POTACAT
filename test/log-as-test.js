@@ -24,6 +24,21 @@ console.log('Log as another operator');
 
 const ctx = { activeCall: 'KD9WI', profiles: ['KD9WI', 'W9XYZ', 'LZ3AW/P'] };
 
+test('after a save: when the phone\'s list is updated', () => {
+  const main = R('main.js');
+  const from = main.indexOf('  try {\n', main.indexOf('BUG-N3VD-20260701.\n', main.indexOf('async function saveQsoRecord(')));
+  const block = main.slice(from, main.indexOf('\n  }\n', main.indexOf('Broadcast to mobile clients failed', from)) + 4);
+  const run = (logAs, hasLogClient = true) => {
+    const read = [], sent = [];
+    new Function('logAs', 'remoteServer', 'ops', 'path', 'app', 'parseAllRawQsos', 'CallZones', 'callZonesOf', 'console', block)(
+      logAs, { running: true, hasClient: () => true, hasLogClient: () => hasLogClient, sendQsoAdded: (q) => { sent.push(q.CALL); return true; }, sendAllQsos: () => sent.push('all') },
+      { adifLogPath: 'some.adi' }, path, null, (p) => { read.push(p); return [{ CALL: 'N8PFK' }]; }, { withQsoZones: (x) => x }, null, { warn(...a) { throw new Error(a.join(' ')); } });
+    return { read, sent };
+  };
+  assert.deepStrictEqual(run(null), { read: ['some.adi'], sent: ['N8PFK'] });
+  assert.deepStrictEqual(run({ call: 'W9XYZ' }), { read: [], sent: [] });
+  assert.deepStrictEqual(run(null, false), { read: [], sent: [] }, 'only a guest is connected: the log is not even read');
+});
 test('no request = the active operator', () => {
   assert.strictEqual(LogAs.resolveLogAs('', ctx), null);
   assert.strictEqual(LogAs.resolveLogAs(undefined, ctx), null);

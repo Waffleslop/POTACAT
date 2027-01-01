@@ -18167,7 +18167,7 @@ async function saveQsoRecord(qsoData, opts) {
     // On a 124k-QSO log that held the main process ~1 s after every save with
     // the ECHOCAT server merely listening, and the FT8 engine missed the 73's
     // slot (IK4IDF 2026-10-17). A device that connects later gets the log then.
-    if (remoteServer && remoteServer.running && remoteServer.hasClient()) {
+    if (!logAs && remoteServer && remoteServer.running && remoteServer.hasLogClient()) { // not another operator's log
       const logPath = ops.adifLogPath || path.join(app.getPath('userData'), 'potacat_qso_log.adi');
       const qsos = parseAllRawQsos(logPath);
       const mapped = CallZones.withQsoZones(qsos.map((q, i) => ({ idx: i, ...q })), callZonesOf); // + derived CQ/ITU zones (display only)
