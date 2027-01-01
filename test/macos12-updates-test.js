@@ -169,13 +169,10 @@ const no2 = (r) => assert.ok(!JSON.stringify([r.bar, r.says]).includes('2.0.0'),
   });
   await test('macOS 12: a failed automatic update names the macOS 12 page; on other computers nothing changes', async () => {
     const bad = (release) => { const n = net({ main: '2.0.0', on12: '1.14.14' }); const get = n.get; n.get = (u) => (/\.yml|\.atom/.test(u) ? 'not a manifest: [' : get(u)); return check({ current: '1.14.13', release, manual: false, network: n }); };
-    assert.strictEqual((await bad('21.6.0')).error[2], line.PAGE_URL);
-    assert.strictEqual((await bad('22.0.0')).error[2], '');
-    const app = fs.readFileSync(path.join(root, 'renderer/app.js'), 'utf8').replace(/\r\n/g, '\n');
-    const a = app.indexOf('window.api.onUpdateError('), b = app.indexOf('\n});\n', a) + 5;
-    const toast = (...args) => { let said = ''; new Function('window', 'document', 'console', 'showLogToast', app.slice(a, b))({ api: { onUpdateError: (cb) => cb(...args) } }, { getElementById: () => ({}) }, { error() {} }, (t) => { said = t; }); return said; };
-    assert.strictEqual(toast('x', line.PAGE_URL), 'Auto-update failed: x \u2014 download manually from github.com/Waffleslop/POTACAT/releases/tag/macos-12');
-    assert.strictEqual(toast('x', ''), 'Auto-update failed: x \u2014 download manually from github.com/Waffleslop/POTACAT/releases');
+    const old = (await bad('21.6.0')).error, now = (await bad('22.0.0')).error;
+    assert.ok(old[1] && now[1], 'the reason');
+    assert.strictEqual(old[2], `Auto-update failed: ${old[1]} \u2014 download manually from github.com/Waffleslop/POTACAT/releases/tag/macos-12`);
+    assert.strictEqual(now[2], `Auto-update failed: ${now[1]} \u2014 download manually from github.com/Waffleslop/POTACAT/releases`);
   });
   await test('macos-12 never goes back to an older version', async () => {
     const p = (version, live) => problem({ line: 'macos-12', version, packageVersion: version, electronVersion: '39.8.3', live });

@@ -408,7 +408,7 @@ contextBridge.exposeInMainWorld('api', {
   onUpdateAvailable: (cb) => ipcRenderer.on('update-available', (_e, d) => cb(d)),
   onUpdaterActive: (cb) => ipcRenderer.on('updater-active', (_e, active) => cb(active)),
   onDownloadProgress: (cb) => ipcRenderer.on('update-download-progress', (_e, d) => cb(d)),
-  onUpdateError: (cb) => ipcRenderer.on('update-error', (_e, msg, page) => cb(msg, page)),
+  onUpdateError: (cb) => ipcRenderer.on('update-error', (_e, msg, text) => cb(msg, text)),
   onUpdateDownloaded: (cb) => ipcRenderer.on('update-downloaded', () => cb()),
   onUpdateUpToDate: (cb) => ipcRenderer.on('update-up-to-date', () => cb()),
   onUpdateCheckStatus: (cb) => ipcRenderer.on('update-check-status', (_e, s) => cb(s)),

@@ -58,9 +58,8 @@ function sendUpdateCheckStatus(outcome, info) {
   if (win && !win.isDestroyed()) win.webContents.send('update-check-status', Object.assign({ outcome }, msg));
 }
 
-/** "Auto-update failed: ...", with the page to download from by hand on macOS 12 (elsewhere the window names it). */
 function sendUpdateError(message) {
-  win.webContents.send('update-error', message, onMacos12 ? downloadPage : '');
+  win.webContents.send('update-error', message, updateFeedback.autoUpdateFailedText(message, onMacos12 ? downloadPage : ''));
 }
 
 function startManualCheck(canAutoInstall) {
