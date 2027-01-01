@@ -134,7 +134,7 @@ test('ECHOCAT log-qso passes logAs through, except for a Guest Pass', () => {
   assert.ok(/remoteServer\.sendOperators\(operatorsPayload\(\)\);/.test(main), 'hydrate copy beside spot-hides');
   assert.ok(/'profiles-add', \(_e, callsign\) => \{ const r = addProfile\(callsign\); pushOperatorsToClients\(\);/.test(main));
   assert.ok(/'profiles-archive', \(_e, callsign\) => \{ const r = archiveProfile\(callsign\); pushOperatorsToClients\(\);/.test(main));
-  assert.ok(/function archiveProfile\([\s\S]{0,800}?\n  echocatPairing\.keepDevicesOf\(call\);[\s\S]{0,500}?fs\.renameSync\(src, dest\)/.test(main), 'the phones are kept before the folder moves');
+  assert.ok(/function archiveProfile\([\s\S]{0,800}?\n  const unpair = echocatPairing\.unpairOnArchive\(call, remoteServer\);[\s\S]{0,500}?fs\.renameSync\(src, dest\);\n    unpair\(\);/.test(main), 'the phones are unpaired once the folder has moved, not before');
 });
 test('forwardToLogbook and sendToQrzLogbook take the operator\'s settings', () => {
   assert.ok(/function forwardToLogbook\(qsoData, s = settings\) \{/.test(main));
@@ -222,11 +222,41 @@ test('desktop dialog and pop-out: a checkbox per operator, active ticked, none =
     assert.ok(/if \(logAsChosen\(\) === null\) return; \/\/ Log for: nobody ticked/.test(js), 'nobody ticked never saves');
   }
 });
+// The Archive button's handler, run with fakes: what the question says, and that Cancel sends nothing.
+async function archiveClick({ list, yes }) {
+  const app = R('renderer/app.js');
+  const from = app.indexOf("    const btn = e.target.closest('[data-act=\"op-archive\"]');");
+  const body = app.slice(from, app.indexOf('\n  });', from));
+  const ask = app.match(/\nasync function confirmArchive\([\s\S]*?\n}\n/)[0];
+  const asked = [], sent = [];
+  // eslint-disable-next-line no-new-func
+  await new Function('e', 'window', 'confirm', 'alert', '_summaryOpRenderManageList', 'refreshSummaryCard', `return (async () => {${ask}${body}\n})();`)(
+    { target: { closest: () => ({ dataset: { call: 'K2BBB' } }) } },
+    { api: { profilesList: list, profilesArchive: async (c) => { sent.push(c); return { ok: true }; } } },
+    (t) => { asked.push(t); return yes; }, () => {}, async () => {}, () => {});
+  return { text: asked.join('|'), sent };
+}
+async function archiveTests() {
+  const { archiveNote } = require('../lib/paired-device-store');
+  const list = async () => ({ archiveNotes: { K2BBB: archiveNote(2), K1AAA: archiveNote(1) } });
+  const no = await archiveClick({ list, yes: false }), yes = await archiveClick({ list, yes: true });
+  const none = await archiveClick({ list: async () => ({ archiveNotes: {} }), yes: false });
+  const unknown = await archiveClick({ list: async () => { throw new Error('no answer'); }, yes: false });
+  test('Archive says the phones are unpaired before it asks, only when there are any; Cancel archives nothing', () => {
+    assert.ok(no.text.includes(archiveNote(2)) && !no.text.includes(archiveNote(1)), no.text);
+    assert.deepStrictEqual(no.sent, []);
+    assert.deepStrictEqual(yes.sent, ['K2BBB']);
+    assert.ok(!/paired/.test(none.text), none.text);
+    assert.ok(/Any phone paired with this operator is unpaired now\./.test(unknown.text), unknown.text);
+  });
+}
 test('ECHOCAT Web: a Both / All choice sends every operator', () => {
   const js = R('renderer/remote.js');
   assert.ok(/function logAsValue\(\) \{ return logAsCall === LOG_AS_ALL \? logAsAllCalls\(\) : logAsCall; \}/.test(js));
   assert.ok(/'Both \(' \+ active \+ ' \+ ' \+ others\[0\] \+ '\)'/.test(js));
 });
 
-console.log(`\n${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+archiveTests().catch((err) => { failed++; console.log('  FAIL ' + err.stack); }).then(() => {
+  console.log(`\n${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+});

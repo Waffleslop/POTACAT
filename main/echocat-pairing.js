@@ -4,7 +4,7 @@
 // Each handler is attached to every new server through onRemoteServer (main.js).
 const fs = require('fs');
 const path = require('path');
-const { groupByOperator, rowsOfOperator } = require('../lib/paired-device-store');
+const { loadAll, groupByOperator, countByOperator, archiveNote } = require('../lib/paired-device-store');
 const { createRevokedPairings, FILE_NAME } = require('../lib/revoked-pairings');
 const { profileCallFromDirName } = require('../lib/profile-dirs');
 
@@ -12,7 +12,7 @@ const { profileCallFromDirName } = require('../lib/profile-dirs');
 module.exports = function startEchocatPairing({
   onRemoteServer, getSettings, saveSettings, getWin, profileDir, profileSettingsPath, _readJsonSafe, _writeJsonAtomic,
 }) {
-/** The server whose list last changed. Until then the files hold all there is. @type {RemoteServer | null} */
+/** The server whose list last changed, for its log. @type {RemoteServer | null} */
 let server = null;
 /** Rows already reported as kept with the active operator, so the log says it once. */
 const keptSaid = new Set();
@@ -71,24 +71,56 @@ function dropRows(calls, ids) {
   }
 }
 
-/** An operator is about to be archived. What happens to their phones is decided here and nowhere else: they stay
- *  paired, saved with the active operator. (The Archive dialog in renderer/app.js says so.) Nothing is left in the
- *  archived file. @param {string} callsign */
-function keepDevicesOf(callsign) {
-  const call = String(callsign || '').toUpperCase();
-  let fileRows = [];
-  try { fileRows = openFile(call).pSettings.pairedDevices; } catch (err) { fileTrouble(call, err); }
+const activeCallNow = () => { const s = getSettings() || {}; return String(s.activeProfile || s.myCallsign || '').toUpperCase(); };
+
+/** The devices saved with one operator; none when the file cannot be read. @param {string} call @returns {any[]} */
+function rowsIn(call) {
   try {
-    const rows = rowsOfOperator(fileRows, server ? server.exportPairedDevices() : [], call).filter((d) => !revoked.ids().has(d.id));
-    const settings = getSettings();
-    const mine = Array.isArray(settings.pairedDevices) ? settings.pairedDevices : [];
-    const have = new Set(mine.map((/** @type {any} */ d) => d && d.id));
-    settings.pairedDevices = mine.concat(rows.filter((d) => !have.has(d.id)));
-    if (rows.length) saveSettings(settings);
-    dropRows([call], new Set([...rows.map((d) => d.id), ...revoked.ids()]));
-  } catch (err) {
-    log(`[Pair] The paired devices of ${call} could not be moved to the active operator (${err.code || 'error'})`);
-  }
+    const rows = openFile(call).pSettings.pairedDevices;
+    return Array.isArray(rows) ? rows.filter((d) => d && d.id) : [];
+  } catch { return []; }
+}
+
+/** Every paired device: the server's list, or the files' while ECHOCAT is off. @param {RemoteServer | null} rs */
+const allDevicesNow = (rs) => (rs ? rs.exportPairedDevices() : loadAll(operatorsHere(), rowsIn, () => [], revoked.ids()));
+
+/** What the Archive question says about each operator's devices, by callsign. @param {RemoteServer | null} rs */
+function archiveNotes(rs) {
+  return Object.fromEntries(Object.entries(countByOperator(allDevicesNow(rs), activeCallNow())).map(([call, n]) => [call, archiveNote(n)]));
+}
+
+/** An operator is about to be archived. What happens to their devices is decided here and nowhere else: each one is
+ *  revoked, as with Revoke, and the Archive question says so (archiveNote). This only looks; call what it returns
+ *  once the folder has moved, so that an archive that fails unpairs nothing.
+ *  @param {string} callsign @param {RemoteServer | null} rs */
+function unpairOnArchive(callsign, rs) {
+  const call = String(callsign || '').toUpperCase();
+  const isTheirs = (/** @type {any} */ d, /** @type {string} */ savedWith) => String(d.profileCallsign || savedWith).toUpperCase() === call;
+  const inFile = rowsIn(call);
+  const ids = new Set([...inFile.filter((d) => isTheirs(d, call)), ...allDevicesNow(rs).filter((d) => isTheirs(d, activeCallNow()))].map((d) => d.id));
+  // Another operator's device whose only saved copy goes away with this folder.
+  const elsewhere = new Set(operatorsHere().filter((c) => c !== call).flatMap(rowsIn).map((d) => d.id));
+  const strays = inFile.filter((d) => !ids.has(d.id) && !elsewhere.has(d.id) && !revoked.ids().has(d.id));
+  return () => {
+    try {
+      for (const id of ids) revoked.add(id); // all of them first: this holds whatever happens next
+      if (rs) {
+        for (const id of ids) rs.revokeDevice(id); // drops a connected one, and saves the lists
+        if (strays.length) rs.emit('paired-devices-changed', rs.listPairedDevices());
+        return;
+      }
+      const settings = getSettings();
+      const mine = Array.isArray(settings.pairedDevices) ? settings.pairedDevices : [];
+      const next = mine.filter((/** @type {any} */ d) => d && !ids.has(d.id)).concat(strays);
+      if (next.length !== mine.length || strays.length) {
+        settings.pairedDevices = next;
+        saveSettings(settings);
+      }
+      dropRows(operatorsHere().filter((c) => c !== activeCallNow()), ids);
+    } catch (err) {
+      log(`[Pair] The saved lists could not be changed after ${call} was archived (${err.code || 'error'}). Their devices are unpaired`);
+    }
+  };
 }
 
 onRemoteServer((/** @type {RemoteServer} */ remoteServer) => {
@@ -181,5 +213,5 @@ onRemoteServer((/** @type {RemoteServer} */ remoteServer) => {
   });
 });
 
-return { keepDevicesOf, revokedIds: () => revoked.ids() };
+return { unpairOnArchive, archiveNotes, revokedIds: () => revoked.ids() };
 };

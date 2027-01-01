@@ -1523,13 +1523,14 @@ function archiveProfile(callsign) {
   const src = profileDir(call);
   if (!fs.existsSync(src)) return { ok: false, error: 'Operator ' + call + ' does not exist.' };
   if (settings && settings.activeProfile === call) return { ok: false, error: 'Cannot archive the currently-active operator. Switch first, then archive.' };
-  echocatPairing.keepDevicesOf(call); // their phones stay paired, as the dialog says
+  const unpair = echocatPairing.unpairOnArchive(call, remoteServer);
   try {
     fs.mkdirSync(PROFILES_ARCHIVE_DIR, { recursive: true });
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     // Encoded name — a raw slash callsign would nest the archive copy too.
     const dest = path.join(PROFILES_ARCHIVE_DIR, profileDirName(call) + '-' + stamp);
     fs.renameSync(src, dest);
+    unpair(); // only now: an archive that fails unpairs nothing
     return { ok: true, archivedAs: dest };
   } catch (err) {
     return { ok: false, error: err.message };
@@ -47585,7 +47586,7 @@ const CloudShacks = require('./lib/cloud-shacks');
   ipcMain.handle('profiles-list', () => {
     return {
       active: settings && settings.activeProfile ? String(settings.activeProfile).toUpperCase() : null,
-      profiles: listProfiles(),
+      profiles: listProfiles(), archiveNotes: echocatPairing.archiveNotes(remoteServer),
     };
   });
   ipcMain.handle('profiles-add', (_e, callsign) => { const r = addProfile(callsign); pushOperatorsToClients(); return r; });
