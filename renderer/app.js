@@ -3097,8 +3097,7 @@ function winlinkStampRigAudio(rigs) {
     if (r && r.id === currentActiveRigId && window.winlinkListenStamp) r.winlinkListen = window.winlinkListenStamp();
     // The virtual cable VARA is wired to (phase 4): saved on the active rig like its audio devices.
     if (r && r.id === currentActiveRigId && setVaraCableIn && winlinkVaraSection && !winlinkVaraSection.classList.contains('hidden')) {
-      const inputId = setVaraCableIn.value || '', outputId = setVaraCableOut.value || '';
-      r.modemCable = (inputId || outputId) ? { inputId, outputId } : null;
+      r.modemCable = window.VaraCable.picked(r.modemCable, setVaraCableIn.value, setVaraCableOut.value);
     }
   }
   return rigs;
@@ -6658,8 +6657,9 @@ if (setMercuryEnable) {
       }
       varaSetupStatus.textContent = r.text;
       // Mirror what main saved so a later Save in this panel keeps it.
-      if (kind === 'fm') { if (setVaraFmEnable) setVaraFmEnable.checked = true; if (setVaraFmPath && !setVaraFmPath.value) setVaraFmPath.value = r.path || ''; }
-      else { if (setVaraHfEnable) setVaraHfEnable.checked = true; if (setVaraHfPath && !setVaraHfPath.value) setVaraHfPath.value = r.path || ''; }
+      const [box, file] = kind === 'fm' ? [setVaraFmEnable, setVaraFmPath] : [setVaraHfEnable, setVaraHfPath];
+      if (box && r.on) box.checked = true; if (file && !file.value) file.value = r.path;
+      for (const x of currentRigs) if (x && x.id === r.rigId) x.modemCable = r.cable;
       if (window.fillVaraCableDevices) window.fillVaraCableDevices(r.cable ? r.cable.inputId || '' : '', r.cable ? r.cable.outputId || '' : '');
     };
     const varaSetupHf = document.getElementById('vara-setup-hf');

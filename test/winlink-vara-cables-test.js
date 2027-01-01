@@ -31,15 +31,15 @@ const devices = [['CABLE', 'VB-Audio Virtual Cable', 'a'], ['Hi-Fi Cable', 'VB-A
 const byHand = { inputId: 'hand-in', outputId: 'hand-out' };
 const copy = (v) => JSON.parse(JSON.stringify(v));
 
-/** One press of the button; alone: only the step that a session and a change of radio also run. saveDuring: 'list' (before VARA's file is written) or 'start' (while VARA starts). rigs(list): what Settings saves. */
-async function setUp({ during = '', rigs = (list) => list, modemCable = undefined, audioSource = 'icom-network', alone = false } = {}) {
-  const ini = path.join(dir, 'VARA.ini');
+/** One press of the button; alone: only the step that a session and a change of radio also run. saveDuring: 'list' (before VARA's file is written) or 'start' (while VARA starts). rigs(list): what Settings saves; was / typed: other settings before, and as Settings saves them. */
+async function setUp({ during = '', rigs = (list) => list, modemCable = undefined, was = {}, typed = {}, kind = 'hf', audioSource = 'icom-network', alone = false } = {}) {
+  const ini = path.join(dir, kind === 'fm' ? 'VARAFM.ini' : 'VARA.ini');
   fs.rmSync(ini, { force: true });
   const settingsOwner = ownedValue(), log = [];
   const other = { id: 'r2', name: 'Other', modemCable: { inputId: 'x', outputId: 'y' } };
-  settingsOwner.set({ audioSource, activeRigId: 'r1', winlinkVaraPort: port, rigs: [{ id: 'r1', name: 'Shack', power: 50, ...(modemCable === undefined ? {} : { modemCable }) }, other] });
+  settingsOwner.set({ audioSource, activeRigId: 'r1', winlinkVaraPort: port, winlinkVaraFmPort: port, ...was, rigs: [{ id: 'r1', name: 'Shack', power: 50, ...(modemCable === undefined ? {} : { modemCable }) }, other] });
   let disk = null;
-  const save = (at) => { if (at === during) { const s = settingsOwner.get(); settingsOwner.set({ ...s, rigs: rigs(copy(s.rigs)) }); disk = copy(settingsOwner.get()); } };
+  const save = (at) => { if (at === during) { const s = settingsOwner.get(); settingsOwner.set({ ...s, ...typed, rigs: rigs(copy(s.rigs)) }); disk = copy(settingsOwner.get()); } };
   const vara = require('../main/winlink-vara')({
     settingsOwner, saveSettings: (s) => { disk = copy(s); }, winlinkActiveRig: () => settingsOwner.get().rigs.find((r) => r.id === settingsOwner.get().activeRigId) || null,
     _findBinary: () => ({ found: true, path: path.join(dir, 'VARA.exe') }), findArdop: () => ({ found: true }),
@@ -47,7 +47,7 @@ async function setUp({ during = '', rigs = (list) => list, modemCable = undefine
     listArdopDevices: async () => { save('list'); return audioSource === 'icom-network' ? { ok: false } : { ok: true, devices: { capture: [{ name: 'Radio In' }], playback: [{ name: 'Radio Out' }] } }; },
     winlinkLog: (l) => log.push(l), winlinkVaraReady: async () => save('start'), winlinkPush() {},
   });
-  const r = await (alone ? vara.winlinkVaraConfigure : vara.winlinkVaraSetup)({ kind: 'hf', devices });
+  const r = await (alone ? vara.winlinkVaraConfigure : vara.winlinkVaraSetup)({ kind, devices });
   return { r, log, disk, rig: disk && disk.rigs.find((x) => x.id === 'r1'), live: settingsOwner.get(), iniWritten: fs.existsSync(ini), other };
 }
 const found = { inputId: 'b-in', outputId: 'a-out' };
@@ -69,6 +69,18 @@ test('the step a session and a change of radio run by themselves writes to the s
   assert.deepEqual(ends(rig.modemCable), found);
   assert.deepEqual(live.rigs[0], rig);
 });
+
+for (const [kind, box, file] of [['hf', 'enableVaraHf', 'winlinkVaraHfPath'], ['fm', 'enableVaraFm', 'winlinkVaraFmPath']]) for (const during of ['list', 'start']) {
+  const exe = path.join(dir, 'VARA.exe'), got = (x) => [x.r.ok, x.disk[box], x.disk[file], x.r.on, x.r.path];
+  test(`${box}: Settings saved as shown (${during}) leaves VARA on and its program path filled in`, async () => {
+    assert.deepEqual(got(await setUp({ kind })), [true, true, exe, true, exe], 'nothing saved meanwhile');
+    assert.deepEqual(got(await setUp({ kind, during, was: { [box]: false, [file]: '' }, typed: { [box]: false, [file]: '' } })), [true, true, exe, true, exe]);
+  });
+  test(`${box}: turned off, or the path changed, by hand (${during}) stays so`, async () => {
+    assert.deepEqual(got(await setUp({ kind, during, was: { [box]: true, [file]: 'D:/old.exe' }, typed: { [box]: false, [file]: '' } })), [true, false, '', false, '']);
+    assert.deepEqual(got(await setUp({ kind, during, was: { [box]: false, [file]: '' }, typed: { [box]: false, [file]: 'D:/mine.exe' } })), [true, true, 'D:/mine.exe', true, 'D:/mine.exe']);
+  });
+}
 
 for (const during of ['list', 'start']) {
   const where = during === 'list' ? 'before VARA\'s file is written' : 'while VARA starts';
