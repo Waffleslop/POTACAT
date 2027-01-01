@@ -81,12 +81,18 @@ function rowsIn(call) {
   } catch { return []; }
 }
 
+/** The devices in the root settings.json, where a lost operator pointer once put them. The server loads them too. */
+function rootRows() {
+  const root = _readJsonSafe(path.join(path.dirname(path.dirname(profileDir('X'))), 'settings.json'), null);
+  return root && root.pairedDevices;
+}
+
 /** Every paired device: the server's list, or the files' while ECHOCAT is off. @param {RemoteServer | null} rs */
-const allDevicesNow = (rs) => (rs ? rs.exportPairedDevices() : loadAll(operatorsHere(), rowsIn, () => [], revoked.ids()));
+const allDevicesNow = (rs) => (rs ? rs.exportPairedDevices() : loadAll(operatorsHere(), rowsIn, rootRows, revoked.ids()));
 
 /** What the Archive question says about each operator's devices, by callsign. @param {RemoteServer | null} rs */
 function archiveNotes(rs) {
-  return Object.fromEntries(Object.entries(countByOperator(allDevicesNow(rs), activeCallNow())).map(([call, n]) => [call, archiveNote(n)]));
+  return Object.fromEntries(Object.entries(countByOperator(allDevicesNow(rs))).map(([call, n]) => [call, archiveNote(n)]));
 }
 
 /** An operator is about to be archived. What happens to their devices is decided here and nowhere else: each one is
@@ -95,9 +101,10 @@ function archiveNotes(rs) {
  *  @param {string} callsign @param {RemoteServer | null} rs */
 function unpairOnArchive(callsign, rs) {
   const call = String(callsign || '').toUpperCase();
-  const isTheirs = (/** @type {any} */ d, /** @type {string} */ savedWith) => String(d.profileCallsign || savedWith).toUpperCase() === call;
+  // No mark: theirs in their own file, otherwise nobody's in particular (the active operator's), and left alone.
+  const isTheirs = (/** @type {any} */ d, unmarked = '') => String(d.profileCallsign || unmarked).toUpperCase() === call;
   const inFile = rowsIn(call);
-  const ids = new Set([...inFile.filter((d) => isTheirs(d, call)), ...allDevicesNow(rs).filter((d) => isTheirs(d, activeCallNow()))].map((d) => d.id));
+  const ids = new Set([...inFile.filter((d) => isTheirs(d, call)), ...allDevicesNow(rs).filter((d) => isTheirs(d))].map((d) => d.id));
   // Another operator's device whose only saved copy goes away with this folder.
   const elsewhere = new Set(operatorsHere().filter((c) => c !== call).flatMap(rowsIn).map((d) => d.id));
   const strays = inFile.filter((d) => !ids.has(d.id) && !elsewhere.has(d.id) && !revoked.ids().has(d.id));

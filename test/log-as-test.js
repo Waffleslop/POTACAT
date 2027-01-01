@@ -222,6 +222,34 @@ test('desktop dialog and pop-out: a checkbox per operator, active ticked, none =
     assert.ok(/if \(logAsChosen\(\) === null\) return; \/\/ Log for: nobody ticked/.test(js), 'nobody ticked never saves');
   }
 });
+test('the folder cannot be moved: archiveProfile says so and everything stays paired', () => {
+  const os = require('os');
+  const fn = main.match(/\nfunction archiveProfile\([\s\S]*?\n}\n/)[0];
+  for (const fails of [true, false]) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'potacat-archive-'));
+    const PROFILES_DIR = path.join(root, 'profiles'), dir = (c) => path.join(PROFILES_DIR, c), file = (c) => path.join(dir(c), 'settings.json');
+    const read = (p, f) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return f; } };
+    const write = (p, o) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify(o)); };
+    write(file('K1AAA'), {});
+    write(file('K2BBB'), { pairedDevices: [{ id: 'b', token: 't', expiresAt: null }] });
+    const before = fs.readFileSync(file('K2BBB'), 'utf8');
+    const settings = { activeProfile: 'K1AAA', pairedDevices: [{ id: 'kept', token: 'k', profileCallsign: 'K2BBB' }] };
+    write(file('K1AAA'), settings);
+    const revoked = [], saved = [];
+    const remoteServer = { exportPairedDevices: () => settings.pairedDevices, listPairedDevices: () => [], emit() {}, revokeDevice: (id) => revoked.push(id) };
+    const echocatPairing = require('../main/echocat-pairing')({ onRemoteServer() {}, getSettings: () => settings, saveSettings: (s) => saved.push(s), getWin: () => null,
+      profileDir: dir, profileSettingsPath: file, _readJsonSafe: read, _writeJsonAtomic: write });
+    const fakeFs = { ...fs, renameSync: (x, y) => { if (fails) throw new Error('EPERM'); fs.renameSync(x, y); } };
+    // eslint-disable-next-line no-new-func
+    const r = new Function('fs', 'path', 'profileDir', 'profileDirName', 'settings', 'echocatPairing', 'remoteServer', 'PROFILES_ARCHIVE_DIR', fn + 'return archiveProfile("K2BBB");')(
+      fakeFs, path, dir, (c) => c, settings, echocatPairing, remoteServer, path.join(PROFILES_DIR, '_archived'));
+    assert.strictEqual(r.ok, !fails);
+    assert.deepStrictEqual(revoked.sort(), fails ? [] : ['b', 'kept']);
+    assert.strictEqual(fs.existsSync(path.join(PROFILES_DIR, '_revoked-pairings.json')), !fails);
+    if (fails) { assert.strictEqual(fs.readFileSync(file('K2BBB'), 'utf8'), before); assert.deepStrictEqual(saved, []); }
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
 // The Archive button's handler, run with fakes: what the question says, and that Cancel sends nothing.
 async function archiveClick({ list, yes }) {
   const app = R('renderer/app.js');

@@ -279,6 +279,32 @@ test('archiving unpairs a phone the server did not know: its file could not be r
   assert.ok(pc.revokedFile && fs.readFileSync(pc.revokedFile, 'utf8').includes(b.id));
 });
 
+test('archiving also unpairs a phone saved only in the root settings; other operators\' and unmarked ones stay', () => {
+  for (const server of [true, false]) {
+    const { pc, a, b } = twoPhones();
+    const row = (id, call) => ({ id, name: id, token: 't-' + id, expiresAt: null, accountLinked: false, trusted: false, ...(call && { profileCallsign: call }) });
+    const root = path.join(pc.root, 'settings.json');
+    const rows = [row('r-theirs', 'K2BBB'), row('r-active', 'K1AAA'), row('r-other', 'K3CCC'), row('r-none')];
+    pc.write(root, { activeProfile: 'K1AAA', pairedDevices: rows });
+    const run = pc.start({ server });
+    assert.ok(run.notes().K2BBB.startsWith('2 phones'), 'counted, server ' + server);
+    run.archive('K2BBB');
+    assert.ok(JSON.parse(fs.readFileSync(pc.revokedFile, 'utf8')).ids.sort().join() === [b.id, 'r-theirs'].sort().join());
+    if (!server) pc.write(root, { activeProfile: 'K1AAA', pairedDevices: rows }); // whatever the file still says
+    assert.deepStrictEqual(pc.start().ids(), [a.id, 'r-active', 'r-other', 'r-none'].sort());
+  }
+});
+
+test('an unmarked row is never taken for the archived operator\'s, even with the operator pointer lost', () => {
+  const { pc, a, b } = twoPhones();
+  const run = pc.start();
+  const c = run.rs.mintPairedDevice({ deviceName: 'New phone' }); // not marked until the next start
+  run.settings.activeProfile = ''; run.settings.myCallsign = 'K2BBB';
+  run.archive('K2BBB');
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(pc.revokedFile, 'utf8')).ids, [b.id]);
+  assert.deepStrictEqual(run.ids(), [a.id, c.id].sort());
+});
+
 test('another operator\'s phone whose only copy is in the archived file is moved exactly, not unpaired', () => {
   for (const server of [true, false]) {
     const pc = computer(['K1AAA', 'K2BBB', 'K3CCC'], 'K2BBB');
