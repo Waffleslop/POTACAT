@@ -227,6 +227,7 @@ const settingsReaders = [
   ['reporter-feeds', {}, (m) => { m.connectPskr(); m.disconnectPskr(); }],
   ['watchlist', { Notification: class {} }, (m) => m.fetchAllWatchlistGroupsRemote()],
   ['directory', { app: { getPath: () => '' }, landmarksFeed, CHANNELS_CATALOG: {} }, (m) => m.favoritesPayload()],
+  ['winlink-catalog', { patOwner: ownedValue(), app: { getPath: () => '' }, fs: { readFileSync() { throw new Error('none'); } }, winlinkState: { list: () => [] }, _settingsWriteStatus: new Map() }, (m) => m.winlinkCatalogStamp()],
   ['logbook-forwarding', {}, (m) => { m.forwardToLogbook({}); }],
   ['logbook-uploads', { ipcMain: { handle() {} }, LotwAuto: { createQuietTimer() {} } }, (m) => { m.register().lotwUpload({}); }],
   ['events', { app: { getPath: () => '' } }, (m) => m.buildEventCatalogPayload()],

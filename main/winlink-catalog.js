@@ -1,10 +1,14 @@
+const path = require('path');
+const WinlinkCatalog = require('../lib/winlink-catalog');
+
 module.exports = function startWinlinkCatalog({
-  path, app, winlinkMailboxDir, WinlinkCatalog, fs, _writeJsonAtomic, _settingsWriteStatus, saveSettings,
+  settingsOwner, patOwner, app, winlinkMailboxDir, fs, _writeJsonAtomic, _settingsWriteStatus, saveSettings,
   winlinkState, winlinkPopoutSend, winlinkPush, winlinkSend, winlinkLog,
 }) {
 let settings = null;
 let patClient = null;
-function share(now) { ({ settings, patClient } = now); }
+settingsOwner.watch((s) => { settings = s; });
+patOwner.watch((p) => { patClient = p; });
 
 // ── Winlink catalog requests (docs/winlink-catalog.md) ──────────────────────
 // Every decision is in lib/winlink-catalog.js and tested there; these
@@ -259,7 +263,7 @@ async function winlinkCatalogScan(why) {
 
 return {
   winlinkCatalogSettle, scanning: () => _winlinkCatalogScanning,
-  share, winlinkCatalogStamp, winlinkCatalogListed, winlinkCatalogScan, winlinkCatalogGet,
+  winlinkCatalogStamp, winlinkCatalogListed, winlinkCatalogScan, winlinkCatalogGet,
   winlinkCatalogRequest, winlinkCatalogRequestList, winlinkCatalogOfferAnswer, winlinkCatalogStar,
 };
 };

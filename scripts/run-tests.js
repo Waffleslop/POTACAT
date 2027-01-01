@@ -29,6 +29,7 @@ const TESTS = [
   'test/ipc-messages-test.js', // every message a window sends is handled in the main process, exactly once
   'test/owned-value-test.js', // lib/owned-value.js: a value with one owner, every reader told when it is replaced; a main/ file started with a real one
   'test/log-files-now-test.js', // the main/ files that read the log or send contacts on use the operator, log, windows and server of now, never the ones before
+  'test/transmit-files-now-test.js', // CW macros, the SSTV sideband, the APRS internet link and Winlink use the settings, window and client of now, never the ones before
   'test/file-size-limit-test.js', // main.js and the other big files may not grow past scripts/file-size-limits.json; a new file has 1,500 lines at most
   'test/refactor-measures-test.js', // top-level variables, every function over 300 lines by name, what each main/ file is handed and the count of text tests may only go down (scripts/refactor-limits.json); no main/ file loads another
   'test/message-names-test.js', // the window and ECHOCAT message names in the code are the committed list (scripts/message-names.json)

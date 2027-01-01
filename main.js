@@ -510,7 +510,6 @@ const WinlinkSummaryStore = require('./lib/winlink-summary-store'); // the sessi
 const WinlinkFav = require('./lib/winlink-favourites');
 const WinlinkMine = require('./lib/winlink-my-gateways'); // #585: the shack's check of a typed gateway
 const WinlinkTemplates = require('./lib/winlink-templates');
-const WinlinkCatalog = require('./lib/winlink-catalog');
 const WinlinkContacts = require('./lib/winlink-contacts');
 const WinlinkReach = require('./lib/winlink-reach');
 const PotaEmailSpot = require('./lib/pota-email-spot');
@@ -16020,7 +16019,7 @@ function winlinkTemplate(op, t) {
 }
 
 const winlinkCatalog = require('./main/winlink-catalog')({
-  path, app, winlinkMailboxDir, WinlinkCatalog, fs, _writeJsonAtomic, _settingsWriteStatus, saveSettings,
+  settingsOwner, patOwner, app, winlinkMailboxDir, fs, _writeJsonAtomic, _settingsWriteStatus, saveSettings,
   winlinkState, winlinkPopoutSend, winlinkPush, winlinkSend, winlinkLog,
 });
 const {
@@ -38002,7 +38001,6 @@ function shareWithMain() {
   aprsInternet.share({ win, settings });
   winlinkVara.share({ settings });
   launcher.share({ settings, cloudTunnel });
-  winlinkCatalog.share({ settings, patClient });
   updates.share({ win, cloudTunnel });
 }
 
