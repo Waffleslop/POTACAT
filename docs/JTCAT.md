@@ -217,6 +217,9 @@ Departures from WSJT-X (do not "fix"):
 - A click on a spot calls that station only (#1430, lib/jtcat-spot-target.js openingFor, the rule of lib/same-station.js):
   K1ABC and K1ABC/P are one station, W1AW/2NJ and W1AW/8OH are two, and a bare W1AW is neither.
 - Mode hop never changes band.
+- A WSPR band hop reaches remote surfaces in `activity-state` (`detail.band`, #1566): the laptop's JTCAT window (when it is
+  in WSPR) and ECHOCAT Web mark the band and do nothing else. The web page keeps the operator's own pick apart
+  (lib/wspr-hop-band.js), because it tunes to its band list by itself on a reconnect and when the FT8 tab opens.
 - An OPERATOR mode change (pop-out, main window, ECHOCAT) stops TX, including Run, Hunt, the WSPR
   beacon and any QSO in progress, and clears the decode history and the calling list on every surface
   and in the server's replay buffer (#517; main.js jtcatOperatorModeChange, lib/jtcat-mode-change.js).

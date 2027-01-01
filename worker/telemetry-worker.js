@@ -22,43 +22,18 @@
  *   key: "day:{YYYY-MM-DD}:{userId}"    — daily active presence marker (TTL: 90 days)
  *   key: "summary:{YYYY-MM-DD}"         — daily rollup { dau, versions, platforms, ... } (TTL: 730 days)
  *   key: "summary-month:{YYYY-MM}"      — monthly rollup { mau, versions, platforms } (TTL: 730 days)
+ *                                         countedFrom: its first markers were gone; whole from that day
  *   key: "global:respots"               — legacy total (kept for backwards compat)
  *   key: "global:respots:{source}"      — per-source respot counts
  *   key: "global:qsos"                  — total QSOs logged
  *   key: "global:qsos:{source}"         — per-source QSO counts
  */
 
-const VALID_SOURCES = ['pota', 'sota', 'wwff', 'llota'];
-const DAY_TTL = 7776000;      // 90 days in seconds
-const SUMMARY_TTL = 63072000;  // 730 days (~2 years) in seconds
+import { VALID_SOURCES, DAY_TTL, fmtDate, runDailyTotals } from './usage-totals.js';
 
 async function incrementCounter(env, key) {
   const current = parseInt(await env.TELEMETRY.get(key) || '0', 10);
   await env.TELEMETRY.put(key, String(current + 1));
-}
-
-/** Format a Date as YYYY-MM-DD */
-function fmtDate(d) {
-  return d.toISOString().slice(0, 10);
-}
-
-/** Format a Date as YYYY-MM */
-function fmtMonth(d) {
-  return d.toISOString().slice(0, 7);
-}
-
-/** List ALL keys with a given prefix (handles KV pagination) */
-async function listAllKeys(env, prefix) {
-  const keys = [];
-  let cursor = null;
-  do {
-    const opts = { prefix };
-    if (cursor) opts.cursor = cursor;
-    const result = await env.TELEMETRY.list(opts);
-    keys.push(...result.keys);
-    cursor = result.list_complete ? null : result.cursor;
-  } while (cursor);
-  return keys;
 }
 
 // ─── CORS ───────────────────────────────────────────────────────────────────
@@ -174,7 +149,7 @@ function render(data) {
     new Chart(document.getElementById('mauChart'), {
       type: 'bar',
       data: {
-        labels: data.monthly.map(m => m.month),
+        labels: data.monthly.map(m => m.countedFrom ? [m.month, 'from ' + m.countedFrom.slice(5)] : m.month),
         datasets: [{
           label: 'MAU',
           data: data.monthly.map(m => m.mau),
@@ -332,12 +307,6 @@ export default {
       return new Response('{}', { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
 
-    // POST /rebuild-cache — manually trigger cache rebuild (same as cron)
-    if (request.method === 'POST' && url.pathname === '/rebuild-cache') {
-      await this.scheduled(null, env, null);
-      return new Response('ok', { status: 200, headers: corsHeaders });
-    }
-
     // GET /dashboard — self-contained HTML dashboard
     if (request.method === 'GET' && url.pathname === '/dashboard') {
       return new Response(dashboardHtml(), {
@@ -349,156 +318,8 @@ export default {
     return new Response('Not found', { status: 404, headers: corsHeaders });
   },
 
-  // ─── Cron: Daily rollup + cache rebuild (runs at 05:00 UTC) ─────────────────
-
+  // ─── Cron: the daily count (runs at 05:00 UTC) ─────────────────────────────
   async scheduled(event, env, ctx) {
-    const now = new Date();
-
-    // Roll up yesterday's DAU
-    const yesterday = new Date(now);
-    yesterday.setUTCDate(yesterday.getUTCDate() - 1);
-    const yesterdayStr = fmtDate(yesterday);
-
-    const dayKeys = await listAllKeys(env, `day:${yesterdayStr}:`);
-    const uniqueUsers = new Set(dayKeys.map(k => k.name.replace(`day:${yesterdayStr}:`, '')));
-    const dau = uniqueUsers.size;
-
-    // Collect version/platform breakdown from active users' records
-    const versions = {};
-    const platforms = {};
-    for (const userId of uniqueUsers) {
-      const record = await env.TELEMETRY.get(`user:${userId}`, { type: 'json' });
-      if (record) {
-        versions[record.version] = (versions[record.version] || 0) + 1;
-        platforms[record.os] = (platforms[record.os] || 0) + 1;
-      }
-    }
-
-    // Read aggregate counters for the summary
-    const totalQsos = parseInt(await env.TELEMETRY.get('global:qsos') || '0', 10);
-    const totalRespots = parseInt(await env.TELEMETRY.get('global:respots') || '0', 10);
-
-    const dailySummary = { dau, versions, platforms, totalQsos, totalRespots };
-    await env.TELEMETRY.put(`summary:${yesterdayStr}`, JSON.stringify(dailySummary), { expirationTtl: SUMMARY_TTL });
-
-    // On the 1st of the month, compute MAU for the previous month
-    if (now.getUTCDate() === 1) {
-      const lastMonth = new Date(now);
-      lastMonth.setUTCMonth(lastMonth.getUTCMonth() - 1);
-      const monthStr = fmtMonth(lastMonth);
-
-      const monthDayKeys = await listAllKeys(env, `day:${monthStr}-`);
-      const monthUsers = new Set(monthDayKeys.map(k => {
-        const parts = k.name.split(':');
-        return parts.slice(2).join(':');
-      }));
-      const mau = monthUsers.size;
-
-      const mVersions = {};
-      const mPlatforms = {};
-      for (const userId of monthUsers) {
-        const record = await env.TELEMETRY.get(`user:${userId}`, { type: 'json' });
-        if (record) {
-          mVersions[record.version] = (mVersions[record.version] || 0) + 1;
-          mPlatforms[record.os] = (mPlatforms[record.os] || 0) + 1;
-        }
-      }
-
-      await env.TELEMETRY.put(`summary-month:${monthStr}`, JSON.stringify({ mau, versions: mVersions, platforms: mPlatforms }), { expirationTtl: SUMMARY_TTL });
-    }
-
-    // ─── Rebuild cached dashboard data ─────────────────────────────────────────
-    // This runs once/day so the GET endpoints serve a single cached KV read
-    // instead of hundreds of list+get operations per request.
-
-    // Timeseries cache
-    const daily = [];
-    const summaryKeys = await listAllKeys(env, 'summary:');
-    for (const key of summaryKeys) {
-      const date = key.name.replace('summary:', '');
-      if (date.length !== 10) continue;
-      const val = await env.TELEMETRY.get(key.name, { type: 'json' });
-      if (val) daily.push({ date, dau: val.dau || 0 });
-    }
-    daily.sort((a, b) => a.date.localeCompare(b.date));
-
-    const monthly = [];
-    const monthKeys = await listAllKeys(env, 'summary-month:');
-    for (const key of monthKeys) {
-      const month = key.name.replace('summary-month:', '');
-      const val = await env.TELEMETRY.get(key.name, { type: 'json' });
-      if (val) monthly.push({ month, mau: val.mau || 0 });
-    }
-    monthly.sort((a, b) => a.month.localeCompare(b.month));
-
-    const today = fmtDate(now);
-    const todayKeys = await listAllKeys(env, `day:${today}:`);
-    const activeToday = todayKeys.length;
-
-    const wauUsers = new Set(todayKeys.map(k => k.name.replace(`day:${today}:`, '')));
-    for (let i = 1; i < 7; i++) {
-      const d = new Date(now);
-      d.setUTCDate(d.getUTCDate() - i);
-      const dateStr = fmtDate(d);
-      const keys = await listAllKeys(env, `day:${dateStr}:`);
-      for (const k of keys) wauUsers.add(k.name.replace(`day:${dateStr}:`, ''));
-    }
-
-    // Read all user records once for both timeseries + stats caches
-    const userKeys = await listAllKeys(env, 'user:');
-    const allVersions = {};
-    const allPlatforms = {};
-    let totalSeconds = 0;
-    let totalSessions = 0;
-    const weekAgo = Date.now() - 7 * 86400000;
-    let activeLastWeek = 0;
-    for (const key of userKeys) {
-      const record = await env.TELEMETRY.get(key.name, { type: 'json' });
-      if (record) {
-        allVersions[record.version] = (allVersions[record.version] || 0) + 1;
-        allPlatforms[record.os] = (allPlatforms[record.os] || 0) + 1;
-        totalSeconds += record.totalSeconds || 0;
-        totalSessions += record.totalSessions || 0;
-        if (new Date(record.lastSeen).getTime() > weekAgo) activeLastWeek++;
-      }
-    }
-
-    // Timeseries cache
-    const timeseries = {
-      daily,
-      monthly,
-      current: {
-        totalUsers: userKeys.length,
-        activeToday,
-        activeThisWeek: wauUsers.size,
-        versions: allVersions,
-        platforms: allPlatforms,
-        totalQsos,
-        totalRespots,
-      },
-    };
-    await env.TELEMETRY.put('cache:timeseries', JSON.stringify(timeseries));
-
-    // Stats cache (legacy endpoint)
-    const qsos = {};
-    const respots = {};
-    for (const src of VALID_SOURCES) {
-      qsos[src] = parseInt(await env.TELEMETRY.get(`global:qsos:${src}`) || '0', 10);
-      respots[src] = parseInt(await env.TELEMETRY.get(`global:respots:${src}`) || '0', 10);
-    }
-
-    const stats = {
-      totalUsers: userKeys.length,
-      activeLastWeek,
-      totalSessions,
-      totalHours: Math.round(totalSeconds / 3600),
-      totalQsos,
-      qsos,
-      totalRespots,
-      respots,
-      versions: allVersions,
-      platforms: allPlatforms,
-    };
-    await env.TELEMETRY.put('cache:stats', JSON.stringify(stats, null, 2));
+    await runDailyTotals(env.TELEMETRY, new Date());
   },
 };
