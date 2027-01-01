@@ -16705,7 +16705,7 @@ function js8MailboxSave() {
 
 // The one path a JS8 message is sent by, and what waits behind it.
 const { js8Transmit, js8WatchWaiting, js8DropTx } = require('./main/js8-send')({
-  js8Addr, PassEnforcementLib, sendCatLog, js8Engine, onAirCall, js8AutoPickQuietFreq, js8PushThreads, js8PushStatus,
+  js8Addr, sendCatLog, js8Engine, onAirCall, js8AutoPickQuietFreq, js8PushThreads, js8PushStatus,
   now: () => ({ settings, passLease, radioOwner, js8Threads, js8PopoutWin, remoteServer }),
 });
 
