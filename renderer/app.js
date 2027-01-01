@@ -10275,6 +10275,11 @@ async function _summaryOpOpenManage() {
   if (typeof dlg.showModal === 'function') dlg.showModal();
 }
 
+async function confirmArchive(call) { // says so when the operator has phones, or when that is not known
+  const note = await window.api.profilesList().then((r) => r.archiveNotes[call] || '').catch(() => 'Any phone paired with this operator is unpaired now.');
+  return confirm('Archive operator ' + call + '?' + (note ? '\n\n' + note : '') + '\n\nTheir logbook and settings move to profiles/_archived/ and disappear from the dropdown. You can restore by moving the folder back later.');
+}
+
 async function _summaryOpRenderManageList() {
   const list = document.getElementById('operators-list');
   if (!list) return;
@@ -10760,7 +10765,7 @@ function _wireSummaryCardActionsOnce() {
     if (!btn) return;
     const call = btn.dataset.call;
     if (!call) return;
-    if (!confirm('Archive operator ' + call + '? Their logbook and settings move to profiles/_archived/ and disappear from the dropdown. You can restore by moving the folder back later.')) return;
+    if (!await confirmArchive(call)) return;
     const r = await window.api.profilesArchive(call);
     if (!r || !r.ok) {
       alert('Could not archive: ' + (r && r.error ? r.error : 'unknown'));
