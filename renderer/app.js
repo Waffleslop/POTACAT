@@ -10764,7 +10764,7 @@ function _wireSummaryCardActionsOnce() {
     if (!btn) return;
     const call = btn.dataset.call;
     if (!call) return;
-    if (!confirm('Archive operator ' + call + '? Their logbook and settings move to profiles/_archived/ and disappear from the dropdown. You can restore by moving the folder back later.')) return;
+    if (!confirm('Archive operator ' + call + '? Their logbook and settings move to profiles/_archived/ and disappear from the dropdown. You can restore by moving the folder back later. Their phones stay paired: revoke any you no longer want on the ECHOCAT card in Settings.')) return;
     const r = await window.api.profilesArchive(call);
     if (!r || !r.ok) {
       alert('Could not archive: ' + (r && r.error ? r.error : 'unknown'));

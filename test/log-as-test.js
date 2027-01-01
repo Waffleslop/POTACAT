@@ -134,6 +134,7 @@ test('ECHOCAT log-qso passes logAs through, except for a Guest Pass', () => {
   assert.ok(/remoteServer\.sendOperators\(operatorsPayload\(\)\);/.test(main), 'hydrate copy beside spot-hides');
   assert.ok(/'profiles-add', \(_e, callsign\) => \{ const r = addProfile\(callsign\); pushOperatorsToClients\(\);/.test(main));
   assert.ok(/'profiles-archive', \(_e, callsign\) => \{ const r = archiveProfile\(callsign\); pushOperatorsToClients\(\);/.test(main));
+  assert.ok(/function archiveProfile\([\s\S]{0,800}?\n  echocatPairing\.keepDevicesOf\(call\);[\s\S]{0,500}?fs\.renameSync\(src, dest\)/.test(main), 'the phones are kept before the folder moves');
 });
 test('forwardToLogbook and sendToQrzLogbook take the operator\'s settings', () => {
   assert.ok(/function forwardToLogbook\(qsoData, s = settings\) \{/.test(main));

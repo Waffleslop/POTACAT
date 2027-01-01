@@ -1525,9 +1525,8 @@ function archiveProfile(callsign) {
   if (!call) return { ok: false, error: 'No callsign specified.' };
   const src = profileDir(call);
   if (!fs.existsSync(src)) return { ok: false, error: 'Operator ' + call + ' does not exist.' };
-  if (settings && settings.activeProfile === call) {
-    return { ok: false, error: 'Cannot archive the currently-active operator. Switch first, then archive.' };
-  }
+  if (settings && settings.activeProfile === call) return { ok: false, error: 'Cannot archive the currently-active operator. Switch first, then archive.' };
+  echocatPairing.keepDevicesOf(call); // their phones stay paired, as the dialog says
   try {
     fs.mkdirSync(PROFILES_ARCHIVE_DIR, { recursive: true });
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -1540,6 +1539,7 @@ function archiveProfile(callsign) {
   }
 }
 
+const PairedDeviceStore = require('./lib/paired-device-store');
 // Load paired devices from ALL operator profiles into one merged list.
 // Called at remoteServer startup so every phone can authenticate regardless
 // of which profile is currently active. pairedDevices remains per-profile
@@ -1547,38 +1547,8 @@ function archiveProfile(callsign) {
 // Devices that pre-date the profileCallsign field get it back-filled from
 // the profile directory they lived in, so existing pairings keep working.
 function loadAllProfilePairedDevices() {
-  const profiles = listProfiles();
-  const merged = [];
-  const seen = new Set();
-  for (const call of profiles) {
-    try {
-      const pSettings = _readJsonSafe(profileSettingsPath(call), {});
-      const devices = Array.isArray(pSettings.pairedDevices) ? pSettings.pairedDevices : [];
-      for (const dev of devices) {
-        if (!dev || !dev.id || seen.has(dev.id)) continue;
-        seen.add(dev.id);
-        // Back-fill profileCallsign for devices paired before this feature
-        merged.push(dev.profileCallsign ? dev : { ...dev, profileCallsign: call });
-      }
-    } catch { /* corrupt profile dir — skip */ }
-  }
-  // ALSO merge the ROOT settings.json rows (W7RTA "pairing revoked after
-  // updates", 2026-07-18): when the activeProfile pointer is momentarily
-  // lost (the ad65f71 drift class — restarts/updates are the window), a
-  // fresh pairing gets grouped under '' and saved to ROOT settings, which
-  // this loader never read — so the next boot silently forgot the device
-  // and the phone's auth came back "revoked". Reading root here resurrects
-  // any stranded pairings without re-pairing.
-  try {
-    const rootSettings = _readJsonSafe(SETTINGS_PATH, {});
-    const rootDevices = Array.isArray(rootSettings.pairedDevices) ? rootSettings.pairedDevices : [];
-    for (const dev of rootDevices) {
-      if (!dev || !dev.id || seen.has(dev.id)) continue;
-      seen.add(dev.id);
-      merged.push(dev);
-    }
-  } catch { /* unreadable root settings — profile rows still loaded */ }
-  return merged;
+  const rows = (p) => _readJsonSafe(p, {}).pairedDevices;
+  return PairedDeviceStore.loadAll(listProfiles(), (call) => rows(profileSettingsPath(call)), () => rows(SETTINGS_PATH));
 }
 
 let settings = null;
