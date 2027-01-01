@@ -132,6 +132,19 @@ const main = readSrc(path.join(root, 'main.js'));
 const preload = readSrc(path.join(root, 'preload-vfo-popout.js'));
 const index = readSrc(path.join(root, 'renderer', 'index.html'));
 
+check('a K4 on its network link: only a microphone picked by name is opened, and the window says so once', () => {
+  const k4 = { catTarget: { type: 'k4-network' } };
+  assert.strictEqual(M.radioMicOnly(k4, ''), true);
+  assert.strictEqual(M.radioMicOnly(k4, 'mic-1'), false);
+  assert.strictEqual(M.radioMicOnly({ catTarget: { type: 'serial' } }, ''), false);
+  assert.strictEqual(M.radioMicOnly({}, ''), false);
+  const r = M.assess({ path: 'radio-mic' });
+  assert.ok(/Transmit audio > Microphone/.test(r.notice) && /none was sent/.test(r.line), r.line);
+  const skip = start.indexOf('VfoPttMic.radioMicOnly(s, pttMicDeviceId)');
+  assert.ok(skip > 0 && skip < start.indexOf('getUserMedia('), 'decided before a microphone is opened');
+  assert.ok(/s\.catTarget\.type === 'k4-network' && !s\.remoteAudioOutput\)/.test(start), 'a chosen sound device carries the voice instead of the link');
+});
+
 check('the VFO window loads the module', () => {
   assert.ok(html.includes('<script src="../lib/vfo-ptt-mic.js"></script>'));
 });

@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #1274: while FreeDV runs, the VFO window's radio monitor gets none of main's
 // raw radio audio (the FreeDV signal is a hiss over the decoded voice); it gets
 // it back when FreeDV stops. Every source that feeds the monitor follows it.
@@ -7,7 +8,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const main = readSrc(path.join(__dirname, '..', 'main.js'));
 
 test('the rule follows the FreeDV mute that ECHOCAT already uses', () => {
   assert.ok(/function vfoMonitorTakesRadioAudio\(\) \{\s*return !_freedvAudioMuted;\s*\}/.test(main));

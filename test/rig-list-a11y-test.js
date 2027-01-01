@@ -6,8 +6,9 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const { readSrc } = require('./_src');
 
-const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
+const app = readSrc(path.join(__dirname, '..', 'renderer', 'app.js'));
 const remoteHtml = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'remote.html'), 'utf8');
 
 let passed = 0;

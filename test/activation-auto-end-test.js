@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /* eslint-disable no-console */
 'use strict';
+const { readSrc } = require('./_src');
 //
 // GitHub #147: an activation that was never ended pulled 36 later home FT8
 // contacts into the park log. Casey's rule (2026-11-07): a forgotten
@@ -114,7 +115,7 @@ section('the words');
 
 section('wiring: main.js');
 {
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const main = readSrc(path.join(__dirname, '..', 'main.js'));
   ok(/require\(['"]\.\/lib\/activation-clock['"]\)/.test(main), 'main requires lib/activation-clock');
   const lc = main.slice(main.indexOf('async function logContact('), main.indexOf('function qrzBackfillLate('));
   ok(lc.length > 0, 'logContact found');
@@ -140,7 +141,7 @@ section('wiring: main.js');
 
 section('wiring: desktop and ECHOCAT');
 {
-  const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
+  const read = (p) => readSrc(path.join(__dirname, '..', p));
   ok(/onActivationAutoEnded/.test(read('preload.js')), 'preload exposes the auto-end event');
   const app = read('renderer/app.js');
   const h = app.slice(app.indexOf('window.api.onActivationAutoEnded'), app.indexOf('window.api.onActivationAutoEnded') + 800);

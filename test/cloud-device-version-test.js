@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // The desktop sends its version to POTACAT Cloud (Cloud ask 2026-11-26):
 // appVersion rides in the POST /v1/devices register payload and in the
 // device heartbeat body, so Cloud can tell who still runs an old release.
@@ -57,7 +58,7 @@ async function t(name, fn) { await fn(); passed++; console.log('  ok ' + name); 
   });
 
   await t('main.js sends app.getVersion() in the register payload and the heartbeat', () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+    const src = readSrc(path.join(__dirname, '..', 'main.js'));
     const build = src.slice(src.indexOf('function _buildCloudDevicePayload()'));
     const buildBody = build.slice(0, build.indexOf('\nfunction ', 10));
     assert.ok(/withAppVersion\(\{/.test(buildBody), 'the register payload goes through withAppVersion');

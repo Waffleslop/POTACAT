@@ -60,8 +60,12 @@ t('Station Setup and a logger pushing its power field are not the operator', () 
   assert.strictEqual(M.operatorBeaconLevel({ armed: true, source: 'setup', watts: 5 }), null);
   assert.strictEqual(M.operatorBeaconLevel({ armed: true, source: 'logger-cat', watts: 5 }), null);
 });
-t('0 W or garbage is ignored', () => {
-  assert.strictEqual(M.operatorBeaconLevel({ armed: true, source: 'desktop', watts: 0 }), null);
+t('0 W clears the level (the radio is then left alone, #1448); garbage is ignored', () => {
+  const none = M.operatorBeaconLevel({ armed: true, source: 'desktop', watts: 0, rigId: 'a' });
+  assert.deepStrictEqual(none, { watts: 0, rigId: 'a' });
+  assert.strictEqual(M.beaconWatts(none, 'a'), 0);
+  assert.strictEqual(M.operatorBeaconLevel({ armed: true, source: 'desktop', watts: null }), null);
+  assert.strictEqual(M.operatorBeaconLevel({ armed: true, source: 'logger-cat', watts: 0 }), null);
   assert.strictEqual(M.operatorBeaconLevel({ armed: true, source: 'desktop', watts: NaN }), null);
 });
 
@@ -102,7 +106,7 @@ t('the beacon commands the planned level (lib/wspr-beacon-power.js), not a fixed
   assert.ok(body.includes("if (plan.action !== 'set') return { ...plan, commanded: false };"), 'no level entered = no command');
   assert.ok(body.includes('wsprCommandTxPower(plan.watts)'));
   assert.ok(body.includes('_currentTxPower = plan.watts;'), 'TX Pwr and the TX start line must show the level set');
-  assert.ok(fnBody('function wsprFramePlan()').includes('enteredW: wsprEnteredBeaconWatts(), radioW: _currentTxPower, range: wsprPowerRange(),'));
+  assert.ok(fnBody('function wsprFramePlan()').includes('enteredW: wsprHasPowerControl() ? wsprEnteredBeaconWatts() : 0, radioW: _currentTxPower, range: wsprPowerRange(),'));
 });
 t('a power set while armed, from rig-control and from ECHOCAT, becomes the beacon level', () => {
   assert.ok(main.includes('else wsprNoteOperatorPower(value, source);'));
@@ -113,7 +117,7 @@ t('the pre-beacon memory records the frame\'s level, not a fixed 1 W', () => {
   assert.ok(!/cap: wsprBeaconWatts\(\)/.test(main), 'no comparison against a fixed cap is left');
 });
 t('a power set between frames is the operator\'s level: the memory is dropped', () => {
-  assert.ok(fnBody('function wsprNoteOperatorPower(').includes('if (!_wsprFrameRf) wsprForgetPreCapPower();'));
+  assert.ok(fnBody('function wsprNoteOperatorPower(').includes('setBecomesOwn({ watts, marker: settings.wsprPreCapPower, frameActive: !!_wsprFrameRf })) wsprForgetPreCapPower();'));
 });
 t('wsprBeaconWatts is a GLOBAL_KEY (it describes this machine\'s radio)', () => {
   assert.ok(/^\s*'wsprBeaconWatts',/m.test(main));

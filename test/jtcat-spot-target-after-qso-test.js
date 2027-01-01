@@ -42,7 +42,7 @@ function makeShack() {
     }
     const tgt = s.target;
     if (tgt && tgt.status === 'armed' && !s.qso) {
-      const hits = texts.map((t) => P.classifySpotTargetTrigger(t, tgt.call, MY)).filter(Boolean);
+      const hits = texts.map((t) => ST.openingFor(tgt, t, MY)).filter(Boolean);
       if (hits.length && ST.watcherRefusesWorked(tgt, s.isWorked)) {
         s.clear('worked', ST.refusalLogLine(tgt.call, '20M', 'FT8'));
       } else if (hits.length) {

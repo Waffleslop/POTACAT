@@ -1,5 +1,6 @@
 // A rig switch releases transmit on the OLD radio first (lib/rig-switch-tx-release.js).
 'use strict';
+const { readSrc } = require('./_src');
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -43,7 +44,7 @@ for (const k of ['effectiveTx', 'pttCommanded', 'jtcatTx', 'jtcatTune']) {
 
 // main.js: both switch paths release BEFORE the settings change, while
 // settings and cat still describe the old radio.
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
+const main = readSrc(path.join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n');
 {
   const at = main.indexOf("remoteServer.on('switch-rig', ({ rigId }) => {");
   const block = main.slice(at, at + 600);
@@ -58,7 +59,7 @@ const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8').repl
   assert.ok(rel > 0 && merge > rel, 'desktop save releases before the new settings are merged');
 }
 {
-  const at = main.indexOf('function releaseTxBeforeRigSwitch(why)');
+  const at = main.indexOf('function releaseTxBeforeRigSwitch(why, event)');
   const fn = main.slice(at, main.indexOf('\n}\n', at));
   for (const need of ['_isEffectivelyTransmitting()', 'cat._pttCommanded', 'jtcatAnyTxActive()', 'jtcatTuneState.active',
     'handleRemotePtt(false)', 'cat.setTransmit(false)', 'gatedSmartSdrTransmit(false)', "forceReleaseIcomNetworkTx('rig switch')", "releaseAllYaesuLanTx('rig switch')"]) {

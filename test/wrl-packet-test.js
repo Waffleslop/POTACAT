@@ -235,7 +235,7 @@ section('Source guards');
 const mainSrc = readSrc(path.join(__dirname, '..', 'main.js'));
 
 check('main.js builds the WRL packet through lib/wrl-packet.js', () => {
-  assert.ok(mainSrc.includes("require('./lib/wrl-packet')"), 'the module is not required');
+  assert.ok(mainSrc.includes("require('../lib/wrl-packet')"), 'the module is not required');
   assert.ok(mainSrc.includes('buildWrlContactInfo(qsoData'), 'sendWrlUdp does not call the builder');
 });
 

@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // FDV1 row 4: POTACAT cannot transmit FreeDV yet, so a voice key-down while a
 // FreeDV mode runs is refused from every surface, with one plain sentence.
 const assert = require('assert');
@@ -29,7 +30,7 @@ t('the sentence is plain and names what to do', () => {
   assert.ok(/SSB/.test(FREEDV_PTT_REFUSAL));
 });
 
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
+const main = readSrc(path.join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n');
 const start = main.indexOf('function handleRemotePtt(state, opts = {}) {');
 const body = main.slice(start, start + 12000);
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 /**
  * #142: realtime Club Log uploads go through an outbox (lib/clublog-outbox.js)
  * so Save never waits on Club Log, each QSO is sent with the credentials of the
@@ -238,7 +239,7 @@ const ok = () => ({ status: 200, body: 'OK' });
   });
 
   await check('main.js wiring: started at launch, bulk result and saved Settings reach the queue, old awaited sender gone', async () => {
-    const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
+    const main = readSrc(path.join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n');
     assert.ok(/initPassQsoOutbox\(\);\n\s*try \{ initClublogOutbox\(\); \}/.test(main));
     assert.ok(/post: postToClublog,\n\s*getApiKey: getClublogApiKey,/.test(main));
     assert.ok(/clublogOutbox\.noteBulkResult\(\{ email, password, callsign \}, r\)/.test(main));

@@ -394,7 +394,7 @@ If you already use **flrig** to control your radio, you don't need POTACAT's bun
 2. Make sure the rigctld server is enabled
 3. Note the port number (default `4532`)
 
-> **Tip:** flrig also has an XML-RPC server (port 12345) — POTACAT does **not** use XML-RPC. Make sure you're connecting to the rigctld port, not the XML-RPC port.
+> **Tip:** POTACAT can also use flrig's XML-RPC server (port 12345): choose **FLRig (a shared radio)** as the connection type. For the rigctld connection described here, use the rigctld port, not 12345.
 
 ### Common Uses
 

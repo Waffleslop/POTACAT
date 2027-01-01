@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // #544 (W5PLC, FTDX10, 1.14.4): Station Setup's voice test said "The radio was
 // keyed in USB, but POTACAT cannot measure power" when PTT had failed and the
 // radio never transmitted; PTT on RTS could be chosen together with RTS/CTS
@@ -18,7 +19,7 @@ function test(name, fn) {
   try { fn(); pass++; console.log('  ok  ' + name); }
   catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + (e.stack || e.message)); }
 }
-const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n');
+const read = (f) => readSrc(path.join(__dirname, '..', f)).replace(/\r\n/g, '\n');
 
 // ── 1. The conflict, per port ────────────────────────────────────────────
 test('the conflict is detected only on the same port', () => {

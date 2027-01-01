@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // A potacat://tune link (a web page: potacat.com, a Cloud on-air page) moves
 // the radio. Anything JTCAT was transmitting on its own (Run, Hunt, the WSPR
 // beacon, a Spot Target call, a QSO in progress, TX left enabled, Tune) must
@@ -151,7 +152,7 @@ test('the notice gains one clause when the tune was skipped, only when the notic
 });
 
 console.log('tune link: main.js wiring');
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const main = readSrc(path.join(__dirname, '..', 'main.js'));
 const hStart = main.indexOf('function handleProtocolUrl(');
 const hBody = main.slice(hStart, main.indexOf('\n}\n', hStart));
 test('handleProtocolUrl exists', () => assert.ok(hStart > 0));

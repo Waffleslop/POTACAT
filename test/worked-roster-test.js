@@ -100,6 +100,29 @@ test('build accepts a Map and the renderer\'s array alike; a QSO with no STATE c
   assert.deepStrictEqual(Object.keys(r1.states), [], 'no state is ever guessed');
 });
 
+test('a spot is wanted for WAS only in one of the 50 states, never in a province or a territory (#1564)', () => {
+  const { spotStates } = require('../lib/watchlist-groups');
+  const ask = (roster, loc, opts) => WR.wantedForWas(roster, spotStates(loc), opts);
+  const none = WR.empty();
+  for (const p of WR.CA_PROVINCES) assert.deepStrictEqual(ask(none, 'CA-' + p.code), [], p.code);
+  for (const loc of ['US-PR', 'US-GU', 'US-VI', 'PR-PR', 'AU-WA', 'AU-SA', 'MX-CO', 'BR-PA', 'IT-AL', '']) assert.deepStrictEqual(ask(none, loc), [], loc);
+  for (const s of WR.US_STATES) assert.deepStrictEqual(ask(none, 'US-' + s.code), [s.code]);
+  assert.deepStrictEqual(ask(none, 'US-NJ,US-PA'), ['NJ', 'PA'], 'a park in two states');
+  assert.deepStrictEqual(ask(none, 'CA-ON,US-NY'), ['NY'], 'a park over the border: the state only');
+  const r = WR.build([['K1ABC', [e({ state: 'NJ' }), e({ state: 'MD' })]]], entityOf);
+  assert.deepStrictEqual(ask(r, 'US-NJ,US-PA', { scope: 'band', band: '20m' }), ['PA'], 'the worked one is not wanted');
+  assert.deepStrictEqual(ask(r, 'US-NJ', { scope: 'band', band: '40m' }), ['NJ'], 'still wanted on another band');
+  assert.deepStrictEqual(ask(r, 'US-DC'), [], 'DC counts as Maryland, which is worked');
+  assert.deepStrictEqual(ask(none, 'US-DC'), ['MD']);
+  assert.deepStrictEqual(ask(none, 'US-DC,US-MD'), ['MD']);
+});
+
+test('the spots table asks that one question', () => {
+  const app = readSrc(path.join(__dirname, '..', 'renderer', 'app.js'));
+  const fn = app.slice(app.indexOf('function spotWantedStates('));
+  assert.match(fn.slice(0, fn.indexOf('\n}')), /return WorkedRoster\.wantedForWas\(workedRoster, places, opts\)/);
+});
+
 test('a band-scoped question with no band falls back to the wider answer, never throws', () => {
   const r = WR.build([['K1ABC', [e({ state: 'TX' })]]], entityOf);
   assert.strictEqual(WR.status(r, 'state', 'TX', { scope: 'band', band: '' }), 'worked');
@@ -184,7 +207,7 @@ test('#683: a QSO with no BAND counts on the band of its FREQ; the entry\'s band
 test('wiring: main.js builds the roster from workedQsos, adds live, serves and pushes it', () => {
   const main = readSrc(path.join(__dirname, '..', 'main.js'));
   assert.ok(main.includes("require('./lib/worked-roster')"));
-  assert.ok(/workedRoster = WorkedRoster\.build\(workedQsos, rosterEntityOf\)/.test(main));
+  assert.ok(/workedRoster = WorkedRoster\.build\(currentWorkedQsos\(\), rosterEntityOf\)/.test(main) && /currentWorkedQsos: \(\) => workedQsos/.test(main));
   assert.strictEqual((main.match(/^\s+workedRosterAdd\(call, entry\);/gm) || []).length, 2, 'both live-add sites (log save + WSJT-X bridge)');
   assert.ok(/if \(qsoData\.state\) entry\.state = /.test(main), 'a saved QSO\'s state reaches the entry');
   assert.ok(main.includes("ipcMain.handle('worked-roster-get'"));

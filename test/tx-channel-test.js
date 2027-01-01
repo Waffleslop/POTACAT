@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // Transmit on: left only or both channels, per rig (#654). The rule, the Web
 // Audio wiring against a stand-in context, and the glue in every surface.
 // Run: node test/tx-channel-test.js
@@ -14,7 +15,7 @@ function test(name, fn) {
   catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + (e.stack || e.message)); }
 }
 const root = path.join(__dirname, '..');
-const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
+const read = (f) => readSrc(path.join(root, f));
 
 // A stand-in AudioContext: records every connect as [from, to, output, input].
 function fakeCtx({ maxChannelCount = 2, channelCount = 2 } = {}) {

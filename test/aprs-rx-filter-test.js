@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // #840: APRS 30 m listening sets the receive filter so 1450 to 1950 Hz is
 // passed, and puts the radio's own filter back when listening stops (Casey
 // 2026-11-21). Tested against a fake FlexRadio slice left on a narrow filter:
@@ -129,7 +130,7 @@ test('no Flex, or no edges reported: unknown, nothing sent (the width warning st
 });
 
 test('main wires it: widened after the tune and before the modem, put back on every way out', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const main = readSrc(path.join(__dirname, '..', 'main.js'));
   const start = main.slice(main.indexOf('async function aprsListenStart('), main.indexOf('function aprsListenStop('));
   assert.ok(start.indexOf('await aprsRxFilterWiden(seq)') > start.indexOf('aprsWaitDial('), 'after the radio took the frequency');
   assert.ok(start.indexOf('await aprsRxFilterWiden(seq)') < start.indexOf('await aprsSpawnDirewolf(seq)'), 'before the modem');

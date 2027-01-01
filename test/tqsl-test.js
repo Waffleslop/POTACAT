@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // LoTW/TQSL helpers — the argv and exit-code mapping ARE the integration
 // contract with the operator's TQSL install. Run: node test/tqsl-test.js
 const assert = require('assert');
@@ -99,7 +100,7 @@ test('the Settings field the messages name exists, with that label, under Loggin
   assert.ok(/id="set-lotw-tqsl-path"/.test(html), 'TQSL program field');
   assert.ok(/TQSL program:/.test(html), 'label text matches TQSL_SETTING_PLACE');
   assert.ok(TQSL_SETTING_PLACE.includes('"TQSL program"'));
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf-8');
+  const main = readSrc(path.join(__dirname, '..', 'main.js'));
   assert.ok(!/TQSL[^\n]*set its path in Settings\./.test(main), 'no TQSL message points at bare "Settings"');
 });
 

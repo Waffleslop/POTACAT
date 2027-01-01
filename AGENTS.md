@@ -6,6 +6,14 @@ specific to this repo. This repo is public; nothing private goes in here.
 
 ## Layout
 - main.js: the Electron main process, one large file (about 2.5 MB). Glue only; every rule lives in lib/.
+  It may not grow: scripts/file-size-limits.json holds a line count for each big code file (.js, .html) and test/file-size-limit-test.js
+  fails over it. New code goes in lib/. A raise is one line there, with its reason; `node scripts/file-size.js` shows all.
+  A raise for main.js or renderer/app.js needs Casey's yes in his own words first; without it, move code out to make room.
+- main/: pieces of main.js, one file per area, being moved out step by step. A piece is started once from main.js and handed
+  what it needs. Tests read main.js and main/ as one text through test/_src.js; reading main.js with fs stops the test.
+  After a move: `node scripts/check-packaged-start.js` (with a built program as its argument, the packaged app).
+- Static checks (ESLint and type checking from comments; npm run lint, npm run typecheck), each with a list of the faults already there that may only go down: docs/static-checks.md.
+- Measures that may only go down (shared variables, functions over 300 lines, what a main/ file is handed, text tests) and the committed list of message names: docs/refactoring-measures.md.
 - preload*.js: one contextBridge per window (main window, pop-outs, remote audio).
 - renderer/: the windows. app.js is the main window; each pop-out has its own js/css/html.
   remote.js + remote.css are ECHOCAT Web (served by lib/remote-server.js to phones and browsers).

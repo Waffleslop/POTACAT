@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #1232: "Resend to Logbook" writes each QSO it sends to the session log.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -16,7 +17,7 @@ test('the resend lines name the logger, the call and the result', () => {
 });
 
 test('the resend handler logs the start, each QSO and the total', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const src = readSrc(path.join(__dirname, '..', 'main.js'));
   // #155: the Logbook's Send > Resend to your logger.
   const i = src.indexOf('async function resendQsosToLogbook(');
   assert.ok(i > 0);

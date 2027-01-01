@@ -4,6 +4,7 @@
 // on the SCU-LAN10: the VFO window's PTT never reached the remote shack).
 // Run: node test/voice-ptt-route-test.js
 'use strict';
+const { readSrc } = require('./_src');
 
 const fs = require('fs');
 const path = require('path');
@@ -25,7 +26,7 @@ check(voicePttRoute({}) === 'local', 'no LAN route: local');
 check(voicePttRoute() === 'local', 'no argument: local');
 
 console.log('\n=== main.js asks it first ===');
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const main = readSrc(path.join(__dirname, '..', 'main.js'));
 function body(marker, len) {
   const i = main.indexOf(marker);
   return i < 0 ? '' : main.slice(i, i + len);

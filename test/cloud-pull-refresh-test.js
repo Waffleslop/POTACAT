@@ -1,3 +1,4 @@
+const { readSrc } = require('./_src');
 // GitHub #1311: QSOs another device logged arrived by the Cloud pull and were
 // written to the log file, but the open Logbook window was never told to
 // reload, so it showed them only after a restart. The N3FJP pull and every
@@ -109,7 +110,7 @@ const OTHER_SHACK = {
   });
 
   await check('main.js: the pull hook refreshes the Logbook window and worked parks', () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+    const src = readSrc(path.join(__dirname, '..', 'main.js'));
     const at = src.indexOf('cloudIpc = registerCloudIpc({');
     assert.ok(at !== -1, 'registerCloudIpc call not found');
     const block = src.slice(at, at + 4000);

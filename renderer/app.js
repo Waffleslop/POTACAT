@@ -1080,6 +1080,7 @@ const rigEditorTitle = document.getElementById('rig-editor-title');
 const setRigName = document.getElementById('set-rig-name');
 const rigModelSelect = document.getElementById('set-rig-model-select');
 const setRadioNr = document.getElementById('set-radio-nr');
+const catSwrEditor = window.CatSwrGuard.editor(document);
 const rigSaveBtn = document.getElementById('rig-save-btn');
 const rigCancelBtn = document.getElementById('rig-cancel-btn');
 const setRigModel = document.getElementById('set-rig-model');
@@ -1135,12 +1136,10 @@ let workedOverlayLastState = null; // main's worked-overlay-state, kept for F6/F
  */
 function spotWantedStates(s) {
   if (!workedRoster || !window.WorkedRoster || !window.WatchlistGroups) return [];
-  const codes = WatchlistGroups.spotStates(s.locationDesc)
-    .filter((t) => t.startsWith('US-') || t.startsWith('CA-'))
-    .map((t) => t.slice(3));
-  if (!codes.length) return [];
+  const places = WatchlistGroups.spotStates(s.locationDesc);
+  if (!places.length) return [];
   const opts = { scope: workedOverlayScope, band: s.band, mode: spotModeKey(s), confirmedOnly: workedOverlayConfirmedOnly };
-  return codes.filter((c) => WorkedRoster.isWanted(workedRoster, 'state', c, opts));
+  return WorkedRoster.wantedForWas(workedRoster, places, opts);
 }
 const dxccCountEl = document.getElementById('dxcc-count');
 const dxccPlaceholder = document.getElementById('dxcc-placeholder');
@@ -1201,7 +1200,7 @@ let clusterConnected = false;
 // inlining `true` because 2-3 visibility checks downstream read it.
 let enableRemote = true;
 let remoteConnected = false;
-let clusterNodeStatuses = []; // [{id, name, host, connected}, ...]
+let clusterNodeStatuses = []; // lib/cluster-node-status.js list()
 let currentClusterNodes = []; // live node list for settings UI
 let currentNetReminders = []; // live net list for settings UI
 
@@ -1619,15 +1618,16 @@ function setRigRxLevelField(v) {
   rigRxLevel.value = String(n);
   if (rigRxLevelVal) rigRxLevelVal.textContent = fmtRxLevelDb(n);
 }
-// Full power (W), rig.fullPowerW (lib/rig-full-power.js): blank = the model's.
+// Full power (W), rig.fullPowerW (lib/rig-full-power.js): blank = the model's; below it, lib/rig-full-power-check.js asks (#1433).
+const rigFullPowerEl = document.getElementById('set-rig-full-power');
+RigFullPowerCheck.attach(rigFullPowerEl, { models: async () => { await populateRigModelDropdown(); return rigModelData; }, modelName: () => rigSetupModelName(), type: () => getSelectedRadioType() });
 function readRigFullPowerField() {
-  const el = document.getElementById('set-rig-full-power');
-  const v = el ? parseFloat(el.value) : NaN;
+  const v = parseFloat(rigFullPowerEl.value);
   return Number.isFinite(v) && v > 0 && v <= 2000 ? Math.round(v * 10) / 10 : null;
 }
-function setRigFullPowerField(v) {
-  const el = document.getElementById('set-rig-full-power');
-  if (el) el.value = Number(v) > 0 ? String(v) : '';
+function setRigFullPowerField(rig) {
+  rigFullPowerEl.value = rig && Number(rig.fullPowerW) > 0 ? String(rig.fullPowerW) : '';
+  RigFullPowerCheck.load(rig);
 }
 function readRigRxLevelField() {
   if (!rigRxLevel) return 0;
@@ -2193,7 +2193,7 @@ document.addEventListener('keydown', (e) => {
 // Format: "K3SBP, K4SWL:20m, KI6NAZ:CW, W1AW:40m:SSB, US-NJ, WY:20m"
 // A state token (`US-NJ`, bare `NJ`, `CA-ON`) is a STATE rule: it matches
 // every park spot whose location names that state (N0KAH 2026-10-06).
-// Mirrored in main.js for the desktop notifications.
+// Mirrored in lib/watchlist-rules.js for the desktop notifications.
 const WATCH_BANDS = new Set(['2200m','630m','160m','80m','60m','40m','30m','20m','17m','15m','12m','10m','6m','4m','2m','70cm','1.25m','33cm','23cm','13cm','9cm','6cm','3cm','1.25cm']);
 function parseWatchlist(str) {
   if (!str) return [];
@@ -2294,7 +2294,7 @@ async function loadPrefs() {
   // already set to its localStorage default before settings.json was
   // even read. (bjh report on v1.5.7 — earlier 5230570 fix only
   // reconciled inside openSettingsDialog, which the user never opened.)
-  setQsosTodayEnabled(settings.showQsosToday !== false); // #1239, on by default
+  setQsosTodayEnabled(settings.showQsosToday !== false); headerKA.show(settings.showHeaderKA === true); // #1239 on by default; K and A off
   if (typeof settings.showMeterBox === 'boolean') {
     meterBoxVisible = settings.showMeterBox;
     try { localStorage.setItem('meterBoxVisible', meterBoxVisible); } catch {}
@@ -2314,6 +2314,7 @@ async function loadPrefs() {
     showLogToast(window.AppTheme.migrationNotice(settings.themeNotice), { sticky: true, onClick: () => openSettingsDialog('display') });
     window.api.saveSettings({ themeNotice: null });
   }
+  populateRigModelDropdown().then(() => { const held = RigFullPowerCheck.heldNotice(settings, rigModelData); if (held) showLogToast(held, { warn: true, sticky: true, onClick: () => openSettingsDialog('radio') }); }); // #1433
   applyColorblindMode(settings.colorblindMode === true);
   applyWcagMode(settings.wcagMode === true);
   grid = settings.grid || '';
@@ -2734,6 +2735,7 @@ function updateRadioSubPanels() {
   const nocatConfig = document.getElementById('nocat-config');
   if (nocatConfig) nocatConfig.classList.toggle('hidden', type !== 'nocat');
   // Voice in DATA mode runs in the rig controller: serial, Icom, Hamlib and flrig links.
+  catSwrEditor.show(type, rigModelSelect?.value, rigModelData);
   const voiceAsDataRow = document.getElementById('rig-voice-as-data');
   if (voiceAsDataRow) voiceAsDataRow.classList.toggle('hidden', !['serialcat', 'icom', 'civ-tcp', 'icom-network', 'hamlib', 'rigctldnet', 'flrig', 'dxlab-commander', 'yaesu-lan'].includes(type));
   // Where the sound card interface plugs in (#153, lib/rig-audio-jack.js): radios that take one.
@@ -4110,6 +4112,7 @@ let _keyPortBeforeRigEditor = null;
 async function openRigEditor(mode, rigId) {
   rigEditorMode = mode;
   editingRigId = rigId || null;
+  catSwrEditor.load(mode === 'edit' ? currentRigs.find(r => r.id === rigId) : null);
   if (setCwKeyPort && _keyPortBeforeRigEditor === null) _keyPortBeforeRigEditor = setCwKeyPort.value || '';
   setRigRxLevelField(0); // a new rig starts at unity; edit mode restores the rig's own below
   hamlibFieldsLoaded = false;
@@ -4139,7 +4142,7 @@ async function openRigEditor(mode, rigId) {
       }
       await populateRigAudioDevices(rig.remoteAudioInput, rig.remoteAudioOutput);
       setRigRxLevelField(rig.rxLevelDb);
-      setRigFullPowerField(rig.fullPowerW);
+      setRigFullPowerField(rig);
       // Restore per-rig CW key port
       if (setCwKeyPort) setCwKeyPort.value = RigEditorKeyPort.keyPortForEditor('edit', rig); // #1247: never another rig's
       // Restore per-rig CW keying line (DTR/RTS override; default 'auto')
@@ -4329,6 +4332,8 @@ async function saveRigEditor() {
   const name = setRigName.value.trim() || 'Unnamed Rig';
   const rigCatLabelVal = (document.getElementById('set-rig-cat-label')?.value || '').trim().toUpperCase().slice(0, 4);
   const catTarget = buildCatTargetFromForm();
+  const catSwrGuard = catSwrEditor.read();
+  if (catSwrGuard === null) return false;
   if (catTarget && catTarget.type === 'tci') {
     const bad = window.TciTarget.validate(catTarget);
     if (bad) { rigTciFields.result.textContent = bad; return false; }
@@ -4399,11 +4404,8 @@ async function saveRigEditor() {
   const ampDriveWEl = document.getElementById('set-amp-drive-w');
   // The amplifier drive limit: ticked and a positive number, else none. Same
   // rule as lib/amp-drive-limit.js parseField (0.1 W steps, at most 2000 W).
-  const rigAmpDriveW = (() => {
-    if (!(ampDriveOnEl && ampDriveOnEl.checked)) return 0;
-    const n = parseFloat(ampDriveWEl ? ampDriveWEl.value : '');
-    return Number.isFinite(n) && n > 0 ? Math.min(2000, Math.round(n * 10) / 10) : 0;
-  })();
+  const ampN = ampDriveOnEl && ampDriveOnEl.checked && ampDriveWEl ? parseFloat(ampDriveWEl.value) : 0;
+  const rigAmpDriveW = ampN > 0 ? Math.min(2000, Math.round(ampN * 10) / 10) : 0;
   const txAudioInputEl = document.getElementById('set-tx-audio-input');
   const rigTxAudioInput = txAudioInputEl && (((txAudioInputEl.value === 'front' || txAudioInputEl.value === 'rear') && window.TxAudioInput && window.TxAudioInput.hasChoice(model))
       || (window.YaesuTxAudioInput && window.YaesuTxAudioInput.savedValueOk(model, txAudioInputEl.value))) ? txAudioInputEl.value : ''; // #594, FT-891 / FT-991A #602
@@ -4430,10 +4432,11 @@ async function saveRigEditor() {
       rig.name = name;
       rig.model = model;
       rig.catTarget = catTarget;
+      rig.catSwrGuard = catSwrGuard;
       rig.remoteAudioInput = rigAudioIn;
       rig.remoteAudioOutput = rigAudioOut;
       rig.rxLevelDb = rigRxLevelDb;
-      rig.fullPowerW = readRigFullPowerField();
+      rig.fullPowerW = readRigFullPowerField(); rig.fullPowerConfirmedW = RigFullPowerCheck.read(); // #1433
       rig.audioSource = rigAudioSource;
       rig.cwKeyPort = rigCwKeyPortVal;
       rig.cwKeyLine = rigCwKeyLineVal;
@@ -4473,6 +4476,7 @@ async function saveRigEditor() {
       remoteAudioOutput: rigAudioOut,
       rxLevelDb: rigRxLevelDb,
       fullPowerW: readRigFullPowerField(),
+      fullPowerConfirmedW: RigFullPowerCheck.read(),
       audioSource: rigAudioSource,
       cwKeyPort: rigCwKeyPortVal,
       cwKeyLine: rigCwKeyLineVal,
@@ -4489,6 +4493,7 @@ async function saveRigEditor() {
       voiceDataSwitch: rigVoiceDataSwitch,
       allowPowerOffNoWake: rigPowerOffStored,
       ampDriveLimitW: rigAmpDriveW,
+      catSwrGuard,
       txAudioInput: rigTxAudioInput,
       txLeftOnly: rigTxLeftOnly,
       icomUsbDataModOff: rigIcomUsbDataModOff,
@@ -4802,7 +4807,7 @@ function updateSettingsConnBar() {
   connCluster.classList.toggle('connected', clusterConnected);
   // Tooltip showing per-node status breakdown
   if (clusterNodeStatuses.length > 0) {
-    connCluster.title = clusterNodeStatuses.map(n => n.name + ': ' + (n.connected ? 'connected' : 'disconnected')).join('\n');
+    connCluster.title = clusterNodeStatuses.map(n => n.name + ': ' + window.ClusterNodeStatus.words(n)).join('\n');
   } else {
     connCluster.title = '';
   }
@@ -4948,8 +4953,11 @@ blType.addEventListener('change', () => {
   if (!needsRef) blRef.value = '';
   blRef.placeholder = type === 'pota' ? '1234 or 1234, 5678' : type === 'sota' ? 'W4C/CM-001' : type === 'wwff' ? 'KFF-1234' : type === 'llota' ? 'LLCL-0001' : type === 'wwbota' ? 'B/G-2392' : 'Ref';
   if (needsRef) blRef.focus();
-  updateBlRespotVisibility();
+  updateBlRespotVisibility(); blParkOwner.end();
 });
+// The bar keeps the park after a save; a different call clears it (lib/log-park-owner.js, #1431).
+const parkNote = (id) => { const note = document.getElementById(id); return { note, noteText: note.querySelector('span'), keep: note.querySelector('button'), baseCall: JtcatParser.baseCall }; };
+const blParkOwner = window.LogParkOwner.attach({ call: blCallsign, refs: [blRef], ...parkNote('bl-park-note'), onNote: () => updateEsmBadges() });
 
 // Banner resize: drag the top-edge handle up to enlarge / down to shrink.
 // 1px of vertical drag = 0.01 change in scale. Scale clamped 0.8x-3.0x.
@@ -4989,8 +4997,7 @@ blType.addEventListener('change', () => {
 blFreq.addEventListener('input', () => { blFreqEdited = true; });
 blMode.addEventListener('change', () => {
   blModeEdited = true;
-  // User is actively picking a mode — that's an explicit intent, so allow the
-  // RST default to refresh even if they'd typed a value earlier.
+  // Picking a mode is explicit: the RST default refreshes even over a typed value.
   blRstSentEdited = false;
   blRstRcvdEdited = false;
   updateBlRstDefaults(blMode.value);
@@ -5209,7 +5216,7 @@ function parseBannerFreq(s) {
 async function saveBannerQso() {
   const rawCallsign = blCallsign.value.trim().toUpperCase();
   if (!rawCallsign) { blCallsign.focus(); return; }
-  const frequency = LogFreqField.value(blFreq);
+  blParkOwner.check(); const frequency = LogFreqField.value(blFreq); // another station's park goes; no park stops the save below
   if (!frequency) { blFreq.focus(); return; }
   const type = blType.value;
   const rawRef = blRef.value.trim().toUpperCase();
@@ -5324,20 +5331,18 @@ async function saveBannerQso() {
     const result = lastResult;
     if (result && result.success) {
       saved = true;
-      // Keep type and ref sticky across QSOs (user is likely logging same park)
-      blCallsign.value = ''; try { window.api.reportLogCallsign('', 'main:banner'); } catch {}
+      // Type and ref stay for the next QSO with this station, or its park-mates.
+      blParkOwner.own(rawCallsign); blCallsign.value = ''; try { window.api.reportLogCallsign('', 'main:banner'); } catch {}
       blNotes.value = '';
       _blRenderStationInfo(null); // clears both name and geo spans
       blFreqEdited = false;
       blModeEdited = false;
       blTimeEdited = false;
-      // Clear RST edit flags so the next QSO gets fresh defaults from the current mode.
       blRstSentEdited = false;
       blRstRcvdEdited = false;
       updateBlFreqFromRadio();
       updateBlModeFromRadio();
       updateBlClock();
-      // Re-apply RST defaults now that the per-QSO edit flags are cleared.
       updateBlRstDefaults(blMode.value);
       blCallsign.focus();
       // If an activation is running (even from hunter-mode banner), append
@@ -5374,9 +5379,7 @@ async function saveBannerQso() {
         // contact we just logged — if the user is still sitting on the
         // same spot, the op-card needs to flip from "no dupe" to "DUPE".
         if (lastTunedSpot) notifyVfoTunedSpot(lastTunedSpot);
-        // And re-evaluate the banner DUPE chip itself for the same reason
-        // (next call entered will pick this up via its own input handler,
-        // but if the user re-enters a recent call, the chip should react).
+        // And the banner DUPE chip, for the same reason.
         updateBlDupeChip();
         window.api.qrzLookup(callsign).then(info => {
           if (info) {
@@ -5734,7 +5737,7 @@ qrzRecheckBtn.addEventListener('click', async () => {
   qrzSubStatus.style.color = '';
   qrzRecheckBtn.disabled = true;
   try {
-    showQrzLoginStatus(await window.api.qrzCheckSub(true));
+    showQrzLoginStatus(await window.api.qrzCheckSub(true, { username: setQrzUsername.value, password: setQrzPassword.value }));
   } catch {
     qrzSubStatus.textContent = 'Check failed';
     qrzSubStatus.style.color = '#e94560';
@@ -5918,9 +5921,6 @@ function renderClusterNodeList(nodes) {
 
     const dot = document.createElement('span');
     dot.className = 'node-status-dot';
-    // Update from live status
-    const status = clusterNodeStatuses.find(s => s.id === node.id);
-    if (status && status.connected) dot.classList.add('connected');
 
     const delBtn = document.createElement('button');
     delBtn.className = 'node-item-btn node-delete-btn';
@@ -5937,6 +5937,7 @@ function renderClusterNodeList(nodes) {
     item.appendChild(dot);
     item.appendChild(delBtn);
     clusterNodeList.appendChild(item);
+    window.ClusterNodeStatus.paint(item, clusterNodeStatuses.find(s => s.id === node.id)); // the dot, and why a login failed
   }
 }
 
@@ -12859,37 +12860,7 @@ let propShowPskr = true;  // source toggle: show PSKReporter spots on propagatio
 
 // RBN_BAND_COLORS is now managed by RBN_BAND_COLORS_ACTIVE (see colorblind palettes above)
 
-// Compute intermediate points along a great circle arc (geodesic)
-function greatCircleArc(lat1, lon1, lat2, lon2, numPoints) {
-  const toRad = Math.PI / 180;
-  const toDeg = 180 / Math.PI;
-  const p1 = lat1 * toRad, l1 = lon1 * toRad;
-  const p2 = lat2 * toRad, l2 = lon2 * toRad;
-
-  const d = Math.acos(
-    Math.min(1, Math.max(-1,
-      Math.sin(p1) * Math.sin(p2) + Math.cos(p1) * Math.cos(p2) * Math.cos(l2 - l1)
-    ))
-  );
-
-  if (d < 1e-10) return [[lat1, lon1], [lat2, lon2]];
-
-  const points = [];
-  for (let i = 0; i <= numPoints; i++) {
-    const f = i / numPoints;
-    const a = Math.sin((1 - f) * d) / Math.sin(d);
-    const b = Math.sin(f * d) / Math.sin(d);
-    const x = a * Math.cos(p1) * Math.cos(l1) + b * Math.cos(p2) * Math.cos(l2);
-    const y = a * Math.cos(p1) * Math.sin(l1) + b * Math.cos(p2) * Math.sin(l2);
-    const z = a * Math.sin(p1) + b * Math.sin(p2);
-    points.push([
-      Math.atan2(z, Math.sqrt(x * x + y * y)) * toDeg,
-      Math.atan2(y, x) * toDeg,
-    ]);
-  }
-  return points;
-}
-
+// moved: renderer/app/great-circle.js
 // Pick the copy of lon (lon, lon-360, lon+360) closest to refLon
 // Used to keep activation map bounds tight across the antimeridian
 function wrapLon(refLon, lon) {
@@ -14164,7 +14135,7 @@ function updateDxCommandNodeList() {
   for (const ns of clusterNodeStatuses) {
     const opt = document.createElement('option');
     opt.value = ns.id;
-    opt.textContent = ns.name + (ns.connected ? '' : ' (offline)');
+    opt.textContent = ns.name + window.ClusterNodeStatus.suffix(ns);
     dxCommandNode.appendChild(opt);
   }
   // Restore previous selection if still present
@@ -16914,7 +16885,9 @@ function freqKhzToBand(khz) {
 }
 
 let currentLogSpot = null;
-
+const logParkOwner = window.LogParkOwner.attachLogDialog({ call: logCallsign, inputs: logRefInputs, names: logRefNames, types: LOG_OTA_TYPES, activeTypes: logActiveTypes, ...parkNote('log-park-note'),
+  respot: { section: document.getElementById('log-respot-section'), box: document.getElementById('log-respot'), text: document.getElementById('log-respot-comment') },
+  leaveDx: () => { logDxActive = false; }, refresh: () => { refreshLogTypeChips(); updateLogRespot(); } });
 /** Parse comma-separated refs from a specific program's input.
  *  Auto-prepends POTA country prefix for bare numbers based on callsign.
  *  Returns { primary, additional } where additional is the 2nd+ refs.
@@ -17114,9 +17087,8 @@ function openLogPopup(spot) {
 
   refreshLogTypeChips();
   updateLogRespot();
-
+  logParkOwner.own(spot.callsign);
   logComment.value = '';
-
   renderLogWorkedMatrix();
   refreshLogAsOperators(); // Log as: back to the active operator on every open
   sizeLogDialog();
@@ -17316,6 +17288,7 @@ logSaveBtn.addEventListener('click', async () => {
   // Support comma-separated callsigns (multiple activators at same park)
   const callsigns = rawCallsign.split(',').map(c => c.trim()).filter(Boolean);
   if (!callsigns.length) { logCallsign.focus(); return; }
+  if (logParkOwner.stopSave()) return; // the spot's park was another station's (#1431)
   const callsign = callsigns[0]; // primary callsign for legacy references below
 
   const qsoDate = date.replace(/-/g, ''); // YYYYMMDD
@@ -17689,13 +17662,8 @@ let _spotHistoryEl = null;
 function _hideSpotHistory() {
   if (_spotHistoryEl) { _spotHistoryEl.remove(); _spotHistoryEl = null; }
 }
-document.addEventListener('click', (e) => {
-  if (!_spotHistoryEl) return;
-  if (_spotHistoryEl.contains(e.target)) return;
-  if (e.target.classList && e.target.classList.contains('spot-history-btn')) return;
-  _hideSpotHistory();
-}, true);
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') _hideSpotHistory(); });
+// Closing it, and the toolbar menus, by a click or Esc: lib/menu-close-click.js (#1569).
+MenuCloseClick.install(document, { el: () => _spotHistoryEl, close: _hideSpotHistory });
 
 function _fmtSpotAgo(iso) {
   if (!iso) return '';
@@ -17712,6 +17680,7 @@ async function showSpotHistoryPopover(anchorEl, { source, callsign, reference, a
   _hideSpotHistory();
   const pop = document.createElement('div');
   pop.className = 'spot-history-popover';
+  pop.dataset.histKey = MenuCloseClick.historyKey(anchorEl);
   pop.innerHTML = `<div class="sh-header">
       <strong>${callsign}</strong>${reference ? ' · <span class="sh-ref">' + reference + '</span>' : ''}
       <span class="sh-source">${(source || '').toUpperCase()}</span>
@@ -19208,623 +19177,7 @@ if (settingsSearch) {
 }
 
 // Settings dialog
-let _openSettingsTab = null;
-async function openSettingsDialog(tab) {
-  if (tab) _openSettingsTab = tab;
-  const s = await window.api.getSettings();
-  setGrid.value = s.grid || '';
-  if (window.api.getFlexGps) window.api.getFlexGps().then((g) => { _flexGpsNow = g || null; renderGridGpsOffer(); }).catch(() => {});
-  renderGridGpsOffer();
-  // The owner already has the ECHOCAT app: no download badges.
-  { const dl = document.getElementById('settings-echocat-download'); if (dl) dl.classList.toggle('hidden', s.echocatAppConnected === true); }
-  homeCountyLoad(s);
-  setDistUnit.value = s.distUnit || 'mi';
-  setMaxAge.value = s.maxAgeMin || 5;
-  if (setPotaAgeLimit) setPotaAgeLimit.checked = s.potaAgeLimit === true;
-  setMaxDist.value = s.maxDist || 0;
-  setMaxDistUnit.textContent = (s.distUnit || 'mi') === 'km' ? 'km' : 'miles';
-  // DX distances are stored in MILES (main applies them to spot.distance);
-  // shown and typed in the operator's unit.
-  {
-    const km = (s.distUnit || 'mi') === 'km';
-    const show = (mi) => (Number(mi) > 0 ? String(Math.round(km ? mi * MI_TO_KM : mi)) : '');
-    const hf = document.getElementById('set-dx-dist-hf');
-    const vhf = document.getElementById('set-dx-dist-vhf');
-    if (hf) hf.value = show(s.dxDistanceHf);
-    if (vhf) vhf.value = show(s.dxDistanceVhf);
-    document.querySelectorAll('.set-dx-dist-unit').forEach((el) => { el.textContent = km ? 'km' : 'miles'; });
-  }
-  setSotaMaxAge.value = s.sotaMaxAge || 30;
-  setDxcMaxAge.value = s.dxcMaxAge || 15;
-  setRefreshInterval.value = s.refreshInterval || 30;
-  setScanDwell.value = s.scanDwell || 7;
-  setCwXit.value = s.cwXit || 0;
-  setCwXitShiftVfo.checked = !!s.cwXitShiftVfo;
-  if (setMuteFlexCwSidetoneWk) setMuteFlexCwSidetoneWk.checked = !!s.muteFlexCwSidetoneOnWinKeyer;
-  setCwFilter.value = s.cwFilterWidth || 0;
-  setSsbFilter.value = s.ssbFilterWidth || 0;
-  setDigitalFilter.value = s.digitalFilterWidth || 0;
-  setWatchlist.value = s.watchlist || '';
-  // Hydrate watchlist groups from settings — default colors + empty fields
-  // when not yet configured. Updates the in-memory state, the form
-  // controls, and the CSS color variables in one pass.
-  hydrateWatchlistGroups(s);
-  for (let i = 0; i < 3; i++) {
-    const nameEl  = document.getElementById(`wl-name-${i}`);
-    const colorEl = document.getElementById(`wl-color-${i}`);
-    const emojiEl = document.getElementById(`wl-emoji-${i}`);
-    const urlEl   = document.getElementById(`wl-url-${i}`);
-    const callsEl = document.getElementById(`wl-calls-${i}`);
-    if (nameEl)  nameEl.value  = watchlistGroups[i].name;
-    if (colorEl) colorEl.value = watchlistGroups[i].color;
-    if (emojiEl) emojiEl.value = watchlistGroups[i].emoji;
-    if (urlEl)   urlEl.value   = watchlistGroups[i].url;
-    if (callsEl) callsEl.value = watchlistGroups[i].callsigns;
-    _renderWatchlistGroupStatus(i);
-  }
-  rebuildWatchlistGroupLookup();
-  if (setRespotTemplate) setRespotTemplate.value = s.respotTemplate || '';
-  if (setWwffRespotTemplate) setWwffRespotTemplate.value = s.wwffRespotTemplate || '';
-  if (setLlotaRespotTemplate) setLlotaRespotTemplate.value = s.llotaRespotTemplate || '';
-  if (setWwbotaRespotTemplate) setWwbotaRespotTemplate.value = s.wwbotaRespotTemplate || '';
-  if (setDxRespotTemplate) setDxRespotTemplate.value = s.dxRespotTemplate || '';
-  renderRespotPresetRows(Array.isArray(s.respotPresets) ? s.respotPresets : []);
-  if (setLogCommentTags) setLogCommentTags.checked = s.logCommentTags !== false; // default ON
-  if (setJtcatLogComment) setJtcatLogComment.checked = s.jtcatLogComment !== false; // default ON
-  setNotifyPopup.checked = s.notifyPopup !== false;
-  setNotifySound.checked = s.notifySound !== false;
-  setNotifyTimeout.value = s.notifyTimeout || 10;
-  setLicenseClass.value = s.licenseClass || 'none';
-  updateLicenseClassNote();
-  setHideOutOfBand.checked = s.hideOutOfBand === true;
-  setHideWorked.checked = s.hideWorked === true;
-  setTuneClick.checked = s.tuneClick === true;
-  if (setQsoChime) setQsoChime.value = QsoSounds.contactSound(s.qsoChime); // the coin unless a chime was picked (#1041)
-  fillSoundsPane(s);
-  setEnableRotor.checked = s.enableRotor === true;
-  if (s.enableRotor) rotorConfigured = true;
-  if (setRotorType) setRotorType.value = s.rotorType || 'pstrotator';
-  if (setRotorMode) setRotorMode.value = s.rotorMode || 'auto';
-  if (setRotorBandsOnly) setRotorBandsOnly.checked = s.rotorBandsOnly === true; // default off: every band
-  rotorBandsSelected = new Set(Array.isArray(s.rotorBands) ? s.rotorBands : []);
-  applyRotorBandsVisibility();
-  loadRotorBandChoices();
-  setRotorHost.value = s.rotorHost || '127.0.0.1';
-  setRotorPort.value = s.rotorPort || 12040;
-  if (setRotorEzPort) setRotorEzPort.dataset.saved = s.rotorSerialPath || '';
-  if (setRotorEzPortManual) setRotorEzPortManual.value = '';
-  if (setRotctldLaunch) setRotctldLaunch.checked = s.rotctldLaunch !== false;
-  if (setRotctldModel) setRotctldModel.dataset.saved = s.rotctldModel ? String(s.rotctldModel) : '';
-  if (setRotctldDevice) setRotctldDevice.dataset.saved = s.rotctldDevice || '';
-  if (setRotctldDeviceManual) setRotctldDeviceManual.value = '';
-  if (setRotctldBaud) setRotctldBaud.value = String(s.rotctldBaud || 9600);
-  if (setRotctldConf) setRotctldConf.value = s.rotctldConf || '';
-  if (setRotctldHost) setRotctldHost.value = s.rotctldHost || '127.0.0.1';
-  if (setRotctldPort) setRotctldPort.value = s.rotctldPort || 4533;
-  rotorConfig.classList.toggle('hidden', !s.enableRotor);
-  if (s.enableRotor) applyRotorTypeVisibility(); // populates the EZ port list from dataset.saved
-  setEnableAg.checked = s.enableAntennaGenius === true;
-  setAgHost.value = s.agHost || '';
-  setAgRadioPort.value = s.agRadioPort || '1';
-  buildAgBandMap(s.agBandMap || {});
-  agConfig.classList.toggle('hidden', !s.enableAntennaGenius);
-  setEnableTgxl.checked = s.enableTgxl === true;
-  setTgxlHost.value = s.tgxlHost || '';
-  setTgxlLabel1.value = (s.tgxlLabels && s.tgxlLabels[1]) || '';
-  setTgxlLabel2.value = (s.tgxlLabels && s.tgxlLabels[2]) || '';
-  setTgxlLabel3.value = (s.tgxlLabels && s.tgxlLabels[3]) || '';
-  tgxlUpdateButtons(0);
-  tgxlConfig.classList.toggle('hidden', !s.enableTgxl);
-  // Rig-scoped UI: Flex-ecosystem accessory opt-ins (TunerGenius, Antenna
-  // Genius) and the WinKeyer Flex-sidetone interaction only show when a Flex
-  // rig is defined — OR when the feature is already on (never hide the off
-  // switch of an enabled feature). Gated on "any rig", not the active one:
-  // accessories stay configurable while a different rig is selected.
-  {
-    const hasFlexRig = (s.rigs || []).some(r => window.RigFamily.isFlex(r));
-    const gateFlexRow = (id, enabled) => {
-      const el = document.getElementById(id);
-      if (el) el.style.display = (hasFlexRig || enabled) ? '' : 'none';
-    };
-    gateFlexRow('tgxl-row', s.enableTgxl === true);
-    gateFlexRow('ag-row', s.enableAntennaGenius === true);
-    gateFlexRow('mute-flex-cw-sidetone-row', s.muteFlexCwSidetoneOnWinKeyer === true);
-  }
-  setEnableN1mmUdp.checked = s.enableN1mmUdp === true;
-  { const e = document.getElementById('set-enable-logger-cat'), c = document.getElementById('logger-cat-config'), p = document.getElementById('set-logger-cat-port');
-    if (e) { e.checked = s.enableLoggerCat === true; if (c) c.classList.toggle('hidden', !e.checked); if (!e.dataset.wired) { e.addEventListener('change', () => c && c.classList.toggle('hidden', !e.checked)); e.dataset.wired = '1'; } }
-    if (p) p.value = s.loggerCatPort || 4535;
-    const lt = document.getElementById('set-logger-cat-lan-tx'); if (lt) lt.checked = s.loggerCatLanTx === true;
-    // #770: keying by the program is a Yaesu SCU-LAN10 setting; shown only for that rig.
-    const ltRow = document.getElementById('logger-cat-lan-tx-row');
-    if (ltRow) ltRow.classList.toggle('hidden', window.RigFamily.rigFamily((s.rigs || []).find(r => r.id === s.activeRigId) || s.catTarget) !== 'yaesu-lan'); }
-  setN1mmHost.value = s.n1mmHost || '127.0.0.1';
-  setN1mmPort.value = s.n1mmPort || 12060;
-  n1mmUdpConfig.classList.toggle('hidden', !s.enableN1mmUdp);
-  setEnableSplit.checked = s.enableSplit === true;
-  setEnableAtu.checked = s.enableAtu === true;
-  setVerboseLog.checked = s.verboseLog === true;
-  setLightIcon.checked = s.lightIcon === true;
-  // #345: the system title bar is a Linux choice; Windows and macOS keep POTACAT's own.
-  document.getElementById('linux-native-frame-row').classList.toggle('hidden', window.api.platform !== 'linux');
-  setLinuxNativeFrame.checked = s.linuxNativeFrame === true;
-  setEnablePota.checked = s.enablePota !== false;
-  setEnableSota.checked = s.enableSota === true;
-  setEnableWwff.checked = s.enableWwff === true;
-  setEnableLlota.checked = s.enableLlota === true;
-  if (setEnableWwbota) setEnableWwbota.checked = s.enableWwbota !== false;
-  if (setEnableTiles) setEnableTiles.checked = s.enableTiles !== false;
-  if (setEnableGma) setEnableGma.checked = s.enableGma === true;
-  if (setEnableParc) setEnableParc.checked = s.enableParc === true;
-  setEnableQrz.checked = s.enableQrz === true;
-  setContactWeather.checked = s.contactWeather !== false;
-  setQrzUsername.value = s.qrzUsername || '';
-  setQrzPassword.value = s.qrzPassword || '';
-  setQrzFullName.checked = s.qrzFullName === true;
-  qrzConfig.classList.toggle('hidden', !s.enableQrz);
-  // QRZ Logbook
-  setQrzLogbook.checked = s.qrzLogbook === true;
-  setQrzApiKey.value = s.qrzApiKey || '';
-  qrzLogbookConfig.classList.toggle('hidden', !s.qrzLogbook);
-  updateQrzLogbookVisibility();
-  // Auto-check subscription status on load if QRZ is enabled with credentials
-  if (s.enableQrz && s.qrzUsername && s.qrzPassword) {
-    window.api.qrzCheckSub().then(showQrzLoginStatus).catch(() => {});
-  }
-  setEnableCluster.checked = s.enableCluster === true;
-  setShowBeacons.checked = s.showBeacons === true;
-  setShowDxBar.checked = s.showDxBar === true;
-  showDxBar = s.showDxBar === true;
-  updateDxCommandBar();
-  setEnableCwSpots.checked = s.enableCwSpots === true;
-  // CW Spots preset selector
-  const cwSpotsPreset = document.getElementById('set-cwspots-preset');
-  const cwSpotsCustom = document.getElementById('cwspots-custom-fields');
-  const cwSpotsConfig = document.getElementById('cwspots-config');
-  if (cwSpotsPreset) {
-    const h = s.cwSpotsHost || 'rbn.telegraphy.de';
-    const p = s.cwSpotsPort || 7000;
-    const key = h + ':' + p;
-    const match = [...cwSpotsPreset.options].find(o => o.value === key);
-    cwSpotsPreset.value = match ? key : 'custom';
-    if (!match) {
-      document.getElementById('set-cwspots-host').value = h;
-      document.getElementById('set-cwspots-port').value = p;
-      cwSpotsCustom.classList.remove('hidden');
-    }
-  }
-  if (cwSpotsConfig) cwSpotsConfig.classList.toggle('hidden', !s.enableCwSpots);
-  // Restore max WPM
-  const cwMaxWpmEl = document.getElementById('set-cwspots-max-wpm');
-  if (cwMaxWpmEl) cwMaxWpmEl.value = s.cwSpotsMaxWpm || 0;
-  // Show/hide club checkboxes based on preset (only for rbn.telegraphy.de)
-  const cwClubsDiv = document.getElementById('cwspots-clubs');
-  if (cwClubsDiv && cwSpotsPreset) {
-    cwClubsDiv.style.display = cwSpotsPreset.value === 'rbn.telegraphy.de:7000' ? '' : 'none';
-  }
-  setMyCallsign.value = s.myCallsign || '';
-  if (setOwnerCallsign) setOwnerCallsign.value = s.ownerCallsign || '';
-  // Load cluster nodes (migrate legacy if needed)
-  if (s.clusterNodes && s.clusterNodes.length > 0) {
-    currentClusterNodes = JSON.parse(JSON.stringify(s.clusterNodes));
-  } else if (s.clusterHost) {
-    // Legacy migration: convert single host/port to node list
-    const host = s.clusterHost;
-    const port = s.clusterPort || 7373;
-    const preset = CLUSTER_PRESETS.find(p => p.host === host && p.port === port);
-    currentClusterNodes = [{ id: Date.now().toString(36), name: preset ? preset.name : host, host, port, enabled: true, preset: preset ? preset.name : null }];
-  } else {
-    // Nothing configured — leave the list EMPTY so the operator picks a node.
-    // This used to default to w3lpl.net, which pointed every install that
-    // never chose onto one volunteer's machine (KD4D 2026-08-04).
-    currentClusterNodes = [];
-  }
-  renderClusterNodeList(currentClusterNodes);
-  setEnableClusterTerminal.checked = s.enableClusterTerminal === true;
-  clusterTerminalBtn.classList.toggle('hidden', !s.enableClusterTerminal);
-  // Spotter origin filter — populate continent checkboxes + zone inputs.
-  // Default (no saved setting): all continents checked, no zone filters.
-  {
-    const saved = Array.isArray(s.clusterSpotterContinents) ? s.clusterSpotterContinents : null;
-    document.querySelectorAll('#set-cluster-spotter-continents input[data-spotter-cont]').forEach((cb) => {
-      cb.checked = !saved || saved.includes(cb.dataset.spotterCont);
-    });
-    const cqEl = document.getElementById('set-cluster-spotter-cq-zones');
-    if (cqEl) cqEl.value = s.clusterSpotterCqZones || '';
-    const ituEl = document.getElementById('set-cluster-spotter-itu-zones');
-    if (ituEl) ituEl.value = s.clusterSpotterItuZones || '';
-  }
-  // Load net reminders
-  currentNetReminders = Array.isArray(s.netReminders) ? JSON.parse(JSON.stringify(s.netReminders)) : [];
-  renderNetList(currentNetReminders);
-  netEditor.classList.add('hidden');
-  netAddBtn.classList.remove('hidden');
-  updateDirectoryButton();
-  if (dirBrowser) dirBrowser.classList.add('hidden');
-  if (dirBrowseBtn) dirBrowseBtn.classList.remove('hidden');
-  clusterConfig.classList.toggle('hidden', !s.enableCluster);
-  setEnableWsjtx.checked = s.enableWsjtx === true;
-  setWsjtxPort.value = s.wsjtxPort || 2237;
-  setWsjtxHighlight.checked = s.wsjtxHighlight !== false;
-  setWsjtxAutoLog.checked = s.wsjtxAutoLog === true;
-  wsjtxConfig.classList.toggle('hidden', !s.enableWsjtx);
-  setEnablePskr.checked = s.enablePskr === true;
-  pskrConfig.classList.toggle('hidden', !s.enablePskr);
-  if (setPskrUpload) {
-    setPskrUpload.checked = s.pskrUpload === true;
-    pskrUploadConfig.classList.toggle('hidden', !s.pskrUpload);
-    if (setPskrAntenna) setPskrAntenna.value = s.pskrAntenna || '';
-  }
-  setEnableBannerLogger.checked = s.enableBannerLogger === true;
-  setN1mmRst.checked = s.n1mmRst === true;
-  if (s.adifLogPath) {
-    setAdifLogPath.value = s.adifLogPath;
-  } else {
-    setAdifLogPath.value = await window.api.getDefaultLogPath();
-  }
-  // Blank = no default: an unknown power is logged empty (#523).
-  { const dp = LogTxPower.operatorDefaultPower(s); setDefaultPower.value = dp ? String(dp) : ''; }
-  // Blank = off: the radio's power is logged as before (#837).
-  { const fx = LogTxPower.fixedLogPower(s); setLogFixedPower.value = fx ? String(fx) : ''; }
-  setSendToLogbook.checked = s.sendToLogbook === true;
-  setLogbookType.value = s.logbookType || '';
-  setLogbookHost.value = s.logbookHost || '127.0.0.1';
-  setLogbookPort.value = s.logbookPort || '';
-  setLog4omWsjtxBinary.checked = s.log4omWsjtxBinary === true;
-  if (setN3fjpPull) setN3fjpPull.checked = s.n3fjpPull === true;
-  if (setN3fjpCallInProgress) setN3fjpCallInProgress.checked = s.n3fjpCallInProgress === true;
-  setWavelogUrl.value = s.wavelogUrl || '';
-  setWavelogApiKey.value = s.wavelogApiKey || '';
-  setWavelogStationId.value = s.wavelogStationId || '';
-  setExtraUdp.checked = s.extraUdpEnabled === true;
-  if (setForwardSyncedQsos) setForwardSyncedQsos.checked = s.forwardSyncedQsos !== false;
-  if (setExtraUdpDecodes) setExtraUdpDecodes.checked = s.extraUdpDecodes !== false;
-  setExtraUdpHost.value = s.extraUdpHost || '127.0.0.1';
-  setExtraUdpPort.value = s.extraUdpPort || 2237;
-  setExtraUdpFormat.value = s.extraUdpFormat || 'wsjtx';
-  extraUdpConfig.classList.toggle('hidden', !setExtraUdp.checked);
-  logbookConfig.classList.toggle('hidden', !s.sendToLogbook);
-  updateLogbookPortConfig();
-  setColorblind.checked = s.colorblindMode === true;
-  setWcagMode.checked = s.wcagMode === true;
-  setColorRows.checked = s.colorRows !== false; // default true
-  // Reconcile meter-box visibility: settings.json is authoritative (durable
-  // across app updates). Fall back to localStorage only when settings.json
-  // has no value yet (fresh install / pre-fix version).
-  if (typeof s.showMeterBox === 'boolean') {
-    meterBoxVisible = s.showMeterBox;
-    localStorage.setItem('meterBoxVisible', meterBoxVisible);
-    quickShowMeter.checked = meterBoxVisible;
-    syncMeterBoxShown();
-  }
-  document.getElementById('set-show-meter').checked = meterBoxVisible;
-  document.getElementById('set-show-qsos-today').checked = s.showQsosToday !== false; // #1239
-  setEnableBandActivity.checked = s.enableBandActivity === true;
-  setShowBearing.checked = s.showBearing === true;
-  setEnableSplitView.checked = s.enableSplitView !== false;
-  splitOrientationConfig.classList.toggle('hidden', !setEnableSplitView.checked);
-  document.getElementById('set-split-orientation').value = s.splitOrientation || 'horizontal';
-  setEnableDxcc.checked = s.enableDxcc === true;
-  document.getElementById('set-cloud-announcements').checked = s.cloudAnnouncements !== false; // default on
-  setEnableFreedv.checked = s.enableFreedv === true;
-  document.getElementById('set-freedv-use-data-mode').checked = s.freedvUseDataMode !== false; // default true
-  document.getElementById('set-jtcat-use-data-mode').checked = s.jtcatUseDataMode !== false; // default true
-  // A Flex tunes through SmartSDR, where this setting never applies: hidden
-  // there, shown for every other radio (phone parity, potacat-app c3c9e9e).
-  const jtcatDataModeRow = document.getElementById('jtcat-use-data-mode-row');
-  if (jtcatDataModeRow) jtcatDataModeRow.classList.toggle('hidden', window.RigFamily.isFlex((s.rigs || []).find(r => r.id === s.activeRigId)));
-  document.getElementById('set-freedv-force-sideband').value = s.freedvForceSideband || '';
-  document.getElementById('set-enable-auto-sstv').checked = s.enableAutoSstv === true;
-  document.getElementById('set-auto-sstv-min').value = s.autoSstvInactivityMin || 90;
-  // Idle-RX mode picker (WSPR or SSTV) + WSPR band options
-  (function () {
-    const enableEl = document.getElementById('set-enable-auto-sstv');
-    const modeEl = document.getElementById('set-idle-rx-mode');
-    if (!enableEl || !modeEl) return;
-    modeEl.value = (['wspr', 'psk31', 'js8', 'jtty', 'aprs'].includes(s.idleRxMode)) ? s.idleRxMode : 'sstv';
-    renderAprsIgateMarks(); // the iGate is set in the APRS window; Idle Mode shows its line
-    document.getElementById('idle-wspr-band-hop').checked = s.idleWsprBandHop === true;
-    document.getElementById('idle-wspr-band-single').checked = s.idleWsprBandHop !== true;
-    document.getElementById('set-idle-wspr-band').value = s.idleWsprBand || '20m';
-    document.getElementById('set-idle-psk-band').value = s.idlePskBand || '20m';
-    const upd = function () {
-      document.getElementById('idle-rx-opts').style.display = enableEl.checked ? '' : 'none';
-      const wspr = modeEl.value === 'wspr';
-      const psk = modeEl.value === 'psk31';
-      document.getElementById('idle-wspr-opts').style.display = wspr ? 'flex' : 'none';
-      document.getElementById('idle-psk-opts').style.display = psk ? 'flex' : 'none';
-      document.getElementById('idle-sstv-note').style.display = modeEl.value === 'sstv' ? '' : 'none';
-      document.getElementById('idle-jtty-note').style.display = modeEl.value === 'jtty' ? 'block' : 'none';
-      document.getElementById('idle-aprs-opts').style.display = modeEl.value === 'aprs' ? 'block' : 'none';
-    };
-    if (!enableEl.dataset.idleWired) {
-      enableEl.addEventListener('change', upd);
-      modeEl.addEventListener('change', upd);
-      enableEl.dataset.idleWired = '1';
-    }
-    upd();
-  })();
-  document.getElementById('set-sstv-post-process').checked = s.sstvPostProcess !== false; // default on
-  document.getElementById('set-enable-idle-pause').checked = s.enableIdlePause !== false;
-  document.getElementById('set-idle-pause-min').value = s.idlePauseMin || 20;
-  document.getElementById('set-launch-at-startup').checked = s.launchAtStartup === true; // default off
-  setSotaUpload.checked = s.sotaUpload === true;
-  setSotaUsername.value = s.sotaUsername || '';
-  setSotaPassword.value = s.sotaPassword || '';
-  sotaUploadConfig.classList.toggle('hidden', !s.sotaUpload);
-  setLotwEnable.checked = s.lotwEnable === true;
-  setLotwAutoUpload.checked = s.lotwAutoUpload === true;
-  setLotwPassword.value = s.lotwCertPassword || '';
-  setLotwTqslPath.value = s.tqslPath || '';
-  setLotwLogin.value = s.lotwLogin || '';
-  setLotwWebPassword.value = s.lotwPassword || '';
-  lotwConfig.classList.toggle('hidden', !s.lotwEnable);
-  if (s.lotwEnable) refreshLotwLocations(s.lotwStationLocation);
-  setClublogEnable.checked = s.clublogEnable === true;
-  setClublogEmail.value = s.clublogEmail || '';
-  setClublogPassword.value = s.clublogPassword || '';
-  setClublogCallsign.value = s.clublogCallsign || s.myCallsign || '';
-  clublogConfig.classList.toggle('hidden', !s.clublogEnable);
-  setPotaParksPath.value = s.potaParksPath || '';
-  potaParksClearBtn.style.display = s.potaParksPath ? '' : 'none';
-  if (setPotaActivationsPath) {
-    setPotaActivationsPath.value = s.potaActivationsPath || '';
-    potaActivationsClearBtn.style.display = s.potaActivationsPath ? '' : 'none';
-  }
-  setHideWorkedParks.checked = s.hideWorkedParks === true;
-  // Panadapter & Bandscope source-set: sync defaults true (matches today's
-  // behavior). Per-source picks default false (only consulted when sync is off).
-  setPanadapterSyncTable.checked = s.panadapterSyncTable !== false;
-  setPanadapterPota.checked      = s.panadapterPota === true;
-  setPanadapterSota.checked      = s.panadapterSota === true;
-  setPanadapterWwff.checked      = s.panadapterWwff === true;
-  setPanadapterLlota.checked     = s.panadapterLlota === true;
-  if (setPanadapterWwbota) setPanadapterWwbota.checked = s.panadapterWwbota === true;
-  setPanadapterCluster.checked   = s.panadapterCluster === true;
-  setPanadapterRbn.checked       = s.panadapterRbn === true;
-  setPanadapterCwSpots.checked   = s.panadapterCwSpots === true;
-  setPanadapterPskr.checked      = s.panadapterPskr === true;
-  setPanadapterWsjtx.checked     = s.panadapterWsjtx === true;
-  updatePanadapterSourcesVisibility();
-  setSmartSdrSpots.checked = s.smartSdrSpots === true;
-  setSmartSdrMaxAge.value = s.smartSdrMaxAge != null ? s.smartSdrMaxAge : 15;
-  setSmartSdrMaxSpots.value = s.smartSdrMaxSpots != null ? s.smartSdrMaxSpots : 0;
-  smartSdrConfig.classList.toggle('hidden', !s.smartSdrSpots);
-  setTciSpots.checked = s.tciSpots === true;
-  if (setKiwiHost1) setKiwiHost1.value = s.kiwiSdrHost1 || s.kiwiSdrHost || '';
-  if (setKiwiHost2) setKiwiHost2.value = s.kiwiSdrHost2 || '';
-  if (setKiwiHost3) setKiwiHost3.value = s.kiwiSdrHost3 || '';
-  if (setKiwiLabel1) setKiwiLabel1.value = s.kiwiSdrLabel1 || '';
-  if (setKiwiLabel2) setKiwiLabel2.value = s.kiwiSdrLabel2 || '';
-  if (setKiwiLabel3) setKiwiLabel3.value = s.kiwiSdrLabel3 || '';
-  // The list is the source of truth (the slot keys are a view onto rows 0-2).
-  if (Array.isArray(s.kiwiSdrList) && s.kiwiSdrList.length) {
-    [[setKiwiLabel1, setKiwiHost1], [setKiwiLabel2, setKiwiHost2], [setKiwiLabel3, setKiwiHost3]].forEach(([l, h], i) => {
-      const e = s.kiwiSdrList[i] || {};
-      if (l) l.value = e.label || '';
-      if (h) h.value = e.host || '';
-    });
-  }
-  renderKiwiExtraRows(Array.isArray(s.kiwiSdrList) ? s.kiwiSdrList.slice(3) : []);
-  setTciHost.value = s.tciHost || '127.0.0.1';
-  setTciPort.value = s.tciPort || 50001;
-  setTciMaxAge.value = s.tciMaxAge != null ? s.tciMaxAge : 15;
-  tciConfig.classList.toggle('hidden', !s.tciSpots);
-  if (setWinlinkEnable) {
-    setWinlinkEnable.checked = true;
-    winlinkConfig.classList.remove('hidden');
-    if (window.refreshWinlinkAudioRow) window.refreshWinlinkAudioRow();
-    setWinlinkPassword.value = s.winlinkPassword || '';
-    setWinlinkAutoCheck.checked = s.winlinkTelnetAutoCheck === true;
-    setWinlinkAutoCheckMin.value = s.winlinkTelnetAutoCheckMin || 30;
-    setWinlinkArdopBw.value = String(s.winlinkArdopBw || 500);
-    // #425: 120 s unless set; 90 (Pat's own) to 180. main.js holds it to the same range (lib/winlink-pat.js).
-    if (setWinlinkArdopArqTimeout) setWinlinkArdopArqTimeout.value = Math.max(90, Math.min(180, parseInt(s.winlinkArdopArqTimeout, 10) || 120));
-    setWinlinkVaraBw.value = String(s.winlinkVaraBw || 2300);
-    setWinlinkPacketModem.value = String(s.winlinkPacketModem || 1200);
-    if (setWinlinkPacketTxDelay) setWinlinkPacketTxDelay.value = packetTimingMs(s.winlinkPacketTxDelayMs, 500, 50, 1000);
-    if (setWinlinkPacketTxTail) setWinlinkPacketTxTail.value = packetTimingMs(s.winlinkPacketTxTailMs, 200, 10, 500);
-    setWinlinkVaraPort.value = s.winlinkVaraPort || 8300;
-    if (winlinkVaraSection) {
-      // Every system (#287): Windows gets the program, "Set up VARA for me" and
-      // auto-start; Linux and macOS get the host, port and Test, and open on them.
-      const onWindows = window.api.platform === 'win32';
-      winlinkVaraSection.classList.remove('hidden');
-      winlinkVaraSection.querySelectorAll('.vara-win-only').forEach((el) => el.classList.toggle('hidden', !onWindows));
-      winlinkVaraSection.querySelectorAll('.vara-other-only').forEach((el) => el.classList.toggle('hidden', onWindows));
-      // macOS: a link to the website's VARA-on-a-Mac guide beside Use VARA HF.
-      winlinkVaraSection.querySelectorAll('.vara-mac-only').forEach((el) => el.classList.toggle('hidden', window.api.platform !== 'darwin'));
-      const varaDetails = document.getElementById('vara-details');
-      if (varaDetails && !onWindows) varaDetails.open = true;
-      if (setVaraHfHost) setVaraHfHost.value = s.winlinkVaraHost || '';
-      if (setVaraFmHost) setVaraFmHost.value = s.winlinkVaraFmHost || '';
-      setVaraHfEnable.checked = s.enableVaraHf === true || (s.enableVaraHf == null && s.winlinkShowVara === true);
-      setVaraFmEnable.checked = s.enableVaraFm === true;
-      setVaraHfPath.value = s.winlinkVaraHfPath || '';
-      setVaraFmPath.value = s.winlinkVaraFmPath || '';
-      setVaraFmPort.value = s.winlinkVaraFmPort || 8310;
-      setVaraAutoLaunch.checked = s.winlinkVaraAutoLaunch !== false;
-      if (setVaraHfMercury) setVaraHfMercury.checked = s.winlinkVaraIsMercury === true;
-      const cab = ((s.rigs || []).find((x) => x.id === s.activeRigId) || {}).modemCable || {};
-      if (window.fillVaraCableDevices) window.fillVaraCableDevices(cab.inputId || '', cab.outputId || '');
-    }
-    setWinlinkCap.value = s.winlinkSessionCapMin || 30;
-    if (setWinlinkPrediction) setWinlinkPrediction.checked = s.winlinkPrediction !== false;
-    if (setWinlinkServiceCodes) setWinlinkServiceCodes.value = s.winlinkServiceCodes || '';
-    if (setWinlinkDeletedDays) setWinlinkDeletedDays.value = String([7, 30, 90, 0].includes(Number(s.winlinkDeletedDays)) && s.winlinkDeletedDays !== '' && s.winlinkDeletedDays != null ? Number(s.winlinkDeletedDays) : 30);
-    if (setWinlinkAutoRetry) setWinlinkAutoRetry.checked = s.winlinkAutoRetry !== false;
-    if (setWinlinkRecordAudio) setWinlinkRecordAudio.checked = !!s.winlinkRecordModemAudio;
-    setWinlinkPatPath.value = s.winlinkPatPath || '';
-    const rig = (s.rigs || []).find((x) => x.id === s.activeRigId) || {};
-    const wa = rig.winlinkAudio || {};
-    setWinlinkArdopDrive.value = wa.driveLevel || 90;
-    // Show the saved picks without running ardopcf; Find refreshes the lists.
-    setWinlinkArdopIn.innerHTML = wa.captureLabel ? `<option value="${_esc(wa.captureLabel)}">${_esc(wa.captureLabel)}</option>` : '';
-    setWinlinkArdopOut.innerHTML = wa.playbackLabel ? `<option value="${_esc(wa.playbackLabel)}">${_esc(wa.playbackLabel)}</option>` : '';
-    document.getElementById('winlink-ardop-devices').classList.toggle('hidden', !wa.captureLabel && !wa.playbackLabel);
-  }
-  if (setMercuryEnable) {
-    setMercuryEnable.checked = s.enableMercury === true;
-    setMercuryPath.value = s.mercuryPath || '';
-    setMercurySound.value = s.mercurySoundSystem || 'auto';
-    setMercuryIn.value = s.mercuryInputDevice || '';
-    setMercuryOut.value = s.mercuryOutputDevice || '';
-    setMercuryBw.value = String(window.MercuryOffer.bandwidthChoice(s.mercuryBw));
-    setMercuryTxGain.value = (s.mercuryTxGainDb != null ? s.mercuryTxGainDb : 0);
-    setMercuryListen.checked = s.mercuryListen === true;
-    mercurySavedPort = window.MercuryOffer.portChoice(s.mercuryBasePort);
-    mercuryBroadcastPort = s.mercuryBroadcastPort || 8100;
-    setMercuryPort.value = mercurySavedPort;
-    paintMercuryPortNote();
-    mercuryConfig.classList.toggle('hidden', !s.enableMercury);
-  }
-  // CW Keyer
-  setEnableCwKeyer.checked = s.enableCwKeyer === true;
-  // 'keyboard' (before #1117) is the same paddle choice as 'midi' now.
-  setCwKeyerType.value = s.cwKeyerType === 'winkeyer' ? 'winkeyer' : 'midi';
-  setCwKeyerMode.value = s.cwKeyerMode || 'iambicB';
-  setCwWpm.value = s.cwWpm || 20;
-  setCwSwapPaddles.checked = s.cwSwapPaddles === true;
-  setCwMidiDitNote.value = s.cwMidiDitNote != null ? s.cwMidiDitNote : 20;
-  setCwMidiDahNote.value = s.cwMidiDahNote != null ? s.cwMidiDahNote : 21;
-  setWkPttLeadIn.value = s.wkPttLeadIn || 0;
-  setWkPttTail.value = s.wkPttTail || 0;
-  setCwSidetone.checked = s.cwSidetone === true;
-  setCwSidetonePitch.value = s.cwSidetonePitch || 600;
-  setCwSidetoneVolume.value = s.cwSidetoneVolume != null ? s.cwSidetoneVolume : 30;
-  cwSidetoneVolumeLabel.textContent = setCwSidetoneVolume.value + '%';
-  cwKeyerConfig.classList.toggle('hidden', !s.enableCwKeyer);
-  updateCwKeyerTypeVisibility();
-  loadCwMacroEditor(s);
-  renderVoiceMacroEditor();
-  if (s.hotkeys && s.hotkeys.length) hotkeyBindings = s.hotkeys;
-  renderHotkeyEditor();
-  if (s.enableCwKeyer) {
-    if (s.cwKeyerType === 'winkeyer') {
-      populateWinKeyerPorts().then(() => {
-        if (s.winKeyerPort) setWinKeyerPort.value = s.winKeyerPort;
-      });
-    } else {
-      populateMidiDevices().then(() => {
-        if (s.cwMidiDevice) setCwMidiDevice.value = s.cwMidiDevice;
-        connectMidiDevice(setCwMidiDevice.value);
-      });
-    }
-  }
-  // ECHOCAT access (lib/remote-access.js): lan (default) | cloud | off. The
-  // connection chip follows it; the three-way control replaced the always-on
-  // comment 2026-11-03.
-  const remoteAccess = ['off', 'cloud', 'lan'].includes(s.remoteAccess) ? s.remoteAccess : (s.enableRemote === false ? 'off' : 'lan');
-  enableRemote = remoteAccess !== 'off';
-  if (setRemoteAccess) { setRemoteAccess.value = remoteAccess; updateRemoteAccessHelp(); }
-  setRemotePort.value = s.remotePort || 7300;
-  // Unset = NO token, the same default the server has always used. Settings
-  // used to read unset as "required", so the first Settings save on a fresh
-  // install ticked it on and ECHOCAT Web started asking for a token nobody had
-  // set up (Casey 2026-09-25: "too confusing for people"). An operator who
-  // turned it on has an explicit true and keeps it. The Cloud Tunnel needs a
-  // paired device or Guest Pass either way.
-  const requireToken = s.remoteRequireToken === true;
-  setRemoteRequireToken.checked = requireToken;
-  remoteTokenRow.classList.toggle('hidden', !requireToken);
-  if (setAllowPairRequests) setAllowPairRequests.checked = s.allowPairRequests !== false;
-  if (setEchocatMultiClient) setEchocatMultiClient.checked = s.echocatMultiClient === true;
-  setRemoteToken.value = s.remoteToken || '';
-  setRemotePttTimeout.value = s.remotePttTimeout || 180;
-  if (setEchocatPairHost) setEchocatPairHost.value = s.echocatPairHost || '';
-  if (setEchocatTlsCertPath) setEchocatTlsCertPath.value = s.echocatTlsCertPath || '';
-  if (setEchocatTlsKeyPath) setEchocatTlsKeyPath.value = s.echocatTlsKeyPath || '';
-  // Default SSB-over-DATA to ON for non-Flex rigs (prevents local mic bleed)
-  if (s.ssbOverData != null) {
-    setSsbOverData.checked = !!s.ssbOverData;
-  } else {
-    const activeRigForSsb = (s.rigs || []).find(r => r.id === s.activeRigId);
-    setSsbOverData.checked = !window.RigFamily.isFlex(activeRigForSsb);
-  }
-  setRemoteCwEnabled.checked = !!s.remoteCwEnabled;
-  setRemoteStun.checked = s.remoteStun !== false; // default ON (needed for cloud/WebRTC audio)
-  // (audio source is per-rig — openRigEditor loads it; nothing to do here)
-  if (setFlexMultiflex) setFlexMultiflex.checked = s.flexMultiflex !== false; // default on
-  if (setFlexOnboardSpeaker) {
-    setFlexOnboardSpeaker.checked = s.flexOnboardSpeaker === true; // default off: quiet radio, listen on the PC (DAX still flows)
-  }
-  if (setSwrGuard) setSwrGuard.checked = s.swrGuard !== false; // default on
-  if (setSwrGuardMax) setSwrGuardMax.value = (typeof s.swrGuardMax === 'number' && s.swrGuardMax >= 1.5) ? s.swrGuardMax : 3;
-  // TX EQ — load saved state into the Settings dialog. Live updates go
-  // through window.api.setTxEq() so toggling the checkbox / dropdown
-  // doesn't require reopening Settings or clicking Save.
-  if (setTxEqEnabled) {
-    setTxEqEnabled.checked = !!s.txEqEnabled;
-    if (setTxEqPresetRow) setTxEqPresetRow.style.opacity = s.txEqEnabled ? '1' : '0.5';
-  }
-  if (setTxEqPreset) {
-    const preset = (s.txEqPreset === 'pileup' || s.txEqPreset === 'dx') ? s.txEqPreset : 'ragchew';
-    setTxEqPreset.value = preset;
-  }
-  // Populate CW Key Port datalist
-  try {
-    const cwPorts = await window.api.listPorts();
-    const cwDl = document.getElementById('cw-key-port-list');
-    const pttDl = document.getElementById('nocat-ptt-port-list');
-    cwDl.innerHTML = '';
-    if (pttDl) pttDl.innerHTML = '';
-    // #1206: "None" first. Main saves it (or "off", or a blank box) as no key port.
-    { const none = document.createElement('option'); none.value = 'None'; none.label = 'None — no separate key port'; cwDl.appendChild(none); }
-    for (const p of cwPorts) {
-      const opt = document.createElement('option');
-      opt.value = p.path;
-      opt.label = `${p.path} — ${p.friendlyName}`;
-      cwDl.appendChild(opt);
-      if (pttDl) pttDl.appendChild(opt.cloneNode(true));
-    }
-    setCwKeyPort.value = s.cwKeyPort || '';
-  } catch { /* ports unavailable */ }
-  updateRemoteAudioSummary(s.remoteAudioInput, s.remoteAudioOutput);
-  // Remote Launcher
-  if (setEnableLauncher) {
-    setEnableLauncher.checked = s.enableLauncher === true;
-    if (launcherConfig) launcherConfig.classList.toggle('hidden', !s.enableLauncher);
-    if (s.enableLauncher) {
-      try {
-        const ips = await window.api.getLocalIPs();
-        const tsIp = ips.find(ip => ip.tailscale);
-        const lanIp = ips.find(ip => !ip.tailscale);
-        const ip = tsIp || lanIp;
-        if (ip && launcherUrlDisplay) launcherUrlDisplay.textContent = 'https://' + ip.address + ':7301/';
-      } catch {}
-      if (launcherStatus) { launcherStatus.textContent = 'Installed'; launcherStatus.style.color = '#4ecca3'; }
-    }
-  }
-  updateSettingsConnBar();
-  setDisableAutoUpdate.checked = s.disableAutoUpdate === true;
-  setEnableTelemetry.checked = s.enableTelemetry === true;
-  { const _wp = document.getElementById('set-waterfall-palette'); if (_wp && window.WaterfallPalettes) _wp.value = window.WaterfallPalettes.normalize(s.waterfallPalette); }
-  _themeState = _themeStateFrom(s);
-  renderLookPickers();
-  hamlibTestResult.textContent = '';
-  hamlibTestResult.className = '';
-  renderRigList(s.rigs || [], s.activeRigId || null);
-  _keyPortBeforeRigEditor = null; // #1247: the box was just loaded from settings; keep it
-  closeRigEditor();
-  // Update connection status pills
-  updateSettingsConnBar();
-  // Populate events list
-  populateSettingsEvents();
-  renderEventWatchlistCards();
-  // App mode radio
-  const modeRadio = document.querySelector(`input[name="set-app-mode"][value="${appMode}"]`);
-  if (modeRadio) modeRadio.checked = true;
-  // Pi access (The Net easter egg) — unlock gated features if previously authorized
-  if (typeof applyPiAccess === 'function') applyPiAccess(!!s.piAccess);
-  // ULTRACAT mode (tier-2 easter egg) — reveal Full Auto CQ controls if unlocked
-  if (typeof applyUltracat === 'function') applyUltracat(!!s.ultracat);
-  // Restore settings tab (or navigate to specified tab)
-  if (settingsSearch) settingsSearch.value = '';
-  const targetTab = _openSettingsTab || localStorage.getItem('settings-active-tab') || 'summary';
-  _openSettingsTab = null;
-  switchSettingsTab(targetTab);
-  settingsDialog.showModal();
-}
+// moved: renderer/app/settings-open.js
 
 settingsCancel.addEventListener('click', async () => {
   // The theme saves as it is picked; repaint from what is saved.
@@ -20073,698 +19426,8 @@ document.getElementById('settings-import').addEventListener('click', async () =>
   }
 });
 
-settingsSave.addEventListener('click', async () => {
-  // A rig being edited is part of what the operator is saving. Settings Save
-  // used to ignore the open rig editor, write the rig list WITHOUT the edit
-  // and close the dialog — typing a status label ("FLEX") and pressing Save
-  // silently lost it (K3SBP 2026-09-25). Commit it first; if the operator
-  // backs out of the editor's own confirm, stay open with the edit intact.
-  if (rigEditorMode) {
-    const committed = await saveRigEditor();
-    if (!committed) return;
-  }
-  // Assigns the module global (no `const`) so the right-click watchlist
-  // buttons see the newly saved list without a reload.
-  watchlistRaw = setWatchlist.value.trim();
-  // Read the three watchlist groups out of their form controls. The
-  // runtime cache fields (remoteEntries / lastFetchedAt / lastFetchError)
-  // are owned by main and preserved across saves — re-attach the
-  // existing values so we don't blow away a fresh fetch.
-  const watchlistGroupsSave = [];
-  for (let i = 0; i < 3; i++) {
-    const nameEl  = document.getElementById(`wl-name-${i}`);
-    const colorEl = document.getElementById(`wl-color-${i}`);
-    const emojiEl = document.getElementById(`wl-emoji-${i}`);
-    const urlEl   = document.getElementById(`wl-url-${i}`);
-    const callsEl = document.getElementById(`wl-calls-${i}`);
-    const existing = watchlistGroups[i] || {};
-    watchlistGroupsSave.push({
-      name:      nameEl  ? nameEl.value.trim()  : '',
-      color:     colorEl ? colorEl.value         : '',
-      emoji:     emojiEl ? emojiEl.value.trim() : '',
-      url:       urlEl   ? urlEl.value.trim()    : '',
-      callsigns: callsEl ? callsEl.value.trim()  : '',
-      remoteEntries:  Array.isArray(existing.remoteEntries) ? existing.remoteEntries : [],
-      lastFetchedAt:  typeof existing.lastFetchedAt === 'number' ? existing.lastFetchedAt : 0,
-      lastFetchError: typeof existing.lastFetchError === 'string' ? existing.lastFetchError : '',
-    });
-  }
-  const respotTemplateVal = setRespotTemplate ? setRespotTemplate.value.trim() : '';
-  const wwffRespotTemplateVal = setWwffRespotTemplate ? setWwffRespotTemplate.value.trim() : '';
-  const llotaRespotTemplateVal = setLlotaRespotTemplate ? setLlotaRespotTemplate.value.trim() : '';
-  const wwbotaRespotTemplateVal = setWwbotaRespotTemplate ? setWwbotaRespotTemplate.value.trim() : '';
-  const dxRespotTemplateVal = setDxRespotTemplate ? setDxRespotTemplate.value.trim() : '';
-  const respotPresetsVal = collectRespotPresets();
-  const maxAgeVal = parseInt(setMaxAge.value, 10) || 5;
-  const maxDistVal = parseInt(setMaxDist.value, 10) || 0;
-  const dxDistMi = (id) => {
-    const el = document.getElementById(id);
-    const n = el ? parseFloat(el.value) : NaN;
-    if (!(n > 0)) return 0;
-    return Math.round(setDistUnit.value === 'km' ? n / MI_TO_KM : n);
-  };
-  const dxDistanceHfVal = dxDistMi('set-dx-dist-hf');
-  const dxDistanceVhfVal = dxDistMi('set-dx-dist-vhf');
-  const sotaMaxAgeVal = parseInt(setSotaMaxAge.value, 10) || 30;
-  const dxcMaxAgeVal = parseInt(setDxcMaxAge.value, 10) || 15;
-  const refreshIntervalVal = Math.max(15, parseInt(setRefreshInterval.value, 10) || 30);
-  const dwellVal = parseInt(setScanDwell.value, 10) || 7;
-  const cwXitVal = parseInt(setCwXit.value, 10) || 0;
-  const cwXitShiftVfoVal = setCwXitShiftVfo.checked;
-  const muteFlexCwSidetoneWkVal = setMuteFlexCwSidetoneWk ? setMuteFlexCwSidetoneWk.checked : false;
-  const cwFilterVal = parseInt(setCwFilter.value, 10) || 0;
-  const ssbFilterVal = parseInt(setSsbFilter.value, 10) || 0;
-  const digitalFilterVal = parseInt(setDigitalFilter.value, 10) || 0;
-  const notifyPopupEnabled = setNotifyPopup.checked;
-  const notifySoundEnabled = setNotifySound.checked;
-  const notifyTimeoutVal = parseInt(setNotifyTimeout.value, 10) || 10;
-  const potaEnabled = setEnablePota.checked;
-  const sotaEnabled = setEnableSota.checked;
-  const wwffEnabled = setEnableWwff.checked;
-  const llotaEnabled = setEnableLlota.checked;
-  const wwbotaEnabled = setEnableWwbota ? setEnableWwbota.checked : enableWwbota;
-  const tilesEnabled = setEnableTiles ? setEnableTiles.checked : enableTiles;
-  const gmaEnabled = setEnableGma ? setEnableGma.checked : enableGma;
-  const parcEnabled = setEnableParc ? setEnableParc.checked : enableParc;
-  const qrzEnabled = setEnableQrz.checked;
-  const qrzUsername = setQrzUsername.value.trim().toUpperCase();
-  const qrzPassword = setQrzPassword.value;
-  const qrzFullNameEnabled = setQrzFullName.checked;
-  const qrzLogbookEnabled = setQrzLogbook.checked;
-  const qrzApiKeyVal = setQrzApiKey.value.trim();
-  // Reassign the module-scoped myCallsign directly (no `const` shadow), so
-  // updateSettingsConnBar() picks up the new value when it runs further
-  // down. The chip bar's RBN/PSKR visibility now keys off myCallsign.
-  myCallsign = setMyCallsign.value.trim().toUpperCase();
-  // Hot-update the in-memory re-spot template + preset vars so the log dialog's
-  // auto-fill and ⟳ flick reflect the change immediately, without a reload.
-  respotTemplate = respotTemplateVal || respotTemplate;
-  wwffRespotTemplate = wwffRespotTemplateVal;
-  llotaRespotTemplate = llotaRespotTemplateVal;
-  wwbotaRespotTemplate = wwbotaRespotTemplateVal;
-  dxRespotTemplate = dxRespotTemplateVal || dxRespotTemplate;
-  respotPresets = respotPresetsVal.slice();
-  let clusterEnabled = setEnableCluster.checked;
-  let cwSpotsEnabled = setEnableCwSpots.checked;
-  // RBN spots in the spot list: the Spots menu's RBN toggle (Propagation
-  // itself is always on and has no setting).
-  let rbnEnabled = enableRbn;
-  const pskrEnabled = setEnablePskr.checked;
-
-  // DX Cluster and RBN require a callsign
-  if (clusterEnabled && !myCallsign) {
-    clusterEnabled = false;
-    setEnableCluster.checked = false;
-    alert('DX Cluster requires a callsign. Please enter your callsign above.');
-  }
-  if (cwSpotsEnabled && !myCallsign) {
-    cwSpotsEnabled = false;
-    setEnableCwSpots.checked = false;
-    alert('CW Spots requires a callsign. Please enter your callsign above.');
-  }
-  if (rbnEnabled && !myCallsign) rbnEnabled = false;
-  const pskrMapEnabledVal = true; // always on; kept in settings for older readers
-  const clusterNodes = currentClusterNodes;
-  const showBeaconsEnabled = setShowBeacons.checked;
-  const showDxBarEnabled = setShowDxBar.checked;
-  showDxBar = showDxBarEnabled;
-  updateDxCommandBar();
-  // Collect spotter-origin filter state — array of checked continents,
-  // plus the two zone strings verbatim (the parser handles ranges).
-  const clusterSpotterContinents = Array.from(
-    document.querySelectorAll('#set-cluster-spotter-continents input[data-spotter-cont]:checked')
-  ).map((cb) => cb.dataset.spotterCont);
-  const clusterSpotterCqZonesStr = (document.getElementById('set-cluster-spotter-cq-zones')?.value || '').trim();
-  const clusterSpotterItuZonesStr = (document.getElementById('set-cluster-spotter-itu-zones')?.value || '').trim();
-  const clusterTerminalEnabled = setEnableClusterTerminal.checked;
-  clusterTerminalBtn.classList.toggle('hidden', !clusterTerminalEnabled);
-  const wsjtxEnabled = setEnableWsjtx.checked;
-  const wsjtxPortVal = parseInt(setWsjtxPort.value, 10) || 2237;
-  const wsjtxHighlightEnabled = setWsjtxHighlight.checked;
-  const wsjtxAutoLogEnabled = setWsjtxAutoLog.checked;
-  const colorblindEnabled = setColorblind.checked;
-  const wcagEnabled = setWcagMode.checked;
-  const colorRowsEnabled = setColorRows.checked;
-  const solarEnabled = true; // always on (lib/install-defaults.js ALWAYS_ON)
-  // Sync meter visibility from Settings Display checkbox — persist to both
-  // localStorage (fast path on next start) and settings.json (durable across
-  // app updates; localStorage can reset when Electron bumps session partition).
-  meterBoxVisible = document.getElementById('set-show-meter').checked;
-  localStorage.setItem('meterBoxVisible', meterBoxVisible);
-  quickShowMeter.checked = meterBoxVisible;
-  syncMeterBoxShown();
-  const showQsosTodayVal = document.getElementById('set-show-qsos-today').checked; // #1239
-  setQsosTodayEnabled(showQsosTodayVal);
-  const bandActivityEnabled = setEnableBandActivity.checked;
-  const showBearingEnabled = setShowBearing.checked;
-  const enableSplitViewVal = setEnableSplitView.checked;
-  const splitOrientationVal = document.getElementById('set-split-orientation').value;
-  const dxccEnabled = setEnableDxcc.checked;
-  const freedvEnabled = setEnableFreedv.checked;
-  const freedvUseDataModeVal = document.getElementById('set-freedv-use-data-mode').checked;
-  const jtcatUseDataModeVal = document.getElementById('set-jtcat-use-data-mode').checked;
-  const freedvForceSidebandVal = document.getElementById('set-freedv-force-sideband').value || '';
-  const sotaUploadEnabled = setSotaUpload.checked;
-  const sotaUsernameVal = setSotaUsername.value.trim();
-  const sotaPasswordVal = setSotaPassword.value;
-  const licenseClassVal = setLicenseClass.value;
-  const hideOob = setHideOutOfBand.checked;
-  const hideWorkedEnabled = setHideWorked.checked;
-  const tuneClickEnabled = setTuneClick.checked;
-  const rotorEnabledVal = setEnableRotor.checked;
-  const rotorTypeVal = setRotorType ? setRotorType.value : 'pstrotator';
-  const rotorModeVal = setRotorMode ? setRotorMode.value : 'auto';
-  const rotorHostVal = setRotorHost.value.trim() || '127.0.0.1';
-  const rotorPortVal = parseInt(setRotorPort.value, 10) || 12040;
-  // Manual path wins over the dropdown (same precedence as the rig
-  // editor). Falls back to the loaded value (dataset.saved) so saving
-  // while the PstRotator type is selected — dropdown never populated —
-  // doesn't wipe a previously configured serial path.
-  const rotorSerialPathVal = (setRotorEzPortManual && setRotorEzPortManual.value.trim())
-    || (setRotorEzPort && setRotorEzPort.value)
-    || (setRotorEzPort && setRotorEzPort.dataset.saved)
-    || '';
-  // rotctld: fall back to the loaded values so saving while another rotor
-  // type is showing (lists never populated) doesn't wipe the rotctld setup.
-  const rotctldModelVal = parseInt((setRotctldModel && setRotctldModel.value) || (setRotctldModel && setRotctldModel.dataset.saved), 10) || 0;
-  const rotctldDeviceVal = (setRotctldDeviceManual && setRotctldDeviceManual.value.trim())
-    || (setRotctldDevice && setRotctldDevice.value)
-    || (setRotctldDevice && setRotctldDevice.dataset.saved)
-    || '';
-  const agEnabled = setEnableAg.checked;
-  const agHostVal = setAgHost.value.trim();
-  const agRadioPortVal = parseInt(setAgRadioPort.value, 10) || 1;
-  const agBandMapVal = getAgBandMap();
-  const tgxlEnabled = setEnableTgxl.checked;
-  const tgxlHostVal = setTgxlHost.value.trim();
-  const tgxlLabelsVal = { 1: setTgxlLabel1.value.trim(), 2: setTgxlLabel2.value.trim(), 3: setTgxlLabel3.value.trim() };
-  const n1mmUdpEnabled = setEnableN1mmUdp.checked;
-  const n1mmHostVal = setN1mmHost.value.trim() || '127.0.0.1';
-  const n1mmPortVal = parseInt(setN1mmPort.value, 10) || 12060;
-  const enableSplitEnabled = setEnableSplit.checked;
-  const atuEnabled = setEnableAtu.checked;
-  const verboseLogEnabled = setVerboseLog.checked;
-  const lightIconEnabled = setLightIcon.checked;
-  const disableAutoUpdate = setDisableAutoUpdate.checked;
-  const telemetryEnabled = setEnableTelemetry.checked;
-  const smartSdrSpotsEnabled = setSmartSdrSpots.checked;
-  const smartSdrMaxAgeVal = parseInt(setSmartSdrMaxAge.value, 10) || 0;
-  const smartSdrMaxSpotsVal = parseInt(setSmartSdrMaxSpots.value, 10) || 0;
-  const tciSpotsEnabled = setTciSpots.checked;
-  const tciHostVal = setTciHost.value.trim() || '127.0.0.1';
-  const tciPortVal = parseInt(setTciPort.value, 10) || 50001;
-  const tciMaxAgeVal = parseInt(setTciMaxAge.value, 10) || 0;
-  // ECHOCAT access (lib/remote-access.js): remoteAccess is the setting;
-  // enableRemote is saved as the derived boolean for its legacy readers.
-  const remoteAccessVal = (setRemoteAccess && ['off', 'cloud', 'lan'].includes(setRemoteAccess.value)) ? setRemoteAccess.value : 'lan';
-  const remoteEnabled = remoteAccessVal !== 'off';
-  const remotePortVal = parseInt(setRemotePort.value, 10) || 7300;
-  const remoteRequireTokenVal = setRemoteRequireToken.checked;
-  const allowPairRequestsVal = setAllowPairRequests ? setAllowPairRequests.checked : true;
-  const echocatMultiClientVal = setEchocatMultiClient ? setEchocatMultiClient.checked : false;
-  const remoteTokenVal = setRemoteToken.value;
-  const remotePttTimeoutVal = parseInt(setRemotePttTimeout.value, 10) || 180;
-  const ssbOverDataVal = setSsbOverData.checked;
-  const remoteCwEnabledVal = setRemoteCwEnabled.checked;
-  const remoteStunVal = setRemoteStun.checked;
-  // audioSourceVal is derived from the selected rig below (per-rig field) —
-  // the select can't be trusted here: it reflects the last rig opened in the
-  // editor (or the static default), not necessarily the active rig.
-  const flexOnboardSpeakerVal = setFlexOnboardSpeaker ? setFlexOnboardSpeaker.checked : false;
-  const swrGuardVal = setSwrGuard ? setSwrGuard.checked : true;
-  const swrGuardMaxVal = setSwrGuardMax ? Math.min(10, Math.max(1.5, parseFloat(setSwrGuardMax.value) || 3)) : 3;
-  const flexMultiflexVal = setFlexMultiflex ? setFlexMultiflex.checked : true;
-  const cwKeyPortVal = setCwKeyPort.value || '';
-  // Audio comes from the active rig (resolved after selectedRig below)
-  // CW Keyer
-  const cwKeyerEnabled = setEnableCwKeyer.checked;
-  const cwKeyerTypeVal = setCwKeyerType.value;
-  const cwKeyerModeVal = setCwKeyerMode.value;
-  const cwWpmVal = parseInt(setCwWpm.value, 10) || 20;
-  const cwSwapPaddlesVal = setCwSwapPaddles.checked;
-  const cwMidiDeviceVal = setCwMidiDevice.value;
-  const cwMidiDitNoteVal = parseInt(setCwMidiDitNote.value, 10);
-  const cwMidiDahNoteVal = parseInt(setCwMidiDahNote.value, 10);
-  const winKeyerPortVal = setWinKeyerPort.value || '';
-  const wkPttLeadInVal = parseInt(setWkPttLeadIn.value, 10) || 0;
-  const wkPttTailVal = parseInt(setWkPttTail.value, 10) || 0;
-  const cwSidetoneVal = setCwSidetone.checked;
-  const cwSidetonePitchVal = parseInt(setCwSidetonePitch.value, 10) || 600;
-  const cwSidetoneVolumeVal = parseInt(setCwSidetoneVolume.value, 10);
-  const cwBanksVal = readCwMacroEditor();
-  const cwEsmEl = document.getElementById('set-cw-esm');
-  const potaParksPath = setPotaParksPath.value.trim() || '';
-  const hideWorkedParksEnabled = setHideWorkedParks.checked;
-  const loggingEnabled = true; // always on; cloud sync is the choice
-  const n1mmRstEnabled = setN1mmRst.checked;
-  const adifLogPath = setAdifLogPath.value.trim() || '';
-  const defaultPowerVal = LogTxPower.positiveWatts(setDefaultPower.value.trim()); // 0 = none (#523)
-  const logFixedPowerVal = LogTxPower.positiveWatts(setLogFixedPower.value.trim()); // 0 = off (#837)
-  const sendToLogbook = setSendToLogbook.checked;
-  const logCommentTagsEnabled = setLogCommentTags ? setLogCommentTags.checked : true;
-  const logbookTypeVal = setLogbookType.value;
-  const logbookHostVal = setLogbookHost.value.trim() || '127.0.0.1';
-  const logbookPortVal = parseInt(setLogbookPort.value, 10) || 0;
-
-  // Apply rig selection from list
-  const selectedRigRadio = document.querySelector('input[name="active-rig"]:checked');
-  const selectedRigId = selectedRigRadio ? selectedRigRadio.value : '';
-  const selectedRig = selectedRigId ? currentRigs.find(r => r.id === selectedRigId) : null;
-  const rigTarget = selectedRig ? selectedRig.catTarget : null;
-  // Mirror the selected rig's audio source into the global runtime value.
-  // No rig selected → omit the key so the stored value is left untouched.
-  const audioSourceVal = selectedRig ? rigAudioSourceOf(selectedRig) : undefined;
-  // NO direct connectCat here (K3SBP storm, 2026-08-16): this full save also
-  // triggers main's catRelevantChanged → connectCatSafe, and the two connect
-  // paths RACED — duplicate SmartSDR clients fighting over the GUI-client
-  // registration, plus an orphaned controller whose serial retry loop kept
-  // hammering a dead COM port. Main's gate is the single reconnect
-  // authority: it reconnects when the rig/target/rigs actually changed and
-  // stays quiet otherwise (the same discipline that fixed the N4RDX
-  // spot-toggle respawn crash on the main side — this was the renderer half).
-
-  await window.api.saveSettings({
-    rigs: winlinkStampRigAudio(currentRigs),
-    activeRigId: selectedRigId || null,
-    // The connection target rides with the selected rig. This save used to
-    // send only activeRigId, so an edited rig (new id, same port) left the
-    // global catTarget pointing at the old entry: "None" in the editor, COM15
-    // still connecting (SP5GB, 1.11.7). None selected → the target is left
-    // alone; the CAT pill's None is the explicit disconnect.
-    ...(rigTarget ? { catTarget: rigTarget } : {}),
-    grid: setGrid.value.trim(), // blank stays blank: no made-up location (a shorter first run)
-    homeState: (document.getElementById('set-home-state') || {}).value || '',
-    homeCounty: (document.getElementById('set-home-county') || {}).value || '',
-    distUnit: setDistUnit.value,
-    maxAgeMin: maxAgeVal,
-    potaAgeLimit: !!(setPotaAgeLimit && setPotaAgeLimit.checked),
-    maxDist: maxDistVal,
-    dxDistanceHf: dxDistanceHfVal,
-    dxDistanceVhf: dxDistanceVhfVal,
-    sotaMaxAge: sotaMaxAgeVal,
-    dxcMaxAge: dxcMaxAgeVal,
-    refreshInterval: refreshIntervalVal,
-    scanDwell: dwellVal,
-    cwXit: cwXitVal,
-    cwXitShiftVfo: cwXitShiftVfoVal,
-    muteFlexCwSidetoneOnWinKeyer: muteFlexCwSidetoneWkVal,
-    cwFilterWidth: cwFilterVal,
-    ssbFilterWidth: ssbFilterVal,
-    digitalFilterWidth: digitalFilterVal,
-    watchlist: watchlistRaw,
-    watchlistGroups: watchlistGroupsSave,
-    respotTemplate: respotTemplateVal,
-    wwffRespotTemplate: wwffRespotTemplateVal,
-    llotaRespotTemplate: llotaRespotTemplateVal,
-    wwbotaRespotTemplate: wwbotaRespotTemplateVal,
-    dxRespotTemplate: dxRespotTemplateVal,
-    respotPresets: respotPresetsVal,
-    notifyPopup: notifyPopupEnabled,
-    notifySound: notifySoundEnabled,
-    notifyTimeout: notifyTimeoutVal,
-    enablePota: potaEnabled,
-    enableSota: sotaEnabled,
-    enableWwff: wwffEnabled,
-    enableLlota: llotaEnabled,
-    enableWwbota: wwbotaEnabled,
-    enableTiles: tilesEnabled,
-    enableGma: gmaEnabled,
-    enableParc: parcEnabled,
-    enableQrz: qrzEnabled,
-    contactWeather: setContactWeather.checked,
-    qrzUsername: qrzUsername,
-    qrzPassword: qrzPassword,
-    qrzFullName: qrzFullNameEnabled,
-    qrzLogbook: qrzLogbookEnabled,
-    qrzApiKey: qrzApiKeyVal,
-    enableCluster: clusterEnabled,
-    enableCwSpots: cwSpotsEnabled,
-    cwSpotsHost: (() => { const p = document.getElementById('set-cwspots-preset'); if (!p || p.value === 'custom') return (document.getElementById('set-cwspots-host') || {}).value || 'rbn.telegraphy.de'; return p.value.split(':')[0]; })(),
-    cwSpotsPort: (() => { const p = document.getElementById('set-cwspots-preset'); if (!p || p.value === 'custom') return parseInt((document.getElementById('set-cwspots-port') || {}).value, 10) || 7000; return parseInt(p.value.split(':')[1], 10) || 7000; })(),
-    cwSpotsMaxWpm: parseInt((document.getElementById('set-cwspots-max-wpm') || {}).value, 10) || 0,
-    enableRbn: rbnEnabled,
-    enableWsjtx: wsjtxEnabled,
-    enablePskr: pskrEnabled,
-    enablePskrMap: pskrMapEnabledVal,
-    pskrUpload: setPskrUpload ? setPskrUpload.checked : false,
-    pskrAntenna: setPskrAntenna ? setPskrAntenna.value.trim() : '',
-    wsjtxPort: wsjtxPortVal,
-    wsjtxHighlight: wsjtxHighlightEnabled,
-    wsjtxAutoLog: wsjtxAutoLogEnabled,
-    myCallsign: myCallsign,
-    ownerCallsign: setOwnerCallsign ? setOwnerCallsign.value.trim().toUpperCase() : '',
-    clusterNodes: clusterNodes,
-    clusterSpotterContinents,
-    clusterSpotterCqZones: clusterSpotterCqZonesStr,
-    clusterSpotterItuZones: clusterSpotterItuZonesStr,
-    netReminders: currentNetReminders,
-    showBeacons: showBeaconsEnabled,
-    showDxBar: showDxBarEnabled,
-    enableClusterTerminal: clusterTerminalEnabled,
-    colorblindMode: colorblindEnabled,
-    wcagMode: wcagEnabled,
-    colorRows: colorRowsEnabled,
-    enableSolar: solarEnabled,
-    showMeterBox: meterBoxVisible,
-    showQsosToday: showQsosTodayVal,
-    enableBandActivity: bandActivityEnabled,
-    showBearing: showBearingEnabled,
-    enableSplitView: enableSplitViewVal,
-    splitOrientation: splitOrientationVal,
-    enableDxcc: dxccEnabled,
-    cloudAnnouncements: document.getElementById('set-cloud-announcements').checked,
-    enableFreedv: freedvEnabled,
-    freedvUseDataMode: freedvUseDataModeVal,
-    jtcatUseDataMode: jtcatUseDataModeVal,
-    freedvForceSideband: freedvForceSidebandVal,
-    enableAutoSstv: document.getElementById('set-enable-auto-sstv').checked,
-    autoSstvInactivityMin: Math.max(5, Math.min(1440, parseInt(document.getElementById('set-auto-sstv-min').value) || 90)),
-    idleRxMode: ['wspr', 'psk31', 'js8', 'jtty', 'aprs'].includes(document.getElementById('set-idle-rx-mode').value) ? document.getElementById('set-idle-rx-mode').value : 'sstv',
-    idleWsprBandHop: document.getElementById('idle-wspr-band-hop').checked,
-    idleWsprBand: document.getElementById('set-idle-wspr-band').value || '20m',
-    idlePskBand: document.getElementById('set-idle-psk-band').value || '20m',
-    sstvPostProcess: document.getElementById('set-sstv-post-process').checked,
-    enableIdlePause: document.getElementById('set-enable-idle-pause').checked,
-    idlePauseMin: parseInt(document.getElementById('set-idle-pause-min').value) || 20,
-    launchAtStartup: document.getElementById('set-launch-at-startup').checked,
-    sotaUpload: sotaUploadEnabled,
-    sotaUsername: sotaUsernameVal,
-    sotaPassword: sotaPasswordVal,
-    lotwEnable: setLotwEnable.checked,
-    lotwAutoUpload: setLotwAutoUpload.checked,
-    lotwStationLocation: setLotwLocation.value || '',
-    lotwCertPassword: setLotwPassword.value || '',
-    tqslPath: setLotwTqslPath.value.trim(),
-    lotwLogin: setLotwLogin.value.trim(),
-    lotwPassword: setLotwWebPassword.value || '',
-    clublogEnable: setClublogEnable.checked,
-    clublogEmail: setClublogEmail.value.trim(),
-    clublogPassword: setClublogPassword.value || '',
-    clublogCallsign: setClublogCallsign.value.trim().toUpperCase(),
-    licenseClass: licenseClassVal,
-    hideOutOfBand: hideOob,
-    hideWorked: hideWorkedEnabled,
-    tuneClick: tuneClickEnabled,
-    qsoChime: setQsoChime ? setQsoChime.value : 'off',
-    ...readSoundsPane(), // #1041 Settings > Sounds
-    enableRotor: rotorEnabledVal,
-    rotorType: rotorTypeVal,
-    rotorMode: rotorModeVal,
-    rotorBandsOnly: setRotorBandsOnly ? setRotorBandsOnly.checked : false,
-    rotorBands: rotorBandsToSave(),
-    rotorHost: rotorHostVal,
-    rotorPort: rotorPortVal,
-    rotorSerialPath: rotorSerialPathVal,
-    rotctldLaunch: setRotctldLaunch ? setRotctldLaunch.checked : true,
-    rotctldModel: rotctldModelVal,
-    rotctldDevice: rotctldDeviceVal,
-    rotctldBaud: parseInt(setRotctldBaud && setRotctldBaud.value, 10) || 9600,
-    rotctldConf: setRotctldConf ? setRotctldConf.value.trim() : '',
-    rotctldHost: (setRotctldHost && setRotctldHost.value.trim()) || '127.0.0.1',
-    rotctldPort: parseInt(setRotctldPort && setRotctldPort.value, 10) || 4533,
-    enableAntennaGenius: agEnabled,
-    agHost: agHostVal,
-    agRadioPort: agRadioPortVal,
-    agBandMap: agBandMapVal,
-    enableTgxl: tgxlEnabled,
-    tgxlHost: tgxlHostVal,
-    tgxlLabels: tgxlLabelsVal,
-    enableN1mmUdp: n1mmUdpEnabled,
-    ...(document.getElementById('set-enable-logger-cat') ? { enableLoggerCat: document.getElementById('set-enable-logger-cat').checked, loggerCatPort: parseInt(document.getElementById('set-logger-cat-port').value, 10) || 4535 } : {}),
-    ...(document.getElementById('set-logger-cat-lan-tx') ? { loggerCatLanTx: document.getElementById('set-logger-cat-lan-tx').checked } : {}),
-    n1mmHost: n1mmHostVal,
-    n1mmPort: n1mmPortVal,
-    enableSplit: enableSplitEnabled,
-    enableAtu: atuEnabled,
-    verboseLog: verboseLogEnabled,
-    lightIcon: lightIconEnabled,
-    linuxNativeFrame: setLinuxNativeFrame.checked,
-    potaParksPath: potaParksPath,
-    potaActivationsPath: setPotaActivationsPath ? (setPotaActivationsPath.value.trim() || '') : '',
-    hideWorkedParks: hideWorkedParksEnabled,
-    enableLogging: loggingEnabled,
-    enableBannerLogger: setEnableBannerLogger.checked,
-    n1mmRst: n1mmRstEnabled,
-    logCommentTags: logCommentTagsEnabled,
-    jtcatLogComment: setJtcatLogComment ? setJtcatLogComment.checked : true,
-    adifLogPath: adifLogPath,
-    defaultPower: defaultPowerVal || null,
-    defaultPowerSet: defaultPowerVal > 0, // a typed 100 is the operator's, not the old untouched default
-    logFixedPower: logFixedPowerVal || null,
-    sendToLogbook: sendToLogbook,
-    logbookType: logbookTypeVal,
-    logbookHost: logbookHostVal,
-    logbookPort: logbookPortVal,
-    log4omWsjtxBinary: setLog4omWsjtxBinary.checked,
-    n3fjpPull: !!(setN3fjpPull && setN3fjpPull.checked),
-    n3fjpCallInProgress: !!(setN3fjpCallInProgress && setN3fjpCallInProgress.checked),
-    wavelogUrl: setWavelogUrl.value.trim(),
-    wavelogApiKey: setWavelogApiKey.value.trim(),
-    wavelogStationId: setWavelogStationId.value.trim(),
-    extraUdpEnabled: setExtraUdp.checked,
-    forwardSyncedQsos: setForwardSyncedQsos ? setForwardSyncedQsos.checked : true,
-    extraUdpDecodes: setExtraUdpDecodes ? setExtraUdpDecodes.checked : true,
-    extraUdpHost: setExtraUdpHost.value.trim() || '127.0.0.1',
-    extraUdpPort: parseInt(setExtraUdpPort.value, 10) || 2237,
-    extraUdpFormat: setExtraUdpFormat.value || 'wsjtx',
-    disableAutoUpdate: disableAutoUpdate,
-    enableTelemetry: telemetryEnabled,
-    // The look picker saves as it is picked; Save writes the same (#376).
-    ...(window.AppTheme ? window.AppTheme.settingsFor(_themeState, _systemDark()) : {}),
-    panadapterSyncTable: setPanadapterSyncTable.checked,
-    panadapterPota:      setPanadapterPota.checked,
-    panadapterSota:      setPanadapterSota.checked,
-    panadapterWwff:      setPanadapterWwff.checked,
-    panadapterLlota:     setPanadapterLlota.checked,
-    panadapterWwbota:    setPanadapterWwbota ? setPanadapterWwbota.checked : undefined,
-    panadapterCluster:   setPanadapterCluster.checked,
-    panadapterRbn:       setPanadapterRbn.checked,
-    panadapterCwSpots:   setPanadapterCwSpots.checked,
-    panadapterPskr:      setPanadapterPskr.checked,
-    panadapterWsjtx:     setPanadapterWsjtx.checked,
-    smartSdrSpots: smartSdrSpotsEnabled,
-    smartSdrMaxAge: smartSdrMaxAgeVal,
-    smartSdrMaxSpots: smartSdrMaxSpotsVal,
-    // The whole list, rows 4+ included (main derives the 3 legacy slot
-    // keys from it). Sending only the slots could never add a fourth SDR.
-    kiwiSdrList: collectKiwiSdrRows(),
-    tciSpots: tciSpotsEnabled,
-    tciHost: tciHostVal,
-    tciPort: tciPortVal,
-    tciMaxAge: tciMaxAgeVal,
-    ...(setWinlinkEnable ? {
-      enableWinlink: setWinlinkEnable.checked,
-      winlinkPassword: setWinlinkPassword.value,
-      winlinkTelnetAutoCheck: setWinlinkAutoCheck.checked,
-      winlinkTelnetAutoCheckMin: Math.max(10, Math.min(240, parseInt(setWinlinkAutoCheckMin.value, 10) || 30)),
-      winlinkArdopBw: parseInt(setWinlinkArdopBw.value, 10) || 500,
-      ...(setWinlinkArdopArqTimeout ? { winlinkArdopArqTimeout: Math.max(90, Math.min(180, parseInt(setWinlinkArdopArqTimeout.value, 10) || 120)) } : {}),
-      winlinkVaraBw: parseInt(setWinlinkVaraBw.value, 10) || 2300,
-      winlinkPacketModem: parseInt(setWinlinkPacketModem.value, 10) === 9600 ? 9600 : 1200,
-      ...(setWinlinkPacketTxDelay ? { winlinkPacketTxDelayMs: packetTimingMs(setWinlinkPacketTxDelay.value, 500, 50, 1000) } : {}),
-      ...(setWinlinkPacketTxTail ? { winlinkPacketTxTailMs: packetTimingMs(setWinlinkPacketTxTail.value, 200, 10, 500) } : {}),
-      winlinkVaraPort: parseInt(setWinlinkVaraPort.value, 10) || 8300,
-      ...(winlinkVaraSection ? {
-        enableVaraHf: setVaraHfEnable.checked,
-        enableVaraFm: setVaraFmEnable.checked,
-        winlinkVaraHfPath: setVaraHfPath.value.trim(),
-        winlinkVaraFmPath: setVaraFmPath.value.trim(),
-        winlinkVaraFmPort: parseInt(setVaraFmPort.value, 10) || 8310,
-        ...(setVaraHfHost ? { winlinkVaraHost: setVaraHfHost.value.trim() } : {}),
-        ...(setVaraFmHost ? { winlinkVaraFmHost: setVaraFmHost.value.trim() } : {}),
-        winlinkVaraAutoLaunch: setVaraAutoLaunch.checked,
-        ...(setVaraHfMercury ? { winlinkVaraIsMercury: setVaraHfMercury.checked } : {}),
-      } : {}),
-      winlinkSessionCapMin: Math.max(10, Math.min(60, parseInt(setWinlinkCap.value, 10) || 30)),
-      winlinkPrediction: setWinlinkPrediction ? setWinlinkPrediction.checked : true,
-      ...(setWinlinkServiceCodes ? { winlinkServiceCodes: setWinlinkServiceCodes.value } : {}),
-      ...(setWinlinkDeletedDays ? { winlinkDeletedDays: Number(setWinlinkDeletedDays.value) } : {}),
-      winlinkAutoRetry: setWinlinkAutoRetry ? setWinlinkAutoRetry.checked : true,
-      winlinkRecordModemAudio: setWinlinkRecordAudio ? setWinlinkRecordAudio.checked : false,
-      winlinkPatPath: setWinlinkPatPath.value.trim(),
-    } : {}),
-    ...(setMercuryEnable ? {
-      enableMercury: setMercuryEnable.checked,
-      mercuryPath: setMercuryPath.value.trim(),
-      mercurySoundSystem: setMercurySound.value,
-      mercuryInputDevice: setMercuryIn.value.trim(),
-      mercuryOutputDevice: setMercuryOut.value.trim(),
-      mercuryBw: window.MercuryOffer.bandwidthChoice(setMercuryBw.value),
-      mercuryTxGainDb: parseFloat(setMercuryTxGain.value) || 0,
-      mercuryListen: setMercuryListen.checked,
-      mercuryBasePort: window.MercuryOffer.portChoice(setMercuryPort.value, mercurySavedPort),
-    } : {}),
-    enableCwKeyer: cwKeyerEnabled,
-    cwKeyerType: cwKeyerTypeVal,
-    cwKeyerMode: cwKeyerModeVal,
-    cwWpm: cwWpmVal,
-    cwSwapPaddles: cwSwapPaddlesVal,
-    cwMidiDevice: cwMidiDeviceVal,
-    cwMidiDitNote: cwMidiDitNoteVal,
-    cwMidiDahNote: cwMidiDahNoteVal,
-    winKeyerPort: winKeyerPortVal,
-    wkPttLeadIn: wkPttLeadInVal,
-    wkPttTail: wkPttTailVal,
-    cwSidetone: cwSidetoneVal,
-    cwSidetonePitch: cwSidetonePitchVal,
-    cwSidetoneVolume: cwSidetoneVolumeVal,
-    cwMacros: cwBanksVal.sp,      // the Hunter (S&P) bank; phones read it as remoteCwMacros
-    cwMacrosRun: cwBanksVal.run,  // the Activator (Run) bank (#741)
-    cwEsmEnabled: !!(cwEsmEl && cwEsmEl.checked), // Enter Sends Message: off unless the operator turns it on
-    hotkeys: hotkeyBindings,
-    enableRemote: remoteEnabled,
-    remoteAccess: remoteAccessVal,
-    remotePort: remotePortVal,
-    remoteRequireToken: remoteRequireTokenVal,
-    allowPairRequests: allowPairRequestsVal,
-    echocatMultiClient: echocatMultiClientVal,
-    remoteToken: remoteTokenVal,
-    remotePttTimeout: remotePttTimeoutVal,
-    echocatPairHost: setEchocatPairHost ? setEchocatPairHost.value.trim() : '',
-    echocatTlsCertPath: setEchocatTlsCertPath ? setEchocatTlsCertPath.value.trim() : '',
-    echocatTlsKeyPath: setEchocatTlsKeyPath ? setEchocatTlsKeyPath.value.trim() : '',
-    ssbOverData: ssbOverDataVal,
-    remoteCwEnabled: remoteCwEnabledVal,
-    remoteStun: remoteStunVal,
-    ...(audioSourceVal !== undefined ? { audioSource: audioSourceVal } : {}),
-    flexOnboardSpeaker: flexOnboardSpeakerVal,
-    flexMultiflex: flexMultiflexVal,
-    swrGuard: swrGuardVal,
-    swrGuardMax: swrGuardMaxVal,
-    cwKeyPort: cwKeyPortVal,
-    // No rig selected → leave the stored devices alone (as audioSource does):
-    // writing '' here made every capture path open the system default input.
-    ...(selectedRig ? { remoteAudioInput: selectedRig.remoteAudioInput || '', remoteAudioOutput: selectedRig.remoteAudioOutput || '' } : {}),
-    appMode: document.querySelector('input[name="set-app-mode"]:checked')?.value || 'hunter',
-  });
-  // Reflect the Mercury enable state in the More ▾ menu without a reload.
-  var mercuryViewBtn = document.getElementById('view-mercury-btn');
-  // mercuryChatWindow has no switch in Settings: read it back from main.
-  if (mercuryViewBtn && setMercuryEnable) mercuryViewBtn.classList.toggle('hidden', !window.MercuryOffer.chatWindowOffered(await window.api.getSettings()));
-  var winlinkViewBtn = document.getElementById('view-winlink-btn');
-  if (winlinkViewBtn) winlinkViewBtn.classList.remove('hidden');
-  grid = setGrid.value.trim();
-  distUnit = setDistUnit.value;
-  maxAgeMin = maxAgeVal;
-  potaAgeLimit = !!(setPotaAgeLimit && setPotaAgeLimit.checked);
-  maxDistMi = maxDistVal;
-  dxDistanceHf = dxDistanceHfVal;
-  dxDistanceVhf = dxDistanceVhfVal;
-  sotaMaxAgeMin = sotaMaxAgeVal;
-  dxcMaxAgeMin = dxcMaxAgeVal;
-  scanDwell = dwellVal;
-  watchlist = parseWatchlist(watchlistRaw);
-  // Hot-update the in-memory groups + lookup so the table reflects the
-  // change immediately, without needing a reload. Main's response push
-  // (watchlist-groups-updated) will reconcile remoteEntries when the
-  // refetch completes if any URL changed.
-  watchlistGroups = watchlistGroupsSave.map((g, i) => ({
-    name: g.name,
-    color: /^#[0-9a-f]{6}$/i.test(g.color) ? g.color : ['#ffa726','#82b1ff','#b388ff'][i],
-    emoji: g.emoji,
-    url: g.url,
-    callsigns: g.callsigns,
-    remoteEntries: g.remoteEntries || [],
-    lastFetchedAt: g.lastFetchedAt || 0,
-    lastFetchError: g.lastFetchError || '',
-  }));
-  rebuildWatchlistGroupLookup();
-  enablePota = potaEnabled;
-  enableSota = sotaEnabled;
-  enableWwff = wwffEnabled;
-  enableLlota = llotaEnabled;
-  enableTiles = tilesEnabled;
-  enableGma = gmaEnabled;
-  enableParc = parcEnabled;
-  enableCluster = clusterEnabled;
-  enableRbn = rbnEnabled;
-  enablePskr = pskrEnabled;
-  enablePskrMap = pskrMapEnabledVal;
-  // Refresh cluster spotter-origin filter cache from the values we just saved
-  // so the new filter applies on the next getFiltered() pass without waiting
-  // for the next settings broadcast.
-  applyClusterSpotterFilters({
-    clusterSpotterContinents,
-    clusterSpotterCqZones: clusterSpotterCqZonesStr,
-    clusterSpotterItuZones: clusterSpotterItuZonesStr,
-  });
-  enableRemote = remoteEnabled;
-  enableWsjtx = wsjtxEnabled;
-  updateWsjtxStatusVisibility();
-  updateRbnButton();
-  updateSettingsConnBar(); // myCallsign change can flip RBN/PSKR chip visibility
-  updateDirectoryButton();
-  invalidateCwMacroCache();
-  updateCwMacroBar();
-  // Sync rotor quick-toggle visibility
-  rotorConfigured = !!rotorEnabledVal;
-  quickRotorLabel.classList.toggle('hidden', !rotorConfigured);
-  quickRotorDivider.classList.toggle('hidden', !rotorConfigured);
-  // When enabling rotor config, default rotorActive to on
-  if (rotorEnabledVal) quickRotor.checked = true;
-  spotsTable.classList.toggle('no-source-tint', !colorRowsEnabled);
-  applyColorblindMode(colorblindEnabled);
-  applyWcagMode(wcagEnabled);
-  window.api.sendColorblindMode(colorblindEnabled);
-  window.api.sendWcagMode(wcagEnabled);
-  enableSolar = solarEnabled;
-  enableBandActivity = bandActivityEnabled;
-  updateBandActivityVisibility();
-  showBearing = showBearingEnabled;
-  updateBearingVisibility();
-  enableSplitView = enableSplitViewVal;
-  splitOrientation = splitOrientationVal;
-  // If split view was just disabled and both are showing, switch to table only
-  if (!enableSplitView && showTable && showMap) {
-    showMap = false;
-    currentView = 'table';
-  }
-  if (showTable || showMap) updateViewLayout();
-  qrzFullName = qrzFullNameEnabled;
-  enableLogging = loggingEnabled;
-  enableBannerLogger = setEnableBannerLogger.checked;
-  n1mmRst = n1mmRstEnabled;
-  applyRstMode();
-  defaultPower = defaultPowerVal;
-  fixedLogPower = logFixedPowerVal;
-  updateLoggingVisibility();
-  updateBannerLoggerVisibility();
-  applyTheme();
-  broadcastPopoutTheme(_popoutThemePayload());
-  enableDxcc = dxccEnabled;
-  licenseClass = licenseClassVal;
-  hideOutOfBand = hideOob;
-  hideWorked = hideWorkedEnabled;
-  hideWorkedParks = hideWorkedParksEnabled;
-  tuneClick = tuneClickEnabled;
-  enableSplit = enableSplitEnabled;
-  updateSplitIndicator();
-  catLogToggleBtn.classList.toggle('hidden', !verboseLogEnabled);
-  if (!verboseLogEnabled) {
-    catLogPanel.classList.add('hidden');
-    catLogToggleBtn.classList.remove('active');
-    document.body.classList.remove('cat-log-open');
-  }
-  activeRigName = selectedRig ? selectedRig.name : '';
-  activeRigCatLabel = selectedRig ? (selectedRig.catLabel || '') : '';
-  refreshCatPillLabel();
-  updateDxccButton();
-  updateHeaders();
-  saveFilters();
-  syncSpotsPanel();
-  // App mode switch
-  const newAppMode = document.querySelector('input[name="set-app-mode"]:checked')?.value || 'hunter';
-  if (newAppMode !== appMode) {
-    setAppMode(newAppMode);
-  }
-  settingsDialog.close();
-  render();
-  // Update home marker if map is initialized
-  if (map) updateHomeMarker();
-  if (rbnMap) updateRbnHomeMarker();
-  // Update pop-out map home marker
-  if (popoutOpen) window.api.sendPopoutHome({ grid: document.getElementById('set-grid').value });
-});
+settingsSave.addEventListener('click', saveSettingsDialog);
+// moved: renderer/app/settings-save.js
 
 // --- IPC listeners ---
 window.api.onSpots((spots) => {
@@ -20950,7 +19613,7 @@ window.api.onDownloadProgress(({ percent }) => {
   actionBtn.textContent = `Downloading... ${percent}%`;
 });
 
-window.api.onUpdateError((msg) => {
+window.api.onUpdateError((msg, text) => {
   const actionBtn = document.getElementById('update-action-btn');
   actionBtn.textContent = 'Upgrade';
   actionBtn.disabled = false;
@@ -20959,9 +19622,7 @@ window.api.onUpdateError((msg) => {
   // feedback (WZ1H on macOS v1.5.23). Surface a toast so the user knows
   // something failed and can grab the build manually if needed.
   if (typeof showLogToast === 'function') {
-    showLogToast('Auto-update failed: ' + (msg || 'unknown error') +
-      ' — download manually from github.com/Waffleslop/POTACAT/releases',
-      { duration: 8000 });
+    showLogToast(text, { duration: 8000 }); // lib/update-feedback.js words it
   }
 });
 
@@ -24060,9 +22721,8 @@ window.api.onClusterStatus((s) => {
     clusterNodeStatuses = s.nodes;
     clusterConnected = s.nodes.some(n => n.connected);
     // Update status dots in settings node list if visible
-    for (const ns of s.nodes) {
-      const dot = clusterNodeList.querySelector(`.node-item[data-id="${ns.id}"] .node-status-dot`);
-      if (dot) dot.classList.toggle('connected', ns.connected);
+    for (const item of clusterNodeList.children) {
+      window.ClusterNodeStatus.paint(item, s.nodes.find(n => n.id === item.dataset.id));
     }
   } else {
     // Legacy single-node format fallback
@@ -24463,6 +23123,13 @@ window.api.onCatAlc((val) => {
   // first callback replaces it, zero or not.
   alcTextEl.textContent = Math.round(pct * 100) + '%';
   alcTextEl.style.color = color;
+});
+
+// The radio's DC supply voltage (#763). The row exists only while there is a
+// reading, so the box may grow: keep it inside the window.
+window.api.onCatSupplyVoltage((volts, bound) => {
+  if (volts != null) showMeterBox();
+  if (SupplyVoltage.draw(document.getElementById('supply-row'), document.getElementById('supply-text'), volts, bound)) clampFloatingBox(meterBox, 'meterBoxPos');
 });
 
 window.api.onCatStatus((s) => {
@@ -24883,9 +23550,9 @@ catLogClearBtn.addEventListener('click', () => {
   });
 })();
 
-// Solar conditions (SFI, K, A) live in the Conditions window only
-// (renderer/conditions-popout.js); the top bar no longer shows them
-// (Casey 2026-10-27).
+// Solar conditions live in the Conditions window (renderer/conditions-popout.js,
+// Casey 2026-10-27); K and A can be put back in the top bar as an option.
+const headerKA = window.HeaderKA.mount(document, window.api);
 
 
 
@@ -24907,6 +23574,8 @@ function applyRigBandsMain() {
     RB.applyToElements(sel, 'option', rigBandsList);
     RB.fixSelect(sel);
   }
+  const idleSstvNote = document.getElementById('idle-sstv-note');
+  if (idleSstvNote && window.SstvStartBand) idleSstvNote.textContent = window.SstvStartBand.idleNote(rigBandsList);
   try { renderBandActivity(); } catch { /* not built yet */ }
   // The Landmarks tab hides what this radio cannot tune.
   try { if (currentView === 'directory' && dirvActiveTab === 'landmarks') renderDirectoryView(); } catch { /* not built yet */ }
@@ -25826,13 +24495,10 @@ if (window.api && window.api.onLogPopoutCallsign) {
 }
 
 function expandDesktopCwMacros(text) {
-  // {call} — the callsign being worked: whatever is typed in the in-window
-  // log dialog, else the Log POP-OUT's field (a spot's Log button routes
-  // there whenever it's open, so relying on this document alone left {call}
-  // empty for anyone using it — LZ3AW 2026-08-29), else the last tuned spot.
-  // Main's merged view first (lib/typed-call.js: the most recently changed
-  // non-empty field on ANY surface — this window's fields report there too),
-  // then this window's own fields read live, then the tuned spot.
+  // {call} is the callsign being worked: main's merged view first
+  // (lib/typed-call.js: the most recently changed non-empty field on ANY
+  // surface, the Log pop-out's too, LZ3AW 2026-08-29), then this window's own
+  // fields read live, then the last tuned spot.
   const live = ['log-callsign', 'activator-callsign', 'bl-callsign']
     .map((id) => { const el = document.getElementById(id); return el && el.value ? el.value.trim().toUpperCase() : ''; })
     .find(Boolean) || '';
@@ -25841,7 +24507,7 @@ function expandDesktopCwMacros(text) {
   // {op_firstname} and {state} from QRZ for that call; {PARK} {MYSTATE}
   // {RST} {NR} {MYGRID} from this activation (#741). An unknown {word} is
   // dropped and named, never keyed as braces (lib/cw-banks.js).
-  const ex = CwBanks.expandVars(text, cwVarContext(appMode === 'activator' ? 'run' : 'sp', call));
+  const ex = CwBanks.expandVars(text, cwMacroVars(call));
   if (ex.missing && ex.missing.length) { cwReportNoGrid(); return ''; } // {MYGRID} with no grid: nothing keyed
   if (ex.unknown.length) cwReportUnknown(ex.unknown);
   return ex.text;
@@ -26202,10 +24868,10 @@ async function playVoiceAudio(base64, opts) {
   for (var j = 0; j < binary.length; j++) bytes[j] = binary.charCodeAt(j);
 
   var s = await window.api.getSettings();
-  // Yaesu SCU-LAN10 (#227): the radio's audio is the LAN, not a sound card.
-  // The recording is decoded here at 16 kHz (the browser's own resampler,
-  // filtered) and main sends it over the LAN and keys the radio.
-  if (s.audioSource === 'yaesu-lan' && s.catTarget && s.catTarget.type === 'yaesu-lan' && window.api.voiceMacroLan) {
+  // Yaesu SCU-LAN10 (#227), a K4 on its network link (#2132): the radio's audio is the LAN, not a sound
+  // card. Decoded here at 16 kHz (the browser's own resampler, filtered); main sends it and keys the radio.
+  if (((s.audioSource === 'yaesu-lan' && s.catTarget && s.catTarget.type === 'yaesu-lan')
+      || (s.catTarget && s.catTarget.type === 'k4-network' && !s.remoteAudioOutput)) && window.api.voiceMacroLan) {
     playVoiceAudioLan(bytes, idx, btn, opts.label || '');
     return;
   }
@@ -30102,47 +28768,9 @@ function resumeActivation(activation) {
     });
   });
   window.api.saveSettings({ activatorParkRefs, activatorCrossRefs });
-  // Restore contacts from log data — one qsoDataList record per activation
-  // ref, so re-export (combined or per-park) is complete again.
-  activatorContacts = activation.contacts.map(c => {
-    const timeOn = c.timeOn || '';
-    const hh = timeOn.substring(0, 2);
-    const mm = timeOn.substring(2, 4);
-    // The record's FREQ to the hertz; FreqDots rounds it for the list (#794).
-    const freqMhz = c.freq ? String(Number(parseFloat(c.freq).toFixed(6))) : '';
-    const base = {
-      callsign: c.callsign,
-      frequency: c.freq ? LogFreqField.exactKhzText(parseFloat(c.freq) * 1000) : '',
-      mode: c.mode || '',
-      band: c.band || '',
-      qsoDate: activation.date,
-      timeOn: c.timeOn || '',
-      rstSent: c.rstSent || '',
-      rstRcvd: c.rstRcvd || '',
-      stationCallsign: myCallsign || '',
-      operator: myCallsign || '',
-      // Preserve the P2P side so re-export keeps SIG/SIG_INFO
-      ...(c.sigInfo ? { sig: c.sig || 'POTA', sigInfo: c.sigInfo } : {}),
-    };
-    // Preserve each ref's real program — resuming a SOTA/WWFF activation
-    // used to re-tag every restored contact MY_SIG=POTA
-    const qsoDataList = refs.map(r => ({ ...base, mySig: r.sig || 'POTA', mySigInfo: r.ref }));
-    return {
-      callsign: c.callsign,
-      timeUtc: (hh && mm) ? `${hh}:${mm}` : '',
-      freqDisplay: freqMhz,
-      mode: c.mode || '',
-      band: c.band || '',
-      rstSent: c.rstSent || '',
-      rstRcvd: c.rstRcvd || '',
-      state: c.state || '',
-      name: c.name || '',
-      myParks: refs.map(r => r.ref),
-      theirParks: c.sigInfo ? [c.sigInfo] : [],
-      qsoData: qsoDataList[0],
-      qsoDataList,
-    };
-  });
+  // Restore contacts from log data — one qsoDataList record per park saved
+  // with the contact, so re-export (combined or per-park) is complete again.
+  activatorContacts = ActivationRows.resumedContacts(activation, myCallsign);
   // Hide history panel
   activatorHistoryPanel.classList.add('hidden');
   beginActivation();
@@ -30601,13 +29229,12 @@ async function showPastActivations() {
       return;
     }
     for (const act of activations) {
-      // Physical QSO count — a merged multi-park activation's contact rows
-      // still hold one row per their-park n-fer record; count unique
-      // call+time pairs so "10 QSOs to validate" reads true.
-      const count = new Set(act.contacts.map(c => c.callsign + '|' + c.timeOn)).size;
+      // Physical QSO count, and each park's own when they differ, so "10 QSOs
+      // to validate" reads true for what Export ADIF writes.
+      const count = ContactParks.summary(act);
       const refListLabel = activationRefList(act).map(r => r.ref).join(' + ');
       const dateStr = act.date ? `${act.date.substring(0, 4)}-${act.date.substring(4, 6)}-${act.date.substring(6, 8)}` : '?';
-      const validClass = count >= 10 ? 'valid' : '';
+      const validClass = count.valid ? 'valid' : '';
       const wrapper = document.createElement('div');
       wrapper.className = 'activator-history-wrapper';
       // Header row (clickable to expand)
@@ -30617,7 +29244,7 @@ async function showPastActivations() {
         <span class="activator-history-item-expand">&#x25B6;</span>
         <span class="activator-history-item-ref">${refListLabel}</span>
         <span class="activator-history-item-date">${dateStr}</span>
-        <span class="activator-history-item-count"><span class="${validClass}">${count} QSO${count !== 1 ? 's' : ''}</span></span>
+        <span class="activator-history-item-count"><span class="${validClass}">${count.text}</span></span>
         <button class="activator-history-item-resume">Resume</button>
       `;
       item.querySelector('.activator-history-item-resume').addEventListener('click', (e) => {
@@ -30708,41 +29335,9 @@ function activationRefList(act) {
     : [{ ref: act.parkRef, sig: act.sig || 'POTA' }];
 }
 
-/** Build the ADIF-shaped QSO list for one of `getPastActivations()`'s entries.
- *  Shared between the "Export ADIF" and "Upload to POTA.app" paths.
- *  Cross-products every contact across the activation's refs so a merged
- *  multi-park activation exports complete (SP5GB 2026-07-27). */
-function buildActivationAdifQsos(act) {
-  const refs = activationRefList(act);
-  return act.contacts.flatMap(c => refs.map(r => ({
-    callsign: c.callsign,
-    frequency: c.freq ? LogFreqField.exactKhzText(parseFloat(c.freq) * 1000) : '', // to the hertz (#794)
-    mode: c.mode || '',
-    // The record's own MODE/SUBMODE pair (MFSK/JS8), written back as it was (#381).
-    adifMode: c.adifMode || '',
-    logSource: c.logSource || '',
-    submode: c.submode || '',
-    band: c.band || '',
-    qsoDate: act.date,
-    timeOn: c.timeOn || '',
-    rstSent: c.rstSent || '',
-    rstRcvd: c.rstRcvd || '',
-    mySig: r.sig || 'POTA',
-    mySigInfo: r.ref,
-    stationCallsign: myCallsign || '',
-    operator: myCallsign || '',
-    name: c.name || '',
-    sig: c.sig || '',
-    sigInfo: c.sigInfo || '',
-    myRig: c.myRig || '',
-    myAntenna: c.myAntenna || '',
-    myGridsquare: c.myGridsquare || '',
-  })));
-}
-
 /** Export a past activation's QSOs as ADIF */
 async function exportPastActivation(act) {
-  const qsos = buildActivationAdifQsos(act);
+  const qsos = ActivationRows.exportQsos(act, myCallsign);
   try {
     const result = await window.api.exportActivationAdif({ qsos, parkRef: act.parkRef, myCallsign: myCallsign || '' });
     if (result && result.success) {
@@ -30760,7 +29355,7 @@ async function exportPastActivation(act) {
  *  (per Dan WD4DAN, who's on the POTA dev team — current API is private).
  */
 async function uploadPastActivationToPota(act) {
-  const qsos = buildActivationAdifQsos(act);
+  const qsos = ActivationRows.exportQsos(act, myCallsign);
   if (!qsos.length) {
     showLogToast('No QSOs in this activation', { warn: true });
     return;
@@ -31735,6 +30330,9 @@ function cwVarContext(side, call) {
     state: (qrzOp && qrzOp.state) || '',
   };
 }
+// A macro button's variables, here and (asked through main) for the VFO window and ECHOCAT (#1483).
+function cwMacroVars(call) { return cwVarContext(appMode === 'activator' ? 'run' : 'sp', call); }
+if (window.api.onCwMacroVarsAsk) window.api.onCwMacroVarsAsk(cwMacroVars);
 // {MYGRID} in a CW macro with no grid set: the macro is refused (lib/cw-banks.js).
 function cwReportNoGrid() {
   showLogToast(GridMacros.NO_GRID_TEXT, { warn: true, duration: 5000 });
@@ -31757,7 +30355,7 @@ function esmAbort(side) {
   updateEsmBadges();
 }
 function esmLog(side) {
-  return side === 'run' ? activatorLogContact({ result: true }).then((ok) => ok === true) : saveBannerQso().then((ok) => ok === true);
+  return side === 'run' ? activatorLogContact({ result: true }).then((ok) => ok === true) : saveBannerQso().then((ok) => ok === true || blParkOwner.notSent()); // a cleared park says why (#1431)
 }
 async function esmEnter(side) {
   const bank = esmBank(side);
@@ -31823,11 +30421,11 @@ function updateEsmBadge(side, badge) {
   if (!show) return;
   const sending = Date.now() < _esmSendingUntil;
   const field = esmCallField(side);
-  const cue = sending ? 'SENDING' : esmSessions[side].cue(field ? field.value : '', esmIsP2p(side));
+  const next = esmSessions[side].cue(field ? field.value : '', esmIsP2p(side)), cue = sending ? 'SENDING' : side === 'sp' ? blParkOwner.cue(next) : next;
   badge.textContent = cue;
   badge.classList.toggle('sending', sending);
   badge.title = sending
-    ? 'Sending CW. Esc stops it.'
+    ? 'Sending CW. Esc stops it.' : cue === 'PARK?' ? 'Enter sends and logs nothing until the park is typed or kept.'
     : `Enter Sends Message is on. Enter in the call field sends ${cue === 'TU+LOG' || cue === 'EXCH+LOG' ? 'nothing until the contact is logged, then ' + (cue === 'TU+LOG' ? 'TU' : 'your exchange') : cue}. F1-F12 send the ${CW_BANK_NAMES[side]} macros. Esc stops.`;
 }
 function updateEsmBadges() {
@@ -35395,9 +33993,9 @@ if (window.api.onTxAudioInputAsk) {
 // Generic main-process notices (radio link lost/restored, etc.) — same
 // toast used for logging feedback.
 if (window.api.onAppNotice) {
-  window.api.onAppNotice(function(data) {
-    if (!data || !data.message) return;
-    showLogToast(data.message, { warn: !!data.warn, duration: data.duration || 5000 });
+  window.api.onAppNotice(function show(data) {
+    if (!data || !data.message) return; // wait: after the "Logged" message, not over it (#1388)
+    if (data.wait) setTimeout(() => show({ ...data, wait: !!document.querySelector('.log-toast:not(.sticky)') }), 1000); else showLogToast(data.message, { warn: !!data.warn, duration: data.duration || 5000 });
   });
 }
 

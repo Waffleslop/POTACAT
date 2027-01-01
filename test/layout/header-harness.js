@@ -24,7 +24,10 @@ function page(theme) {
 }
 
 // The chips an operator with a connected radio sees, plus fixed text.
-const MEASURE = `(() => {
+const MEASURE = (ka) => `(() => {
+  document.getElementById('header-ka').classList.toggle('hidden', ${!ka});
+  document.getElementById('header-k').textContent = '4';
+  document.getElementById('header-a').textContent = '27';
   for (const id of ['cw-keyer-status', 'rig-panel-btn', 'parks-stats-toggle', 'remote-ptt-btn']) { const e = document.getElementById(id); if (e) e.classList.remove('hidden'); }
   document.getElementById('utc-clock').textContent = '14:02:33z';
   document.getElementById('cat-status').textContent = 'IC-7300';
@@ -41,7 +44,7 @@ const MEASURE = `(() => {
     width: document.documentElement.clientWidth,
     controls,
     band: box('#band-filter'), logbook: box('#logbook-btn'), views: box('.view-toggle'),
-    statusBar: box('.status-bar'), clock: box('#utc-clock'),
+    statusBar: box('.status-bar'), clock: box('#utc-clock'), ka: box('#header-ka'),
   };
 })()`;
 
@@ -60,7 +63,8 @@ app.whenReady().then(async () => {
             await new Promise((r) => setTimeout(r, 20));
           }
           await w.webContents.executeJavaScript('document.fonts ? document.fonts.ready.then(() => true) : true');
-          out[`${theme}-${width}`] = await w.webContents.executeJavaScript(MEASURE);
+          out[`${theme}-${width}`] = await w.webContents.executeJavaScript(MEASURE(false));
+          out[`${theme}-${width}-ka`] = await w.webContents.executeJavaScript(MEASURE(true)); // K and A switched on
         } finally { w.destroy(); }
       }
     }

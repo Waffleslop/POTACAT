@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #1236: the startup clean-up removes only exact copies of a rig. Two rigs on
 // one connection (an IC-7300 and an IC-7610 behind one DXLab Commander
 // address) are both kept, and a removal is logged.
@@ -36,7 +37,7 @@ test('one setting different keeps both', () => {
 });
 
 test('startup uses dedupeRigs and logs removals, not a catTarget-only key', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const src = readSrc(path.join(__dirname, '..', 'main.js'));
   const fn = src.slice(src.indexOf('function migrateRigSettings('), src.indexOf('function migrateRigSettings(') + 6000);
   assert.ok(fn.includes('RigMigration.dedupeRigs(s.rigs)'));
   assert.ok(fn.includes('RigMigration.dedupeLogLine('));

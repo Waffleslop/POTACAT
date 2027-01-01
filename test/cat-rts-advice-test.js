@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // #849: a toast and the rig-editor help told the operator to set the radio's
 // CAT RTS menu to ENABLE, the opposite of the rig setup notes (FT-991A: "Set
 // CAT RTS to DISABLE", lib/rig-setup-notes.js). And the toast fires only on a
@@ -18,7 +19,7 @@ function test(name, fn) {
   try { fn(); pass++; console.log('  ok  ' + name); }
   catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + (e.message || e)); }
 }
-const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+const read = (f) => readSrc(path.join(__dirname, '..', f));
 const app = read('renderer/app.js');
 const html = read('renderer/index.html');
 const main = read('main.js');

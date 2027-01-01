@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #509: a QSO logged as a hunter before Start Activation, then given its park
 // in the Logbook's My Park cell, must land in Past Activations. The cell used
 // to write MY_SIG_INFO only; Past groups by MY_SIG + MY_SIG_INFO + date.
@@ -80,7 +81,7 @@ test('Past files a ref-shaped MY_SIG_INFO without MY_SIG under its program, noth
 });
 
 test('main.js: both update-qso paths and Past Activations use lib/qso-edit', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const src = readSrc(path.join(__dirname, '..', 'main.js'));
   const ipc = src.slice(src.indexOf("ipcMain.handle('update-qso'"), src.indexOf("ipcMain.handle('expand-qso-multipark'"));
   // #988: both go through lib/logbook-edit.js, which applies the edit with
   // applyQsoEdit to the record the identity names.

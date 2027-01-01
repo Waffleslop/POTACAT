@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // #866 (Discord "APRS TX Bug", an IC-7300 on macOS, 1.14.7): the APRS window
 // could not be closed on a Mac. It was created with plain `frame: false`, so
 // macOS drew no traffic lights, and styles.css hides `.titlebar-controls` on
@@ -19,7 +20,7 @@ function test(name, fn) {
   try { fn(); pass++; console.log('  ok  ' + name); }
   catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + (e.message || e)); }
 }
-const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+const read = (f) => readSrc(path.join(__dirname, '..', f));
 const main = read('main.js').replace(/\r\n/g, '\n');
 const WF = require('../lib/window-frame');
 // #345: the frame now comes from windowFrame() (lib/window-frame.js), still hiddenInset on a Mac.

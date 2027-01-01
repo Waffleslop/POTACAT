@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // `node scripts/run-tests.js --changed`: the quick filter picks the tests that
 // mention a changed file; for main.js (mentioned by most tests) only those that
 // mention a changed function or a string from a changed line. Pure parts here.
@@ -73,6 +74,7 @@ check('string literals of 6+ characters are taken from changed lines', () => {
 check('a changed lib file is found by path, file name or a distinctive bare name', () => {
   assert.deepStrictEqual(C.fileKeys('lib/aprs-rf-gate.js').sort(), ['aprs-rf-gate', 'aprs-rf-gate.js', 'lib/aprs-rf-gate'].sort());
   assert.ok(!C.fileKeys('renderer/app.js').includes('app'), 'a short bare name is not a key');
+  for (const k of C.fileKeys('renderer/app.js')) assert.ok(C.fileKeys('renderer/app/settings-save.js').includes(k), 'a piece of app.js picks the tests of app.js');
 });
 
 check('the picker: lib mentions, main.js narrowed by function and string, changed tests, runner checks', () => {
@@ -117,7 +119,7 @@ check('main.js terms match whole tokens, and a term most main.js tests mention i
 });
 
 check('--changed is a quick filter: the help says the full run is not replaced', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'run-tests.js'), 'utf8');
+  const src = readSrc(path.join(__dirname, '..', 'scripts', 'run-tests.js'));
   assert.ok(/--changed \[base\]/.test(src) && /NOT the full run/.test(src));
   assert.ok(src.includes("'test/run-tests-changed-test.js'"), 'this test is in the TESTS list');
 });

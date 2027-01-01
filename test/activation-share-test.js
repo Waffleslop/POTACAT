@@ -34,7 +34,7 @@ test('safe zones: post keeps text in the centre square, story clears the platfor
 test('rendered off-screen, viewport set through CDP only after the page loads', () => {
   const fn = main.slice(main.indexOf('async function renderActivationShareImage'), main.indexOf("ipcMain.handle('actmap-save-image'"));
   assert.ok(/offscreen: true/.test(fn), 'a hidden, non-offscreen window never paints');
-  const load = fn.indexOf("await w.loadFile(path.join(__dirname, 'renderer', 'actmap-share.html'));");
+  const load = fn.indexOf("await w.loadFile(path.join(appRoot, 'renderer', 'actmap-share.html'));");
   const emu = fn.indexOf("await dbg.sendCommand('Emulation.setDeviceMetricsOverride', metrics);");
   assert.ok(load > 0 && emu > load, 'emulation before the first load crashes Electron');
   assert.strictEqual(fn.split("'Emulation.setDeviceMetricsOverride'").length, 2, 'exactly one override, after load');

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // K3SBP 2026-11-21 (BUG-K3SBP-20261121-EAFC83): a Flex scope subscribed and
 // stayed blank, and the log could not say whether no frame arrived or every
 // frame was dropped as misaligned. The scope now logs one line when no picture
@@ -18,7 +19,7 @@ function test(name, fn) {
   catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + (e.stack || e.message)); }
 }
 
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const main = readSrc(path.join(__dirname, '..', 'main.js'));
 const block = main.slice(main.indexOf('const SCOPE_NO_FRAMES_MS'), main.indexOf('/** Called from sendCatFrequency'));
 
 /** The status setter with fake timers and a fake log. */

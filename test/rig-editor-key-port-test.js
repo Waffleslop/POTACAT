@@ -6,6 +6,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const { readSrc } = require('./_src');
 const K = require('../lib/rig-editor-key-port');
 
 let failures = 0;
@@ -42,7 +43,7 @@ t('no editor open: the box is left alone', () => {
   assert.strictEqual(K.keyPortAfterEditor({ prior: null, current: 'COM5', saved: false, editedRigId: null, activeRigId: 'a' }), 'COM5');
 });
 
-const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
+const app = readSrc(path.join(__dirname, '..', 'renderer', 'app.js'));
 const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
 t('the renderer loads the module before app.js', () => {
   const lib = html.indexOf('../lib/rig-editor-key-port.js');

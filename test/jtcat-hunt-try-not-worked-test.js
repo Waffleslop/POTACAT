@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #1119: a station Hunt picks is not marked worked for the session at the
 // pick. Only a completed QSO marks it; a try that gives up goes through the
 // timed skip ("Skip a call for N min after a QSO gives up") and comes back
@@ -14,7 +15,7 @@ function test(name, fn) {
   try { fn(); passed++; } catch (e) { console.error(`FAIL ${name}\n  ${e.message}`); process.exitCode = 1; }
 }
 
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
+const main = readSrc(path.join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n');
 const huntAt = main.indexOf('// --- Auto-CQ Response ---');
 const pickAt = main.indexOf('const best = ranked[0];', huntAt);
 const pick = main.slice(pickAt, main.indexOf('// Field Day:', pickAt));

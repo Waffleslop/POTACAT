@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #1117: a configured CW Key Port keys the paddle; the CAT port's DTR does not.
 // Run: node test/cw-key-port-route-test.js
 
@@ -169,7 +170,7 @@ test('saved "none" becomes empty in the setting and every rig copy; a rig with n
 });
 
 // Wiring guards in main.js: the rules above are what the router uses.
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const main = readSrc(path.join(__dirname, '..', 'main.js'));
 test('main.js save handler keeps the rig copy in step through the lib rule', () => {
   assert.match(main, /CwKeyPortRoute\.syncActiveRigKeyPort\(settings, newSettings\)/);
   assert.doesNotMatch(main, /has\('cwKeyPort'\) && !has\('rigs'\)/);
@@ -185,7 +186,7 @@ test('CW keying reads the effective key port, not the raw setting', () => {
   assert.match(main, /function _keyPortKeysPaddle\(\)[\s\S]{0,200}cwKeyPort: cwKeyPortPath\(\)/);
 });
 test('Settings shows a cleared key port as empty, not the last value', () => {
-  const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
+  const app = readSrc(path.join(__dirname, '..', 'renderer', 'app.js'));
   assert.doesNotMatch(app, /if \(s\.cwKeyPort\) setCwKeyPort\.value = s\.cwKeyPort;/);
   assert.match(app, /setCwKeyPort\.value = s\.cwKeyPort \|\| '';/);
 });
@@ -197,7 +198,7 @@ test('#1206: main.js keys on the normalised port and stores "none" as empty on s
   assert.match(main, /if \(CwKeyPortRoute\.normalizeKeyPortSettings\(settings\)\) saveSettings\(settings\);/);
 });
 test('#1206: the CW Key Port list offers None first; the help no longer says to type "none"', () => {
-  const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
+  const app = readSrc(path.join(__dirname, '..', 'renderer', 'app.js'));
   const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
   const at = app.indexOf("cwDl.innerHTML = '';");
   assert.ok(at > 0);

@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #1281: @discordjs/opus under Electron. npm installs only the plain-Node
 // prebuild; under Electron node-pre-gyp looks for an electron-vNN one and the
 // K4 network audio never started. lib/opus-loader.js falls back to the
@@ -9,7 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const { loadOpus } = require('../lib/opus-loader');
 
-const MAIN = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
+const MAIN = readSrc(path.join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n');
 const PKG = '/app/node_modules/@discordjs/opus/package.json';
 const PRE = '/app/node_modules/@discordjs/opus/prebuild';
 
@@ -74,4 +75,22 @@ test('the real package loads in this runtime', (t) => {
 test('main.js loads Opus only through lib/opus-loader.js', () => {
   assert.doesNotMatch(MAIN, /require\('@discordjs\/opus'\)/);
   assert.match(MAIN, /OpusLoader\.loadOpus\(\)/);
+});
+
+test('Apple Silicon build includes the SILK NSQ implementation exactly once', () => {
+  const { includeNeon } = require('../scripts/install-k4-opus');
+  const original = '"opus/silk/arm/LPC_inv_pred_gain_neon_intr.c",';
+  const patched = includeNeon(original);
+  assert.ok(patched.includes(original));
+  assert.ok(patched.includes('"opus/silk/arm/NSQ_neon.c",'));
+  assert.strictEqual(includeNeon(patched), patched);
+  assert.throws(() => includeNeon(''), /Unexpected Opus/);
+});
+
+test('K4 build check encodes and decodes real 60 ms mono frames', (t) => {
+  if (process.platform !== 'darwin' || process.arch !== 'arm64') {
+    try { loadOpus(); } catch (err) { return t.skip(err.message); }
+  }
+  const { execFileSync } = require('node:child_process');
+  execFileSync(process.execPath, [require.resolve('../scripts/check-k4-opus')], { timeout: 15000 });
 });

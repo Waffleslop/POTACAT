@@ -7,6 +7,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const { readSrc } = require('./_src');
 const MapArc = require('../lib/map-arc');
 
 let failures = 0;
@@ -68,7 +69,7 @@ t('empty and one-point input', () => {
 });
 
 const root = path.join(__dirname, '..');
-const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
+const read = (f) => readSrc(path.join(root, f));
 t('both Propagation views cut their arcs and load lib/map-arc.js first', () => {
   const app = read('renderer/app.js');
   const i = app.indexOf('greatCircleArc(rbnHomePos.lat');

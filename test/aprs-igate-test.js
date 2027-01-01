@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // APRS phase 4: the receive-only iGate's rules (lib/aprs-igate.js), one test
 // per rule. The rules and where each comes from (checked 2026-11-18):
 //   aprs-is.net/IGating.aspx       "IGating RF to APRS-IS"
@@ -29,8 +30,8 @@ test('receive only: RF to APRS-IS, and nothing from APRS-IS goes anywhere', () =
   const ig = Igate.createIgate({ call: CALL, send: () => true });
   assert.deepStrictEqual(Object.keys(ig).sort(), ['offer', 'stats']);
   // main.js: lines the uplink receives are never handed on (no listener at all).
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  assert.ok(!/aprsUplink\.on\(\s*['"]line['"]/.test(main), 'the uplink has no line listener in main.js');
+  const main = readSrc(path.join(__dirname, '..', 'main.js'));
+  assert.ok(!/(?:aprsUplink|currentAprsUplink\(\)|\bu)\.on\(\s*['"]line['"]/.test(main), 'the uplink has no line listener in main.js');
   assert.ok(/aprsIgateOfferRf\(/.test(main), 'RF frames reach the iGate');
 });
 

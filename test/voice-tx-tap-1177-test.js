@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // #1177: phone voice over the Icom network reached the radio stream at about
 // 63% of real time; the voice pump filled the rest with silence. #1184 counts
 // that in main. This test covers the next step and the TX Level slider:
@@ -17,7 +18,7 @@ const path = require('path');
 const vm = require('vm');
 
 const ROOT = path.join(__dirname, '..');
-const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8').replace(/\r\n/g, '\n');
+const read = (p) => readSrc(path.join(ROOT, p)).replace(/\r\n/g, '\n');
 
 let pass = 0, fail = 0;
 function test(name, fn) {

@@ -13,12 +13,15 @@
   <!-- freq-dots-js -->
   <!-- log-freq-field-js -->
   <!-- adif-mode-js -->
+  <!-- contact-parks-js -->
+  <!-- past-activation-adif-js -->
   <!-- logbook-filter-js -->
   <!-- park-ref-current-js -->
   <!-- worked-entry-js -->
   <!-- cq-target-js -->
   <!-- jtcat-parser-js -->
   <!-- qrz-link-js -->
+  <!-- same-station-js -->
   <!-- tx-level-js -->
   <!-- map-arc-js -->
   <!-- qso-identity-js -->
@@ -36,6 +39,7 @@
   <!-- jtty-macros-js -->
   <!-- cw-remote-expand-js -->
   <!-- grid-macros-js -->
+  <!-- log-park-owner-js -->
   <!-- cw-sidetone-commit-js -->
   <!-- cw-paddle-memory-js -->
   <!-- cw-keyer-timing-diag-js -->
@@ -68,8 +72,11 @@
   <!-- rig-bands-js -->
   <!-- split-up-js -->
   <!-- vfo-layout-js -->
+  <!-- rx-dsp-js -->
+  <!-- filter-step-js -->
   <!-- rig-gain-steps-js -->
   <!-- swr-display-js -->
+  <!-- supply-voltage-js -->
   <!-- landmarks-js -->
   <!-- app-theme-js -->
   <!-- look-picker-js -->
@@ -300,6 +307,8 @@
         <div class="vf-widget hidden" data-vf-widget="rigctl">
           <!-- Every CAT control the shack's radio takes (lib/vfo-layout.js); Settings > VFO CAT buttons hides one. -->
           <div class="vf-rig-row vf-cat-row" id="vf-cat-row"></div>
+          <!-- Contour, notch and shift on a Yaesu that has them (lib/rx-dsp.js) -->
+          <div class="rxdsp" id="vf-rx-dsp" hidden></div>
           <!-- Rig On/Off — only shown when the connected rig's capabilities.power is true -->
           <div class="vf-rig-row hidden" id="vf-power-row">
             <button type="button" id="vf-power-on-btn" class="vf-rig-btn" style="color:#4ecca3;">Rig On</button>
@@ -1181,6 +1190,8 @@
       <span class="em-group"><span class="em-label" title="RF power - measured watts while transmitting, power setting otherwise">PWR:</span>
         <canvas id="echo-pwr-bar" width="80" height="10" style="border-radius:2px;background:#111;"></canvas>
         <span id="echo-pwr-text" class="em-val">—</span></span>
+      <span class="em-group hidden" id="echo-supply-group" title="DC supply voltage as the radio measures it. It dips while transmitting."><span class="em-label">DC:</span>
+        <span id="echo-supply-text" class="em-val"></span></span>
       <span class="em-group hidden" id="echo-tx-group"><span class="em-label" title="PC-side TX peak — what POTACAT is feeding to the radio's USB CODEC. If TX moves but ALC stays flat, raise USB MOD LEVEL on the radio.">TX audio:</span>
         <canvas id="echo-tx-bar" width="80" height="10" style="border-radius:2px;background:#111;"></canvas>
         <span id="echo-tx-text" class="em-val">—</span></span>
@@ -1492,8 +1503,9 @@
       <div id="wspr-pane" class="hidden" style="flex:1;min-height:0;flex-direction:column;">
         <div style="display:flex;align-items:center;gap:10px;padding:5px 10px;flex-wrap:wrap;background:var(--bg-header);border-bottom:1px solid var(--border);font-size:12px;">
           <label style="display:flex;align-items:center;gap:4px;" title="Transmit a WSPR beacon in a share of 120s cycles. The toggle reflects the host's confirmation — it may revert if arming fails."><input type="checkbox" id="wspr-tx-enable"> Beacon</label>
+          <span id="wspr-power"></span>
           <label title="Share of cycles used for beacon TX">TX% <input type="range" id="wspr-txpct" min="0" max="100" step="5" value="20" style="width:66px;vertical-align:middle;"> <span id="wspr-txpct-val">20%</span></label>
-          <label title="Power the beacon reports to WSPRnet. Auto follows the RF power the beacon runs at (the radio's own setting, or the level you set while it is armed). Pick a value to report a fixed power instead.">Reported <select id="wspr-dbm" class="ft8-mode-select" style="font-size:11px;">
+          <label title="Power the beacon reports to WSPRnet. Auto follows the RF power the beacon runs at (shown beside Beacon). Pick a value to report a fixed power instead.">Reported <select id="wspr-dbm" class="ft8-mode-select" style="font-size:11px;">
             <option value="auto" selected>Auto</option>
           </select></label>
           <span id="wspr-next" style="margin-left:auto;color:var(--text-dim);"></span>
@@ -1761,23 +1773,23 @@
         </select>
         <select id="sstv-freq-phone" style="font-size:13px;padding:3px 6px;background:var(--bg-card);color:var(--text);border:1px solid var(--border);border-radius:4px;">
           <optgroup label="80m">
-            <option value="3730" data-mode="LSB">3.730 (EU)</option>
-            <option value="3845" data-mode="LSB">3.845 (NA)</option>
+            <option value="3730">3.730 (EU)</option>
+            <option value="3845">3.845 (NA)</option>
           </optgroup>
           <optgroup label="40m">
-            <option value="7165" data-mode="USB">7.165</option>
-            <option value="7171" data-mode="USB">7.171 (calling)</option>
+            <option value="7165">7.165</option>
+            <option value="7171">7.171 (calling)</option>
           </optgroup>
           <optgroup label="20m">
-            <option value="14227" data-mode="USB">14.227</option>
-            <option value="14230" data-mode="USB" selected>14.230 (calling)</option>
-            <option value="14233" data-mode="USB">14.233</option>
+            <option value="14227">14.227</option>
+            <option value="14230" selected>14.230 (calling)</option>
+            <option value="14233">14.233</option>
           </optgroup>
-          <optgroup label="17m"><option value="18161" data-mode="USB">18.161</option></optgroup>
-          <optgroup label="15m"><option value="21340" data-mode="USB">21.340 (calling)</option></optgroup>
-          <optgroup label="12m"><option value="24975" data-mode="USB">24.975</option></optgroup>
-          <optgroup label="10m"><option value="28680" data-mode="USB">28.680 (calling)</option></optgroup>
-          <optgroup label="6m"><option value="50680" data-mode="USB">50.680</option></optgroup>
+          <optgroup label="17m"><option value="18161">18.161</option></optgroup>
+          <optgroup label="15m"><option value="21340">21.340 (calling)</option></optgroup>
+          <optgroup label="12m"><option value="24975">24.975</option></optgroup>
+          <optgroup label="10m"><option value="28680">28.680 (calling)</option></optgroup>
+          <optgroup label="6m"><option value="50680">50.680</option></optgroup>
         </select>
         <span style="flex:1"></span>
         <button type="button" id="sstv-phone-wf-toggle" style="font-size:11px;padding:2px 8px;border:1px solid var(--border);border-radius:4px;background:transparent;color:var(--text-dim);">WF</button>
@@ -2159,6 +2171,8 @@
           <input type="text" id="log-call" autocapitalize="characters" autocorrect="off" spellcheck="false">
           <div id="log-call-info" class="ql-call-info hidden"></div>
           <div id="log-worked-matrix" class="wm-wrap"></div>
+          <!-- The park came with another station, so it was cleared (lib/log-park-owner.js, #1431) -->
+          <div id="log-park-note" class="log-park-note hidden" role="status"><span></span> <button type="button"></button></div>
         </div>
         <div id="log-ref-section" class="log-field hidden">
           <label for="log-ref-input">Reference</label>

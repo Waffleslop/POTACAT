@@ -251,6 +251,8 @@
       <div id="qsos-today-panel" class="qsos-today-panel hidden" role="dialog" aria-label="Today"></div>
     </div>
     <div class="status-bar">
+      <!-- K and A (lib/header-ka.js): Settings > Display, off unless switched on. -->
+      <button type="button" id="header-ka" class="header-ka hidden">K <b id="header-k"></b> A <b id="header-a"></b></button>
       <span id="utc-clock" class="utc-clock"></span>
       <!-- WSJT-X Mode flag (#547, lib/wsjtx-mode-notice.js): first among the chips,
            amber, shown whenever WSJT-X Mode is on. Click = the CAT menu with the
@@ -761,6 +763,10 @@
             <canvas id="pwr-bar" width="120" height="14"></canvas>
             <span id="pwr-text" class="meter-val">—</span>
           </div>
+          <div id="supply-row" class="meter-row hidden" title="DC supply voltage as the radio measures it. It dips while transmitting.">
+            <span class="meter-label">DC</span>
+            <span id="supply-text" class="meter-val meter-supply"></span>
+          </div>
         </div>
         <!-- Floating CW Macro box — draggable -->
         <div id="cw-macro-bar" class="cw-macro-box hidden">
@@ -866,6 +872,7 @@
           <label class="bl-respot-label" id="bl-respot-label"><input type="checkbox" id="bl-respot" checked> Spot</label>
           <span id="bl-esm-badge" class="esm-badge hidden" aria-live="polite"></span>
           <button type="button" id="bl-log-btn" class="bl-log-btn">Log</button>
+          <div id="bl-park-note" class="log-park-note hidden" role="status"><span></span> <button type="button"></button></div><!-- lib/log-park-owner.js (#1431) -->
         </div>
       </div>
       <div id="split-splitter" class="hidden"></div>
@@ -2492,12 +2499,21 @@
           <span class="help-text" id="power-off-wake-note" style="display:block;margin:2px 0 4px 24px;"></span>
           <span class="help-text" style="display:block;margin:2px 0 0 24px;">When this box is ticked, POTACAT, ECHOCAT and a guest get a Power Off button for this radio. It starts ticked where POTACAT can turn the radio back on and unticked where it cannot, and your own choice is kept. Power On only works if the radio keeps its computer connection alive while it is off. If yours does not, untick this box or keep the radio's power button within reach.</span>
         </div>
+        <div id="rig-cat-swr" hidden style="margin:12px 0;">
+          <label class="checkbox-label"><input type="checkbox" id="set-cat-swr-guard"> Halt transmission on high SWR</label>
+          <div style="margin:6px 0 0 24px;">
+            <label style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">Maximum SWR
+              <input type="number" id="set-cat-swr-limit" min="1.5" max="5" step="0.1" value="2.5" required disabled style="width:72px;" aria-describedby="cat-swr-help"> : 1
+            </label>
+            <span class="help-text" id="cat-swr-help" style="display:block;line-height:1.4;">Stops what POTACAT and ECHOCAT transmit, voice and CW included, when two SWR readings in a row are over the limit. That takes a few seconds, because POTACAT reads the meter about every two seconds. The Tune tone in JTCAT is stopped too. CW from a paddle is covered only with a CW Key Port: without one, POTACAT cannot read the meter while you key. If the radio sends no reading, nothing is stopped. <span id="cat-swr-range"></span></span>
+          </div>
+        </div>
         <div id="rig-amp-drive" style="margin-top:8px;">
           <label class="checkbox-label"><input type="checkbox" id="set-amp-drive-on"> An amplifier is connected: limit the drive power</label>
           <label style="display:block;margin:4px 0 0 24px;">Never drive above (W):
             <input type="number" id="set-amp-drive-w" min="0.1" max="2000" step="0.1" value="10" style="width:70px;">
           </label>
-          <span class="help-text" style="display:block;margin:2px 0 0 24px;">For an amplifier that needs little drive. POTACAT, ECHOCAT, a guest, FT8, WSPR, Winlink and Tune never set this radio's power above this, and every power slider stops there. If the radio reports more (from its own knob or another program), POTACAT turns it back down. Commands you type yourself in the rig panel's Commands tab are sent as written.</span>
+          <span class="help-text" style="display:block;margin:2px 0 0 24px;">For an amplifier that needs little drive. POTACAT, ECHOCAT, a guest, FT8, WSPR, Winlink and Tune never set this radio's power above this, and every power slider stops there. These are real watts at the radio, whatever Full power (W) says. If the radio reports more (from its own knob or another program), POTACAT turns it back down. Commands you type yourself in the rig panel's Commands tab are sent as written.</span>
         </div>
         <div id="rig-tx-audio-input" class="hidden" style="margin-top:8px;">
           <label>Transmit audio input:
@@ -2549,7 +2565,7 @@
             </select>
           </label>
           <span class="help-text" id="packet-mode-note" style="display:block;margin:2px 0 0 0;"></span>
-          <span class="help-text" style="display:block;margin:2px 0 0 0;">The mode the radio is in while Winlink sends packet (and VARA FM). FM (voice) suits an interface on the microphone jack, or a radio that takes its rear or USB audio in FM. FM data is the radio's own data or packet FM mode, for a radio that takes rear or USB audio only there. Automatic: FM data on an Icom, FM (voice) on every other radio. The mode the radio was in comes back when the session is over.</span>
+          <span class="help-text" style="display:block;margin:2px 0 0 0;">The mode the radio is in while Winlink sends packet (and VARA FM). FM (voice) suits an interface on the microphone jack, or a radio that takes its rear or USB audio in FM. FM data is the radio's own data or packet FM mode, for a radio that takes rear or USB audio only there. Automatic: FM data on an Icom, PKT on a Yaesu FT-817, 818, 857 or 897, FM (voice) on every other radio. The mode the radio was in comes back when the session is over.</span>
         </div>
         <div id="rig-lan-voice-ssb" class="hidden" style="margin-top:8px;">
           <label class="checkbox-label"><input type="checkbox" id="set-lan-voice-ssb"> Voice over the LAN stays in USB / LSB</label>
@@ -3076,8 +3092,24 @@
             <input type="text" id="set-adif-log-path" readonly style="flex:1;">
             <button type="button" id="adif-log-browse-btn">Browse</button>
           </div>
-          <span class="help-text" style="display:block;margin-top:4px;">Local backup of all QSOs logged from POTACAT</span>
+          <span class="help-text" style="display:block;margin-top:4px;">The file POTACAT saves your contacts in</span>
         </label>
+        <div id="log-backups" class="log-backups" role="group" aria-labelledby="log-backups-title">
+          <strong id="log-backups-title">Log Backups</strong>
+          <label class="checkbox-label"><input type="checkbox" id="log-backups-on"> Back up my log automatically</label>
+          <p id="log-backups-last" role="status"></p>
+          <p id="log-backups-problem" class="log-backups-problem" role="alert" hidden></p>
+          <p>Backup folder: <span id="log-backups-folder"></span></p>
+          <div class="log-backups-buttons">
+            <button type="button" id="log-backups-now">Back up now</button>
+            <button type="button" id="log-backups-open">Open folder</button>
+            <button type="button" id="log-backups-choose">Change folder</button>
+            <button type="button" id="log-backups-standard" hidden>Use standard folder</button>
+          </div>
+          <p id="log-backups-kept"></p>
+          <p>To get a lost contact back, press <strong>Import Log</strong> below, go to the backup folder shown above and pick a copy by its date. Contacts missing from your log are added. Contacts still in your log are left as they are.</p>
+          <p>To undo a wrong edit, delete that contact first. Then import a copy marked "before a change".</p>
+        </div>
         <div style="margin-top:10px;">
           <strong style="display:block;margin-bottom:4px;">Import Log</strong>
           <button type="button" id="adif-import-btn">Import Log</button>
@@ -3237,7 +3269,7 @@
       </div>
       <div style="margin-top:10px;border-top:1px solid var(--border);padding-top:8px;">
         <label class="checkbox-label"><input type="checkbox" id="set-sota-upload"> Auto-upload SOTA chaser QSOs to SOTAdata</label>
-        <span class="help-text" style="margin-left:12px;display:block;">When you log a SOTA contact, automatically submit it to your SOTAdata chaser log.</span>
+        <span class="help-text" style="margin-left:12px;display:block;">Not working right now. SOTA no longer accepts a sign-in from POTACAT, so nothing is sent. Your SOTA contacts stay in the POTACAT log: enter them at sotadata.org.uk by hand. With this box ticked, POTACAT reminds you each time you log one.</span>
         <div id="sota-upload-config" class="hidden" style="margin:6px 0 0 12px;">
           <label style="display:block;margin-bottom:4px;">SOTAdata Username:
             <input type="text" id="set-sota-username" style="width:180px;" placeholder="your SSO username" autocomplete="off">
@@ -3245,7 +3277,7 @@
           <label style="display:block;">SOTAdata Password:
             <input type="password" id="set-sota-password" style="width:180px;" placeholder="your SSO password" autocomplete="off">
           </label>
-          <span class="help-text" style="display:block;margin-top:4px;">Use your <a href="https://www.sotadata.org.uk" target="_blank" style="color:var(--link)">sotadata.org.uk</a> login credentials.</span>
+          <span class="help-text" style="display:block;margin-top:4px;">POTACAT does not send this login anywhere now. You can clear it. Enter contacts at <a href="https://www.sotadata.org.uk" target="_blank" style="color:var(--link)">sotadata.org.uk</a>.</span>
         </div>
       </div>
     </fieldset>
@@ -3469,6 +3501,8 @@
       <label class="checkbox-label"><input type="checkbox" id="set-show-qsos-today" checked> QSOs today</label>
       <span class="help-text" style="margin-left:12px;margin-bottom:6px;display:block;">The number of contacts in your log for this UTC day, beside the VFO button. It starts over at 0000z. Click it for today's bands, modes and latest contacts.</span>
       <span class="help-text" style="margin-left:12px;margin-bottom:6px;display:block;">Floating meter box on the table view showing signal strength and SWR. Draggable.</span>
+      <label class="checkbox-label"><input type="checkbox" id="set-show-header-ka"> K and A indices in the top bar</label>
+      <span class="help-text" style="margin-left:12px;margin-bottom:6px;display:block;">The geomagnetic K and A indices beside the UTC clock. Green is quiet, red is disturbed. Click them to open Conditions.</span>
       <label class="checkbox-label"><input type="checkbox" id="set-enable-band-activity"> Band Activity Heatmap</label>
       <span class="help-text" style="margin-left:12px;margin-bottom:6px;display:block;">A strip under the Spots map: spots in the last hour by band and continent</span>
       <label class="checkbox-label"><input type="checkbox" id="set-enable-split-view" checked> Enable split view</label>
@@ -5271,6 +5305,7 @@
         <div id="log-ref-name-wwbota" style="font-size:12px;color:var(--accent-green);margin-top:2px;min-height:16px;white-space:pre-line;"></div>
       </div>
     </div>
+    <div id="log-park-note" class="log-park-note hidden" role="status"><span></span> <button type="button"></button></div><!-- lib/log-park-owner.js (#1431) -->
     <div class="log-row">
       <label>Frequency (kHz):
         <input type="text" id="log-frequency">
@@ -5759,11 +5794,14 @@
   <script src="../node_modules/leaflet/dist/leaflet.js"></script>
   <script src="../lib/freq-dots.js"></script>
   <script src="../lib/swr-display.js"></script>
+  <script src="../lib/supply-voltage.js"></script>
   <script src="../lib/pass-wording.js"></script>
   <script src="../lib/net-reminder-row.js"></script>
   <script src="../lib/rig-family.js"></script>
+  <script src="../lib/cat-swr-guard.js"></script>
   <script src="../lib/rig-model-connection.js"></script>
   <script src="../lib/rig-record.js"></script>
+  <script src="../lib/rig-full-power-check.js"></script>
   <script src="../lib/rig-quick-setup.js"></script>
   <script src="../lib/radio-check.js"></script>
   <script src="../lib/tci-target.js"></script>
@@ -5784,7 +5822,10 @@
   <script src="../lib/grid-macros.js"></script>
   <script src="../lib/banner-station-geo.js"></script>
   <script src="../lib/rig-bands.js"></script>
+  <script src="../lib/sstv-start-band.js"></script>
+  <script src="../lib/cluster-node-status.js"></script>
   <script src="../lib/qsos-today.js"></script>
+  <script src="../lib/header-ka.js"></script>
   <script src="qsos-today-widget.js"></script>
   <script src="../lib/event-checklist-score.js"></script>
   <script src="../lib/home-region.js"></script>
@@ -5832,6 +5873,8 @@
   <script src="../lib/audio-device-heal.js"></script>
   <script src="../lib/log-freq.js"></script>
   <script src="../lib/log-freq-field.js"></script>
+  <script src="../lib/contact-parks.js"></script>
+  <script src="../lib/activation-rows.js"></script>
   <script src="../lib/log-tx-power.js"></script>
   <script src="../lib/release-notes-format.js"></script>
   <script src="../lib/watchlist-groups.js"></script>
@@ -5840,6 +5883,7 @@
   <script src="../lib/park-grid.js"></script>
   <script src="../lib/p2p-park-entry.js"></script>
   <script src="../lib/rst-advance.js"></script>
+  <script src="../lib/log-park-owner.js"></script>
   <script src="../lib/prop-empty-state.js"></script>
   <script src="../lib/dxpedition-contests.js"></script>
   <script src="../lib/worked-roster.js"></script>
@@ -5860,6 +5904,11 @@
   <script src="../lib/qso-sounds.js"></script>
   <script src="../lib/sound-guard.js"></script>
   <script src="sounds.js"></script>
+  <script src="app/great-circle.js"></script>
+  <script src="../lib/menu-close-click.js"></script>
+  <script src="log-backups.js"></script>
+  <script src="app/settings-open.js"></script>
+  <script src="app/settings-save.js"></script>
   <script src="app.js"></script>
   <script src="station-setup.js"></script>
   <script src="first-run-radio.js"></script>

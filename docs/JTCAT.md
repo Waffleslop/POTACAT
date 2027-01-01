@@ -184,6 +184,8 @@ Departures from WSJT-X (do not "fix"):
   state (decode.state from lib/grid-state.js, as "States I need"; a straddle only when QRZ settles it).
   Never a QRZ-only state, an unsettled straddle or a CQ with no grid (renderer/cq-target.js; 2026-11-26,
   until then a state target matched nobody). The gold highlight follows the same rule.
+- A click on a spot calls that station only (#1430, lib/jtcat-spot-target.js openingFor, the rule of lib/same-station.js):
+  K1ABC and K1ABC/P are one station, W1AW/2NJ and W1AW/8OH are two, and a bare W1AW is neither.
 - Mode hop never changes band.
 - An OPERATOR mode change (pop-out, main window, ECHOCAT) stops TX, including Run, Hunt, the WSPR
   beacon and any QSO in progress, and clears the decode history and the calling list on every surface

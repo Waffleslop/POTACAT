@@ -221,7 +221,7 @@ const MAIN = readSrc(path.join(ROOT, 'main.js'));
     assert.ok(body.indexOf('jtcatTxWatchdogTripped') < shift && body.indexOf('ownTxPrivilegeRefused') < shift, 'after every refusal');
     const endAt = MAIN.indexOf("ft8Engine.on('tx-end', () => {");
     const end = MAIN.slice(endAt, endAt + 1500);
-    assert.ok(end.indexOf("fakeItRestoreDial('end of transmission')") > end.indexOf('handleRemotePtt(false)'), 'restore after the key-up');
+    assert.ok(end.indexOf("fakeItRestoreDial('end of transmission')") > end.indexOf('jtcatUnkeyAtTxEnd()') && end.includes('jtcatUnkeyAtTxEnd()'), 'restore after the key-up');
     assert.ok(/if \(!state && _fakeIt\.active\) fakeItRestoreDial\('key-up'\)/.test(MAIN), 'every other key-up restores too');
     assert.ok(/_fakeIt\.restorePending\) setImmediate\(\(\) => fakeItRestoreDial\('the radio link is back'\)\)/.test(MAIN), 'a dropped link restores on return');
   });

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // #853: over the network an IC-7610's transmit audio source is set to LAN for
 // the session, but POTACAT always set DATA1 MOD. The IC-7610 has one source
 // per data mode (Icom IC-7610 CI-V Reference Guide rev 4, 1A 05: DATA1 MOD
@@ -60,7 +61,7 @@ test('radios with one DATA MOD are unchanged', () => {
 });
 
 test('main picks the item from the DATA number in use and moves LAN when the operator changes DATA number', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const main = readSrc(path.join(__dirname, '..', 'main.js'));
   assert.ok(/const ICOM_NETWORK_DATA_MOD_SPECS = IcomNetworkDataMod\.SPECS;/.test(main));
   const prep = main.slice(main.indexOf('async function prepareIcomNetworkDataMod('), main.indexOf('async function restoreIcomNetworkDataMod('));
   assert.ok(/IcomNetworkDataMod\.specForDataNumber\(baseSpec, n\)/.test(prep));

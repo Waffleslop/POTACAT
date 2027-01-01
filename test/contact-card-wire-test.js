@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // QSO detail view on ECHOCAT (Casey 2026-11-27): a device asks get-contact-card
 // and gets the Contact details model the desktop window draws, to that device
 // only. A Guest Pass guest is refused: the card reads the owner's log and QRZ.
@@ -63,7 +64,7 @@ test('the shack advertises the contact-card capability', () => {
   assert.match(rsSrc, /^\s*'contact-card'[\],]/m);
 });
 
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
+const main = readSrc(path.join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n');
 test('main builds it as the window does, without weather, and answers a bad call', () => {
   const at = main.indexOf("remoteServer.on('get-contact-card'");
   assert.ok(at > 0);

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // The APRS window's "Show the last" choice, age fading and Clear (Casey
 // 2026-11-20: "give me a button to clear spots on APRS if that's customary.
 // or at least hide old spots as they age out").
@@ -32,7 +33,7 @@ function test(name, fn) {
   catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + (e && e.stack ? e.stack.split('\n').slice(0, 3).join('\n       ') : e)); }
 }
 const root = path.join(__dirname, '..');
-const read = (f) => fs.readFileSync(path.join(root, f), 'utf8').replace(/\r\n/g, '\n');
+const read = (f) => readSrc(path.join(root, f)).replace(/\r\n/g, '\n');
 const MIN = 60 * 1000;
 const HOME = { lat: 41.5, lon: -72.5 };
 

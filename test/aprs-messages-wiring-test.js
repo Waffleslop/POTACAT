@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // APRS A1: messages end to end against a local fake APRS-IS server (nothing
 // reaches the real one), and as wired in main.js, the preload and the APRS
 // window (source-text guards; CRLF and LF both pass).
@@ -20,7 +21,7 @@ async function test(name, fn) {
 }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, ms = 3000) { const end = Date.now() + ms; while (Date.now() < end) { if (fn()) return true; await wait(20); } return fn(); }
-const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n');
+const read = (f) => readSrc(path.join(__dirname, '..', f)).replace(/\r\n/g, '\n');
 const fnBody = (src, name) => {
   const i = src.indexOf('function ' + name + '(');
   assert.ok(i >= 0, name + ' exists');
@@ -84,7 +85,7 @@ const fnBody = (src, name) => {
     const block = main.slice(main.indexOf('// ── APRS A1: messages over the internet'), main.indexOf('// ── APRS phase 7'));
     assert.ok(block.length > 500);
     assert.ok(/AprsIgate\.uplinkLogin\(settings\.myCallsign\)/.test(block));
-    assert.ok(/aprsUplink\.verified/.test(block) && /aprsUplink\.send\(line\)/.test(block));
+    assert.ok(/currentAprsUplink\(\)\.verified/.test(block) && /currentAprsUplink\(\)\.send\(line\)/.test(block));
     assert.ok(!/aprsRf|direwolf|Direwolf|ptt|PTT|setTransmit|keyRadio/.test(block), 'no radio code in A1');
     // A3 (Casey 2026-11-21): a radio message or radio ack leaves A1 only through the messenger's sendRadio hook.
     assert.strictEqual((block.match(/aprsMsgRadioStart\(/g) || []).length, 1, 'one door to the radio');

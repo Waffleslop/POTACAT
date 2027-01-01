@@ -224,7 +224,7 @@ test('main sends the landmarks with every directory push, and the link gate allo
   assert.ok(m.includes("require('./lib/landmarks-feed')"));
   assert.ok(/'directory-data', \{ nets: directoryNets, swl: directorySwl, \.\.\.landmarksPayload\(\)(, \.\.\.channelsPayload\(\))?(, \.\.\.favoritesPayload\(\))? \}/.test(m), 'window push');
   assert.ok(/broadcastDirectory\(\{[\s\S]{0,200}\.\.\.landmarksPayload\(\)/.test(m), 'ECHOCAT push');
-  assert.ok(m.includes("ipcMain.handle('get-directory', () => ({ nets: directoryNets, swl: directorySwl, ...landmarksPayload(), ...channelsPayload(), ...favoritesPayload() }))"));
+  assert.ok(m.includes("ipcMain.handle('get-directory', () => ({ ...currentDirectory(), ...landmarksPayload(), ...channelsPayload(), ...favoritesPayload() }))"));
   assert.ok(m.includes('landmarksFeed.refresh()'), 'fetched with the directory');
   assert.ok(m.includes('landmarksFeed.urlAllowed(url)'), 'open-external gate');
 });

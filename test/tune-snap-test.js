@@ -1,3 +1,4 @@
+const { readSrc } = require('./_src');
 // #1290: "Snap VFO tuning to selected step size", off by default. On, a step
 // up or down goes to the next multiple of the step in that direction; off,
 // every route tunes exactly as before. Typed frequencies, spots and scope
@@ -12,7 +13,7 @@ function test(name, fn) {
   try { fn(); console.log('  ok  ' + name); }
   catch (e) { failed++; console.log('  FAIL ' + name + '\n    ' + e.message); }
 }
-const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8').replace(/\r\n/g, '\n');
+const read = (...p) => readSrc(path.join(__dirname, '..', ...p)).replace(/\r\n/g, '\n');
 const STEPS = [10, 50, 100, 500, 1000, 5000, 10000, 25000];
 
 test('off the grid: the next multiple of the step, in the direction tuned', () => {

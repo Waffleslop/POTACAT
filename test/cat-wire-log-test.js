@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // #1352: with the verbose CAT log on, the log shows the bytes POTACAT sends and
 // a radio's bare "?;". Off: nothing is added. Never a login or a password.
 // (The Icom network, SCU-LAN10 and K4 logins are checked in full handshakes, in
@@ -143,7 +144,7 @@ test('logging never costs a command: a log that throws, and the write result', (
 });
 
 test('main.js attaches it to the live radio link, on the Verbose CAT log setting only', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
+  const src = readSrc(path.join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n');
   const at = src.indexOf('attachCatWireLog(transport, {');
   assert.ok(at > 0);
   const call = src.slice(at, src.indexOf('});', at));
