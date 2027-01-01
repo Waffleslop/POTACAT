@@ -168,6 +168,25 @@ async function winlinkVaraSetup({ kind: k, devices, inputLabel, outputLabel } = 
   const c = await winlinkVaraConfigure({ kind, devices, inputLabel, outputLabel });
   if (!c.ok) return c;
   const { plan, bin, port } = c;
+  const { radio, turnedOn, filledPath } = c.kept;
+  // Settings saved while VARA started put back what it showed: the cables found, the box and the program path go in again. '' or why not.
+  const keepAgain = () => {
+    let notKept = '';
+    if (radio) {
+      const now = VaraSetup.radioForCables({ name, rigs: settings.rigs, ...radio, running: true });
+      if (!now.rig) notKept = now.error;
+      else if (JSON.stringify(now.rig.modemCable) !== JSON.stringify(radio.cable)) { now.rig.modemCable = radio.cable; saveSettings(settings); }
+    }
+    if (turnedOn && !_winlinkVaraEnabled(kind)) { _turnVaraOn(kind); saveSettings(settings); }
+    if (filledPath && !_winlinkVaraPath(kind)) { _setVaraPath(kind, filledPath); saveSettings(settings); }
+    return notKept;
+  };
+  // What is saved now, for the Settings page to show and keep: its next Save sends its own copy.
+  const saved = () => {
+    const rig = radio && (settings.rigs || []).find((r) => r && r.id === radio.id);
+    return { cable: radio ? (rig && rig.modemCable) || null : plan.potacat || null, rigId: radio ? radio.id : null, on: _winlinkVaraEnabled(kind), path: _winlinkVaraPath(kind) };
+  };
+  const failed = (step, ...why) => ({ ok: false, step, error: why.filter(Boolean).join(' '), ...saved() });
   let version = '';
   const launchedAt = Date.now();
   try {
@@ -175,21 +194,12 @@ async function winlinkVaraSetup({ kind: k, devices, inputLabel, outputLabel } = 
     const p2 = await VaraProcess.probeVaraPort(port, { timeoutMs: 1500 });
     version = (p2 && p2.version) || '';
   } catch (e) {
-    return { ok: false, step: 'start', error: e.message };
+    return failed('start', e.message, keepAgain());
   }
   // VARA checks its devices within ~10 s of starting and complains in its log
   // (older builds every 10 s). Only lines written after THIS launch count.
   await new Promise((r) => setTimeout(r, 12000));
-  // Settings saved while VARA started put back what it showed: the cables found, the box and the program path go in again.
-  let notKept = '';
-  const { radio, turnedOn, filledPath } = c.kept;
-  if (radio) {
-    const now = VaraSetup.radioForCables({ name, rigs: settings.rigs, ...radio, running: true });
-    if (!now.rig) notKept = now.error;
-    else if (JSON.stringify(now.rig.modemCable) !== JSON.stringify(radio.cable)) { now.rig.modemCable = radio.cable; saveSettings(settings); }
-  }
-  if (turnedOn && !_winlinkVaraEnabled(kind)) { _turnVaraOn(kind); saveSettings(settings); }
-  if (filledPath && !_winlinkVaraPath(kind)) { _setVaraPath(kind, filledPath); saveSettings(settings); }
+  const notKept = keepAgain();
   let problem = '';
   try {
     const logPath = path.join(path.dirname(bin.path), kind === 'fm' ? 'VARAFM.log' : 'VARAHF.log');
@@ -226,12 +236,15 @@ async function winlinkVaraSetup({ kind: k, devices, inputLabel, outputLabel } = 
       }
     }
   } catch { /* no log yet: nothing to report */ }
-  if (problem) { winlinkLog(`${name} setup: ${problem}`); return { ok: false, step: 'devices', error: problem, cable: plan.potacat || null }; }
-  if (notKept) { winlinkLog(`${name} setup: ${notKept}`); return { ok: false, step: 'radio', error: notKept }; }
+  if (problem || notKept) {
+    const r = failed(problem ? 'devices' : 'radio', problem, notKept);
+    winlinkLog(`${name} setup: ${r.error}`);
+    return r;
+  }
   const text = VaraSetup.describeSetup({ kind, plan, path: bin.path, port, version, iniChanged: c.iniChanged });
   winlinkLog(`${name} setup: ${text}`);
   winlinkPush();
-  return { ok: true, route: c.route, text, cable: radio ? radio.cable : plan.potacat || null, rigId: radio ? radio.id : null, on: _winlinkVaraEnabled(kind), path: _winlinkVaraPath(kind), version };
+  return { ok: true, route: c.route, text, ...saved(), version };
 }
 
 return {

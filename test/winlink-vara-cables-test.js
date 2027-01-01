@@ -32,9 +32,10 @@ const byHand = { inputId: 'hand-in', outputId: 'hand-out' };
 const copy = (v) => JSON.parse(JSON.stringify(v));
 
 /** One press of the button; alone: only the step that a session and a change of radio also run. saveDuring: 'list' (before VARA's file is written) or 'start' (while VARA starts). rigs(list): what Settings saves; was / typed: other settings before, and as Settings saves them. */
-async function setUp({ during = '', rigs = (list) => list, modemCable = undefined, was = {}, typed = {}, kind = 'hf', audioSource = 'icom-network', alone = false } = {}) {
+async function setUp({ during = '', rigs = (list) => list, modemCable = undefined, was = {}, typed = {}, kind = 'hf', audioSource = 'icom-network', alone = false, starts = true, varaLog = '' } = {}) {
   const ini = path.join(dir, kind === 'fm' ? 'VARAFM.ini' : 'VARA.ini');
   fs.rmSync(ini, { force: true });
+  fs.rmSync(path.join(dir, 'VARAHF.log'), { force: true });
   const settingsOwner = ownedValue(), log = [];
   const other = { id: 'r2', name: 'Other', modemCable: { inputId: 'x', outputId: 'y' } };
   settingsOwner.set({ audioSource, activeRigId: 'r1', winlinkVaraPort: port, winlinkVaraFmPort: port, ...was, rigs: [{ id: 'r1', name: 'Shack', power: 50, ...(modemCable === undefined ? {} : { modemCable }) }, other] });
@@ -45,7 +46,7 @@ async function setUp({ during = '', rigs = (list) => list, modemCable = undefine
     _findBinary: () => ({ found: true, path: path.join(dir, 'VARA.exe') }), findArdop: () => ({ found: true }),
     winlinkAutoAudio: async () => ({ ok: true, capture: 'Radio In', playback: 'Radio Out' }),
     listArdopDevices: async () => { save('list'); return audioSource === 'icom-network' ? { ok: false } : { ok: true, devices: { capture: [{ name: 'Radio In' }], playback: [{ name: 'Radio Out' }] } }; },
-    winlinkLog: (l) => log.push(l), winlinkVaraReady: async () => save('start'), winlinkPush() {},
+    winlinkLog: (l) => log.push(l), winlinkVaraReady: async () => { save('start'); if (!starts) throw new Error('VARA did not start'); if (varaLog) fs.writeFileSync(path.join(dir, 'VARAHF.log'), varaLog); }, winlinkPush() {},
   });
   const r = await (alone ? vara.winlinkVaraConfigure : vara.winlinkVaraSetup)({ kind, devices });
   return { r, log, disk, rig: disk && disk.rigs.find((x) => x.id === 'r1'), live: settingsOwner.get(), iniWritten: fs.existsSync(ini), other };
@@ -69,6 +70,27 @@ test('the step a session and a change of radio run by themselves writes to the s
   assert.deepEqual(ends(rig.modemCable), found);
   assert.deepEqual(live.rigs[0], rig);
 });
+
+const stamp = new Date(Date.now() + 86400000 * 2).toISOString().slice(0, 19).replace('T', ' '); // after any start, in any time zone
+const missing = `${stamp}    Soundcard Input Device missing in action !\n`;
+for (const [what, how, says] of /** @type {[string, any, RegExp][]} */ ([['VARA does not start', { starts: false }, /did not start/], ['VARA reports a missing device', { varaLog: missing }, /device/i]])) {
+  test(`${what}: the page is told what was saved, also when Settings were saved meanwhile`, async () => {
+    for (const during of ['', 'start']) {
+      const { r, rig, disk } = await setUp({ ...how, during, typed: { enableVaraHf: false, winlinkVaraHfPath: '' }, rigs: (l) => { l[0].modemCable = null; return l; } });
+      assert.equal(r.ok, false);
+      assert.match(r.error, says);
+      assert.ok(rig.modemCable.varaInputName);
+      assert.deepEqual([r.rigId, r.cable, r.on, r.path], ['r1', rig.modemCable, disk.enableVaraHf, disk.winlinkVaraHfPath]);
+      assert.deepEqual([r.on, r.path], [true, path.join(dir, 'VARA.exe')]);
+    }
+  });
+  test(`${what}, and other cables were chosen by hand: both are said`, async () => {
+    const { r, rig } = await setUp({ ...how, during: 'start', rigs: (l) => { l[0].modemCable = byHand; return l; } });
+    assert.match(r.error, says);
+    assert.match(r.error, /cables were changed in Settings/);
+    assert.deepEqual([rig.modemCable, r.cable], [byHand, byHand]);
+  });
+}
 
 for (const [kind, box, file] of [['hf', 'enableVaraHf', 'winlinkVaraHfPath'], ['fm', 'enableVaraFm', 'winlinkVaraFmPath']]) for (const during of ['list', 'start']) {
   const exe = path.join(dir, 'VARA.exe'), got = (x) => [x.r.ok, x.disk[box], x.disk[file], x.r.on, x.r.path];

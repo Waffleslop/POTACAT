@@ -471,16 +471,18 @@ function fnBody(src, name) {
     const el = (value = '') => ({ value, checked: false, style: {}, classList: { contains: () => false } });
     const from = app.indexOf('const varaSetupRun = async (kind) => {'), run = app.slice(from, app.indexOf('\n    };\n', from) + 7);
     /** The Settings page's own code, its list loaded before the setup ran. */
-    const page = async (r, kind = 'hf') => {
+    const page = async (r, kind = 'hf', meanwhile = () => {}) => {
       const p = { setWinlinkArdopIn: el(), setWinlinkArdopOut: el(), setWinlinkArdopDrive: el('90'), setVaraCableIn: el(), setVaraCableOut: el(), winlinkVaraSection: el(),
         setVaraHfEnable: el(), setVaraHfPath: el(), setVaraFmEnable: el(), setVaraFmPath: el(), currentActiveRigId: 'r1',
         currentRigs: [{ id: 'r1', modemCable: null }, { id: 'r2', modemCable: { inputId: 'x', outputId: 'y' } }],
         document: { getElementById: () => el() }, navigator: { mediaDevices: { enumerateDevices: async () => [] } },
-        window: { VaraCable: require('../lib/vara-cable'), api: { winlinkVaraSetup: async () => r } } };
+        window: { VaraCable: require('../lib/vara-cable'), api: { winlinkVaraSetup: async () => { p.reopened(); return r; } } }, reopened: () => {} };
       p.window.fillVaraCableDevices = (i, o) => { p.setVaraCableIn.value = i; p.setVaraCableOut.value = o; };
-      const made = new Function(...Object.keys(p), 'varaSetupStatus', `${fnBody(app, 'winlinkStampRigAudio')}\n${run}\nreturn { stamp: winlinkStampRigAudio, run: varaSetupRun };`)(...Object.values(p), el());
+      const status = el(), made = new Function(...Object.keys(p), 'varaSetupStatus', `${fnBody(app, 'winlinkStampRigAudio')}\n${run}
+        return { stamp: winlinkStampRigAudio, run: varaSetupRun, open: (rigs, active) => { currentRigs = rigs; currentActiveRigId = active; }, rigs: () => currentRigs };`)(...Object.values(p), status);
+      p.reopened = () => meanwhile(made, p);
       await made.run(kind);
-      return { ...p, save: () => JSON.parse(JSON.stringify(made.stamp(p.currentRigs))) };
+      return { ...p, status, save: () => JSON.parse(JSON.stringify(made.stamp(p.currentRigs))) };
     };
     const p = await page({ ok: true, text: '', cable, rigId: 'r1', on: true, path: 'C:\\VARA\\VARA.exe' });
     assert.deepStrictEqual(p.currentRigs[0].modemCable, cable, 'the rig editor saves this list as it is');
@@ -493,6 +495,22 @@ function fnBody(src, name) {
     assert.strictEqual(p.save()[0].modemCable, null);
     const off = await page({ ok: true, text: '', cable: null, rigId: 'r1', on: false, path: '' }, 'fm');
     assert.deepStrictEqual([off.setVaraFmEnable.checked, off.setVaraFmPath.value, off.save()[0].modemCable], [false, '', null], 'turned off by hand meanwhile');
+    for (const error of ['VARA HF did not start', 'VARA says a device is missing']) {
+      const bad = await page({ ok: false, error, cable, rigId: 'r1', on: true, path: 'C:/VARA.exe' });
+      assert.deepStrictEqual([bad.save()[0].modemCable, bad.setVaraHfEnable.checked, bad.setVaraHfPath.value], [cable, true, 'C:/VARA.exe'], 'a setup that failed after it saved');
+      assert.deepStrictEqual([bad.status.textContent, !!bad.status.style.color], [error, true]);
+    }
+    const early = await page({ ok: false, error: 'not installed' }, 'hf', (m, p) => { p.setVaraCableIn.value = 'mine'; });
+    assert.deepStrictEqual([early.save()[0].modemCable, early.setVaraHfEnable.checked], [{ inputId: 'mine', outputId: '' }, false], 'nothing was saved: the page stays as it is');
+    // Another radio made active and Settings opened again while the setup ran.
+    const theirs = { inputId: 'x', outputId: 'y', varaInputName: 'V2' };
+    let list = null;
+    await page({ ok: true, text: '', cable, rigId: 'r1', on: true, path: '' }, 'hf', (m, p) => {
+      m.open([{ id: 'r1', modemCable: null }, { id: 'r2', modemCable: theirs }], 'r2');
+      p.window.fillVaraCableDevices(theirs.inputId, theirs.outputId);
+      list = m;
+    }).then((p) => { list = list.stamp(list.rigs()); assert.deepStrictEqual([p.setVaraCableIn.value, p.setVaraCableOut.value], ['x', 'y'], 'the boxes are the active radio\'s'); });
+    assert.deepStrictEqual(list, [{ id: 'r1', modemCable: cable }, { id: 'r2', modemCable: theirs }], 'each radio keeps its own');
   });
   // #304 (n5xhi 2026-11-10, VARA FM 4.4.1): he picked VOX in VARA FM and its
   // ini then read Via=3, with CATPort=COM9 kept from his earlier choice. COM9

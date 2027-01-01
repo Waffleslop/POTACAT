@@ -6650,17 +6650,15 @@ if (setMercuryEnable) {
       let r = null;
       try { r = await window.api.winlinkVaraSetup(kind, devs, labels); } catch (e) { r = { ok: false, error: e.message }; }
       if (btn) btn.disabled = false;
-      if (!r || !r.ok) {
-        varaSetupStatus.style.color = 'var(--accent-red,#e94560)';
-        varaSetupStatus.textContent = (r && r.error) || 'Could not set up VARA';
-        return;
-      }
-      varaSetupStatus.textContent = r.text;
-      // Mirror what main saved so a later Save in this panel keeps it.
+      if (!r || !r.ok) varaSetupStatus.style.color = 'var(--accent-red,#e94560)';
+      varaSetupStatus.textContent = r && r.ok ? r.text : (r && r.error) || 'Could not set up VARA';
+      if (!r || !('rigId' in r)) return; // nothing was saved
+      // Mirror what main saved, a setup that failed after it too, so a later Save in this panel keeps it.
       const [box, file] = kind === 'fm' ? [setVaraFmEnable, setVaraFmPath] : [setVaraHfEnable, setVaraHfPath];
       if (box && r.on) box.checked = true; if (file && !file.value) file.value = r.path;
       for (const x of currentRigs) if (x && x.id === r.rigId) x.modemCable = r.cable;
-      if (window.fillVaraCableDevices) window.fillVaraCableDevices(r.cable ? r.cable.inputId || '' : '', r.cable ? r.cable.outputId || '' : '');
+      // The two boxes are the active radio's: not when another one was chosen meanwhile.
+      if (r.rigId === currentActiveRigId && window.fillVaraCableDevices) window.fillVaraCableDevices(r.cable ? r.cable.inputId || '' : '', r.cable ? r.cable.outputId || '' : '');
     };
     const varaSetupHf = document.getElementById('vara-setup-hf');
     const varaSetupFm = document.getElementById('vara-setup-fm');
