@@ -38007,7 +38007,6 @@ function shareWithMain() {
   launcher.share({ settings, cloudTunnel });
   winlinkCatalog.share({ settings, patClient });
   logbookForwarding.share({ settings });
-  logbookUploads.share({ settings });
   updates.share({ win, cloudTunnel });
 }
 
@@ -41164,8 +41163,8 @@ function kiwiStatusHint() {
 }
 
 const logbookUploads = require('./main/logbook-uploads')({
-  app, fs, path, ipcMain, LotwAuto, activationParkRefList, sendCatLog, parseAllRawQsos, stationLocationFillFor,
-  parkStatesFromLocation, saveSettings, mutateQsoLog, loadWorkedQsos, getClublogApiKey, postToClublog,
+  settingsOwner, app, ipcMain, LotwAuto, activationParkRefList, sendCatLog, stationLocationFillFor,
+  saveSettings, mutateQsoLog, loadWorkedQsos, getClublogApiKey, postToClublog,
   parkByRef: (ref) => getParkDb(parksMap, ref),
   getClublogOutbox: () => clublogOutbox,
   getQsoWindow: () => qsoPopoutWin,

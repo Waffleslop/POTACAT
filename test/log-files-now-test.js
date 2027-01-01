@@ -169,3 +169,45 @@ test('events: the board is counted from the log of the operator who is on, and s
   windows.set('jtcat', null); sent.length = 0; events.recountEventMeters('log');
   assert.deepEqual(sent, [], 'closed');
 });
+
+/** logbook-uploads on one operator's settings, with Club Log and the log write replaced. */
+function uploads(settings, more = {}) {
+  const routes = new Map(), settingsOwner = own(settings), posts = [], saved = [];
+  const api = require('../main/logbook-uploads')({
+    settingsOwner, app, ipcMain: { handle: (n, f) => routes.set(n, f) }, LotwAuto: require('../lib/lotw-auto-upload'),
+    activationParkRefList: () => [], sendCatLog: silent, stationLocationFillFor: () => ({}), saveSettings: (s) => saved.push(s),
+    mutateQsoLog: (fn) => { fn([]); return { qsos: [] }; }, loadWorkedQsos: silent, getClublogApiKey: async () => 'key',
+    postToClublog: async (_url, _type, body) => { posts.push(String(body)); return { status: 200, body: '' }; },
+    parkByRef: () => null, getClublogOutbox: () => null, getQsoWindow: () => null, ...more,
+  }).register();
+  return { api, routes, settingsOwner, posts, saved };
+}
+test('logbook-uploads: Club Log gets the log of the operator who is on, under their sign-in', async () => {
+  const of = (n, adifLogPath) => ({ clublogEmail: n + '@example.com', clublogPassword: n + '-pw', clublogCallsign: n, adifLogPath });
+  const first = of('W1AW', logA), second = of('K1ABC', logB);
+  const u = uploads(first);
+  await u.routes.get('clublog-upload')({}, {});
+  u.settingsOwner.set(second);
+  await u.routes.get('clublog-upload')({}, {});
+  assert.equal(u.posts.length, 2);
+  for (const [post, mine, theirs] of [[u.posts[0], ['W1AW@example.com', 'W1AW-pw', 'US-0001'], 'K1ABC'], [u.posts[1], ['K1ABC@example.com', 'K1ABC-pw', 'US-0002'], 'W1AW']]) {
+    for (const part of mine) assert.ok(post.includes(part), part);
+    assert.ok(!post.includes(theirs), 'nothing of ' + theirs);
+  }
+  assert.equal(u.saved[0], first);
+  assert.equal(u.saved[1], second);
+});
+test('logbook-uploads: LoTW is asked with the sign-in of the operator who is on, and the date is kept in their settings', async () => {
+  const of = (n, adifLogPath) => ({ lotwLogin: n + '-login', lotwPassword: n + '-pw', lotwStationLocation: n + '-home', adifLogPath });
+  const first = of('one', logA), second = of('two', logB), u = uploads(first);
+  await withHttps('<PROGRAMID:4>LoTW<EOH>', async (asked) => {
+    assert.equal((await u.api.lotwDownloadConfirmations({})).ok, true);
+    u.settingsOwner.set(second);
+    assert.equal(u.saved[0], first);
+    assert.equal(second.lotwDetailPulled, undefined);
+    assert.equal((await u.api.lotwDownloadConfirmations({})).ok, true);
+    assert.ok(asked[0].includes('one-login') && asked[1].includes('two-login') && !asked[1].includes('one-'), 'who signed in');
+    assert.equal(u.saved[1], second);
+  });
+  assert.equal(u.routes.get('lotw-locations')({}, {}).configured, 'two-home');
+});

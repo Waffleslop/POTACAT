@@ -24,8 +24,9 @@ function handlers() {
 test('logbook handlers and automatic uploads wait for Electron readiness', async () => {
   const { routes, ipcMain } = handlers();
   const timers = [];
+  const settingsOwner = ownedValue();
   const uploads = startUploads({
-    ipcMain,
+    settingsOwner, ipcMain,
     LotwAuto: {
       createQuietTimer(options) { timers.push(options); return options; },
       autoUploadOn: (s) => s.enabled,
@@ -43,7 +44,7 @@ test('logbook handlers and automatic uploads wait for Electron readiness', async
   const currentWindow = {};
   assert.equal(routes.size, 0);
   assert.equal(timers.length, 0);
-  uploads.share({ settings: { enabled: true } });
+  settingsOwner.set({ enabled: true });
   const api = uploads.register();
   imports.register();
   assert.deepEqual([...routes.keys()].sort(), [
@@ -51,7 +52,7 @@ test('logbook handlers and automatic uploads wait for Electron readiness', async
   ]);
   assert.equal(timers.length, 1);
   assert.equal(api.lotwAutoTimer, timers[0]);
-  uploads.share({ settings: { enabled: false } });
+  settingsOwner.set({ enabled: false });
   windows.set('main', currentWindow);
   assert.equal(await timers[0].run(), null);
   assert.equal(await routes.get('import-adif')({ sender: {} }), null);
