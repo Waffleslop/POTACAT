@@ -1935,7 +1935,7 @@ function audioSafeSend(wc, channel, payload) {
   const verdict = _audioBp.offerFrame(info, now, AUDIO_BP_OPTS, _audioBp.frameDurationMs(payload));
   if (verdict.resynced && (info.resyncs === 1 || info.resyncs % 20 === 0)) {
     try {
-      sendCatLog(`[Audio] Resyncing ${channel} (wc#${wc.id}) after ${Math.round((now - info.lastAckMs) / 1000)}s with no ack — resuming flow (resync #${info.resyncs}).`);
+      sendCatLog(_audioBp.describeResync(info, channel, wc.id, now));
     } catch {}
   }
   if (!verdict.send) {
