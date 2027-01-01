@@ -531,7 +531,7 @@ test('W0: the last-session card, and the session running now in its place', atFi
   assert.ok(q.$('mail-last').hidden, 'no card before the first session');
 }));
 
-test('W0: screens: a row opens the reader; Back, Write and Send / Receive move between screens', () => {
+test('W0: screens: a row opens the reader; Back, Write and Send / Receive move between screens', atFixedNow(() => {
   const p = loadMail();
   p.mailOnMessage(state());
   p.mailOnOpen();
@@ -579,7 +579,7 @@ test('W0: screens: a row opens the reader; Back, Write and Send / Receive move b
   assert.strictEqual(p.screen(), 'connect');
   p.$('mail-connect-screen').querySelector('[data-back]').click();
   assert.strictEqual(p.screen(), 'list');
-});
+}));
 
 test('W0: Send / Receive: band chips for the mode and the rig, gateway cards with a quality tag, the Connect bar', () => {
   const p = openOnArdop({ mode: 'ardop' });
