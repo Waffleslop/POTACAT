@@ -3091,7 +3091,7 @@
           var rgVal = document.getElementById('ft8-rx-gain-val');
           if (rgEl) {
             rgEl.value = rgPct;
-            if (rgVal) ft8LevelText(rgVal, rgPct + '%');
+            if (rgVal) LevelBox.setText(rgVal, rgPct + '%');
           }
           try { localStorage.setItem('echocat-ft8-rx-gain', rgPct); } catch (e) {}
         }
@@ -3107,7 +3107,7 @@
           var tgVal = document.getElementById('ft8-tx-gain-val');
           if (tgEl) {
             tgEl.value = tgPct;
-            if (tgVal) ft8LevelText(tgVal, tgPct + '%');
+            if (tgVal) LevelBox.setText(tgVal, tgPct + '%');
           }
           try { localStorage.setItem('echocat-ft8-tx-gain', tgPct); } catch (e) {}
         }
@@ -10065,7 +10065,7 @@
   if (ft8RxGain) {
     ft8RxGain.addEventListener('input', function() {
       var pct = parseInt(ft8RxGain.value, 10);
-      ft8LevelText(ft8RxGainVal, pct + '%');
+      LevelBox.setText(ft8RxGainVal, pct + '%');
       localStorage.setItem('echocat-ft8-rx-gain', pct);
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: 'jtcat-rx-gain', value: pct / 100 }));
@@ -10075,62 +10075,15 @@
   if (ft8TxGain) {
     ft8TxGain.addEventListener('input', function() {
       var pct = parseInt(ft8TxGain.value, 10);
-      ft8LevelText(ft8TxGainVal, pct + '%');
+      LevelBox.setText(ft8TxGainVal, pct + '%');
       localStorage.setItem('echocat-ft8-tx-gain', pct);
-      // Square curve — same as desktop JTCAT
-      var gain = (pct / 100) * (pct / 100);
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'jtcat-tx-gain', value: gain }));
+      if (ws && ws.readyState === WebSocket.OPEN) { // square curve, as in the JTCAT window
+        ws.send(JSON.stringify({ type: 'jtcat-tx-gain', value: (pct / 100) * (pct / 100) }));
       }
     });
   }
-  // Tap the number to type an exact value, as in the JTCAT window (#1203).
-  // It goes in through the slider, so the slider's own limits hold.
-  // A level set elsewhere drops an open box: taking it off the page fires its
-  // blur, which would send the old number back as the new level.
-  function ft8LevelText(valEl, text) {
-    var box = valEl.querySelector('input');
-    if (box) box.dropped = true;
-    valEl.textContent = text;
-  }
-  function ft8TypeLevel(ctrl, valEl) {
-    if (!ctrl || !valEl) return;
-    valEl.style.cursor = 'text';
-    valEl.title = 'Tap to type a value';
-    valEl.addEventListener('click', function() {
-      if (valEl.querySelector('input')) return;
-      var old = valEl.textContent;
-      var box = document.createElement('input');
-      box.type = 'number';
-      box.min = ctrl.min; box.max = ctrl.max; box.step = 1;
-      box.value = ctrl.value;
-      box.style.cssText = 'width:48px;font-size:16px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:3px;';
-      valEl.textContent = '';
-      valEl.appendChild(box);
-      box.focus(); box.select();
-      var done = false;
-      function finish(commit) {
-        if (done || box.dropped) return;
-        done = true;
-        var v = Math.round(Number(box.value));
-        if (commit && box.value.trim() !== '' && isFinite(v)) {
-          ctrl.value = Math.max(Number(ctrl.min), Math.min(Number(ctrl.max), v));
-          ctrl.dispatchEvent(new Event('input', { bubbles: true }));
-        } else valEl.textContent = old;
-      }
-      box.addEventListener('keydown', function(k) {
-        k.stopPropagation(); // the page's own shortcuts
-        if (k.key === 'Enter') { k.preventDefault(); finish(true); }
-        else if (k.key === 'Escape') { k.preventDefault(); finish(false); }
-      });
-      // Leaving the box sends only a number that was typed, and not when it is
-      // left for the slider: the slider is the new level then.
-      var opened = box.value;
-      box.addEventListener('blur', function(e) { finish(box.value !== opened && !(e && e.relatedTarget === ctrl)); });
-    });
-  }
-  ft8TypeLevel(ft8RxGain, ft8RxGainVal);
-  ft8TypeLevel(ft8TxGain, ft8TxGainVal);
+  LevelBox.tapToType(ft8RxGain, ft8RxGainVal); // type an exact value, as in the JTCAT window (#1203)
+  LevelBox.tapToType(ft8TxGain, ft8TxGainVal);
 
   // Waterfall toggle
   const ft8WfToggle = document.getElementById('ft8-wf-toggle');

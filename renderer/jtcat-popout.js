@@ -6150,7 +6150,7 @@ function _applyPopoutTheme(payload) {
     pct = Math.max(0, Math.min(100, pct));
     if (jpRxGain) {
       jpRxGain.value = pct;
-      jpLevelText(jpRxGainVal, pct + '%');
+      LevelBox.setText(jpRxGainVal, pct + '%');
     }
     popoutRxGainLevel = pct / 100;
     if (popoutRxGainNode) popoutRxGainNode.gain.value = popoutRxGainLevel;
@@ -6291,19 +6291,10 @@ function _applyPopoutTheme(payload) {
     // A TCI rig's level is its drive in percent, not watts.
     return (d > 0 ? Number(w).toFixed(d) : String(Math.round(Number(w)))) + (jpRfCaps.powerUnit === '%' ? '%' : ' W');
   }
-  // A readout may hold an open typing box (jpWheelAndType). A level set
-  // elsewhere drops it: taking it off the page fires its blur, which would
-  // send the old or half-typed number as the new level (#1203).
-  function jpLevelText(valEl, text) {
-    var box = valEl.querySelector('input');
-    if (box) box.dropped = true;
-    valEl.textContent = text;
-  }
   function jpRfPaintValue(w, known) {
     if (!jpRfVal) return;
     // The radio's power is read all the time: do not take the box away mid-type.
-    var openBox = jpRfVal.querySelector('input');
-    if (openBox && !openBox.finished) { openBox.repaint = function() { jpRfPaintValue(w, known); }; return; }
+    if (LevelBox.holdRepaint(jpRfVal, function() { jpRfPaintValue(w, known); })) return;
     jpRfKnown = !!known;
     if (!known) { jpRfVal.textContent = '\u2014'; jpRfVal.style.color = ''; jpRfVal.title = 'RF power not reported by the radio yet'; return; }
     jpRfVal.textContent = jpRfFormat(w);
@@ -6432,7 +6423,7 @@ function _applyPopoutTheme(payload) {
     pct = Math.max(0, Math.min(100, pct));
     if (jpTxGain) {
       jpTxGain.value = pct;
-      jpLevelText(jpTxGainVal, pct + '%');
+      LevelBox.setText(jpTxGainVal, pct + '%');
     }
     popoutTxGainLevel = txPwrToGain(pct);
     if (persistLocal) { try { localStorage.setItem('jtcat-tx-gain', pct); } catch (e) {} }
@@ -6506,42 +6497,10 @@ function _applyPopoutTheme(payload) {
     ctrl.addEventListener('wheel', onWheel, { passive: false });
     if (sel) sel.addEventListener('wheel', onWheel, { passive: false });
     valEl.addEventListener('wheel', onWheel, { passive: false });
-    valEl.style.cursor = 'text';
     if (!valEl.title) valEl.title = 'Scroll to adjust, click to type a value';
-    valEl.addEventListener('click', function () {
-      var el = liveCtrl();
-      if (el.disabled || el.tagName === 'SELECT' || valEl.querySelector('input')) return;
-      var box = document.createElement('input');
-      box.type = 'number';
-      box.min = el.min; box.max = el.max; box.step = el.step || 1;
-      box.value = String(Number(el.value));
-      box.style.cssText = 'width:52px;font-size:11px;background:var(--bg-tertiary,#0f1419);color:var(--text-primary);border:1px solid var(--border-primary);border-radius:3px;padding:0 3px;';
-      var old = valEl.textContent;
-      valEl.textContent = '';
-      valEl.appendChild(box);
-      box.focus(); box.select();
-      var done = false;
-      function finish(commit) {
-        if (done || box.dropped) return; done = true;
-        box.finished = true;
-        var v = Number(box.value);
-        if (commit && isFinite(v) && box.value.trim() !== '') {
-          v = Math.max(Number(el.min) || 0, Math.min(Number(el.max) || 100, v));
-          el.value = v;
-          fire(el);
-        } else {
-          valEl.textContent = old;
-          if (box.repaint) box.repaint(); // the radio's power moved while the box was open
-        }
-      }
-      box.addEventListener('keydown', function (k) {
-        if (k.key === 'Enter') { k.preventDefault(); finish(true); }
-        else if (k.key === 'Escape') { k.preventDefault(); finish(false); }
-      });
-      // Leaving the box sends only a number that was typed, and not when it is
-      // left for the slider: the slider is the new level then (#1203).
-      var opened = box.value;
-      box.addEventListener('blur', function (e) { finish(box.value !== opened && !(e && e.relatedTarget === el)); });
+    LevelBox.typeInto(valEl, { // lib/level-box.js: what is sent, and when
+      ctrl: liveCtrl, fire: fire,
+      css: 'width:52px;font-size:11px;background:var(--bg-tertiary,#0f1419);color:var(--text-primary);border:1px solid var(--border-primary);border-radius:3px;padding:0 3px;',
     });
   }
   jpWheelAndType(jpRxGain, jpRxGainVal);
