@@ -1521,21 +1521,22 @@ function archiveProfile(callsign) {
   if (!call) return { ok: false, error: 'No callsign specified.' };
   const src = profileDir(call);
   if (!fs.existsSync(src)) return { ok: false, error: 'Operator ' + call + ' does not exist.' };
-  if (settings && settings.activeProfile === call) {
-    return { ok: false, error: 'Cannot archive the currently-active operator. Switch first, then archive.' };
-  }
+  if (settings && settings.activeProfile === call) return { ok: false, error: 'Cannot archive the currently-active operator. Switch first, then archive.' };
+  const unpair = echocatPairing.unpairOnArchive(call, remoteServer);
   try {
     fs.mkdirSync(PROFILES_ARCHIVE_DIR, { recursive: true });
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     // Encoded name — a raw slash callsign would nest the archive copy too.
     const dest = path.join(PROFILES_ARCHIVE_DIR, profileDirName(call) + '-' + stamp);
     fs.renameSync(src, dest);
+    unpair(); // only now: an archive that fails unpairs nothing
     return { ok: true, archivedAs: dest };
   } catch (err) {
     return { ok: false, error: err.message };
   }
 }
 
+const PairedDeviceStore = require('./lib/paired-device-store');
 // Load paired devices from ALL operator profiles into one merged list.
 // Called at remoteServer startup so every phone can authenticate regardless
 // of which profile is currently active. pairedDevices remains per-profile
@@ -1543,38 +1544,8 @@ function archiveProfile(callsign) {
 // Devices that pre-date the profileCallsign field get it back-filled from
 // the profile directory they lived in, so existing pairings keep working.
 function loadAllProfilePairedDevices() {
-  const profiles = listProfiles();
-  const merged = [];
-  const seen = new Set();
-  for (const call of profiles) {
-    try {
-      const pSettings = _readJsonSafe(profileSettingsPath(call), {});
-      const devices = Array.isArray(pSettings.pairedDevices) ? pSettings.pairedDevices : [];
-      for (const dev of devices) {
-        if (!dev || !dev.id || seen.has(dev.id)) continue;
-        seen.add(dev.id);
-        // Back-fill profileCallsign for devices paired before this feature
-        merged.push(dev.profileCallsign ? dev : { ...dev, profileCallsign: call });
-      }
-    } catch { /* corrupt profile dir — skip */ }
-  }
-  // ALSO merge the ROOT settings.json rows (W7RTA "pairing revoked after
-  // updates", 2026-07-18): when the activeProfile pointer is momentarily
-  // lost (the ad65f71 drift class — restarts/updates are the window), a
-  // fresh pairing gets grouped under '' and saved to ROOT settings, which
-  // this loader never read — so the next boot silently forgot the device
-  // and the phone's auth came back "revoked". Reading root here resurrects
-  // any stranded pairings without re-pairing.
-  try {
-    const rootSettings = _readJsonSafe(SETTINGS_PATH, {});
-    const rootDevices = Array.isArray(rootSettings.pairedDevices) ? rootSettings.pairedDevices : [];
-    for (const dev of rootDevices) {
-      if (!dev || !dev.id || seen.has(dev.id)) continue;
-      seen.add(dev.id);
-      merged.push(dev);
-    }
-  } catch { /* unreadable root settings — profile rows still loaded */ }
-  return merged;
+  const rows = (p) => _readJsonSafe(p, {}).pairedDevices;
+  return PairedDeviceStore.loadAll(listProfiles(), (call) => rows(profileSettingsPath(call)), () => rows(SETTINGS_PATH), echocatPairing.revokedIds());
 }
 
 let settings = null;
@@ -16838,7 +16809,8 @@ function computeActivityState() {
   } else if (mode === 'WSPR') {
     activity = 'wspr';
     detail = {
-      dialMHz: settings.wsprDial || null,
+      dialMHz: eng._wsprDialMHz || settings.wsprDial || null, // the decoder's: a remote band pick never reaches the setting
+      band: (wsprBands.bandForFreq(eng._wsprDialMHz || settings.wsprDial) || {}).band || '', // remote surfaces show a hop from this (#1566)
       hopping: !!jtcatWsprHopEnabled,
       sessionCount: _wsprSession && _wsprSession.active ? _wsprSession.count : 0,
     };
@@ -16847,7 +16819,6 @@ function computeActivityState() {
     detail = { submode: eng._submodeName || 'NORMAL', unread: js8Threads.totalUnread };
   } else if (mode === 'PSK31') {
     activity = 'psk31';
-    detail = {};
   } else if (mode) {
     activity = 'jtcat';
     detail = { mode };
@@ -20757,7 +20728,7 @@ function maybeHopBand() {
   // The purpose lets the band-change ATU tune skip a receive-only hop (#747).
   tuneRadio(mhz * 1000, 'DIGU', undefined, { purpose: 'wspr-hop' }); // kHz dial; WSPR rides USB/DIGU
   _jtcatExpectedDialHz = Math.round(mhz * 1e6); // pre-TX dial guard anchor: the hop is JTCAT's own move (#1360)
-  settings.wsprDial = mhz;
+  settings.wsprDial = mhz; pushActivityState(); // the push tells remote surfaces the band (#1566)
   sendCatLog(`[JTCAT] WSPR band hop → ${nb} (${mhz.toFixed(4)} MHz) for the next cycle`);
   if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-wspr-hop-band', { band: nb });
   if (win && !win.isDestroyed()) win.webContents.send('jtcat-wspr-hop-band', { band: nb });
@@ -31949,7 +31920,7 @@ function connectRemote() {
     // need a separate jtcat-set-wspr-dial message (the popout uses one locally).
     if (ft8Engine && ft8Engine._mode === 'WSPR' && band) {
       const mhz = wsprBands.dialForBand(band);
-      if (mhz) ft8Engine.setWsprDial(mhz);
+      if (mhz) { ft8Engine.setWsprDial(mhz); pushActivityState(); }
       // The web page sends a WSPR band with no freqKhz: the dial is the host's
       // to choose, so it is the host's to tune (it never was, on any band).
       if (mhz && !freqKhz) {
@@ -47606,7 +47577,7 @@ const CloudShacks = require('./lib/cloud-shacks');
   ipcMain.handle('profiles-list', () => {
     return {
       active: settings && settings.activeProfile ? String(settings.activeProfile).toUpperCase() : null,
-      profiles: listProfiles(),
+      profiles: listProfiles(), archiveNotes: echocatPairing.archiveNotes(remoteServer),
     };
   });
   ipcMain.handle('profiles-add', (_e, callsign) => { const r = addProfile(callsign); pushOperatorsToClients(); return r; });
@@ -50188,7 +50159,7 @@ const CloudShacks = require('./lib/cloud-shacks');
   ipcMain.on('jtcat-set-wspr-dial', (_e, bandOrMHz) => {
     if (!ft8Engine || typeof ft8Engine.setWsprDial !== 'function') return;
     const mhz = typeof bandOrMHz === 'string' ? wsprBands.dialForBand(bandOrMHz) : Number(bandOrMHz);
-    if (mhz) { ft8Engine.setWsprDial(mhz); settings.wsprDial = mhz; }
+    if (mhz) { ft8Engine.setWsprDial(mhz); settings.wsprDial = mhz; pushActivityState(); }
   });
   // WSPR beacon controls. txPct/dBm persist; `enabled` starts/stops the
   // scheduler-driven transmit loop. Attended-only (Part 97) — bounded by the
@@ -50208,7 +50179,7 @@ const CloudShacks = require('./lib/cloud-shacks');
         ? `[JTCAT] WSPR band hop ON: ${jtcatWsprHopBands.join(' → ')} (${jtcatWsprHopDwell} cycle${jtcatWsprHopDwell > 1 ? 's' : ''}/band)`
         : (opts.enabled ? '[JTCAT] WSPR band hop needs at least 2 bands selected' : '[JTCAT] WSPR band hop OFF'));
     }
-    saveSettings(settings);
+    saveSettings(settings); pushActivityState();
   });
   // FTx mode hop config from the popout gear popover (Barry 2026-09-07).
   ipcMain.on('jtcat-mode-hop', (_e, opts) => {
