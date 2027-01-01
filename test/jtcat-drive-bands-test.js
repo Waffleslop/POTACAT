@@ -162,7 +162,10 @@ test('a remote shack\'s radio is left to the shack', () => {
   const c = shack();
   c.dial(14.074); c.set(0.25, 'popout');
   c.remote = true;
+  c.settings.jtcatTxGainByBand.A['40m'] = 1;
   c.set(0.5, 'popout'); c.dial(7.074);
+  assert.strictEqual(c.level(), 0.5, 'nothing of this shack is loaded onto the other');
+  delete c.settings.jtcatTxGainByBand.A['40m'];
   assert.strictEqual(JSON.stringify(c.settings.jtcatTxGainByBand), '{"A":{"20m":0.25}}');
 });
 
@@ -184,30 +187,115 @@ test('no frequency, or one outside a ham band, changes nothing', () => {
   assert.deepStrictEqual(c.sent, []);
 });
 
-// Fault: the level from before the pass came back, not the one kept for the band the pass moved to.
-test('a kept level loaded by a band change during a pass is the owner\'s from then on', () => {
+// The end of a pass: the level kept for the band the radio is on, else the one from before the pass.
+test('a pass that visited a band with a kept level leaves the owner the level from before it', () => {
+  for (const how of ['nothing', 'guest sets on the way', 'guest sets on the way back']) {
+    for (const end of ['ended', 'paused']) {
+      const c = shack();
+      c.dial(7.074); c.set(0.81, 'popout');
+      c.dial(21.074); c.live = c.settings.jtcatTxGain = 0.04; // in force, nothing kept here
+      const kept = JSON.stringify(c.settings.jtcatTxGainByBand);
+      c.pass = 'active'; c.after();
+      c.dial(7.074);
+      assert.strictEqual(c.level(), 0.81, 'the band\'s own level');
+      if (how === 'guest sets on the way') c.set(0.9, 'guest');
+      c.dial(21.074);
+      if (how === 'nothing') assert.strictEqual(c.level(), 0.04, 'nobody chose 0.81 for this band');
+      if (how === 'guest sets on the way back') c.set(1, 'guest');
+      assert.strictEqual(c.nextStart().level(), 0.04, 'closing during the pass: ' + how);
+      c.pass = end; c.after();
+      assert.strictEqual(c.level(), 0.04, how + ', ' + end);
+      assert.strictEqual(c.nextStart().level(), 0.04);
+      assert.strictEqual(JSON.stringify(c.settings.jtcatTxGainByBand), kept);
+    }
+  }
+});
+
+test('a pass that ends on a band with a kept level leaves that one, on disk too', () => {
+  const c = shack();
+  c.dial(7.074); c.set(0.81, 'popout');
+  c.dial(14.074); c.set(0.25, 'popout');
+  c.pass = 'active'; c.dial(7.074); c.set(1, 'guest');
+  assert.strictEqual(c.settings.jtcatTxGain, 0.25, 'not written while the pass runs');
+  c.pass = 'ended'; c.after();
+  assert.strictEqual(c.level(), 0.81);
+  assert.strictEqual(c.nextStart().level(), 0.81);
+});
+
+test('taken back, moved by the owner, and ended: no jump when the pass runs out', () => {
+  const c = shack();
+  c.dial(7.074); c.set(0.04, 'popout');
+  c.dial(21.074); c.live = c.settings.jtcatTxGain = 0.5;
+  c.pass = 'active'; c.dial(7.074); c.set(1, 'guest');
+  c.pass = 'paused'; c.after();
+  assert.strictEqual(c.level(), 0.04);
+  c.dial(21.074);
+  const before = c.level();
+  assert.strictEqual(before, 0.5, 'the owner\'s own on a band with none kept');
+  c.pass = 'ended'; c.after();
+  assert.strictEqual(c.level(), before);
+});
+
+test('the pass ends during an over, with a band change waiting: the new band counts', () => {
   const c = shack();
   c.dial(7.074); c.set(0.81, 'popout');
   c.dial(14.074); c.set(0.25, 'popout');
   c.pass = 'active'; c.set(1, 'guest');
-  c.dial(7.074);
-  assert.strictEqual(c.level(), 0.81, 'the band\'s own level, not the guest\'s');
-  c.set(0.9, 'guest');
-  c.dial(21.074); // nothing kept here
-  assert.strictEqual(c.level(), 0.9);
+  c.tx = true; c.dial(7.074);
   c.pass = 'ended'; c.after();
-  assert.strictEqual(c.level(), 0.81, 'the last level of the owner\'s, not 0.25 from two bands ago');
-  assert.strictEqual(JSON.stringify(c.settings.jtcatTxGainByBand), '{"A":{"40m":0.81,"20m":0.25}}');
+  assert.strictEqual(c.level(), 1, 'sending: waits');
+  c.tx = false;
+  c.timers.pop()(); // the owner's wait comes first
+  assert.strictEqual(c.level(), 0.81);
+  while (c.timers.length) c.timers.shift()();
+  assert.strictEqual(c.level(), 0.81);
 });
 
-test('the same when the guest had chosen the very level that is kept there', () => {
+// Fault: the waiting load undid it, and filed it under the band that was left.
+test('a level set while a band change waits for an over is for the new band, and stays', () => {
+  for (const from of ['popout', 'remote', 'guest']) {
+    const c = shack();
+    c.dial(7.074); c.set(0.81, 'popout');
+    c.dial(14.074); c.set(0.25, 'popout');
+    if (from === 'guest') c.pass = 'active';
+    c.tx = true; c.dial(7.074);
+    c.set(0.01, from);
+    c.tx = false;
+    while (c.timers.length) c.timers.shift()();
+    c.dial(7.074);
+    assert.strictEqual(c.level(), 0.01, from);
+    assert.strictEqual(JSON.stringify(c.settings.jtcatTxGainByBand), from === 'guest' ? '{"A":{"40m":0.81,"20m":0.25}}' : '{"A":{"40m":0.01,"20m":0.25}}');
+  }
+});
+
+test('a dial that came back before the over ended: the level is for the band it is on', () => {
   const c = shack();
-  c.dial(7.074); c.set(0.81, 'popout');
+  c.dial(14.074); c.tx = true; c.dial(7.074); c.dial(14.075);
+  c.set(0.01, 'popout');
+  assert.strictEqual(JSON.stringify(c.settings.jtcatTxGainByBand), '{"A":{"20m":0.01}}');
+});
+
+test('another radio chosen while a band change waits: the old radio\'s wait does nothing to it', () => {
+  for (const sets of [false, true]) {
+    const c = shack({ settings: { activeRigId: 'A', jtcatTxGain: 0.36, jtcatTxGainByBand: { B: { '40m': 1 } } } });
+    c.dial(14.074); c.tx = true; c.dial(7.074);
+    c.settings.activeRigId = 'B'; // no frequency from it yet
+    if (sets) c.set(0.02, 'popout');
+    c.tx = false;
+    while (c.timers.length) c.timers.shift()();
+    assert.strictEqual(c.level(), sets ? 0.02 : 0.36);
+    assert.strictEqual(JSON.stringify(c.settings.jtcatTxGainByBand), '{"B":{"40m":1}}');
+  }
+});
+
+test('pass states without a pass\'s change touch nothing, and say nothing', () => {
+  const c = shack();
   c.dial(14.074); c.set(0.25, 'popout');
-  c.pass = 'active'; c.set(0.81, 'guest');
-  c.dial(7.074); c.dial(21.074);
-  c.pass = 'ended'; c.after();
-  assert.strictEqual(c.level(), 0.81);
+  c.settings.jtcatTxGainByBand.A['20m'] = 0.9; // would show if it were loaded
+  c.sent.length = 0;
+  for (const p of ['pending', 'active', 'paused', 'active', 'ended', 'idle']) { c.pass = p; c.after(); }
+  assert.deepStrictEqual(c.sent, []);
+  assert.strictEqual(c.level(), 0.25);
 });
 
 // Fault: closing POTACAT during a pass saved the guest's level as the owner's.

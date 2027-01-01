@@ -1731,7 +1731,8 @@ function jtcatRxGainFollowBand(hz) {
 // Ted's problem from the bug report alone.
 // Whose level it is, and what is kept per radio and band (#1203): lib/jtcat-drive-bands.js.
 // settings.jtcatTxGain stays the owner's while a Guest Pass guest has set another.
-const jtcatDrive = require('./lib/jtcat-drive-bands').createDrive({
+const JtcatDriveBands = require('./lib/jtcat-drive-bands');
+const jtcatDrive = JtcatDriveBands.createDrive({
   settings: () => settings, level: () => _jtcatDirectTxGainLevel, apply: (v, origin) => applyJtcatTxGain(v, origin),
   bandOf: (hz) => freqToBand(hz / 1e6), remote: () => isRemoteMode(), sending: () => jtcatAnyTxActive(),
   passState: () => (passEnforcement ? passEnforcement.getState() : 'idle'),
@@ -48235,7 +48236,7 @@ const CloudShacks = require('./lib/cloud-shacks');
     // that saves back the settings copy it loaded earlier must not put an
     // old palette back under a choice made since.
     delete newSettings.waterfallPalette;
-    delete newSettings.jtcatRxSource; // JTCAT's receive audio has one writer too, jtcat-set-rx-source (#243)
+    delete newSettings.jtcatRxSource; JtcatDriveBands.dropCopies(newSettings); // JTCAT's receive audio (#243) and Drive (#1203) have one writer each too
     stampSstvTemplatesPatch(newSettings);
     dropMachineCredentials(newSettings); // paired shacks and devices are main's alone to write
     setImmediate(() => afterSstvSettingsSaved(newSettings));
