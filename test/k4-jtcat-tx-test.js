@@ -137,7 +137,7 @@ test('main.js: the K4 over is prepared before the key-down, and a refusal keys n
   assert.ok(prep < h.indexOf('handleRemotePtt(true'), 'before the key-down');
   const p = MAIN.slice(MAIN.indexOf('function k4JtcatPrepare('), MAIN.indexOf('function k4JtcatTx('));
   assert.ok(!/handleRemotePtt/.test(p), 'preparing never touches PTT');
-  assert.match(p, /k4JtcatSay\(K4Over\.notSentText\(over\.why\)\);\n\s*jtcatRefuseTx\(over\.why\);/);
+  assert.match(p, /k4JtcatSay\(K4Over\.notSentText\(over\.why\)\);\n\s*jtcatRefuseTx\(over\.why, eng\);/);
   const end = MAIN.slice(MAIN.indexOf("ft8Engine.on('tx-end', () => {"), MAIN.indexOf("fakeItRestoreDial('end of transmission')"));
   assert.ok(/else jtcatUnkeyAtTxEnd\(\);/.test(end) && !/handleRemotePtt\(false\)/.test(end), 'tx-end asks whether the over keyed');
 });

@@ -35,7 +35,7 @@ Every key-down in section 3 ends in one of these. Each has a trace
 | DXLab Commander | `RigController.setTransmit` then `CommanderCodec.setTransmit` | `CmdTX` and `CmdRX` |
 | RTS or DTR on the CAT port | `RigController.setTransmitLine` | the pin up, the pin down |
 | Flex, SmartSDR API | `SmartSdrClient.setTransmit` (lib/smartsdr.js) | `xmit 1` and `xmit 0` |
-| Flex or Elecraft K4 over the legacy TCP client | `CatClient.setTransmit` (lib/cat.js) | covered by test/cat-client-transmit-test.js, not by a trace. On a K4, FT8 and SSTV audio is ready before the key-down (lib/k4-over.js, test/k4-over-test.js) |
+| Flex or Elecraft K4 over the legacy TCP client | `CatClient.setTransmit` (lib/cat.js) | covered by test/cat-client-transmit-test.js, not by a trace. On a K4 on its network link with no sound device chosen, the audio of FT8 (single and multi-slice), SSTV, Tune and voice macros is ready before the key-down (lib/k4-over.js, test/k4-over-test.js, k4-tune-test.js, k4-macro-test.js, k4-multi-slice-test.js), and live voice goes over the link only from whoever keyed (lib/k4-voice-tx.js, test/k4-voice-tx-test.js) |
 | TCI (Thetis, Zeus) | `keyDown` and `finish` in lib/tci-tx.js | `trx:0,true,tci;` and `trx:0,false;` |
 | No CAT, sound-card PTT pin (CM108) | `cm108Ptt` in main/tx-at-quit.js; the main window drives the pin | a `cm108-ptt` message to the window |
 | No CAT, RTS/DTR on a PTT port | `nocatSerialPtt` in main.js | the pin on the PTT port |
@@ -62,7 +62,7 @@ The limit is armed on every dispatcher key-down that is not refused.
 |---|---|---|---|
 | K1 | PTT from the windows on this computer (button, key, mic) | ipc `naked-ptt` | yes: the real `naked-ptt` handler, plain route. Its Icom network, Yaesu LAN and logger branches: no |
 | K2 | Voice macro on this computer | ipc `voice-macro-ptt` | yes: the real handler, and that a refused macro is stopped in its window. The audio in the window: no |
-| K3 | Voice macro over the Yaesu LAN unit | ipc `voice-macro-lan` | no (needs the LAN audio transport) |
+| K3 | Voice macro over the Yaesu LAN unit, or a K4 on its network link | ipc `voice-macro-lan` | no (needs the LAN audio transport) |
 | K4 | PTT from an ECHOCAT phone or browser, and `GET /api/ptt/on` | lib/remote-server.js `_handlePtt`, then `remoteServer.on('ptt')` in main.js | yes: the "phone" scenarios run the real server object and the real handler |
 | K5 | Voice over the Icom network link or the Yaesu LAN unit | `icomNetworkVoiceTx`, `yaesuLanVoicePtt`, then the dispatcher | no (needs those transports) |
 | K6 | FT8, FT4 and every other JTCAT mode, JS8, WSPR beacon frames, JTTY, PSK | `ft8Engine.on('tx-start')`. The WSPR beacon reaches it through `wsprBeaconTransmit`; `js8Transmit` only queues text for the same engine | the dispatcher with `txKind: 'ft8'`, yes; the engine handler itself, no |
@@ -177,8 +177,8 @@ listed so that a move does not change them by accident, and so the maintainer ca
 | U18 | A modem session ends or fails while keyed | `winlinkUnkeyNow`, the Winlink transmit failsafe (30 s), the APRS beacon's unkey, `disconnectMercury`, the Mercury failsafe | no |
 | U19 | JTCAT's own failsafe: a transmission that outlives its waveform | `armJtcatTxFailsafe` | no |
 
-Behind these 20 routes there are 45 places in main.js that call `handleRemotePtt(false)`. The
-table groups them by what causes the release; it does not list each call. Every one of the 45
+Behind these 20 routes there are 46 places in main.js that call `handleRemotePtt(false)`. The
+table groups them by what causes the release; it does not list each call. Every one of the 46
 ends in the same release route, which is traced for each rig family. What is traced per route
 is whether the cause reaches that call.
 

@@ -142,7 +142,7 @@ window.api.onStartAudio(async (config) => {
       // same physical device (one groupId), never the built-in mic.
       let twinId = '';
       try {
-        if (config.outputDeviceId) {
+        if (config.outputDeviceId && !config.k4) {
           const devs = await navigator.mediaDevices.enumerateDevices();
           const out = devs.find((d) => d.kind === 'audiooutput' && d.deviceId === config.outputDeviceId);
           const twin = out && out.groupId ? devs.find((d) => d.kind === 'audioinput' && d.groupId === out.groupId && d.deviceId !== 'default' && d.deviceId !== 'communications') : null;
@@ -154,7 +154,7 @@ window.api.onStartAudio(async (config) => {
         window.api.sendAudioStatus({
           warning: 'No radio audio input is configured; used the input of the radio\'s sound card (the same device as its output). Set it in Settings > Radio, Edit the rig, Audio Devices, RX audio in, to make this explicit.',
         });
-      } else if (config.daxTxDirect) {
+      } else if (config.daxTxDirect || config.k4) {
         // No input configured on a route whose receive audio comes from main
         // (SmartSDR direct / Icom Network): never open a device for the
         // placeholder — see silentStandInStream.
@@ -255,7 +255,7 @@ window.api.onStartAudio(async (config) => {
       // the system default output, which is rarely the radio.
       try {
         let label = 'the system default output (set it in Settings > Radio, Edit the rig, Audio Devices, TX audio out)';
-        if (config.daxTxDirect) label = config.audioSource === 'tci' ? 'the radio over TCI (Zeus)' : config.audioSource === 'icom-network' ? 'the radio over the LAN (Icom Network)' : config.audioSource === 'yaesu-lan' ? 'the radio over the LAN (Yaesu SCU-LAN10)' : 'SmartSDR direct (dax_tx stream)';
+        if (config.daxTxDirect) label = config.k4 ? 'the K4 over its network link' : config.audioSource === 'tci' ? 'the radio over TCI (Zeus)' : config.audioSource === 'icom-network' ? 'the radio over the LAN (Icom Network)' : config.audioSource === 'yaesu-lan' ? 'the radio over the LAN (Yaesu SCU-LAN10)' : 'SmartSDR direct (dax_tx stream)';
         else if (config.outputDeviceId) {
           const devs = await navigator.mediaDevices.enumerateDevices();
           const d = devs.find((x) => x.kind === 'audiooutput' && x.deviceId === config.outputDeviceId);
