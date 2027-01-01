@@ -41,7 +41,7 @@ test('logbook handlers and automatic uploads wait for Electron readiness', async
       return { canceled: true };
     } },
   });
-  const currentWindow = {};
+  let currentWindow = {};
   assert.equal(routes.size, 0);
   assert.equal(timers.length, 0);
   settingsOwner.set({ enabled: true });
@@ -57,6 +57,9 @@ test('logbook handlers and automatic uploads wait for Electron readiness', async
   assert.equal(await timers[0].run(), null);
   assert.equal(await routes.get('import-adif')({ sender: {} }), null);
   assert.equal((await routes.get('clublog-upload')({}, {})).ok, false);
+  currentWindow = { second: true };
+  windows.set('main', currentWindow); // closed and opened again
+  assert.equal(await routes.get('import-adif')({ sender: {} }), null);
 });
 
 test('QRZ and the map use the current operator and callsign database', async () => {
@@ -83,6 +86,8 @@ test('QRZ and the map use the current operator and callsign database', async () 
   ctyOwner.set({ W1AW: entity });
   assert.equal(await verify({}, 'test'), 'N0CALL');
   assert.deepEqual(locate({}, 'W1AW'), { ...entity, source: 'cty' });
+  ctyOwner.set({ W1AW: { ...entity, lat: 41 } });
+  assert.equal(locate({}, 'W1AW').lat, 41, 'a country file loaded later');
   const download = await qrzDownloadLogbook();
   assert.equal(download.ok, false);
   assert.deepEqual(await routes.get('qrz-download-logbook')(), download);
