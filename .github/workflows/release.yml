@@ -7,6 +7,9 @@ on:
   push:
     tags:
       - 'v*.*.*'
+      # macOS only, for Macs that cannot run POTACAT 2.0: goes to the "macos-12"
+      # release and nowhere else (job publish-macos-12).
+      - 'macos12-v*.*.*'
   workflow_dispatch:
     inputs:
       version:
@@ -26,6 +29,7 @@ jobs:
   # --------------------------------------------------------------------------
 
   build-windows:
+    if: ${{ !startsWith(github.ref_name, 'macos12-') }}
     # Pin to windows-2022. GitHub flipped windows-latest to Windows Server
     # 2025 (build 10.0.26100) on 2026-05-05, and the new image's Visual
     # Studio layout doesn't satisfy node-gyp's heuristics — @electron/rebuild
@@ -386,6 +390,7 @@ jobs:
           if-no-files-found: error
 
   build-linux:
+    if: ${{ !startsWith(github.ref_name, 'macos12-') }}
     # Pinned to 22.04 (glibc 2.35) so the alsa_native addon doesn't
     # require a glibc symbol newer than what Raspberry Pi OS Bookworm
     # (glibc 2.36) and similar LTS distros ship. HA3HZ on Pi 5 Bookworm
@@ -558,6 +563,7 @@ jobs:
   # Modern Raspberry Pi OS is 64-bit, so arm64 is the right (and only) ARM
   # target — Electron no longer ships 32-bit armv7l Linux binaries.
   build-linux-arm64:
+    if: ${{ !startsWith(github.ref_name, 'macos12-') }}
     # 22.04-arm (glibc 2.35) — see comment on build-linux. v1.6.1 shipped
     # against 24.04's glibc 2.39, which won't load on Pi OS Bookworm
     # (2.36) or any LTS distro older than ~mid-2024.
@@ -745,6 +751,8 @@ jobs:
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Building release for v$VERSION"
+      - name: The version number and the Electron under it belong together
+        run: node scripts/check-release-line.js main "${{ steps.version.outputs.version }}"
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
@@ -803,6 +811,55 @@ jobs:
               dist/POTACAT-*.AppImage dist/potacat_*.deb dist/potacat-*.rpm \
               dist/latest*.yml --clobber
           fi
+
+  # --------------------------------------------------------------------------
+  # macOS 12: every 1.x version also goes to the release tagged "macos-12",
+  # where those Macs look for updates (lib/mac-update-line.js). Nothing else may
+  # go there, and it is never marked as the latest release. The manifest is
+  # uploaded last, so no Mac is offered files that are not there yet.
+  # --------------------------------------------------------------------------
+
+  publish-macos-12:
+    needs: [build-macos-arm64, build-macos-x64, create-release]
+    if: >-
+      ${{ !cancelled()
+      && needs.build-macos-arm64.result == 'success' && needs.build-macos-x64.result == 'success'
+      && ((startsWith(github.ref_name, 'macos12-v') && needs.create-release.result == 'skipped')
+      || (startsWith(needs.create-release.outputs.version, '1.') && needs.create-release.result == 'success')) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the macos-12 release and upload its files
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Resolve version, and refuse one that macOS 12 cannot run
+        id: version
+        run: |
+          VERSION="${{ needs.create-release.outputs.version }}"
+          if [ -z "$VERSION" ]; then VERSION="${GITHUB_REF_NAME#macos12-v}"; fi
+          node scripts/check-release-line.js macos-12 "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-macos-*
+          path: dist
+          merge-multiple: true
+      - name: Merge the two manifests
+        run: node scripts/merge-latest-mac.js dist/latest-mac.yml dist/latest-mac-arm64.yml
+      - name: Publish to the macos-12 release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TITLE="POTACAT ${{ steps.version.outputs.version }} for macOS 12"
+          NOTES="For Macs on macOS 12. On an Apple Silicon Mac take the file with arm64 in its name; on an Intel Mac take the other one. Newer Macs: use the latest release instead."
+          if ! gh release view macos-12 >/dev/null 2>&1; then
+            gh release create macos-12 --target "$GITHUB_SHA" --latest=false --title "$TITLE" --notes "$NOTES"
+          fi
+          gh release upload macos-12 dist/POTACAT-*.dmg dist/POTACAT-*.zip --clobber
+          gh release upload macos-12 dist/latest-mac.yml --clobber
+          gh release edit macos-12 --latest=false --title "$TITLE" --notes "$NOTES"
 
   # --------------------------------------------------------------------------
   # Update the website to point at the new installers
