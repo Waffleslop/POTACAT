@@ -16,9 +16,11 @@ const P = require('../lib/echocat-protocol');
 
 const R = (f) => readSrc(path.join(__dirname, '..', f)).replace(/\r\n/g, '\n');
 let passed = 0, failed = 0;
+const pending = [];
 function test(name, fn) {
-  try { fn(); passed++; console.log('  ok  ' + name); }
-  catch (e) { failed++; console.log('  FAIL ' + name + '\n       ' + (e.message || e)); }
+  const ok = () => { passed++; console.log('  ok  ' + name); };
+  const bad = (e) => { failed++; console.log('  FAIL ' + name + '\n       ' + (e.message || e)); };
+  try { const r = fn(); if (r && r.then) pending.push(r.then(ok, bad)); else ok(); } catch (e) { bad(e); }
 }
 console.log('Log as another operator');
 
@@ -39,13 +41,33 @@ test('after a save: when the phone\'s list is updated', () => {
   assert.deepStrictEqual(run({ call: 'W9XYZ' }), { read: [], sent: [] });
   assert.deepStrictEqual(run(null, false), { read: [], sent: [] }, 'only a guest is connected: the log is not even read');
 });
-test('after a save: the session list on the phone', () => {
+test('after a save: whose log each copy went into, and the session list on the phone', async () => {
   const main = R('main.js');
-  const line = main.match(/announceActivationContact\(written, .*\);(?= \} catch)/)[0];
-  const run = (bookOf) => new Function('written', 'activeCall', 'opts', 'ActivationAnnounce', `let got; const announceActivationContact = (w, t) => { got = t; }; ${line} return got;`)(
-    [{ bookOf }], 'KD9WI', {}, { announceTargets: () => ({ window: true, session: true }) });
-  assert.deepStrictEqual(run('KD9WI'), { window: true, session: true });
-  assert.deepStrictEqual(run('W9XYZ'), { window: true, session: false });
+  const fn = (name) => { const i = main.indexOf(`function ${name}(`); return main.slice(i, main.indexOf('\n}\n', i) + 2); };
+  const loop = main.slice(main.indexOf("  const activeCall = String(settings.myCallsign || '').toUpperCase();\n  for (const rec of records)"), main.indexOf('  const sotaNote = settings.sotaUpload'));
+  const say = main.match(/announceActivationContact\(written, .*\);(?= \} catch)/)[0];
+  const Announce = require('../lib/activation-announce');
+  const run = async (logAs, activeProfile = 'KD9WI') => {
+    const phone = [], shown = [];
+    const src = `${fn('resolveLogAsForSave')}\n${fn('bookOfCopy')}\n${fn('announceActivationContact')}
+      const operatorSettingsFor = () => ({}), written = [], chased = [], afters = []; let first, failure;
+      const saveQsoRecord = async (q) => { const w = resolveLogAsForSave(q); q.to = w ? w.call : 'active'; return { success: true }; };
+      return (async () => { ${loop}\n ${say} return written.map((q) => [q.to, q.bookOf]); })();`;
+    const rec = { callsign: 'N8PFK', band: '20M', frequency: '14250', timeOn: '1200', mySig: 'POTA', mySigInfo: 'US-0001', logAs };
+    const names = { settings: { myCallsign: 'KD9WI', activeProfile }, LogAs, records: [rec], opts: {}, ActivationAnnounce: Announce,
+      listProfiles: () => ctx.profiles, liveActivationMyRefs: () => [{ sig: 'POTA', ref: 'US-0001' }], sotaChaseSummits: () => [],
+      win: { isDestroyed: () => false, webContents: { send: (_c, m) => shown.push(m.qsoDataList.length) } },
+      ContactParks: require('../lib/contact-parks'),
+      remoteServer: { running: true, getSessionContacts: () => [], addSessionContact: (c) => phone.push(c.callsign), sendSessionContacts() {} } };
+    const books = await new Function(...Object.keys(names), src)(...Object.values(names));
+    return { books, phone, shown };
+  };
+  const me = ['active', 'KD9WI'], other = ['W9XYZ', 'W9XYZ'];
+  assert.deepStrictEqual(await run(''), { books: [me], phone: ['N8PFK'], shown: [1] });
+  assert.deepStrictEqual(await run('KD9WI'), { books: [me], phone: ['N8PFK'], shown: [1] });
+  assert.deepStrictEqual(await run('W9XYZ'), { books: [other], phone: [], shown: [1] });
+  assert.deepStrictEqual(await run('W9XYZ,KD9WI'), { books: [other, me], phone: ['N8PFK'], shown: [2] });
+  assert.deepStrictEqual(await run('KD9WI,W9XYZ'), { books: [me, other], phone: ['N8PFK'], shown: [2] });
 });
 test('no request = the active operator', () => {
   assert.strictEqual(LogAs.resolveLogAs('', ctx), null);
@@ -307,7 +329,7 @@ test('ECHOCAT Web: a Both / All choice sends every operator', () => {
   assert.ok(/'Both \(' \+ active \+ ' \+ ' \+ others\[0\] \+ '\)'/.test(js));
 });
 
-archiveTests().catch((err) => { failed++; console.log('  FAIL ' + err.stack); }).then(() => {
+Promise.all([archiveTests().catch((err) => { failed++; console.log('  FAIL ' + err.stack); }), ...pending]).then(() => {
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 });

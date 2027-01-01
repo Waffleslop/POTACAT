@@ -1412,6 +1412,11 @@ function resolveLogAsForSave(qsoData) {
   if (!r || r.error) return r;
   return { call: r.call, settings: operatorSettingsFor(r.call) };
 }
+/** Whose log this copy goes into: the operator named in logAs, else the active one. */
+function bookOfCopy(q, activeCall) {
+  const as = String(q.logAs || '').trim().toUpperCase();
+  return as && as !== String(settings.activeProfile || '').toUpperCase() ? as : activeCall;
+}
 // The operator list the ECHOCAT clients draw their Log-as chooser from
 // (S2C operators; hydrated at connect, pushed after add/archive).
 function operatorsPayload() {
@@ -17506,12 +17511,13 @@ function announceActivationContact(records, targets) {
         qsoDataList: list,
       });
     }
-    if (targets.session && remoteServer && remoteServer.running) {
+    const own = list.filter((r) => r.bookOf === String(settings.myCallsign || '').toUpperCase());
+    if (own.length && targets.session && remoteServer && remoteServer.running) { // the phone's list is the active operator's
       const dupe = remoteServer.getSessionContacts().some((c) =>
         c.callsign && c.callsign.toUpperCase() === String(call).toUpperCase() && c.band === (first.band || ''));
       remoteServer.addSessionContact({
         callsign: call, timeUtc: timeOn, freqKhz: String(freqKhz || ''), mode: first.mode,
-        band: first.band || '', rstSent: first.rstSent, rstRcvd: first.rstRcvd, dupe, myRefs: ContactParks.fromRecords(list),
+        band: first.band || '', rstSent: first.rstSent, rstRcvd: first.rstRcvd, dupe, myRefs: ContactParks.fromRecords(own),
       });
       remoteServer.sendSessionContacts();
     }
@@ -17676,6 +17682,7 @@ async function logContact(entry, opts) {
     const targets = LogAs.logAsTargets(rec.logAs);
     const copies = targets.length > 1 ? LogAs.splitForOperators(rec, targets) : [rec];
     for (const q of copies) {
+      const bookOf = bookOfCopy(q, activeCall); // before the save, which strips logAs
       let r;
       if (opts.replyOnWrite) {
         const w = await LogAfterWrite.untilWritten((onWritten) => saveQsoRecord(q, { ...opts, onWritten }));
@@ -17689,7 +17696,7 @@ async function logContact(entry, opts) {
       }
       if (!first) first = r;
       if (r && r.success) {
-        q.bookOf = (typeof q.logAs === 'string' && q.logAs.trim()) ? q.logAs.trim().toUpperCase() : activeCall;
+        q.bookOf = bookOf;
         written.push(q);
         if (!r.forwarded) chased.push(...sotaChaseSummits(q)); // not a guest's or another desktop's contact
       } else if (!failure) failure = r;
@@ -17698,10 +17705,9 @@ async function logContact(entry, opts) {
   const sotaNote = settings.sotaUpload ? chaseNotUploadedNotice(calls, chased) : null; // #1388
   if (sotaNote) showSotaNotice(sotaNote);
   if (written.length && mine.from === 'activation') activationNoteContact(actAt);
-  // The live activation list hears of it here, once, whichever surface saved
-  // it; the main window's own forms list it themselves (opts.listed). #508
+  // The live activation list hears of it here, once; the main window's own forms list it (opts.listed). #508
   if (written.length) {
-    try { announceActivationContact(written, { ...ActivationAnnounce.announceTargets(opts), ...(written[0].bookOf === activeCall ? {} : { session: false }) }); } catch (err) {
+    try { announceActivationContact(written, ActivationAnnounce.announceTargets(opts)); } catch (err) {
       console.error('[Activation] live list not told:', err.message);
     }
   }

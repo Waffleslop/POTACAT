@@ -250,6 +250,13 @@ test('a connection that closed while its pass was checked loads no pass', async 
   rs.setPassAuthCallback(async () => { loaded++; });
   await rs._authenticatePass(ws, { passCode: 'otter', sessionId: 'x' }, null);
   assert.strictEqual(loaded, 0);
+  const ws2 = fakeWs(); ws2._authenticated = false;
+  const rs2 = serverWith(ws2); rs2._clients.clear(); rs2._client = null;
+  rs2.setPassValidator(async () => ({ code: 'otter', status: 'active' }));
+  rs2.setPassAuthCallback(async () => { ws2.close(); });
+  await rs2._authenticatePass(ws2, { passCode: 'otter', sessionId: 'x' }, null);
+  assert.ok(!rs2._clients.has(ws2));
+  assert.deepStrictEqual(rs2.emitted.map((e) => e.ev).filter((e) => e !== 'log'), ['pass-client-disconnected']);
 });
 test('the log is rate-limited per type per socket; the device is told every time', () => {
   const ws = fakeWs({ guest: true });
