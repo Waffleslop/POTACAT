@@ -33,7 +33,7 @@
     }
   },
   "handed": {
-    "main/aprs-internet.js": 14,
+    "main/aprs-internet.js": 13,
     "main/contact-details.js": 15,
     "main/cw-macro-vars.js": 9,
     "main/directory.js": 8,
@@ -73,7 +73,7 @@
   "reach": {
     "main/activation-map-window.js": 10,
     "main/alt-hosts.js": 4,
-    "main/aprs-internet.js": 14,
+    "main/aprs-internet.js": 13,
     "main/bug-report.js": 8,
     "main/channel-files.js": 8,
     "main/cloud-tray.js": 7,

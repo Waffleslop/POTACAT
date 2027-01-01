@@ -6,10 +6,12 @@
 // Nothing is keyed and nothing leaves this computer: every connection and radio is a stand-in.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { ownedValue } = require('../lib/owned-value');
+const { ownedValue, ownedValues } = require('../lib/owned-value');
 
 const own = (value) => { const o = ownedValue(); o.set(value); return o; };
 const silent = () => {};
+/** A main window that writes down what it is sent. */
+const win = (name, sent) => ({ isDestroyed: () => false, webContents: { send: (...a) => { sent.push([name, ...a]); } } });
 
 test('winlink-catalog: Winlink is asked through the client of now, for the settings of now', async () => {
   const settingsOwner = own({ myCallsign: '' }), patOwner = ownedValue(), asked = [], saved = [];
@@ -45,4 +47,34 @@ test('winlink-vara: the ports, the host and the program are those of the setting
   assert.deepEqual(now(), [8310, 8320, '127.0.0.1', 'COM7', true]);
   settingsOwner.set({ winlinkVaraPort: 8410, winlinkVaraFmPort: 8420, winlinkVaraHost: '127.0.0.2', cwKeyPort: 'COM9', enableVaraHf: false });
   assert.deepEqual(now(), [8410, 8420, '127.0.0.2', 'COM9', false]);
+});
+
+test('aprs-internet: the internet link signs in with the callsign set now, and the window open now is told', () => {
+  const aprsIs = require('../lib/aprs-is'), real = aprsIs.AprsIsClient, links = [];
+  aprsIs.AprsIsClient = /** @type {any} */ (class {
+    constructor(o) { this.call = o.call; links.push('open ' + o.call); }
+    on() {} removeAllListeners() {} connect() {}
+    disconnect() { links.push('close ' + this.call); }
+    status() { return { state: 'connecting' }; }
+  });
+  const sent = [], windows = ownedValues(['main']), settingsOwner = own({ myCallsign: 'W1AW' });
+  const aprs = require('../main/aprs-internet')({
+    windows, settingsOwner, app: { isPackaged: true, getVersion: () => '0.0.0' }, aprsListen: { on: false }, sendCatLog: silent, aprsWinSend: silent,
+    js8PushStatus: silent, aprsMessagesRun: silent, aprsMessagesPush: silent, aprsGuestListening: () => false,
+    currentPassEnforcement: () => null, currentAprsMessenger: () => null, currentAprsWindow: () => null,
+  });
+  const told = () => { sent.length = 0; aprs.aprsIgatePush(); return sent.map(([name, ch, s]) => `${name} ${ch} ${s.call} ${s.on}`).join(); };
+  try {
+    assert.equal(told(), '', 'no window yet');
+    windows.set('main', win('old', sent));
+    assert.equal(told(), 'old aprs-igate-status W1AW-10 false');
+    aprs.aprsUplinkWant('beacon', true);
+    settingsOwner.set({ myCallsign: 'K1ABC', aprsIgate: true });
+    aprs.aprsUplinkWant(null, false); // what a change of settings asks for
+    assert.deepEqual(links, ['open W1AW-10', 'close W1AW-10', 'open K1ABC-10']);
+    windows.set('main', win('new', sent));
+    assert.equal(told(), 'new aprs-igate-status K1ABC-10 true');
+    windows.set('main', null);
+    assert.equal(told(), '', 'closed');
+  } finally { aprsIs.AprsIsClient = real; }
 });

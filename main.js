@@ -13226,7 +13226,7 @@ function aprsListenSet(on, opts = {}) {
 
 // --- APRS over the internet: main/aprs-internet.js ---
 const aprsInternet = require('./main/aprs-internet')({
-  app, AprsIgate, aprsListen, sendCatLog, aprsWinSend, js8PushStatus, aprsMessagesRun, aprsMessagesPush,
+  windows, settingsOwner, app, aprsListen, sendCatLog, aprsWinSend, js8PushStatus, aprsMessagesRun, aprsMessagesPush,
   aprsGuestListening: () => aprsEcho.guestListening(),
   currentPassEnforcement: () => passEnforcement,
   currentAprsMessenger: () => aprsMsgr,
@@ -37998,7 +37998,6 @@ function shareWithMain() {
   windows.set('main', win); windows.set('jtcat', jtcatPopoutWin); ctyOwner.set(ctyDb); serverOwner.set(remoteServer); patOwner.set(patClient); patCodesOwner.set(_patServiceCodes); settingsOwner.set(settings);
   sstvSideband.share({ settings });
   cwMacroVars.share({ win });
-  aprsInternet.share({ win, settings });
   launcher.share({ settings, cloudTunnel });
   updates.share({ win, cloudTunnel });
 }
