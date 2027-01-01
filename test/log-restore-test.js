@@ -141,9 +141,9 @@ test('Import Log itself: a backup file is read as one, the newest first; an .adi
   let said;
   const nothing = () => {};
   require('../main/log-import')({
-    ipcMain: { handle: (name, fn) => { if (name === 'import-adif') handler = fn; } }, BrowserWindow: { fromWebContents: () => ({}) },
+    windows: { watch: nothing }, ipcMain: { handle: (name, fn) => { if (name === 'import-adif') handler = fn; } }, BrowserWindow: { fromWebContents: () => ({}) },
     dialog: { showOpenDialog: async () => ({ filePaths }), showMessageBox: (_w, o) => { said = o.detail; } },
-    isSqliteFile: () => false, parseAllRawQsos: require('../lib/adif').parseAllRawQsos, path, importQsoRecords: s.importQsoRecords,
+    importQsoRecords: s.importQsoRecords,
     loadWorkedQsos: nothing, loadWorkedParks: nothing, scanLogForEvents: nothing, rebuildContestHistory: nothing, workedParkCount: () => 0, getQsoWindow: () => null,
   }).register();
   const pick = (...files) => { filePaths = files; return handler({ sender: {} }); };
