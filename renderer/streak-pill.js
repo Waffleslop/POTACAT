@@ -48,7 +48,6 @@
         const out = { showStreak: box('set-show-streak').checked };
         const now = { streakReminders: box('set-streak-reminders').checked, streakRemindHere: box('set-streak-remind-here').checked };
         for (const k of Object.keys(now)) if (now[k] !== opened[k]) out[k] = now[k];
-        opened = now;
         this.setEnabled(out.showStreak);
         return out;
       },

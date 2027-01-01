@@ -65,6 +65,7 @@ test('Settings: the streak is on and reminders off to begin with; a Save writes 
     off: { showStreak: true, streakReminders: false }, hidden: { showStreak: false },
   });
   assert.deepStrictEqual(d.dialog, [true, true, false], 'the real Settings window shows what is saved');
+  assert.deepStrictEqual([d.dialogSave, d.wrote], ['saved', { showStreak: true, streakReminders: false }], 'and its Save writes what was changed');
 });
 test('with TODAY switched off, the panel opened from the streak stays open and follows the log', () => {
   assert.deepStrictEqual(d.todayOff, { open: '2 days in a row', then: '3 days in a row' });

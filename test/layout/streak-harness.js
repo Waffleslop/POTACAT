@@ -118,7 +118,12 @@ app.whenReady().then(async () => {
       const on = ['set-show-streak', 'set-streak-reminders', 'set-streak-remind-here'].map((id) => document.getElementById(id).checked);
       return on;
     })()`).catch((e) => 'could not open: ' + e.message);
+    saved.length = 0;
+    out.dialogSave = await js("(async () => { document.getElementById('set-streak-reminders').checked = false; await saveSettingsDialog(); return 'saved'; })()").catch((e) => 'could not save: ' + e.message);
+    const whole = saved.find((s) => 'showQsosToday' in s) || {};
+    out.wrote = Object.fromEntries(Object.entries(whole).filter(([k]) => /streak/i.test(k)));
     if (SHOTS) {
+      await js("openSettingsDialog('display').then(() => true)");
       await js("document.getElementById('set-show-streak').scrollIntoView({ block: 'center' }); true");
       await shot('settings');
     }
