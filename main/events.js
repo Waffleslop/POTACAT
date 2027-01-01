@@ -1,20 +1,34 @@
 // Events: the feed and its built-in copy, the boards and their progress, target
 // events, announcements and contest history. Moved out of main.js as it was (no
-// 'use strict': main.js has none). Started once by main.js, which calls share()
-// when it assigns one of the variables below; main.js reads the list with
+// 'use strict': main.js has none). Started once by main.js, which hands it
+// the owners of the variables below; main.js reads the list with
 // currentEvents(). scripts/validate-events.js reads BUILTIN_EVENTS from here.
+const fs = require('fs');
+const path = require('path');
+const { parseAllRawQsos } = require('../lib/adif');
+const { adifAppMode } = require('../lib/adif-mode');
+const { buildContestHistory } = require('../lib/contest-history');
+const EventsFeedSource = require('../lib/events-feed-source'); // POTACAT_EVENTS_URL preview feed
+const CloudAnnounce = require('../lib/cloud-announcements'); // Cloud's GET /v1/announcements, hourly, same popup
+const EventAnnounce = require('../lib/event-announce'); // the feed's `announce` popup (once per install)
+const EventChecklistScore = require('../lib/event-checklist-score'); // #1298: bonus stations + award tiers
+const EventMeter = require('../lib/event-meter'); // counter events with a target: unique count, wolf meter
+const EventRegistry = require('../lib/event-registry'); // unified Events/Contests registry (roadmap #1 Phase A)
+const { mergeEvents } = require('../lib/events-merge'); // feed + built-ins the feed does not carry
+const {
+  boardTouched, qsoDayInScheduleEntry, matchChecklistItem, matchingRegionEntry, unplacedCall, activeScheduleEntry,
+  coveringScheduleEntries,
+} = require('../lib/event-progress');
+
 module.exports = function startEvents({
-  windows, app, fs, path, sendCatLog, saveSettings, isRemoteMode, updateRemoteSettings, jtcatEventHuntSync, qsoLogPath,
-  parseAllRawQsos, contestsCatalog, buildContestHistory, adifAppMode, EventsFeedSource, CloudAnnounce, EventAnnounce,
-  EventChecklistScore, EventMeter, EventRegistry, mergeEvents, boardTouched, qsoDayInScheduleEntry, matchChecklistItem,
-  matchingRegionEntry, unplacedCall, activeScheduleEntry, coveringScheduleEntries,
+  windows, settingsOwner, app, sendCatLog, saveSettings, isRemoteMode, updateRemoteSettings, jtcatEventHuntSync, qsoLogPath,
+  contestsCatalog,
 }) {
 let win = null;
 let settings = null;
-let remoteServer = null;
 let jtcatPopoutWin = null;
-function share(now) { ({ settings, remoteServer } = now); }
 windows.watch('main', (w) => { win = w; });
+settingsOwner.watch((s) => { settings = s; });
 windows.watch('jtcat', (w) => { jtcatPopoutWin = w; });
 
 let activeEvents = [];                // events fetched from remote endpoint
@@ -1050,6 +1064,6 @@ return {
   pollEventMeters, jtcatEventMeterLine, setEventMeter, setEventSubscription, setEventSnooze, markEventRegion,
   mergedEventProgress, setEventItemManual, rebuildContestHistory, scheduleContestHistoryRebuild, scheduleEventBoardRescan,
   scanLogForEvents, checkEventQso,
-  currentEvents, currentContestHistory, seedEvents, share,
+  currentEvents, currentContestHistory, seedEvents,
 };
 };

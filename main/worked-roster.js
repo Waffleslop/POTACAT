@@ -1,12 +1,20 @@
 // The worked roster (states and countries) and the worked tints on every map.
+const fs = require('fs');
+const path = require('path');
+const WorkedRoster = require('../lib/worked-roster');
+const GridState = require('../lib/grid-state');
+const { freqToBand } = require('../lib/bands');
+
 module.exports = function startWorkedRoster({
-  appRoot, path, fs, WorkedRoster, GridState, resolveCallsign, freqToBand, qrz, saveSettings, sendCatLog, currentWorkedQsos, dialHz,
+  settingsOwner, ctyOwner, serverOwner, appRoot, resolveCallsign, qrz, saveSettings, sendCatLog, currentWorkedQsos, dialHz,
   dialMode, getWindows,
 }) {
 let settings = null;
 let ctyDb = null;
 let remoteServer = null;
-function share(now) { ({ settings, ctyDb, remoteServer } = now); }
+settingsOwner.watch((s) => { settings = s; });
+ctyOwner.watch((db) => { ctyDb = db; });
+serverOwner.watch((rs) => { remoteServer = rs; });
 
 let workedRoster = WorkedRoster.empty(); // lib/worked-roster.js: states/entities × band × mode, worked + confirmed (pushed as 'worked-roster')
 
@@ -205,7 +213,7 @@ function workedOverlayEnrichDecode(r, call, band, mode) {
 function currentWorkedRoster() { return workedRoster; }
 
 return {
-  share, rosterEntityOf, rebuildWorkedRoster, currentWorkedRoster, workedOverlayState, sendWorkedOverlayToClients,
+  rosterEntityOf, rebuildWorkedRoster, currentWorkedRoster, workedOverlayState, sendWorkedOverlayToClients,
   workedOverlayFollowDial, applyWorkedOverlayPatch, workedOverlayGeo, workedRosterAdd, workedOverlayOpts, workedOverlayEnrichDecode,
 };
 };

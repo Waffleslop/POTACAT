@@ -1,11 +1,16 @@
+const fs = require('fs');
+const path = require('path');
+const { isSqliteFile, parseSqliteConfirmed, parseAdifFile } = require('../lib/adif');
+
 module.exports = function startDxcc({
-  windows, path, app, fs, isSqliteFile, parseSqliteConfirmed, parseAdifFile, resolveCallsign,
+  windows, settingsOwner, ctyOwner, app, resolveCallsign,
 }) {
 let settings = null;
 let win = null;
 let ctyDb = null;
-function share(now) { ({ settings, ctyDb } = now); }
 windows.watch('main', (w) => { win = w; });
+settingsOwner.watch((s) => { settings = s; });
+ctyOwner.watch((db) => { ctyDb = db; });
 
 // --- DXCC data builder ---
 async function buildDxccData() {
@@ -82,6 +87,6 @@ async function sendDxccData() {
 }
 
 return {
-  share, buildDxccData, sendDxccData,
+  buildDxccData, sendDxccData,
 };
 };

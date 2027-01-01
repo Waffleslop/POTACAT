@@ -182,5 +182,100 @@ console.log('\ndrop line says what was lost:');
   check(!/decoder/.test(bridge), 'no decoder claim on channels that are not a display copy');
 }
 
+// 2026-12-31: a phone heard about 11% of the audio for the life of the hidden
+// audio window. Its listener attached near the end of the burst that followed a
+// forgiveness, which left 5 frames of room; those were acked on the preload's
+// 250 ms timer, and the acks kept putting the next forgiveness off.
+//
+// This models the window as well as the books: frames sent before the listener
+// attaches are lost, the rest wait in a real queue, read at `readPerSec`, and
+// are acked by the preload's rule (8 frames, or any on a 250 ms timer).
+function simulate({ seconds, attachMs = 0, readPerSec = Infinity, never = false, reloads = [] }) {
+  const info = bp.createConsumer(0, OPTS);
+  const FRAME = 1000 / 187.5;
+  let t = 0, queue = 0, unacked = 0, credit = 0, maxQueue = 0, nextFlush = attachMs + 250, wasDown = true;
+  const down = (ms) => never || ms < attachMs || reloads.some(([a, b]) => ms >= a && ms < b);
+  const perSec = [];
+  for (let i = 0; t < seconds * 1000; i++) {
+    t = i * FRAME;
+    const isDown = down(t);
+    if (isDown && !never && !wasDown) { queue = 0; unacked = 0; } // reload: all waiting is lost
+    wasDown = isDown;
+    if (!isDown) {
+      credit = Math.min(credit + readPerSec * FRAME / 1000, Math.max(1, queue));
+      for (; queue > 0 && credit >= 1; credit--) {
+        queue--;
+        if (++unacked >= 8) { bp.noteAck(info, unacked, t, OPTS); unacked = 0; }
+      }
+      if (t >= nextFlush) {
+        if (unacked) { bp.noteAck(info, unacked, t, OPTS); unacked = 0; }
+        nextFlush = t + 250;
+      }
+    }
+    const s = Math.floor(t / 1000);
+    perSec[s] = perSec[s] || { sent: 0, dropped: 0 };
+    if (bp.offerFrame(info, t, OPTS).send) {
+      perSec[s].sent++;
+      if (!isDown || never) queue++; // never: it is there, and never read
+    } else perSec[s].dropped++;
+    if (queue > maxQueue) maxQueue = queue;
+  }
+  const lastDrop = perSec.reduce((a, p, s) => (p.dropped ? s : a), -1);
+  const sum = (from, to, k) => perSec.slice(from, to).reduce((a, p) => a + p[k], 0);
+  return { info, maxQueue, queue, lastDrop, sum };
+}
+
+console.log('\na listener that attaches just after a forgiveness:');
+{
+  const r = simulate({ seconds: 60, attachMs: 2610 });
+  const sent = r.sum(20, 30, 'sent'), dropped = r.sum(20, 30, 'dropped');
+  check(sent === 1875 && dropped === 0, `full flow from 20 s to 30 s (${sent} sent, ${dropped} dropped)`);
+  check(r.lastDrop <= 4, `nothing dropped after ${r.lastDrop + 1} s`);
+}
+
+console.log('\nany listener start from 0 to 12 s reaches full flow:');
+{
+  let worst = -1, worstAt = 0;
+  for (let a = 0; a <= 12000; a += 10) {
+    const late = simulate({ seconds: 40, attachMs: a }).lastDrop + 1 - a / 1000;
+    if (late > worst) { worst = late; worstAt = a; }
+  }
+  // Until its first forgiveness a loaded window gets nothing: at most the 8 s wait.
+  check(worst <= 9, `all 1201 starts; the longest wait is ${worst.toFixed(1)} s (start ${worstAt} ms)`);
+}
+
+console.log('\na window that acked before and then lost a burst (page reload):');
+{
+  let worst = -1, worstAt = 0;
+  for (let len = 0; len <= 12000; len += 10) {
+    const r = simulate({ seconds: 60, reloads: [[10000, 10000 + len]] });
+    const late = r.lastDrop + 1 - (10000 + len) / 1000;
+    if (late > worst) { worst = late; worstAt = len; }
+  }
+  check(worst <= 9, `all 1201 lengths; the longest wait is ${worst.toFixed(1)} s (reload of ${worstAt} ms)`);
+}
+
+console.log('\nover an hour, a window that cannot keep up stays bounded:');
+{
+  let most = 0, at = 0;
+  for (const readPerSec of [1, 5, 10, 25, 50, 100, 150, 180, 185, 187]) {
+    const r = simulate({ seconds: 3600, readPerSec });
+    if (readPerSec === 50) check(r.maxQueue <= 360, `50 frames/s: at most ${r.maxQueue} frames waiting, ${r.info.resyncs} resyncs`);
+    if (r.maxQueue > most) { most = r.maxQueue; at = readPerSec; }
+  }
+  check(most <= 600, `1 to 187 frames/s: at most ${most} frames waiting (at ${at}/s)`);
+  const dead = simulate({ seconds: 3600, never: true });
+  check(dead.maxQueue <= 64 * OPTS.maxBacklog + OPTS.maxBacklog, `never acks: ${dead.maxQueue} frames in an hour, as before`);
+}
+
+console.log('\nresync log line gives the right reason:');
+{
+  const info = bp.createConsumer(0, OPTS);
+  info.resyncs = 1;
+  check(bp.describeResync(info, 'c', 3, 2000) === '[Audio] Resyncing c (wc#3): 2s with no ack — resuming flow (resync #1).', 'no ack');
+  info.onTrial = 115;
+  check(/acks but stayed full/.test(bp.describeResync(info, 'c', 3, 2000)), 'acking but full');
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 assert.strictEqual(failed, 0, 'audio backpressure tests failed');

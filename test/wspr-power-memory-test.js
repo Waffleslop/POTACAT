@@ -144,7 +144,8 @@ t('arming changes nothing on the radio; each frame remembers BEFORE it sets, and
   assert.ok(rem > 0 && cmd > rem, 'remember must precede the command');
   const end = main.indexOf('const wsprFrameSetPower = !!(_wsprFrameRf && _wsprFrameRf.commanded);');
   const restore = main.indexOf("if (wsprFrameSetPower && settings.wsprPreCapPower) wsprRestorePreCapPower('frame done', { immediate: true });", end);
-  const rel = main.indexOf('handleRemotePtt(false);', end);
+  const rel = main.indexOf('jtcatUnkeyAtTxEnd();', end); // the PTT release, held back only for a K4 over that never keyed (#2132)
+  assert.match(main, /function jtcatUnkeyAtTxEnd\(\) \{\n[^\n]*k4TxHold\.overKeyed\([^\n]*\) return;\n {2}handleRemotePtt\(false\);\n\}/);
   assert.ok(end > 0 && rel > end && restore > rel && restore - end < 3000, 'tx-end must restore, after the PTT release');
 });
 t('the disarm path restores instead of leaving the cap ("raise it in your radio" is gone)', () => {

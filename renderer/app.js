@@ -1136,12 +1136,10 @@ let workedOverlayLastState = null; // main's worked-overlay-state, kept for F6/F
  */
 function spotWantedStates(s) {
   if (!workedRoster || !window.WorkedRoster || !window.WatchlistGroups) return [];
-  const codes = WatchlistGroups.spotStates(s.locationDesc)
-    .filter((t) => t.startsWith('US-') || t.startsWith('CA-'))
-    .map((t) => t.slice(3));
-  if (!codes.length) return [];
+  const places = WatchlistGroups.spotStates(s.locationDesc);
+  if (!places.length) return [];
   const opts = { scope: workedOverlayScope, band: s.band, mode: spotModeKey(s), confirmedOnly: workedOverlayConfirmedOnly };
-  return codes.filter((c) => WorkedRoster.isWanted(workedRoster, 'state', c, opts));
+  return WorkedRoster.wantedForWas(workedRoster, places, opts);
 }
 const dxccCountEl = document.getElementById('dxcc-count');
 const dxccPlaceholder = document.getElementById('dxcc-placeholder');
@@ -24876,10 +24874,10 @@ async function playVoiceAudio(base64, opts) {
   for (var j = 0; j < binary.length; j++) bytes[j] = binary.charCodeAt(j);
 
   var s = await window.api.getSettings();
-  // Yaesu SCU-LAN10 (#227): the radio's audio is the LAN, not a sound card.
-  // The recording is decoded here at 16 kHz (the browser's own resampler,
-  // filtered) and main sends it over the LAN and keys the radio.
-  if (s.audioSource === 'yaesu-lan' && s.catTarget && s.catTarget.type === 'yaesu-lan' && window.api.voiceMacroLan) {
+  // Yaesu SCU-LAN10 (#227), a K4 on its network link (#2132): the radio's audio is the LAN, not a sound
+  // card. Decoded here at 16 kHz (the browser's own resampler, filtered); main sends it and keys the radio.
+  if (((s.audioSource === 'yaesu-lan' && s.catTarget && s.catTarget.type === 'yaesu-lan')
+      || (s.catTarget && s.catTarget.type === 'k4-network' && !s.remoteAudioOutput)) && window.api.voiceMacroLan) {
     playVoiceAudioLan(bytes, idx, btn, opts.label || '');
     return;
   }
