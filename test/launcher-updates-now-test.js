@@ -62,7 +62,7 @@ test('updates: the tunnel of now is stopped before an install, and the window op
       windows, tunnelOwner, app: { isPackaged: false, getVersion: () => '1.0.0', getPath: () => '' },
       ipcMain: { on: (ch, fn) => { on[ch] = fn; }, handle: silent }, sendCatLog: silent, txAtQuit: { before: () => did.push('install') },
     });
-    const tunnel = (name) => ({ shutdownAndWait: async () => { did.push('stop ' + name); } });
+    const tunnel = (name) => ({ shutdownAndWait: async () => { await new Promise((r) => setTimeout(r, 5)); did.push('stop ' + name); } });
     const win = (name) => ({ isDestroyed: () => false, webContents: { send: (ch, d) => { if (ch === 'update-check-status') did.push(`${name} ${ch} ${d.outcome}`); } } });
     const install = async () => { did.length = 0; await on['install-update'](); return did.join(); };
     const check = () => { did.length = 0; on['check-for-updates'](); return did.join(); };
