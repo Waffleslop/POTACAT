@@ -4800,7 +4800,7 @@ function _applyPopoutTheme(payload) {
   // Band hop QSY'd the radio — reflect the new active band in the toolbar + chip.
   if (window.api.onJtcatWsprHopBand) {
     window.api.onJtcatWsprHopBand(function(d) {
-      if (!d || !d.band) return;
+      if (!d || !d.band || (d.remote && modeSelect.value !== 'WSPR')) return; // remote: a shack hopping (idle) behind a window on another mode (#1566)
       document.querySelectorAll('.jp-band-opt').forEach(function(btn) {
         btn.classList.toggle('active', btn.dataset.band === d.band);
       });

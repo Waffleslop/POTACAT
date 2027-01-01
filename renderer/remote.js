@@ -1578,6 +1578,7 @@
   // FT8 DOM refs
   const ft8View = document.getElementById('ft8-view');
   const ft8BandSelect = document.getElementById('ft8-band-select');
+  const ft8HopBand = WsprHopBand.follower(ft8BandSelect); // shows a WSPR band hop, keeps the operator's pick (#1566)
   const ft8ModeSelect = document.getElementById('ft8-mode-select');
   const ft8RxTxBadge = document.getElementById('ft8-rx-tx-badge');
   // ft8-cycle-indicator was a separate "E"/"O" letter badge that was
@@ -2168,7 +2169,7 @@
         // has are harmless.
         try { reuploadLocalVoiceMacros(); } catch (e) { console.warn('voice-macro reupload failed:', e); }
         // Reset JTCAT state on reconnect — desktop may have stopped the engine while we were away
-        ft8Running = false;
+        ft8Running = false; ft8HopBand.restore(); // tune to the operator's pick below, not the last hop
         // If already on FT8 tab, restart engine + tune to the active band
         if (activeTab === 'ft8') {
           ft8Send({ type: 'jtcat-start', mode: ft8Mode });
@@ -3141,9 +3142,8 @@
         pskHandleRx(msg);
         break;
 
-      case 'jtcat-wspr-spots':
-        wsprHandleSpots(msg);
-        break;
+      case 'activity-state': ft8HopBand.onActivity(msg); break;
+      case 'jtcat-wspr-spots': wsprHandleSpots(msg); break;
 
       case 'jtcat-wspr-beacon-state':
         wsprBeaconEcho(msg);
@@ -7930,7 +7930,7 @@
       logView.classList.remove('hidden');
       updateLogViewState();
     } else if (tab === 'ft8') {
-      ft8View.classList.remove('hidden');
+      ft8View.classList.remove('hidden'); ft8HopBand.restore();
       // Auto-start engine if not running, or take it from the shack's idle
       // receive: an idle WSPR is nobody's session (Casey 2026-11-12).
       if (!ft8Running || ft8IdleRx) ft8TakeEngine();
@@ -7942,9 +7942,7 @@
         // dial: a spot 2 kHz off the watering hole (or an FT4 spot judged
         // against FT8 dials) matched nothing and left the old band showing.
         var spotBand = freqToBandLocal(spotFreq);
-        for (var oi = 0; oi < ft8BandSelect.options.length; oi++) {
-          if (ft8BandSelect.options[oi].value === spotBand) { ft8BandSelect.selectedIndex = oi; break; }
-        }
+        if (Array.from(ft8BandSelect.options).some(o => o.value === spotBand)) ft8BandSelect.value = spotBand;
         ft8TabDial = { freqKhz: spotFreq, band: spotBand, mode: ft8Mode };
         // Don't send jtcat-set-band — the spot tune already set the frequency
       } else {
@@ -10156,7 +10154,7 @@
 
   // --- Mode select ---
   ft8ModeSelect.addEventListener('change', () => {
-    ft8Mode = ft8ModeSelect.value;
+    ft8Mode = ft8ModeSelect.value; ft8HopBand.picked();
     ft8OwnMode = ft8Mode;
     updateBandFreqs();
     ft8Send({ type: 'jtcat-set-mode', mode: ft8Mode });
@@ -10186,7 +10184,7 @@
   ft8BandSelect.addEventListener('change', () => {
     const opt = ft8BandSelect.options[ft8BandSelect.selectedIndex];
     const band = opt.value;
-    ft8TabDial = null; // a band chosen here is its dial
+    ft8TabDial = null; ft8HopBand.picked(); // a band chosen here is its dial
     if (ft8Mode === 'WSPR') {
       // Host derives the WSPR dial from the band name — no client freq.
       ft8Send({ type: 'jtcat-set-band', band });

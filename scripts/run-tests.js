@@ -1128,7 +1128,7 @@ const TESTS = [
   'test/rx-level-test.js', // shack-side receive level: gain graph, live update, TX mute wins, Flex Direct stand-in capture
   'test/smartsdr-discovery-test.js', // SmartSDR: POTACAT's own previous GUI-client registration is not a foreign client
   'test/smartsdr-reconnect-test.js', // SmartSDR reconnect: fast retries, one give-up, then a background probe
-  'test/wspr-bandhop-test.js', // WSPR band-hop schedule
+  'test/wspr-bandhop-test.js', // WSPR band-hop schedule; #1566: a laptop's JTCAT window and ECHOCAT Web show the band the shack hopped to
   'test/wspr-decoder-test.js', // wsprd output parser and the WAV writer
   'test/wspr-encode-test.js', // WSPR encoder: 50-bit packing proved by an independent unpack
   'test/wspr-network-test.js', // WSPR band table and the wsprnet upload formatter (fake fetch)
