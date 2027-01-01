@@ -229,6 +229,7 @@ const settingsReaders = [
   ['reporter-feeds', {}, (m) => { m.connectPskr(); m.disconnectPskr(); }],
   ['watchlist', { Notification: class {} }, (m) => m.fetchAllWatchlistGroupsRemote()],
   ['directory', { app: { getPath: () => '' }, landmarksFeed, CHANNELS_CATALOG: {} }, (m) => m.favoritesPayload()],
+  ['dxcc', { app: { getPath: () => '' }, ctyOwner: owning({ entities: [] }) }, (m) => { m.buildDxccData(); }],
 ];
 test('every main/ file that watches the settings is in the list below', () => {
   const fs = require('fs'), dir = require('path').join(__dirname, '..', 'main');

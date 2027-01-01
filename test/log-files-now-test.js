@@ -1,0 +1,66 @@
+'use strict';
+// The main/ files that read the log or send contacts on keep copies of values main.js replaces: the
+// settings (and with them the operator's log path and sign-ins), the country database, the windows and
+// the ECHOCAT server. Each file here runs for real, and is asked before and after a replacement: a stale
+// copy would read another operator's log, sign in as them, or send to a server that is closed.
+// Nothing leaves this computer: https is a stand-in.
+const assert = require('node:assert/strict');
+const { test, after } = require('node:test');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const https = require('https');
+const { EventEmitter } = require('node:events');
+const { ownedValue, ownedValues } = require('../lib/owned-value');
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'potacat-log-files-'));
+after(() => fs.rmSync(dir, { recursive: true, force: true }));
+const app = { getPath: () => dir, getVersion: () => '0.0.0', isReady: () => true };
+const field = (k, v) => `<${k}:${v.length}>${v}`;
+/** One operator's log with one contact in it. */
+function log(name, call, ref) {
+  const file = path.join(dir, name + '.adi');
+  const rec = { CALL: call, QSO_DATE: '20260105', TIME_ON: '120000', BAND: '20m', MODE: 'SSB', FREQ: '14.285', SIG: 'POTA', SIG_INFO: ref, NAME: name };
+  fs.writeFileSync(file, '<EOH>\n' + Object.entries(rec).map(([k, v]) => field(k, v)).join('') + '<EOR>\n');
+  return file;
+}
+const logA = log('first', 'W1AW', 'US-0001'), logB = log('second', 'K1ABC', 'US-0002');
+const own = (value) => { const o = ownedValue(); o.set(value); return o; };
+const ownWindows = () => ownedValues(['main', 'jtcat']);
+/** A window or server that writes down who got what. */
+const win = (name, sent) => ({ isDestroyed: () => false, webContents: { isLoading: () => false, send: (ch) => sent.push(`${name} ${ch}`) } });
+const server = (name, sent) => new Proxy({ running: true }, { get: (o, k) => (k in o ? o[k] : () => { sent.push(`${name} ${String(k)}`); }) });
+const silent = () => {};
+const resolveCallsign = (call, db) => (db ? db.entities.find((e) => call.startsWith(e.prefix)) || null : null);
+const ctyOf = (name) => ({ entities: [{ name: name + ' W', prefix: 'W', continent: 'NA' }, { name: name + ' K', prefix: 'K', continent: 'NA' }] });
+/** https answers with `body`, and the requests are written down. */
+async function withHttps(body, run) {
+  const real = https.get, asked = [];
+  https.get = /** @type {any} */ ((url, opts, fn) => {
+    const done = typeof opts === 'function' ? opts : fn || opts;
+    asked.push(typeof url === 'string' ? url : url.host || url.hostname + url.path);
+    const req = Object.assign(new EventEmitter(), { setTimeout: silent, destroy: silent });
+    setImmediate(() => {
+      const res = Object.assign(new EventEmitter(), { statusCode: 200, headers: {}, resume: silent });
+      (typeof url === 'object' ? opts : done)(res);
+      res.emit('data', body); res.emit('end');
+    });
+    return req;
+  });
+  try { await run(asked); } finally { https.get = real; }
+}
+const tick = () => new Promise((resolve) => { setTimeout(resolve, 20); });
+
+test('dxcc: the log of the operator who is on, the countries loaded now, the window open now', async () => {
+  const windows = ownWindows(), sent = [], settingsOwner = own({ adifLogPath: logA }), ctyOwner = ownedValue();
+  const dxcc = require('../main/dxcc')({ windows, settingsOwner, ctyOwner, app, resolveCallsign });
+  const worked = async () => (await dxcc.buildDxccData()).entities.filter((e) => e.confirmed['20m']).map((e) => e.name).join();
+  assert.equal(await dxcc.buildDxccData(), null, 'no country database yet');
+  ctyOwner.set(ctyOf('old'));
+  assert.equal(await worked(), 'old W');
+  settingsOwner.set({ adifLogPath: logB });
+  assert.equal(await worked(), 'old K');
+  ctyOwner.set(ctyOf('new'));
+  assert.equal(await worked(), 'new K');
+  for (const name of ['one', 'two']) { windows.set('main', win(name, sent)); await dxcc.sendDxccData(); }
+  windows.set('main', null); await dxcc.sendDxccData();
+  assert.deepEqual(sent, ['one dxcc-data', 'two dxcc-data']);
+});
