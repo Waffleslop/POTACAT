@@ -389,6 +389,23 @@ check('a band or mode chosen on the page is the pick from then on', () => {
   sel.value = '20m'; f.picked();
   f.restore(); assert.strictEqual(sel.value, '20m');
 });
+check('the follower never fires an event on the list: a change event there tunes the radio', () => {
+  const { sel, f } = follower('80m');
+  const fired = [];
+  sel.dispatchEvent = (e) => { fired.push(e && e.type); return true; };
+  for (const k of ['onchange', 'oninput', 'click']) sel[k] = () => fired.push(k);
+  f.onActivity(state()); f.onActivity(state({}, { band: '40m' })); f.restore();
+  f.onActivity(state()); f.picked();
+  f.onActivity(state({}, { band: '40m' })); f.onActivity({ type: 'activity-state', activity: 'idle', detail: {} });
+  assert.deepStrictEqual(fired, []);
+});
+check('restore() lets go of the old pick: a band the page sets after it is not undone', () => {
+  const { sel, f } = follower('80m');
+  f.onActivity(state()); f.restore();
+  sel.value = '20m'; // a spot click that opens the FT8 tab sets the list itself
+  f.restore(); assert.strictEqual(sel.value, '20m', 'a second restore');
+  f.onActivity(state()); f.restore(); assert.strictEqual(sel.value, '20m', 'the next hop');
+});
 check('the page is wired: shown on activity-state, and every automatic tune uses the pick', () => {
   assert.ok(/case 'activity-state': ft8HopBand\.onActivity\(msg\); break;/.test(WEB));
   const before = (a, b, head) => { const s = WEB.slice(WEB.indexOf(head)); assert.ok(WEB.includes(head), head); assert.ok(s.indexOf(a) >= 0 && s.indexOf(a) < s.indexOf(b), a + ' before ' + b); };
