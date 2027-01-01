@@ -501,7 +501,7 @@ function fnBody(src, name) {
       assert.deepStrictEqual([bad.status.textContent, !!bad.status.style.color], [error, true]);
     }
     const early = await page({ ok: false, error: 'not installed' }, 'hf', (m, p) => { p.setVaraCableIn.value = 'mine'; });
-    assert.deepStrictEqual([early.save()[0].modemCable, early.setVaraHfEnable.checked], [{ inputId: 'mine', outputId: '' }, false], 'nothing was saved: the page stays as it is');
+    assert.deepStrictEqual([early.save()[0].modemCable, early.setVaraHfEnable.checked, early.setVaraHfPath.value], [{ inputId: 'mine', outputId: '' }, false, ''], 'nothing was saved: the page stays as it is');
     // Another radio made active and Settings opened again while the setup ran.
     const theirs = { inputId: 'x', outputId: 'y', varaInputName: 'V2' };
     let list = null;
