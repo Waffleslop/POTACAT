@@ -113,6 +113,7 @@ test('a spot is wanted for WAS only in one of the 50 states, never in a province
   assert.deepStrictEqual(ask(r, 'US-NJ,US-PA', { scope: 'band', band: '20m' }), ['PA'], 'the worked one is not wanted');
   assert.deepStrictEqual(ask(r, 'US-NJ', { scope: 'band', band: '40m' }), ['NJ'], 'still wanted on another band');
   assert.deepStrictEqual(ask(r, 'US-DC'), [], 'DC counts as Maryland, which is worked');
+  assert.deepStrictEqual(ask(none, 'US-DC'), ['MD']);
   assert.deepStrictEqual(ask(none, 'US-DC,US-MD'), ['MD']);
 });
 
