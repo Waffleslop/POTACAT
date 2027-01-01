@@ -17701,7 +17701,7 @@ async function logContact(entry, opts) {
   // The live activation list hears of it here, once, whichever surface saved
   // it; the main window's own forms list it themselves (opts.listed). #508
   if (written.length) {
-    try { announceActivationContact(written, ActivationAnnounce.announceTargets(opts)); } catch (err) {
+    try { announceActivationContact(written, { ...ActivationAnnounce.announceTargets(opts), ...(written[0].bookOf === activeCall ? {} : { session: false }) }); } catch (err) {
       console.error('[Activation] live list not told:', err.message);
     }
   }

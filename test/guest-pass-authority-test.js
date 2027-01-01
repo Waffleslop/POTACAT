@@ -21,9 +21,11 @@ const { RemoteServer } = require('../lib/remote-server');
 const protocol = require('../lib/echocat-protocol');
 
 let passed = 0, failed = 0;
+const pending = [];
 function test(name, fn) {
-  try { fn(); passed++; console.log('  ok  ' + name); }
-  catch (e) { failed++; console.log('  FAIL ' + name + '\n       ' + (e && e.message)); }
+  const ok = () => { passed++; console.log('  ok  ' + name); };
+  const bad = (e) => { failed++; console.log('  FAIL ' + name + '\n       ' + (e && e.message)); };
+  try { const r = fn(); if (r && r.then) pending.push(r.then(ok, bad)); else ok(); } catch (e) { bad(e); }
 }
 const root = path.join(__dirname, '..');
 const rsSrc = readSrc(path.join(root, 'lib', 'remote-server.js'));
@@ -200,6 +202,9 @@ test('logbook messages: who gets which', () => {
     rs._requestWs = ws;
     rs.sendPastActivations([{ parkRef: 'US-0001' }]); rs.sendActivationMapData({ contacts: qsos });
     rs.sendAwardTable(ws, { rows: [] });
+    rs.sendJtcatWorkedUpdate({ call: 'N8PFK' }); rs.sendToClient({ type: 'qso-milestone', count: 10 }); rs._sendToAll({ type: 'worked-overlay', states: {} });
+    rs._remoteSettings = { contestHistory: {} };
+    assert.strictEqual('contestHistory' in rs._settingsFor(ws), !guest);
     rs.sendLogResult({ success: true, callsign: 'K9XYZ' });
     return ws.sent.map((m) => m.type);
   };
@@ -215,16 +220,35 @@ test('logbook messages: who gets which', () => {
 test('pass-leave: the order of things', () => {
   const ws = fakeWs({ guest: true });
   const rs = serverWith(ws);
-  let atLeft = null;
-  rs.on('pass-guest-left', () => { atLeft = { client: rs.hasClient(), auth: ws._authenticated }; rs.sendToClient({ type: 'settings-update', settings: {} }); });
+  let has = null;
+  rs.on('pass-guest-left', () => { has = rs.hasClient(); rs.sendToClient({ type: 'settings-update', settings: {} }); });
   rs._pttActive = true; rs._pttOwnerWs = ws;
   rs._handleMessage(ws, { type: 'pass-leave' }, null);
-  assert.deepStrictEqual(atLeft, { client: false, auth: false });
-  const before = rs.emitted.length;
-  for (const m of [{ type: 'get-all-qsos' }, { type: 'set-mode', mode: 'USB' }, { type: 'ptt', state: true }, { type: 'owner-presence', operating: true }]) rs._handleMessage(ws, m, null);
-  assert.strictEqual(rs.emitted.length, before, 'nothing reached main');
+  assert.strictEqual(has, false);
+  assert.deepStrictEqual(rs.emitted.map((e) => e.ev), ['pass-guest-left', 'ptt', 'client-disconnected']);
+  let asked = 0;
+  rs._authenticatePass = async () => { asked++; };
+  for (const type of Object.keys(protocol.MESSAGES)) if (type !== 'pass-leave') rs._handleMessage(ws, { type, mode: 'pass', passCode: 'x' }, null);
+  assert.strictEqual(asked, 0);
+  assert.strictEqual(rs.emitted.length, 3);
   assert.deepStrictEqual(ws.sent.map((m) => m.type), ['pass-left']);
-  assert.deepStrictEqual(rs.emitted.map((e) => e.ev), ['ptt', 'client-disconnected', 'pass-guest-left'], 'the radio is let go first');
+});
+test('pass-leave: a fault in a listener does not keep the connection open', async () => {
+  const ws = fakeWs({ guest: true });
+  const rs = serverWith(ws);
+  rs.on('pass-guest-left', () => { throw new Error('x'); });
+  try { rs._handleMessage(ws, { type: 'pass-leave' }, null); } catch { /* the listener's */ }
+  await new Promise((r) => setTimeout(r, 90));
+  assert.strictEqual(ws.readyState, WebSocket.CLOSED);
+});
+test('a connection that closed while its pass was checked loads no pass', async () => {
+  const ws = fakeWs(); ws._authenticated = false;
+  const rs = serverWith(ws);
+  let loaded = 0;
+  rs.setPassValidator(async () => { ws.close(); return { code: 'otter', status: 'active' }; });
+  rs.setPassAuthCallback(async () => { loaded++; });
+  await rs._authenticatePass(ws, { passCode: 'otter', sessionId: 'x' }, null);
+  assert.strictEqual(loaded, 0);
 });
 test('the log is rate-limited per type per socket; the device is told every time', () => {
   const ws = fakeWs({ guest: true });
@@ -317,5 +341,7 @@ test('the web client shows a refusal instead of a dead control', () => {
   assert.ok(/case 'refused':\s*\n\s*showToast\(msg\.text \|\|/.test(webSrc));
 });
 
-console.log(`\n${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+Promise.all(pending).then(() => {
+  console.log(`\n${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+});

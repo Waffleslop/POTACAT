@@ -39,6 +39,14 @@ test('after a save: when the phone\'s list is updated', () => {
   assert.deepStrictEqual(run({ call: 'W9XYZ' }), { read: [], sent: [] });
   assert.deepStrictEqual(run(null, false), { read: [], sent: [] }, 'only a guest is connected: the log is not even read');
 });
+test('after a save: the session list on the phone', () => {
+  const main = R('main.js');
+  const line = main.match(/announceActivationContact\(written, .*\);(?= \} catch)/)[0];
+  const run = (bookOf) => new Function('written', 'activeCall', 'opts', 'ActivationAnnounce', `let got; const announceActivationContact = (w, t) => { got = t; }; ${line} return got;`)(
+    [{ bookOf }], 'KD9WI', {}, { announceTargets: () => ({ window: true, session: true }) });
+  assert.deepStrictEqual(run('KD9WI'), { window: true, session: true });
+  assert.deepStrictEqual(run('W9XYZ'), { window: true, session: false });
+});
 test('no request = the active operator', () => {
   assert.strictEqual(LogAs.resolveLogAs('', ctx), null);
   assert.strictEqual(LogAs.resolveLogAs(undefined, ctx), null);
