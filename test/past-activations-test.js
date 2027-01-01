@@ -82,7 +82,7 @@ test('ECHOCAT: the list and the map go to the device that asked, not to a guest 
   const got = [];
   const asker = { readyState: 1, _authenticated: true }, guest = { readyState: 1, _authenticated: true, _passSession: {} };
   const P = RemoteServer.prototype;
-  const self = { _client: guest, _clients: new Set([asker, guest]), _requestWs: asker, _replyWs: P._replyWs, _openClients: P._openClients, _sendToAll: P._sendToAll, _sendTo: (ws, msg) => got.push([ws, msg]) };
+  const self = { _client: guest, _clients: new Set([asker, guest]), _requestWs: asker, _replyWs: P._replyWs, _sendLogReply: P._sendLogReply, _openClients: P._openClients, _sendToAll: P._sendToAll, _sendTo: (ws, msg) => got.push([ws, msg]) };
   const map = { parkRef: 'US-0001', park: null, resolvedContacts: [] };
   P.sendPastActivations.call(self, past.getPastActivations());
   P.sendActivationMapData.call(self, map);
@@ -90,6 +90,10 @@ test('ECHOCAT: the list and the map go to the device that asked, not to a guest 
   assert.strictEqual(got[0][1].type, 'past-activations');
   assert.strictEqual(got[0][1].data.length, 1);
   assert.deepStrictEqual(got[1][1], { type: 'activation-map-data', data: map }, "the shape the phone app's recap reads");
+  asker.readyState = 3; // it has just gone: nobody else gets its answer
+  P.sendPastActivations.call(self, past.getPastActivations());
+  P.sendActivationMapData.call(self, map);
+  assert.strictEqual(got.length, 2);
 });
 
 fs.rmSync(tmp, { recursive: true, force: true });

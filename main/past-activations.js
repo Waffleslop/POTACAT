@@ -55,7 +55,9 @@ function getPastActivations() {
         myRig: q.MY_RIG || '',
         myAntenna: q.MY_ANTENNA || '',
         myGridsquare: q.MY_GRIDSQUARE || '',
-        myRefs: [{ ref, sig: mySig }], // the parks saved with it: an export lists it for these only
+        // The parks saved with it: an export lists it for these only, each with
+        // that record's own grid and reports.
+        myRefs: [{ ref, sig: mySig, own: { rstSent: q.RST_SENT || '', rstRcvd: q.RST_RCVD || '', myGridsquare: q.MY_GRIDSQUARE || '' } }],
       });
     }
     // Merge sibling groups: a multi-park activation writes one record per

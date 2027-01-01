@@ -72,6 +72,14 @@ test('the file holds the records of the log, each once: none added, none lost', 
   const log = read('x\n<EOH>\n' + recs.slice(0, -1).join('')).map((q) => ({ ...q, TIME_ON: q.TIME_ON.padEnd(6, '0') })).map(key).sort();
   for (const file of [desktopFile(list[0]), webFile(list[0])]) assert.deepStrictEqual(file.map((q) => ({ ...q, TIME_ON: q.TIME_ON.padEnd(6, '0') })).map(key).sort(), log);
 });
+test("each park's record keeps its own grid and reports", () => {
+  const own = (grid, sent, rcvd) => ({ MY_GRIDSQUARE: grid, RST_SENT: sent, RST_RCVD: rcvd });
+  const [act] = activations(rec('W1AAA', '120000', 'US-0001', own('FN31aa', '599', '589')), rec('W1AAA', '120000', 'US-0002', own('FN42bb', '559', '549')));
+  assert.strictEqual(act.contacts.length, 1);
+  for (const file of [desktopFile(act), webFile(act), liveFile(ActivationRows.resumedContacts(act, 'K1ABC'))]) {
+    assert.deepStrictEqual(file.map((q) => [q.MY_SIG_INFO, q.MY_GRIDSQUARE, q.RST_SENT, q.RST_RCVD]), [['US-0001', 'FN31aa', '599', '589'], ['US-0002', 'FN42bb', '559', '549']]);
+  }
+});
 test('a contact with no park saved is written once, with no park, never dropped', () => {
   assert.deepStrictEqual(ContactParks.listed({ callsign: 'W1AAA' }), [{ ref: '', sig: '' }]);
   assert.deepStrictEqual(ContactParks.listed({ myRefs: [] }), [{ ref: '', sig: '' }]);
