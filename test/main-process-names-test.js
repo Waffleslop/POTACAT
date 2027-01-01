@@ -21,13 +21,13 @@ const MAIN_ONLY = new Set([...GLOBALS, '__dirname', '__filename']);
 // Used in main.js outside the block that declares them, inside a try or a catch
 // that hides the error. Found by this test on 2026-12-30; each is a fault to fix
 // on its own, not in a move. Take a name out when it is fixed.
-const KNOWN = { 'main.js': ['getPastActivations', 'loadActivatedParks'] };
+const KNOWN = { 'main.js': [] };
 
 // A main/ file loads its own lib/ and Node modules. These older ones are still handed
 // some by main.js: take a name out when its file loads its own; none is added.
-const STILL_HANDED = ['aprs-internet', 'cw-macro-vars', 'js8-send',
-  'launcher', 'logbook-uploads', 'qrz', 'rotor', 'sstv-sideband', 'updates',
-  'winlink-catalog', 'winlink-vara'];
+const STILL_HANDED = ['js8-send',
+  'launcher', 'logbook-uploads', 'qrz', 'rotor', 'updates',
+  'winlink-catalog'];
 
 let pass = 0, fail = 0;
 function test(name, fn) {

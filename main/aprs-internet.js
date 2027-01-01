@@ -1,11 +1,14 @@
 // APRS over the internet: the one APRS-IS connection its users share, and the receive-only iGate. Nothing here goes on the air.
+const AprsIgate = require('../lib/aprs-igate'); // APRS phase 4: the receive-only iGate's rules and the uplink login
+
 module.exports = function startAprsInternet({
-  app, AprsIgate, aprsListen, sendCatLog, aprsWinSend, js8PushStatus, aprsMessagesRun, aprsMessagesPush, aprsGuestListening,
+  windows, settingsOwner, app, aprsListen, sendCatLog, aprsWinSend, js8PushStatus, aprsMessagesRun, aprsMessagesPush, aprsGuestListening,
   currentPassEnforcement, currentAprsMessenger, currentAprsWindow,
 }) {
 let win = null;
 let settings = null;
-function share(now) { ({ win, settings } = now); }
+windows.watch('main', (w) => { win = w; });
+settingsOwner.watch((s) => { settings = s; });
 
 // ── The one APRS-IS uplink: JS8 gateway, APRS iGate (phase 4), APRS beacon (phase 5) ──
 // One verified connection (lib/aprs-is.js AprsIsClient), logged in as the
@@ -128,7 +131,7 @@ function aprsIgatePush() {
 function currentAprsUplink() { return aprsUplink; }
 
 return {
-  share, _aprsUplinkUsers, currentAprsUplink, APRS_IS_DEV_SERVER, aprsIsServer, aprsUplinkWant, aprsGuestPassOn, aprsIgateSync,
+  _aprsUplinkUsers, currentAprsUplink, APRS_IS_DEV_SERVER, aprsIsServer, aprsUplinkWant, aprsGuestPassOn, aprsIgateSync,
   aprsIgateOfferRf, aprsIgateStatus, aprsIgatePush,
 };
 };

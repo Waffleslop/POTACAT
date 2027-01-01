@@ -8350,6 +8350,7 @@
       band: msg.band || '',
       rstSent: msg.rstSent || '',
       rstRcvd: msg.rstRcvd || '',
+      myRefs: ContactParks.fromRecords(msg.records),
     };
     const offIdx = sessionContacts.findIndex(c => c._offline && c.callsign === contact.callsign);
     if (offIdx >= 0) sessionContacts.splice(offIdx, 1);
@@ -8452,8 +8453,8 @@
     }
     paList.innerHTML = pastActivations.map(function (act, i) {
       var dateStr = formatPaDate(act.date);
-      var count = act.contacts.length;
-      var badge = count >= 10 ? ' pa-badge-success' : '';
+      var count = ContactParks.summary(act); // each park's own number when they differ
+      var badge = count.valid ? ' pa-badge-success' : '';
       var rows = act.contacts.map(function (c, j) {
         return '<div class="pa-contact-row">' +
           '<span class="pa-nr">' + (j + 1) + '</span>' +
@@ -8466,9 +8467,9 @@
       }).join('');
       return '<div class="pa-card" data-idx="' + i + '">' +
         '<div class="pa-card-header" data-idx="' + i + '">' +
-          '<span class="pa-ref">' + esc(act.parkRef) + '</span>' +
+          '<span class="pa-ref">' + esc(PastActivationAdif.refText(act)) + '</span>' +
           '<span class="pa-date">' + dateStr + '</span>' +
-          '<span class="pa-count' + badge + '">' + count + ' QSO' + (count !== 1 ? 's' : '') + '</span>' +
+          '<span class="pa-count' + badge + '">' + esc(count.text) + '</span>' +
         '</div>' +
         '<div class="pa-detail hidden" data-detail="' + i + '">' +
           '<div class="pa-contacts">' + rows + '</div>' +
@@ -8518,33 +8519,12 @@
   });
 
   function exportPastActivationAdif(act) {
-    var lines = ['POTACAT ECHOCAT Export\n<ADIF_VER:5>3.1.4\n<PROGRAMID:7>POTACAT\n<EOH>\n'];
-    for (var i = 0; i < act.contacts.length; i++) {
-      var c = act.contacts[i];
-      var rec = '';
-      rec += af('CALL', c.callsign);
-      if (c.freq) rec += af('FREQ', c.freq);
-      // adifMode + submode: the record's own pair (main.js getPastActivations).
-      rec += afMode(c.adifMode || c.mode, c.adifMode ? c.submode : '');
-      rec += af('BAND', c.band);
-      rec += af('QSO_DATE', act.date);
-      rec += af('TIME_ON', c.timeOn);
-      if (c.rstSent) rec += af('RST_SENT', c.rstSent);
-      if (c.rstRcvd) rec += af('RST_RCVD', c.rstRcvd);
-      rec += af('MY_SIG', 'POTA');
-      rec += af('MY_SIG_INFO', act.parkRef);
-      if (c.sig) rec += af('SIG', c.sig);
-      if (c.sigInfo) rec += af('SIG_INFO', c.sigInfo);
-      if (c.myGridsquare) rec += af('MY_GRIDSQUARE', c.myGridsquare);
-      if (myCallsign) rec += af('STATION_CALLSIGN', myCallsign);
-      rec += '<EOR>\n';
-      lines.push(rec);
-    }
-    var blob = new Blob([lines.join('')], { type: 'text/plain' });
+    // lib/past-activation-adif.js: the parks saved with each contact, each under its own program.
+    var blob = new Blob([PastActivationAdif.toAdif(act, myCallsign)], { type: 'text/plain' });
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
     a.href = url;
-    a.download = (myCallsign || 'POTACAT') + '@' + act.parkRef + '-' + formatPaDate(act.date) + '.adi';
+    a.download = (myCallsign || 'POTACAT') + '@' + act.parkRef.replace(/[^A-Za-z0-9_-]/g, '_') + '-' + formatPaDate(act.date) + '.adi';
     a.click();
     URL.revokeObjectURL(url);
     showLogToast('ADIF exported');
@@ -8673,6 +8653,13 @@
 
   exportAdifBtn.addEventListener('click', exportAdif);
 
+  /** One record for each park saved with the contact (lib/contact-parks.js), not the park set now. */
+  function pushContactAdif(lines, rec, c) {
+    for (const r of ContactParks.listedLive(c, activationSig ? '' : activationRef)) {
+      lines.push(rec + af('MY_SIG', r.sig) + af('MY_SIG_INFO', r.ref) + af('MY_GRIDSQUARE', phoneGrid) + '<EOR>\n');
+    }
+  }
+
   function exportAdif() {
     const lines = ['POTACAT ECHOCAT ADIF Export\n<ADIF_VER:5>3.1.4\n<PROGRAMID:7>POTACAT\n<EOH>\n'];
     for (const c of sessionContacts) {
@@ -8690,11 +8677,7 @@
       }
       if (c.rstSent) rec += af('RST_SENT', c.rstSent);
       if (c.rstRcvd) rec += af('RST_RCVD', c.rstRcvd);
-      if (activationSig) rec += af('MY_SIG', activationSig);
-      if (activationRef) rec += af('MY_SIG_INFO', activationRef);
-      if (phoneGrid) rec += af('MY_GRIDSQUARE', phoneGrid);
-      rec += '<EOR>\n';
-      lines.push(rec);
+      pushContactAdif(lines, rec, c);
     }
     for (const c of offlineQueue) {
       let rec = '';
@@ -8709,11 +8692,7 @@
         rec += af('QSO_DATE', dateStr);
         rec += af('TIME_ON', String(d.getUTCHours()).padStart(2, '0') + String(d.getUTCMinutes()).padStart(2, '0'));
       }
-      if (activationSig) rec += af('MY_SIG', activationSig);
-      if (activationRef) rec += af('MY_SIG_INFO', activationRef);
-      if (phoneGrid) rec += af('MY_GRIDSQUARE', phoneGrid);
-      rec += '<EOR>\n';
-      lines.push(rec);
+      pushContactAdif(lines, rec, c);
     }
     const blob = new Blob([lines.join('')], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);

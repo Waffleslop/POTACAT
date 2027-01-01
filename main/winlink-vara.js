@@ -1,10 +1,16 @@
 // VARA's settings: its ports, the PC it runs on, where the program is, and writing its sound devices. Starting VARA for a session stays in main.js.
+const fs = require('fs');
+const path = require('path');
+const VaraProcess = require('../lib/vara-process');
+const VaraSetup = require('../lib/vara-setup');
+const WinlinkPat = require('../lib/winlink-pat');
+
 module.exports = function startWinlinkVara({
-  path, fs, WinlinkPat, VaraProcess, VaraSetup, saveSettings, winlinkActiveRig, _findBinary, findArdop, winlinkAutoAudio,
-  listArdopDevices, winlinkLog, winlinkVaraReady, winlinkPush,
+  settingsOwner, saveSettings, winlinkActiveRig, _findBinary, findArdop, winlinkAutoAudio, listArdopDevices, winlinkLog,
+  winlinkVaraReady, winlinkPush,
 }) {
 let settings = null;
-function share(now) { ({ settings } = now); }
+settingsOwner.watch((s) => { settings = s; });
 
 function _winlinkVaraPort() {
   const n = parseInt(settings.winlinkVaraPort, 10);
@@ -205,7 +211,7 @@ async function winlinkVaraSetup({ kind: k, devices, inputLabel, outputLabel } = 
 }
 
 return {
-  share, _winlinkVaraPort, _winlinkVaraHost, _winlinkVaraHostBad, _winlinkVaraLaunches, _winlinkVaraFmPort, winlinkPotacatComPorts,
+  _winlinkVaraPort, _winlinkVaraHost, _winlinkVaraHostBad, _winlinkVaraLaunches, _winlinkVaraFmPort, winlinkPotacatComPorts,
   _winlinkVaraEnabled, findVara, winlinkVaraConfigure, winlinkVaraSetup,
 };
 };

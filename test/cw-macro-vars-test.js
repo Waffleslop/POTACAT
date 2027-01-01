@@ -126,12 +126,13 @@ test('main.js: every stop drops a device text that still waits, and the device h
   const start = require('../main/cw-macro-vars');
   const keyed = [], told = [];
   let answer = null, ask = null;
+  const windows = require('../lib/owned-value').ownedValues(['main']);
   const cw = start({
-    CwMacroVars: V, CwRemoteExpand: require('../lib/cw-remote-expand'), JtcatParser: { baseCall: (c) => c }, qrz: null,
+    windows, qrz: null,
     typedCalls: { current: () => 'K1ABC' }, sendCatLog: () => {}, sendCwTextToRadio: (t) => keyed.push(t), getTunedSpot: () => null,
   });
   const main1 = { send: (_ch, id) => { ask = id; } };
-  cw.share({ win: { isDestroyed: () => false, webContents: main1 } });
+  windows.set('main', { isDestroyed: () => false, webContents: main1 });
   cw.register({ on: (_ch, fn) => { answer = (vars) => fn({ sender: main1 }, ask, vars); }, handle() {} });
   const tick = () => new Promise(setImmediate);
   // main.js's own stop paths, run for real around that sender.

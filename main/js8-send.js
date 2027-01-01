@@ -1,6 +1,8 @@
 // Sending a JS8 message: queue it, or let it wait behind the one going out, and say what was dropped (#1429).
+const PassEnforcementLib = require('../lib/pass-enforcement');
+
 module.exports = function startJs8Send({
-  js8Addr, PassEnforcementLib, sendCatLog, js8Engine, onAirCall, js8AutoPickQuietFreq, js8PushThreads, js8PushStatus, now,
+  js8Addr, sendCatLog, js8Engine, onAirCall, js8AutoPickQuietFreq, js8PushThreads, js8PushStatus, now,
 }) {
 /**
  * Transmit. Composes the directed form, hands the text to the engine's

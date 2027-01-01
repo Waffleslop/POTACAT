@@ -68,8 +68,8 @@ test('MY_ANTENNA read back wherever MY_RIG is read', () => {
   assert.ok(/myRig: f\.MY_RIG \|\| '',\s*\n\s*myAntenna: f\.MY_ANTENNA \|\| '',/.test(main), 'WSJT-X bridge');
   assert.ok(/myRig: raw\.MY_RIG \|\| '',\s*\n\s*myAntenna: raw\.MY_ANTENNA \|\| '',/.test(main), 'rawQsoToQsoData (resend, Cloud pull forward)');
   assert.ok(/myRig: q\.MY_RIG \|\| '',\s*\n\s*myAntenna: q\.MY_ANTENNA \|\| '',/.test(main), 'Past Activations');
-  const app = R('renderer/app.js');
-  assert.ok(/myRig: c\.myRig \|\| '',\s*\n\s*myAntenna: c\.myAntenna \|\| '',/.test(app), 'Past Activations export');
+  const [out] = require('../lib/activation-rows').exportQsos({ date: '20261201', contacts: [{ myRig: 'IC-7300', myAntenna: 'EFHW' }] });
+  assert.deepStrictEqual([out.myRig, out.myAntenna], ['IC-7300', 'EFHW'], 'Past Activations export');
   // Every main.js MY_RIG read has its MY_ANTENNA twin.
   const rigReads = (main.match(/myRig: \w+\.MY_RIG \|\| ''/g) || []).length;
   const antReads = (main.match(/myAntenna: \w+\.MY_ANTENNA \|\| ''/g) || []).length;
