@@ -362,7 +362,7 @@ test('both JTCAT transmit handlers stop at a refused key-down, before any audio 
   const single = MAIN.slice(MAIN.indexOf("ft8Engine.on('tx-start', (data) => {"), MAIN.indexOf("ft8Engine.on('tx-end', () => {"));
   const k = single.search(/if \(!tciDirectTx && handleRemotePtt\(true, \{[^\n]*\}\) === false\) \{\n[^\n]*\n\s*jtcatRefuseTx\(jtcatPttRefused\(\)\);[^\n]*\n\s*return;/);
   assert.ok(k > 0, 'the single-radio handler');
-  for (const audio of ["'jtcat-tx-audio'", 'armJtcatTxFailsafe(', 'k4JtcatTx(data', 'smartSdrAudio.']) {
+  for (const audio of ["'jtcat-tx-audio'", 'armJtcatTxFailsafe(', 'k4JtcatTx(k4Over', 'smartSdrAudio.']) {
     const at = single.indexOf(audio, k);
     assert.ok(at > k, audio + ' comes after the refusal check');
     assert.ok(single.slice(single.indexOf('const modeForTx'), k).indexOf(audio) < 0, audio + ' is not reached before it');

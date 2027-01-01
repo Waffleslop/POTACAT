@@ -278,6 +278,13 @@ const TESTS = [
   'test/freedv-diag-test.js', // #717: FreeDV audio in, sync on/off and capture failures in the session log, rate-limited
   'test/freedv-lan-feed-test.js', // #1244: SCU-LAN10 audio feeds FreeDV receive at 8 kHz; the sound-card copy yields while it arrives
   'test/k4-jtcat-tx-test.js', // #1283: JTCAT over a K4 network link: Opus frames (lead/tail, clip), real-time pace, PTT release and send failure stop it, dispatcher branch
+  'test/k4-over-test.js', // #2132: K4 network link: the audio is ready before the key; a failure before it keys nothing, one during the over unkeys
+  'test/k4-tx-hold-test.js', // #2132: a K4 POTACAT left in transmit gets RX; on the next connect; no other K4, and never during an over of ours
+  'test/k4-voice-tx-test.js', // #2132: ECHOCAT voice over a K4 network link: only the microphone of whoever keyed, nothing after the release, refused when it cannot be sent
+  'test/k4-macro-test.js', // #2132: a voice macro goes over a K4 network link, ready before the key; refused, the radio is sent nothing
+  'test/k4-tune-test.js', // #2132: the Tune tone goes over a K4 network link, ready before the key; refused, the radio is sent nothing
+  'test/k4-multi-slice-test.js', // #2132: multi-slice JTCAT goes over a K4 network link, ready before the key; RX; at every tx-end
+  'test/k4-refused-over-test.js', // #2132: a refused over on a K4 network link sends the radio nothing, now or at link-up, and counts as a try
   'test/k4-network-sstv-meter-test.js', // K4 over the network: S-meter from SMH (dBm), SSTV over the K4 link
   'test/k4-opus-pcm-test.js', // #1279: K4 network RX audio: Opus decode() bytes are viewed as Int16 samples (aligned and odd offsets, real round trip)
   'test/check-mac-minimum-test.js', // #1515: the macOS a compiled addon asks for is read from the file; newer than 12, the wrong processor or a build-machine library fails
@@ -1058,6 +1065,10 @@ const TESTS = [
   'test/phone-activation-gear-test.js', // #975: log-qso keeps the phone's rig and antenna (64 chars), desktop rig otherwise; MY_ANTENNA written and read back
   'test/log-qso-idempotent-test.js', // #733: log-qso idempotent by uuid; the log's uuid index; no duplicate uuid reaches the Cloud
   'test/qso-identity-test.js', // #988: which QSO a Logbook edit/delete means: uuid, else CALL+QSO_DATE+TIME_ON+BAND+MODE; refuse when no single match
+  'test/log-backup-test.js', // #1541: automatic log backups: what is kept, what is removed, a folder that is away, a full drive
+  'test/log-backup-writer-test.js', // #1541: a backup never holds up a rewrite of the log, and the log before a change is kept
+  'test/log-backup-main-test.js', // #1541: Settings > Logging > Log Backups, over the real worker
+  'test/log-restore-test.js', // #1541: Import Log with one of our own backups: nothing doubled, and a contact deleted from the Cloud comes back for good
   'test/logbook-delete-988-test.js', // #988: Logbook deletes/edits hit the clicked QSO after a delete; a uuid-less delete is written; ECHOCAT reports the real result
   'test/hunt-polish-test.js', // Hunt says who it is working; web Filters with Hunt off and for a guest; the list saved on every change; the review window closes on decline
   'test/jtcat-hunt-try-not-worked-test.js', // #1119: only a completed QSO marks a Hunt station for the session; a give-up gets the timed skip

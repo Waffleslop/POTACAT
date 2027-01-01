@@ -187,7 +187,7 @@ test('main.js: jtcatRefuseTx(reason) exists and calls the engine\'s txRefused', 
   const at = MAIN.indexOf('function jtcatRefuseTx(');
   assert.ok(at > 0, 'jtcatRefuseTx missing');
   const body = MAIN.slice(at, MAIN.indexOf('\n}', at));
-  assert.ok(/ft8Engine\.txRefused\(reason\)/.test(body), 'must call txRefused(reason)');
+  assert.ok(/eng\.txRefused\(reason\)/.test(body), 'must call txRefused(reason)');
 });
 
 test('main.js: every tx-start guard before the key-down refuses through jtcatRefuseTx, none through txComplete', () => {
