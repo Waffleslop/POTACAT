@@ -8,11 +8,12 @@ const { fetchSpots: fetchWwbotaSpots, disconnect: wwbotaDisconnect } = require('
 const { fetchSpots: fetchGmaSpots } = require('../lib/gma');
 const { fetchSpots: fetchParcSpots } = require('../lib/parc');
 const { fetchSpots: fetchTilesSpots } = require('../lib/tiles');
+const { parseWatchlist, watchlistMatch } = require('../lib/watchlist-rules');
 
 module.exports = function startSpotFetch({
   windows, settingsOwner, sendCatLog, panadapterWantsSource, processPotaSpots, processSotaSpots, processWwffSpots, processLlotaSpots, processWwbotaSpots,
-  processGmaSpots, processParcSpots, processTilesSpots, sendMergedSpots, currentWsjtx, scheduleWsjtxHighlights, parseWatchlist,
-  watchlistMatch, notifyWatchlistSpot,
+  processGmaSpots, processParcSpots, processTilesSpots, sendMergedSpots, currentWsjtx, scheduleWsjtxHighlights,
+  notifyWatchlistSpot,
 }) {
 let win = null;
 let settings = null;
