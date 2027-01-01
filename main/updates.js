@@ -45,13 +45,21 @@ function macUpdateBlocker() {
 // and the GitHub fallback swallowed every failure. One pending manual check at
 // a time; each updater outcome, the fallback, and a watchdog resolve it.
 const updateFeedback = require('../lib/update-feedback');
+const macLine = require('../lib/mac-update-line');
+// A Mac on macOS 12 has its own place for updates and is never offered 2.0.
+const onMacos12 = macLine.isMacos12Line(process.platform, require('os').release());
+const downloadPage = onMacos12 ? macLine.PAGE_URL : updateFeedback.RELEASES_URL;
 const MANUAL_CHECK_TIMEOUT_MS = 45000;
 let manualUpdateCheck = null; // { timer, canAutoInstall } while a manual check is pending
 
 function sendUpdateCheckStatus(outcome, info) {
-  const msg = updateFeedback.manualCheckMessage(outcome, Object.assign({ currentVersion: app.getVersion() }, info));
+  const msg = updateFeedback.manualCheckMessage(outcome, Object.assign({ currentVersion: app.getVersion(), pageUrl: downloadPage }, info));
   try { sendCatLog('[update] manual check: ' + outcome + ' - ' + msg.text); } catch {}
   if (win && !win.isDestroyed()) win.webContents.send('update-check-status', Object.assign({ outcome }, msg));
+}
+
+function sendUpdateError(message) {
+  win.webContents.send('update-error', message, updateFeedback.autoUpdateFailedText(message, onMacos12 ? downloadPage : ''));
 }
 
 function startManualCheck(canAutoInstall) {
@@ -82,6 +90,12 @@ const { autoUpdater } = require('electron-updater');
 _autoUpdater = autoUpdater;
 autoUpdater.autoDownload = false;
 autoUpdater.autoInstallOnAppQuit = false;
+if (onMacos12) {
+  autoUpdater.setFeedURL({ provider: 'generic', url: macLine.FEED_URL, useMultipleRangeRequest: false });
+  // Whatever that place may hold by mistake, 2.0 is refused here too.
+  const standard = autoUpdater.isUpdateSupported;
+  autoUpdater.isUpdateSupported = (info) => macLine.runsOnMacos12(info && info.version) && standard(info);
+}
 // Route updater activity through sendCatLog, not just the console — a
 // user's "the update didn't apply" report is undiagnosable when the
 // updater's own story never reaches session.log (first Mac field test,
@@ -121,6 +135,7 @@ autoUpdater.on('update-downloaded', () => {
 });
 
 autoUpdater.on('update-not-available', (info) => {
+  if (onMacos12) { reportNothingNewerOnMacos12({}); return; }
   // A manual check gets the version-naming message; the launch check keeps
   // its short "You're up to date!" toast.
   if (reportManualCheck('up-to-date', { latestVersion: info && info.version })) return;
@@ -129,12 +144,13 @@ autoUpdater.on('update-not-available', (info) => {
   }
 });
 
-autoUpdater.on('error', (err) => {
+autoUpdater.on('error', (/** @type {Error & { code?: string }} */ err) => {
   console.error('autoUpdater error:', err);
   try { sendCatLog('[update] error: ' + (err && err.message || err)); } catch {}
+  if (onMacos12 && err && err.code === 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND') { reportNothingNewerOnMacos12({ unknown: true }); return; }
   if (reportManualCheck('error', { message: updateFeedback.describeUpdateError(err) })) return;
   if (win && !win.isDestroyed()) {
-    win.webContents.send('update-error', err?.message || String(err));
+    sendUpdateError(err?.message || String(err));
   }
 });
 return autoUpdater;
@@ -162,7 +178,7 @@ ipcMain.on('install-update', async () => {
   const blocker = macUpdateBlocker();
   if (blocker) {
     sendCatLog('[update] REFUSING install: ' + blocker);
-    if (win && !win.isDestroyed()) win.webContents.send('update-error', blocker);
+    if (win && !win.isDestroyed()) sendUpdateError(blocker);
     return;
   }
   sendCatLog('[update] quitAndInstall — applying the downloaded update now');
@@ -176,8 +192,8 @@ ipcMain.on('install-update', async () => {
     // operator the download, instead of leaving them clicking.
     const stall = setTimeout(() => {
       sendCatLog('[update] STALLED: still running 20 s after quitAndInstall — the updater did not restart POTACAT (see the [updater] lines above). Offered the manual download.');
-      if (win && !win.isDestroyed()) win.webContents.send('update-error', 'The update downloaded but did not start. Install it by hand this once — the download page is opening — and automatic updates carry on from there.');
-      try { require('electron').shell.openExternal('https://github.com/Waffleslop/POTACAT/releases/latest'); } catch {}
+      if (win && !win.isDestroyed()) sendUpdateError('The update downloaded but did not start. Install it by hand this once — the download page is opening — and automatic updates carry on from there.');
+      try { require('electron').shell.openExternal(downloadPage); } catch {}
     }, 20000);
     if (typeof stall.unref === 'function') stall.unref();
     try {
@@ -185,7 +201,7 @@ ipcMain.on('install-update', async () => {
     } catch (err) {
       clearTimeout(stall);
       sendCatLog('[update] quitAndInstall threw: ' + (err && err.message || err));
-      if (win && !win.isDestroyed()) win.webContents.send('update-error', 'The update could not be applied: ' + (err && err.message || err));
+      if (win && !win.isDestroyed()) sendUpdateError('The update could not be applied: ' + (err && err.message || err));
     }
   });
 });
@@ -197,39 +213,88 @@ ipcMain.on('check-for-updates', () => { checkForUpdates({ manual: true }); });
 // read as "up to date" (#186); now a manual check always hears the outcome,
 // while the launch check stays quiet on errors.
 function checkForUpdatesManual() {
-  const https = require('https');
   const currentVersion = require('../package.json').version;
+  askGitHub(onMacos12 ? 'tags/' + macLine.TAG : 'latest', (err, res) => {
+    if (err) {
+      sendCatLog('[update] GitHub release check failed: ' + (err && err.message || err));
+      reportManualCheck('error', { message: updateFeedback.describeUpdateError(err) });
+      return;
+    }
+    const { body } = res;
+    if (onMacos12 && (res.statusCode === 200 || res.statusCode === 404)) {
+      const found = res.statusCode === 200 ? macLine.newestOnLine(body) : null;
+      if (!found) reportNothingNewerOnMacos12({ unknown: true });
+      else if (updateFeedback.isNewerVersion(currentVersion, found.version)) offerDownload(found);
+      else reportNothingNewerOnMacos12({});
+      return;
+    }
+    const r = updateFeedback.interpretLatestRelease({ statusCode: res.statusCode, body, currentVersion });
+    if (r.outcome === 'available') {
+      offerDownload({ version: r.version, url: r.url, name: r.headline });
+    } else if (r.outcome === 'up-to-date') {
+      if (!reportManualCheck('up-to-date', { latestVersion: r.version }) && win && !win.isDestroyed()) {
+        win.webContents.send('update-up-to-date');
+      }
+    } else {
+      sendCatLog('[update] GitHub release check failed: HTTP ' + res.statusCode + ' - ' + r.message);
+      reportManualCheck('error', { message: r.message });
+    }
+  });
+}
+
+/** One question to GitHub about a release: done(err) or done(null, { statusCode, body }). */
+function askGitHub(what, done) {
   const options = {
     hostname: 'api.github.com',
-    path: '/repos/Waffleslop/POTACAT/releases/latest',
-    headers: { 'User-Agent': 'POTACAT/' + currentVersion },
+    path: '/repos/Waffleslop/POTACAT/releases/' + what,
+    headers: { 'User-Agent': 'POTACAT/' + require('../package.json').version },
     timeout: 10000,
   };
-  const req = https.get(options, (res) => {
+  const req = require('https').get(options, (res) => {
     let body = '';
     res.on('data', (chunk) => { body += chunk; });
-    res.on('end', () => {
-      const r = updateFeedback.interpretLatestRelease({ statusCode: res.statusCode, body, currentVersion });
-      if (r.outcome === 'available') {
-        reportManualCheck('available', { latestVersion: r.version });
-        if (win && !win.isDestroyed()) {
-          win.webContents.send('update-available', { version: r.version, url: r.url, headline: r.headline });
-        }
-      } else if (r.outcome === 'up-to-date') {
-        if (!reportManualCheck('up-to-date', { latestVersion: r.version }) && win && !win.isDestroyed()) {
-          win.webContents.send('update-up-to-date');
-        }
-      } else {
-        sendCatLog('[update] GitHub release check failed: HTTP ' + res.statusCode + ' - ' + r.message);
-        reportManualCheck('error', { message: r.message });
-      }
-    });
+    res.on('end', () => done(null, { statusCode: res.statusCode, body }));
   });
   req.on('timeout', () => { req.destroy(Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' })); });
-  req.on('error', (err) => {
-    sendCatLog('[update] GitHub release check failed: ' + (err && err.message || err));
-    reportManualCheck('error', { message: updateFeedback.describeUpdateError(err) });
+  req.on('error', done);
+}
+
+/** The green bar with a Download link, and the answer to a manual check. */
+function offerDownload({ version, url, name }) {
+  reportManualCheck('available', { latestVersion: version, canAutoInstall: false });
+  if (win && !win.isDestroyed()) win.webContents.send('update-available', { version, url, headline: name });
+}
+
+// macOS 12, and its own place has nothing newer. "You're up to date" is not the
+// whole truth once 2.0 is out, so ask what the newest POTACAT is. If that
+// question fails, the plain answer still holds for this Mac.
+// `unknown`: its own place could not be read, so nothing is claimed about it; a
+// 1.x version is still offered from the main release page.
+/** @param {{ unknown?: boolean }} why */
+function reportNothingNewerOnMacos12({ unknown }) {
+  const currentVersion = app.getVersion();
+  askGitHub('latest', (err, res) => {
+    const r = err ? { outcome: 'error' } : updateFeedback.interpretLatestRelease({ ...res, currentVersion });
+    const verdict = macLine.verdict(currentVersion, r.version || null);
+    sendCatLog('[update] macOS 12: nothing newer for this Mac; newest POTACAT is ' + (r.version || 'not known') + ' - ' + verdict);
+    if (verdict === 'available') { offerDownload({ version: r.version, url: r.url, name: r.headline }); return; }
+    if (unknown && (verdict === 'last-planned' || !r.version)) {
+      reportManualCheck('error', { message: 'The updates for macOS 12 could not be read.' });
+      return;
+    }
+    if (reportManualCheck(verdict, { latestVersion: r.version })) return;
+    if (!win || win.isDestroyed()) return;
+    // At launch the longer message comes once for each version, not every day.
+    if (verdict === 'last-planned' && firstLastPlannedNotice(currentVersion)) sendUpdateCheckStatus('last-planned', {});
+    else win.webContents.send('update-up-to-date');
   });
+}
+
+function firstLastPlannedNotice(version) {
+  const file = path.join(app.getPath('userData'), 'last-planned-notice.txt');
+  try { if (fs.readFileSync(file, 'utf8') === version) return false; } catch { /* not shown yet */ }
+  try { fs.writeFileSync(file, version); } catch (err) { sendCatLog('[update] could not note the message as shown: ' + (err && err.message)); }
+  return true;
 }
 
 function isNewerVersion(current, latest) {

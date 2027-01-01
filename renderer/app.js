@@ -19613,7 +19613,7 @@ window.api.onDownloadProgress(({ percent }) => {
   actionBtn.textContent = `Downloading... ${percent}%`;
 });
 
-window.api.onUpdateError((msg) => {
+window.api.onUpdateError((msg, text) => {
   const actionBtn = document.getElementById('update-action-btn');
   actionBtn.textContent = 'Upgrade';
   actionBtn.disabled = false;
@@ -19622,9 +19622,7 @@ window.api.onUpdateError((msg) => {
   // feedback (WZ1H on macOS v1.5.23). Surface a toast so the user knows
   // something failed and can grab the build manually if needed.
   if (typeof showLogToast === 'function') {
-    showLogToast('Auto-update failed: ' + (msg || 'unknown error') +
-      ' — download manually from github.com/Waffleslop/POTACAT/releases',
-      { duration: 8000 });
+    showLogToast(text, { duration: 8000 }); // lib/update-feedback.js words it
   }
 });
 
