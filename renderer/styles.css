@@ -5812,6 +5812,32 @@ a.settings-echocat-badge-link:hover {
 .wfr-result-model { font-size: 16px; font-weight: 700; }
 .wfr-result-brand { font-size: 14px; color: var(--text-secondary); }
 .wfr-hint, .wfr-note { display: block; font-size: 14px; line-height: 1.4; margin: 4px 0; }
+/* What POTACAT found (lib/radio-detect.js), above the list of models. */
+.wfr-found { margin: 10px 0; }
+#welcome-radio-title:focus { outline: none; }
+.wfr-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.wfr-found-text { font-size: 17px; line-height: 1.45; margin: 0 0 6px; color: var(--text-primary); }
+.wfr-found-cards { display: flex; flex-direction: column; gap: 10px; margin: 10px 0; }
+.wfr-card {
+  padding: 14px; border-radius: 6px; overflow-wrap: anywhere;
+  background: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--border-primary);
+}
+.wfr-card[data-kind="found"] { border-color: var(--accent-green); }
+.wfr-card-title { font-size: 19px; font-weight: 700; line-height: 1.3; }
+.wfr-card-where { font-size: 16px; line-height: 1.45; margin-top: 3px; }
+.wfr-card-note { font-size: 15px; line-height: 1.45; margin-top: 6px; }
+#wfr-found-sub { font-size: 15px; margin-bottom: 12px; }
+.wfr-card-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.wfr-card-actions .log-save-btn { font-size: 16px; padding: 9px 20px; }
+.wfr-card-actions button:focus-visible, .wfr-found > button:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
+/* With the list open: one line that keeps its height whatever it says, so the
+   list does not move while the operator types. */
+.wfr-found-line { display: flex; align-items: center; gap: 12px; height: 46px; margin: 4px 0 8px; }
+.wfr-found-line .wfr-found-text {
+  flex: 1; min-width: 0; margin: 0; font-size: 15px; line-height: 1.35;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.wfr-found-line #wfr-found-show { flex: none; font-size: 14px; padding: 6px 12px; }
 .wfr-chosen { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-top: 4px; }
 .wfr-chosen-name { font-size: 18px; font-weight: 700; color: var(--text-primary); }
 .wfr-link {

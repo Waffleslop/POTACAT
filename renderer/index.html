@@ -5683,15 +5683,29 @@
     </section>
 
     <!-- Which radio (renderer/first-run-radio.js, lib/rig-quick-setup.js): the
-         model first, then what POTACAT fills in from it. Ports are the ones the
+         radio POTACAT can already see (lib/radio-detect.js), or the model from
+         the list; then what POTACAT fills in from it. Ports are the ones the
          system lists; no port is opened to look for a radio. -->
     <section class="welcome-screen hidden" id="welcome-screen-radio" data-step="radio">
-      <h3 id="welcome-radio-title">Which radio do you have?</h3>
-      <p class="welcome-text">Type its name, for example 7300, FT-710 or Flex. POTACAT fills in the rest.</p>
+      <h3 id="welcome-radio-title" tabindex="-1">Which radio do you have?</h3>
       <div id="wfr-pick">
+       <!-- What POTACAT found, kept up to date while this screen is open. The
+            line is short and keeps its height while the list below is open, so
+            nothing moves under the operator's typing. -->
+       <div id="wfr-found" class="wfr-found hidden">
+        <span id="wfr-found-live" class="wfr-sr" role="status" aria-live="polite"></span>
+        <p id="wfr-found-text" class="wfr-found-text" aria-hidden="true"></p>
+        <p id="wfr-found-sub" class="help-text wfr-note">POTACAT keeps looking: a radio you plug in now shows up here by itself, and so does a FlexRadio on your network.</p>
+        <div id="wfr-found-cards" class="wfr-found-cards"></div>
+        <button type="button" class="welcome-back-btn" id="wfr-found-show">Show what was found</button>
+        <button type="button" class="welcome-back-btn" id="wfr-open-list">Pick my radio from the list</button>
+       </div>
+       <div id="wfr-list">
+        <p class="welcome-text">Type its name, for example 7300, FT-710 or Flex. POTACAT fills in the rest.</p>
         <input type="text" id="wfr-search" class="wfr-search" placeholder="Search, for example IC-7300" autocomplete="off" spellcheck="false" aria-label="Search for your radio" aria-controls="wfr-results">
         <div id="wfr-results" class="wfr-results" role="listbox" aria-label="Radios"></div>
         <span class="help-text wfr-hint" id="wfr-search-hint" aria-live="polite">Start typing. Every radio POTACAT knows is listed.</span>
+       </div>
       </div>
       <div id="wfr-setup" class="hidden">
         <div class="wfr-chosen">
@@ -5803,6 +5817,7 @@
   <script src="../lib/rig-record.js"></script>
   <script src="../lib/rig-full-power-check.js"></script>
   <script src="../lib/rig-quick-setup.js"></script>
+  <script src="../lib/radio-detect.js"></script>
   <script src="../lib/radio-check.js"></script>
   <script src="../lib/tci-target.js"></script>
   <script src="../lib/tx-audio-input.js"></script>

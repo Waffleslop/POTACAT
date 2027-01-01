@@ -66,10 +66,27 @@ t('Find my radio only listens for the FlexRadio\'s own broadcast', () => {
   assert.ok(!/\.send\(/.test(fn), 'nothing is sent');
 });
 
+t('what POTACAT can already see: names only, on a press goes to the same save, and it stops with the screen', () => {
+  const rd = R('lib/radio-detect.js').replace(/^\s*\/\/.*$/gm, '');
+  assert.ok(!/require\((?!'\.\/rig-quick-setup'\))/.test(rd), 'the module can reach no port and no network');
+  assert.ok(!/window\.api|\.write\(|\.send\(|\.open\(/.test(rd));
+  assert.ok(!/innerHTML|insertAdjacentHTML/.test(code.replace(/sel\.innerHTML = '';/g, '')), 'device names are written as text');
+  const start = code.slice(code.indexOf('async function startFinding('), code.indexOf('function card('));
+  assert.ok(start.indexOf('s.remoteShack') > 0 && start.indexOf('s.remoteShack') < start.indexOf('RD.createWatcher('), 'not on another shack\'s screen');
+  const calls = (code.match(/saveAndCheck\(\)/g) || []).length;
+  assert.strictEqual(calls, 3, 'the function, Save, and Connect it');
+  assert.ok(/dlg\.addEventListener\('close', \(\) => \{ stopCheck\(\); stopFinding\(\); \}\);/.test(code));
+  const show = code.slice(code.indexOf('window.FirstRunRadio = {'));
+  assert.ok(/stopFinding\(\);\n\s*if \(step === 'radio'\)/.test(show), 'leaving the step stops it');
+  // The list of ports is still only the system's list, with what the devices say of themselves.
+  const fn = cat.slice(cat.indexOf('async function listSerialPorts()'), cat.indexOf('// --- rigctld (Hamlib) client ---'));
+  for (const k of ['serialNumber', 'pnpId', 'vendorId', 'productId']) assert.ok(fn.includes(k + ': p.' + k), k);
+});
+
 t('the CAT link starts once, from Save, after the radio is saved', () => {
   const calls = code.match(/window\.api\.connectCat\(/g) || [];
   assert.strictEqual(calls.length, 1);
-  const save = code.slice(code.indexOf("saveBtn.addEventListener('click'"), code.indexOf("$('wfr-back')"));
+  const save = code.slice(code.indexOf('async function saveAndCheck('), code.indexOf("$('wfr-back')"));
   const saved = save.indexOf('await window.api.saveSettings(Q.activationPatch(s.rigs, rig));');
   const connect = save.indexOf('window.api.connectCat(rig.catTarget);');
   assert.ok(saved > 0 && connect > saved, 'saved first, then connected');
@@ -103,7 +120,7 @@ t('the screens are in the Welcome dialog and load after Station Setup', () => {
   const ss = html.indexOf('<script src="station-setup.js"></script>');
   const fr = html.indexOf('<script src="first-run-radio.js"></script>');
   assert.ok(ss > 0 && fr > ss);
-  for (const lib of ['rig-record', 'rig-quick-setup', 'radio-check']) {
+  for (const lib of ['rig-record', 'rig-quick-setup', 'radio-detect', 'radio-check']) {
     const i = html.indexOf('<script src="../lib/' + lib + '.js"></script>');
     assert.ok(i > 0 && i > html.indexOf('<script src="../lib/rig-model-connection.js"></script>') && i < html.indexOf('<script src="app.js"></script>'), lib);
   }

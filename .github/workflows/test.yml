@@ -164,6 +164,10 @@ jobs:
         env:
           LAYOUT_REQUIRED: '1'
         run: xvfb-run -a node test/header-wrap-layout-test.js
+      - name: First run, the radio POTACAT found (states, focus, themes)
+        env:
+          LAYOUT_REQUIRED: '1'
+        run: xvfb-run -a node test/first-run-found-test.js
       - name: Modem audio bridge (real bridge window, fake audio device, real modem socket)
         env:
           LAYOUT_REQUIRED: '1'
