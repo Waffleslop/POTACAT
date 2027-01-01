@@ -396,7 +396,7 @@ const FilterStep = require('./lib/filter-step');
 const SplitUp = require('./lib/split-up'); // #689: split up N from the VFO window
 const SpotBandFilter = require('./lib/spot-band-filter');
 const SstvStartBand = require('./lib/sstv-start-band');
-const IdleHfBand = require('./lib/idle-hf-band'); // idle JTTY and JS8: 20 m by day, 40 m at night, only on a radio that has them
+const IdleHfBand = require('./lib/idle-hf-band'); // Idle Mode's JTTY, JS8, WSPR and PSK31: only bands the radio has
 const { activationStationFill } = require('./lib/activation-station'); // N7VBN: station side of activation records
 const { freqToBand, BANDS } = require('./lib/bands');
 const BandLastFreq = require('./lib/band-last-freq'); // a band button returns to the rig's last frequency there (#680)
@@ -38273,7 +38273,7 @@ function applyIdleModeChange(msg) {
 }
 
 const isDaytimeAtStation = () => isDaytimeAt(gridToLatLon(settings.grid), new Date());
-const idleHfBand = IdleHfBand.createIdleHfBand({ getBands: activeRigBands, isDaytime: isDaytimeAtStation, onJs8Dial: js8OnJs8Dial, log: sendCatLog });
+const idleHfBand = IdleHfBand.createIdleHfBand({ getSettings: () => settings, getBands: activeRigBands, isDaytime: isDaytimeAtStation, onJs8Dial: js8OnJs8Dial, pskBands: Object.keys(PSK_IDLE_DIALS), log: sendCatLog });
 
 // Idle JTTY: move to the other band at sunrise/sunset, and say so IN the feed (a marker row on every
 // surface, replayed at connect: it rides the JTTY row stream), or silence there reads as a dead band.
@@ -38469,7 +38469,7 @@ function startAutoSstvTimer() {
     const idle = Date.now() - lastActivityTime;
     if (!autoSstvActive && idle >= thresholdMs) {
       if (!isRemoteMode() && !winlinkListenSettings().on && idleHfBand.blocks(settings.idleRxMode, lastActivityTime)) {
-        _idleRxCheckingRadio = false; // JTTY or JS8 on a radio without 20 m or 40 m: nothing starts, polling stays as it is
+        _idleRxCheckingRadio = false; // a radio with none of this mode's bands: nothing starts, polling stays as it is
       } else if (idlePolePaused && cat && cat.resumePolling && !_idleRxCheckingRadio) {
         // #1051: polling paused for inactivity cannot see a knob turn, so the radio is read
         // again first: a dial that moved since is someone at the radio (idleRxNoteActivity) and
@@ -38586,9 +38586,7 @@ function triggerAutoSstv() {
     autoIdleJtcatOpenedPopout = !(jtcatPopoutWin && !jtcatPopoutWin.isDestroyed());
     if (idleMode === 'wspr') {
       // A band this radio is used on (an IC-7100 had 20 m turned off and was sent there anyway).
-      const saved = settings.idleWsprBand || '20m';
-      const band = IdleWsprBand.pickIdleWsprBand(saved, activeRigBands()) || saved;
-      if (band !== saved) sendCatLog(`[Auto-RX] WSPR: ${saved} is not one of this radio's bands — listening on ${band} instead (tick the bands under Check all bands in Settings > Radio, Edit the rig)`);
+      const band = idleHfBand.startBand('wspr');
       const dialMhz = wsprBands.dialForBand(band) || 14.0956;
       settings.jtcatLastMode = 'WSPR';
       settings.wsprHopEnabled = settings.idleWsprBandHop === true;
@@ -38618,7 +38616,7 @@ function triggerAutoSstv() {
       }
       sendCatLog('[Auto-RX] JTTY receive started — ' + band + ' (' + (dialKhz / 1000).toFixed(3) + ' MHz)' + idleHfBand.rhythm());
     } else {
-      const band = settings.idlePskBand || '20m';
+      const band = idleHfBand.startBand('psk31'); // the chosen one, if this radio has it
       const dialKhz = PSK_IDLE_DIALS[band] || 14070;
       settings.jtcatLastMode = 'PSK31';
       settings.jtcatLastBandFreq = dialKhz; // popout matches the PSK31 band button + tunes here
