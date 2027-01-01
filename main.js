@@ -449,7 +449,7 @@ const { createLaunchPing } = require('./lib/launch-ping'); // launch statistics 
 const OnboardingEvents = require('./lib/onboarding-events'); // anonymous first-run / Cloud step events
 const InstallDefaults = require('./lib/install-defaults'); // always-on features + the one-time defaults (Casey 2026-10-27)
 const ClusterNodeChoice = require('./lib/cluster-node-choice'); // turn saved cluster nodes on/off from the Source menu (LZ3AW item 1)
-const { parseWorkedQsos, parseAllQsos, parseAllRawQsos, parseAdifStream, parseSqliteFile, isSqliteFile, parseRecord: parseAdifRecord, normalizeMode: normalizeLogMode } = require('./lib/adif');
+const { parseWorkedQsos, parseAllQsos, parseAllRawQsos, parseSqliteFile, isSqliteFile, parseRecord: parseAdifRecord, normalizeMode: normalizeLogMode } = require('./lib/adif');
 const { qsoDayInScheduleEntry, matchChecklistItem, matchRegionPatterns, activeScheduleEntry, coveringScheduleEntries, matchingRegionEntry, matchEventQsoForStamp, retroStampMatches, retroCorrectStamps, unplacedCall, boardTouched } = require('./lib/event-progress');
 const { cwPaddleAvailability } = require('./lib/cw-paddle-availability');
 const CwKeyPortRoute = require('./lib/cw-key-port-route');
@@ -38016,7 +38016,6 @@ function shareWithMain() {
   logbookForwarding.share({ settings });
   logbookUploads.share({ settings });
   logImport.share({ win });
-  qrzHandlers.share({ settings, ctyDb });
   updates.share({ win, cloudTunnel });
   eventBoards.share({ settings, remoteServer });
 }
@@ -41189,8 +41188,8 @@ const logImport = require('./main/log-import')({
 });
 
 const qrzHandlers = require('./main/qrz')({
-  ipcMain, qrz, resolveCallsign, getCallAreaCoords, QrzClient, sendCatLog, parseAdifStream, importQsoRecords,
-  loadWorkedQsos, path, app, fs,
+  settingsOwner, ctyOwner, ipcMain, qrz, resolveCallsign, getCallAreaCoords, QrzClient, sendCatLog, importQsoRecords,
+  loadWorkedQsos, app,
 });
 
 // --- Channel files, park lists, counties ---

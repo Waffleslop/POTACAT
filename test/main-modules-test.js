@@ -60,13 +60,14 @@ test('logbook handlers and automatic uploads wait for Electron readiness', async
 
 test('QRZ and the map use the current operator and callsign database', async () => {
   const { routes, ipcMain } = handlers();
+  const settingsOwner = ownedValue(), ctyOwner = ownedValue();
   const qrz = startQrz({
-    ipcMain,
+    settingsOwner, ctyOwner, ipcMain,
     QrzClient: { checkApiKey: async (_, call) => call },
     resolveCallsign: (call, database) => database[call],
     getCallAreaCoords: () => null,
   });
-  qrz.share({ settings: { myCallsign: 'W1AW' }, ctyDb: null });
+  settingsOwner.set({ myCallsign: 'W1AW' });
   assert.equal(routes.size, 0);
   const { qrzDownloadLogbook } = qrz.register();
   assert.deepEqual([...routes.keys()].sort(), [
@@ -77,7 +78,8 @@ test('QRZ and the map use the current operator and callsign database', async () 
   assert.equal(await verify({}, 'test'), 'W1AW');
   assert.equal(locate({}, 'W1AW'), null);
   const entity = { lat: 40, lon: -100, name: 'United States' };
-  qrz.share({ settings: { myCallsign: 'N0CALL' }, ctyDb: { W1AW: entity } });
+  settingsOwner.set({ myCallsign: 'N0CALL' });
+  ctyOwner.set({ W1AW: entity });
   assert.equal(await verify({}, 'test'), 'N0CALL');
   assert.deepEqual(locate({}, 'W1AW'), { ...entity, source: 'cty' });
   const download = await qrzDownloadLogbook();
