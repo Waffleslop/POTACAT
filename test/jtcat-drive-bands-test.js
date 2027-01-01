@@ -1,43 +1,32 @@
 #!/usr/bin/env node
 'use strict';
-// JTCAT Drive kept per radio and band, and typed as a number (#1203).
+// JTCAT Drive kept per radio and band, and the owner's level around a Guest
+// Pass (#1203). Runs lib/jtcat-drive-bands.js; main.js's side of it and the
+// typing boxes are in jtcat-slider-wheel-test.js and level-box-test.js.
 const assert = require('assert');
-const path = require('path');
-const vm = require('vm');
-const { readSrc } = require('./_src');
 const D = require('../lib/jtcat-drive-bands');
-const main = readSrc(path.join(__dirname, '..', 'main.js'));
-const web = readSrc(path.join(__dirname, '..', 'renderer', 'remote.js'));
 
 let pass = 0, fail = 0;
 function test(name, fn) {
   try { fn(); pass++; console.log('  ok  ' + name); }
   catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + (e.stack || e.message)); }
 }
-function slice(src, from, to) {
-  const a = src.indexOf(from), b = src.indexOf(to, a + 1);
-  assert.ok(a >= 0 && b > a, 'slice ' + from);
-  return src.slice(a, b);
-}
 
-// main.js's own functions, with the windows and the engine stubbed.
+// A shack: the live level, the settings and the clock. apply() is what main.js's applyJtcatTxGain does.
 function shack(o) {
-  const sent = [];
-  const c = {
-    settings: { activeRigId: 'A', jtcatTxGain: 0.36 }, _jtcatDirectTxGainLevel: 0.36, _currentFreqHz: 0, tx: false, remote: false, pass: 'idle',
-    JTCAT_TX_SILENT_PCT: 5, _jtcatTxGainSaveTimer: null, clearTimeout() {}, setTimeout: () => 1, saveSettings() {}, sendCatLog() {},
-    freqToBand: (m) => (m > 14 && m < 14.4 ? '20m' : m > 7 && m < 7.3 ? '40m' : m > 21 && m < 21.5 ? '15m' : null),
-    isRemoteMode: () => c.remote, jtcatAnyTxActive: () => c.tx,
-    win: null, jtcatPopoutWin: { isDestroyed: () => false, webContents: { send: (ch, v) => sent.push(v) } },
-    remoteServer: { broadcastJtcatTxGainState: (m) => sent.push('phone ' + m.value) },
-    require: () => D, sent,
-  };
-  c.passEnforcement = { getState: () => c.pass };
+  const c = { settings: { activeRigId: 'A', jtcatTxGain: 0.36 }, live: 0.36, tx: false, remote: false, pass: 'idle', sent: [], timers: [] };
   Object.assign(c, o);
-  vm.createContext(c);
-  const body = slice(main, "const JtcatDriveBands = require(", 'function applyJtcatTxGain(') + slice(main, 'function applyJtcatTxGain(', '\n}\n') + '\n}\n';
-  vm.runInContext(body + 'this.dial = (mhz) => jtcatTxGainFollowBand(mhz * 1e6); this.set = applyJtcatTxGain; this.after = jtcatDriveAfterGuest;', c);
-  c.level = () => c.settings.jtcatTxGain;
+  c.set = (value, origin) => { const v = c.drive.set(value, origin); if (v == null) return; c.live = v; c.sent.push(v); };
+  c.drive = D.createDrive({
+    settings: () => c.settings, level: () => c.live, apply: c.set,
+    bandOf: (hz) => { const m = hz / 1e6; return m > 14 && m < 14.4 ? '20m' : m > 7 && m < 7.3 ? '40m' : m > 21 && m < 21.5 ? '15m' : null; },
+    remote: () => c.remote, sending: () => c.tx, passState: () => c.pass,
+  }, { setTimeout: (f) => { c.timers.push(f); return f; }, clearTimeout: (t) => { c.timers = c.timers.filter((f) => f !== t); } });
+  c.dial = (mhz) => c.drive.followBand(mhz * 1e6);
+  c.after = () => c.drive.afterGuest();
+  c.level = () => c.live;
+  // What the next start has: whatever a save writes now, read back as main.js does.
+  c.nextStart = () => { const s = JSON.parse(JSON.stringify(c.settings)); return shack({ settings: s, live: Number.isFinite(s.jtcatTxGain) ? s.jtcatTxGain : 1 }); };
   return c;
 }
 
@@ -49,12 +38,11 @@ test('each band gets back the level set on it', () => {
   c.set(0.81, 'popout');
   c.dial(14.074); assert.strictEqual(c.level(), 0.25);
   c.dial(7.074); assert.strictEqual(c.level(), 0.81);
-  assert.strictEqual(c._jtcatDirectTxGainLevel, 0.81, 'the direct audio routes too');
-  assert.ok(c.sent.includes(0.81) && c.sent.includes('phone 0.81'), 'the window and the phone follow');
+  assert.strictEqual(c.sent.pop(), 0.81, 'put in force through main.js, which tells the windows and the phone');
 });
 
 test('a band only passed through keeps nothing: Drive never jumps up to a level nobody set', () => {
-  const c = shack({ _jtcatDirectTxGainLevel: 1 });
+  const c = shack({ live: 1 });
   c.settings.jtcatTxGain = 1;
   for (const f of [14.074, 7.074, 21.074, 14.074]) c.dial(f);
   c.set(0.04, 'popout');
@@ -80,17 +68,15 @@ test('levels are per radio, and one set before the new radio reports a frequency
 });
 
 test('nothing changes during an over; it follows when the over ends, with no further report', () => {
-  const timers = [];
-  const c = shack({ setTimeout: (f) => timers.push(f) });
+  const c = shack();
   c.dial(7.074); c.set(0.81, 'popout'); c.dial(14.074); c.set(0.25, 'popout');
-  timers.length = 0;
   c.tx = true;
   c.dial(7.074);
   assert.strictEqual(c.level(), 0.25);
-  timers.shift()();
+  c.timers.shift()();
   assert.strictEqual(c.level(), 0.25, 'still sending: waits again');
   c.tx = false;
-  timers.shift()();
+  c.timers.shift()();
   assert.strictEqual(c.level(), 0.81);
 });
 
@@ -146,23 +132,20 @@ test('the owner takes the radio back: their level at once, and again after each 
     c.set(1, 'guest');
     assert.strictEqual(c.level(), 0.04, 'a guest changes nothing while the owner has the radio');
   }
-  assert.ok(/if \(state === 'paused'\) \{[^\n]*jtcatDriveAfterGuest\(\); \}/.test(main));
 });
 
 test('the owner\'s level never comes back in the middle of an over', () => {
   const run = (between) => {
-    const timers = []; // the 500 ms waits, not the save
-    const c = shack({ setTimeout: (f, ms) => { if (ms === 500) timers.push(f); } });
+    const c = shack();
     c.dial(14.074); c.set(0.81, 'popout');
     c.pass = 'active'; c.set(0.04, 'guest');
-    timers.length = 0;
     c.pass = 'paused'; c.tx = true; c.after();
     assert.strictEqual(c.level(), 0.04, 'sending: waits');
     between(c);
-    timers.shift()(); // still sending
+    (c.timers.shift() || (() => {}))(); // still sending
     const during = c.level();
     c.tx = false;
-    while (timers.length) timers.shift()();
+    while (c.timers.length) c.timers.shift()();
     return [during, c.level(), c];
   };
   assert.deepStrictEqual(run(() => {}).slice(0, 2), [0.04, 0.81]);
@@ -173,12 +156,6 @@ test('the owner\'s level never comes back in the middle of an over', () => {
   assert.strictEqual(lvl, 0.04);
   c.pass = 'ended'; c.after();
   assert.strictEqual(c.level(), 0.81);
-});
-
-test('wiring: the server says whether a guest sent it', () => {
-  const srv = readSrc(path.join(__dirname, '..', 'lib', 'remote-server.js'));
-  assert.ok(srv.includes("this.emit('jtcat-tx-gain', { value: msg.value, guest: !!ws._passSession });"));
-  assert.ok(main.includes("applyJtcatTxGain(value, guest ? 'guest' : 'remote');"));
 });
 
 test('a remote shack\'s radio is left to the shack', () => {
@@ -207,111 +184,82 @@ test('no frequency, or one outside a ham band, changes nothing', () => {
   assert.deepStrictEqual(c.sent, []);
 });
 
-test('wiring: it follows the dial, it is a machine setting, and Drive never sets watts', () => {
-  assert.ok(/if \(!\(sdrHoldsDial\(\) && hz === listenSdr\.hz\)\) jtcatTxGainFollowBand\(hz\);/.test(main));
-  assert.ok(/passEnforcement\.on\('ended'[\s\S]{0,900}jtcatDriveAfterGuest\(\);/.test(main));
-  assert.ok(/'jtcatTxGainByBand',/.test(slice(main, "'jtcatRxGainByBand',", "'winlinkTxGain'")));
-  assert.ok(!/TxPower|set-tx-power/.test(slice(main, 'function jtcatTxGainFollowBand(', '\n}\n')));
+// Fault: the level from before the pass came back, not the one kept for the band the pass moved to.
+test('a kept level loaded by a band change during a pass is the owner\'s from then on', () => {
+  const c = shack();
+  c.dial(7.074); c.set(0.81, 'popout');
+  c.dial(14.074); c.set(0.25, 'popout');
+  c.pass = 'active'; c.set(1, 'guest');
+  c.dial(7.074);
+  assert.strictEqual(c.level(), 0.81, 'the band\'s own level, not the guest\'s');
+  c.set(0.9, 'guest');
+  c.dial(21.074); // nothing kept here
+  assert.strictEqual(c.level(), 0.9);
+  c.pass = 'ended'; c.after();
+  assert.strictEqual(c.level(), 0.81, 'the last level of the owner\'s, not 0.25 from two bands ago');
+  assert.strictEqual(JSON.stringify(c.settings.jtcatTxGainByBand), '{"A":{"40m":0.81,"20m":0.25}}');
 });
 
-test('ECHOCAT Web: a typed value goes in through the slider, inside its limits', () => {
-  const seen = [];
-  const el = (o) => Object.assign({ h: {}, style: {}, textContent: '', kids: [], addEventListener(t, f) { this.h[t] = f; }, querySelector() { return this.kids[0] || null; }, appendChild(k) { this.kids.push(k); }, focus() {}, select() {} }, o);
-  const ctrl = el({ min: '0', max: '100', value: '100', dispatchEvent() { seen.push(Number(this.value)); } });
-  let box;
-  const ctx = { document: { createElement: () => (box = el({ value: '' })) }, Event: function E() {}, ctrl };
-  vm.createContext(ctx);
-  vm.runInContext(slice(web, 'function ft8LevelText(', '  ft8TypeLevel(ft8RxGain') + '\nthis.f = ft8TypeLevel; this.t = ft8LevelText;', ctx);
-  const type = (v, key) => {
-    const val = el({ textContent: '100%' });
-    ctx.f(ctrl, val); val.h.click(); box.value = v;
-    if (key) box.h.keydown({ key, preventDefault() {}, stopPropagation() {} });
-    box.h.blur();
-    return val.textContent;
-  };
-  type('37', 'Enter'); type('250', 'Enter'); type('-5', '');
-  assert.deepStrictEqual(seen, [37, 100, 0]);
-  assert.strictEqual(type('40', 'Escape'), '100%');
-  assert.strictEqual(type('', ''), '100%');
-  assert.strictEqual(seen.length, 3);
-  // A level that arrives while the box is open drops it; removal fires blur.
-  const val = el({ textContent: '100%' });
-  ctx.f(ctrl, val); val.h.click(); box.value = '9';
-  ctx.t(val, '20%'); box.h.blur();
-  assert.strictEqual(val.textContent, '20%');
-  assert.strictEqual(seen.length, 3, 'nothing sent back');
-  assert.ok(/ft8TypeLevel\(ft8TxGain, ft8TxGainVal\);/.test(web));
+test('the same when the guest had chosen the very level that is kept there', () => {
+  const c = shack();
+  c.dial(7.074); c.set(0.81, 'popout');
+  c.dial(14.074); c.set(0.25, 'popout');
+  c.pass = 'active'; c.set(0.81, 'guest');
+  c.dial(7.074); c.dial(21.074);
+  c.pass = 'ended'; c.after();
+  assert.strictEqual(c.level(), 0.81);
 });
 
-// The JTCAT window's own box code, with a slider and a readout stubbed.
-function popBox() {
-  const pop = readSrc(path.join(__dirname, '..', 'renderer', 'jtcat-popout.js'));
-  const seen = [];
-  const el = () => ({ h: {}, style: {}, title: 'x', kids: [], _t: '', addEventListener(t, f) { this.h[t] = f; }, querySelector() { return this.kids[0] || null; }, appendChild(k) { this.kids.push(k); }, focus() {}, select() {} });
-  const c = { seen, modeSelect: null };
-  const mk = () => { const e = el(); Object.defineProperty(e, 'textContent', { set(v) { e._t = v; e.kids = []; }, get() { return e._t; } }); return e; };
-  c.jpRfVal = mk();
-  c.ctrl = Object.assign(mk(), { min: '5', max: '100', step: '1', value: '50', tagName: 'INPUT', disabled: false });
-  c.ctrl.dispatchEvent = (e) => { if (e.t === 'input') { seen.push(Number(c.ctrl.value)); c.paint(Number(c.ctrl.value), true); } };
-  c.document = { createElement: () => (c.box = mk()) };
-  c.Event = function E(t) { this.t = t; };
-  c.jpRfCaps = { powerDecimals: 0 };
-  vm.createContext(c);
-  vm.runInContext('var jpRfKnown, JP_WSPR_CAP_WATTS = 1;' + slice(pop, '  function jpRfFormat(', '  function jpRfSend(') + slice(pop, '  function jpWheelAndType(', '  jpWheelAndType(jpRxGain') + '\nthis.paint = jpRfPaintValue; jpWheelAndType(ctrl, jpRfVal);', c);
-  c.open = () => { c.jpRfVal.h.click(); return c.box; };
-  return c;
-}
-
-test('JTCAT window: a TX power box left open does not send its old number', () => {
-  const c = popBox();
-  c.paint(50, true);
-  const box = c.open();
-  c.ctrl.value = '5'; c.paint(5, true); // the power was turned down elsewhere
-  box.h.blur();
-  assert.deepStrictEqual(c.seen, []);
-  assert.strictEqual(c.jpRfVal.textContent, '5 W', 'the readout is the radio\'s power now');
-  // A number typed is still sent on leaving, and Enter always sends.
-  const b2 = c.open(); b2.value = '20'; b2.h.blur();
-  const b3 = c.open(); b3.h.keydown({ key: 'Enter', preventDefault() {} });
-  assert.deepStrictEqual(c.seen, [20, 20]);
-  // Left for the slider: the slider decides.
-  const b4 = c.open(); b4.value = '100'; b4.h.blur({ relatedTarget: c.ctrl });
-  assert.deepStrictEqual(c.seen, [20, 20]);
+// Fault: closing POTACAT during a pass saved the guest's level as the owner's.
+test('whatever saves the settings during a pass, the owner\'s level is what is on disk', () => {
+  const c = shack();
+  c.dial(14.074); c.set(0.04, 'popout');
+  c.pass = 'active'; c.set(1, 'guest');
+  assert.strictEqual(c.level(), 1, 'the guest\'s is in force');
+  assert.strictEqual(c.settings.jtcatTxGain, 0.04);
+  const n = c.nextStart();
+  assert.strictEqual(n.level(), 0.04);
+  n.dial(7.074); assert.strictEqual(n.level(), 0.04, 'and on a band with nothing kept');
+  // The pass over but the last over still going out: closing then is the same.
+  c.pass = 'ended'; c.tx = true; c.after();
+  assert.strictEqual(c.level(), 1);
+  assert.strictEqual(c.nextStart().level(), 0.04);
 });
 
-test('ECHOCAT Web: moving the slider with a box open sends the slider\'s level only', () => {
-  const sent = [];
-  const mk = (o) => { const e = Object.assign({ h: {}, style: {}, kids: [], _t: '', addEventListener(t, f) { this.h[t] = f; }, querySelector() { return this.kids[0] || null; }, appendChild(k) { this.kids.push(k); }, focus() {}, select() {} }, o);
-    Object.defineProperty(e, 'textContent', { set(v) { const k = e.kids[0]; e._t = v; e.kids = []; if (k && k.h.blur) k.h.blur(); }, get() { return e._t; } }); return e; };
-  const els = {};
-  for (const id of ['ft8-rx-gain', 'ft8-tx-gain']) { els[id] = mk({ min: '0', max: '100', value: '50' }); els[id].dispatchEvent = () => els[id].h.input(); els[id + '-val'] = mk(); }
-  let box;
-  const ctx = { document: { getElementById: (id) => els[id], createElement: () => (box = mk({ value: '' })) }, Event: function E() {}, localStorage: { getItem: () => null, setItem() {} }, WebSocket: { OPEN: 1 }, ws: { readyState: 1, send: (m) => sent.push(Math.round(JSON.parse(m).value * 1e4) / 1e4) } };
-  vm.createContext(ctx);
-  vm.runInContext(slice(web, "  var ft8RxGain = document.getElementById('ft8-rx-gain');", '  // Waterfall toggle'), ctx);
-  for (const [id, want] of [['ft8-tx-gain', 0.01], ['ft8-rx-gain', 0.1]]) {
-    const ctrl = els[id], val = els[id + '-val'];
-    for (const typed of [null, '100']) {
-      // Touch: the box keeps the focus while the slider moves.
-      sent.length = 0; ctrl.value = '50'; val.h.click(); if (typed) box.value = typed;
-      ctrl.value = '10'; ctrl.h.input(); box.h.blur();
-      assert.deepStrictEqual(sent, [want], id + ' touch ' + typed);
-      assert.strictEqual(val.textContent, '10%');
-      // Mouse: pressing the slider takes the focus first.
-      sent.length = 0; ctrl.value = '50'; val.h.click(); if (typed) box.value = typed;
-      box.h.blur({ relatedTarget: ctrl }); ctrl.value = '10'; ctrl.h.input();
-      assert.deepStrictEqual(sent, [want], id + ' mouse ' + typed);
-      assert.strictEqual(val.textContent, '10%');
-    }
-  }
+test('an owner who never set a level has the one they had written down, not the guest\'s', () => {
+  const c = shack({ settings: { activeRigId: 'A' }, live: 0.5 });
+  c.pass = 'active'; c.set(1, 'guest');
+  assert.strictEqual(c.nextStart().level(), 0.5);
+  c.pass = 'ended'; c.after();
+  assert.strictEqual(c.level(), 0.5);
 });
 
-test('both pages drop an open box when a level comes from elsewhere', () => {
-  const pop = readSrc(path.join(__dirname, '..', 'renderer', 'jtcat-popout.js'));
-  for (const v of ['jpRxGainVal', 'jpTxGainVal']) assert.ok(pop.includes(`jpLevelText(${v}, pct + '%')`), v);
-  for (const v of ['rgVal', 'tgVal']) assert.ok(web.includes(`ft8LevelText(${v}, `), v);
-  assert.ok(/if \(done \|\| box\.dropped\) return;/.test(pop) && /if \(done \|\| box\.dropped\) return;/.test(web));
-  assert.ok(/if \(openBox && !openBox\.finished\) \{[^\n]* return; \}/.test(pop), 'the RF power box is not taken away mid-type');
+test('a window opened during a pass shows the level in force; otherwise the settings speak', () => {
+  const c = shack();
+  assert.deepStrictEqual(c.drive.shown(), {});
+  c.pass = 'active'; c.set(1, 'guest');
+  assert.deepStrictEqual(c.drive.shown(), { jtcatTxGain: 1 });
+  c.pass = 'ended'; c.after();
+  assert.deepStrictEqual(c.drive.shown(), {});
+});
+
+test('another radio chosen during a pass: the last radio\'s level is not put on it', () => {
+  const c = shack();
+  c.dial(14.074); c.set(0.81, 'popout'); c.dial(7.074); c.set(0.04, 'popout');
+  c.pass = 'active'; c.set(1, 'guest');
+  c.settings.activeRigId = 'B'; // off, or no frequency yet
+  c.settings.jtcatTxGain = 0.02;
+  c.pass = 'ended'; c.after();
+  assert.strictEqual(c.level(), 0.02);
+});
+
+test('the log line: whose level, the silent warning, and the RF power at the pass\'s cap', () => {
+  const c = shack();
+  assert.strictEqual(c.drive.line(0.25, 'popout', 0), '[JTCAT] TX power set to 50% by the JTCAT window');
+  assert.ok(/by the Guest Pass guest \(the FT8 audio level; the radio's RF power stays capped at the pass's 25 W\)$/.test(c.drive.line(1, 'guest', 25)));
+  assert.ok(/set to 5% by the ECHOCAT client \S WARNING: effectively silent/.test(c.drive.line(0.0025, 'remote', 0)));
+  c.dial(14.074);
+  assert.ok(/by the level kept for 20m$/.test(c.drive.line(0.25, 'band', 0)));
 });
 
 console.log(`\nJTCAT Drive per band: ${pass} passed, ${fail} failed`);

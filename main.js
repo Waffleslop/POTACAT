@@ -1729,83 +1729,24 @@ function jtcatRxGainFollowBand(hz) {
 // the moment of keying is the one recorded here). Every change is LOGGED
 // with its origin, once per adjustment — the line that would have found
 // Ted's problem from the bug report alone.
-// At or below this slider percent the square curve gives a gain under
-// 0.0025 (-52 dB): no radio's MOD level makes RF out of that. Not a refusal —
-// an operator may want a keyed carrier with no tone — but every TX at this
-// level is flagged in the log, on both sides of the IPC.
-const JTCAT_TX_SILENT_PCT = 5;
+// Whose level it is, and what is kept per radio and band (#1203): lib/jtcat-drive-bands.js.
+// settings.jtcatTxGain stays the owner's while a Guest Pass guest has set another.
+const jtcatDrive = require('./lib/jtcat-drive-bands').createDrive({
+  settings: () => settings, level: () => _jtcatDirectTxGainLevel, apply: (v, origin) => applyJtcatTxGain(v, origin),
+  bandOf: (hz) => freqToBand(hz / 1e6), remote: () => isRemoteMode(), sending: () => jtcatAnyTxActive(),
+  passState: () => (passEnforcement ? passEnforcement.getState() : 'idle'),
+});
 let _jtcatTxGainSaveTimer = null;
-function jtcatTxGainPct(gain) { return Math.round(Math.sqrt(Math.max(0, gain)) * 100); }
-// Kept per radio and band (#1203, lib/jtcat-drive-bands.js): only what the
-// operator set there. A Guest Pass guest's changes are not kept, and the
-// owner's level comes back when the owner takes the radio or the pass ends.
-// The owner may change it during a pass: that is their level from then on.
-const JtcatDriveBands = require('./lib/jtcat-drive-bands');
-let _jtcatDriveAt = null;      // { rigId, band } whose level is loaded
-let _jtcatDriveOwner = null;   // the level before a guest changed it
-let _jtcatDriveRetry = null;
-let _jtcatDriveOwnerRetry = null;
-function jtcatGuestOperating() { return !!passEnforcement && ['active', 'expiring'].includes(passEnforcement.getState()); }
-function jtcatDriveNow() { return typeof settings.jtcatTxGain === 'number' ? settings.jtcatTxGain : _jtcatDirectTxGainLevel; }
-/** From sendCatFrequency, beside jtcatRxGainFollowBand. Waits for a JTCAT over
- *  to end (a Flex reports a new frequency only once). Not for a remote shack's
- *  radio, whose own POTACAT keeps its levels. */
-function jtcatTxGainFollowBand(hz) {
-  clearTimeout(_jtcatDriveRetry);
-  if (!settings || isRemoteMode()) return;
-  const band = hz > 0 ? (freqToBand(hz / 1e6) || '') : '';
-  const rigId = settings.activeRigId || '';
-  if (!band || (_jtcatDriveAt && _jtcatDriveAt.band === band && _jtcatDriveAt.rigId === rigId)) return;
-  if (jtcatAnyTxActive()) {
-    _jtcatDriveRetry = setTimeout(() => { if ((settings.activeRigId || '') === rigId) jtcatTxGainFollowBand(hz); }, 500);
-    return;
-  }
-  _jtcatDriveAt = { rigId, band };
-  const g = JtcatDriveBands.stored(settings.jtcatTxGainByBand, rigId, band);
-  if (g != null && Math.abs(g - jtcatDriveNow()) >= 0.0005) applyJtcatTxGain(g, 'band');
-}
-/** The owner has the radio again (took it back, or the pass ended): the owner's
- *  own level, if a guest changed it. Never during an over: Drive could jump up. */
-function jtcatDriveAfterGuest() {
-  clearTimeout(_jtcatDriveOwnerRetry);
-  // Handed back to the guest while waiting: the next take-back or end does it.
-  if (_jtcatDriveOwner == null || jtcatGuestOperating()) return;
-  if (jtcatAnyTxActive()) { _jtcatDriveOwnerRetry = setTimeout(jtcatDriveAfterGuest, 500); return; }
-  const at = _jtcatDriveAt;
-  const kept = at ? JtcatDriveBands.stored(settings.jtcatTxGainByBand, at.rigId, at.band) : null;
-  const g = kept == null ? _jtcatDriveOwner : kept;
-  _jtcatDriveOwner = null;
-  applyJtcatTxGain(g, 'band');
-}
 /** origin: 'main', 'popout', 'remote' (the owner's), 'guest', or 'band' (a level put back). */
 function applyJtcatTxGain(value, origin) {
-  let v = Number(value);
-  if (!Number.isFinite(v)) return;
-  v = Math.max(0, Math.min(1, v));
-  if (origin === 'guest') {
-    if (!jtcatGuestOperating()) return; // the owner has the radio
-    if (_jtcatDriveOwner == null) _jtcatDriveOwner = jtcatDriveNow();
-  } else if (origin !== 'band') _jtcatDriveOwner = null; // the owner chose this one: nothing to put back
-  settings.jtcatTxGain = v;
+  const v = jtcatDrive.set(value, origin);
+  if (v == null) return;
   _jtcatDirectTxGainLevel = v;
-  // Another radio is active but has not reported a frequency: its band is not
-  // known, and the level is not the last radio's.
-  if (_jtcatDriveAt && _jtcatDriveAt.rigId !== (settings.activeRigId || '')) _jtcatDriveAt = null;
-  if (origin !== 'band' && origin !== 'guest' && _jtcatDriveAt && !isRemoteMode()) {
-    settings.jtcatTxGainByBand = JtcatDriveBands.keep(settings.jtcatTxGainByBand, _jtcatDriveAt.rigId, _jtcatDriveAt.band, v);
-  }
   clearTimeout(_jtcatTxGainSaveTimer);
   _jtcatTxGainSaveTimer = setTimeout(() => {
     try { saveSettings(settings); } catch {}
     // Sliders stream input events; log the settled value once.
-    const who = origin === 'remote' ? 'ECHOCAT client' : origin === 'guest' ? 'Guest Pass guest' : origin === 'popout' ? 'JTCAT window' : origin === 'main' ? 'main window' : origin === 'band' ? `level kept for ${_jtcatDriveAt ? _jtcatDriveAt.band : 'this band'}` : String(origin || 'unknown');
-    const pct = jtcatTxGainPct(v);
-    // This is the FT8 AUDIO level, not RF watts. During a Guest Pass the RF
-    // power stays at the pass's cap, set at the radio; say so, because the
-    // line read as "100 % power" while a 25 W pass ran (NA4DQ 2026-11-05).
-    const passCap = passEnforcement && passEnforcement.getState() !== 'idle' ? Number((passEnforcement.getSessionStatus() || {}).maxPowerW) || 0 : 0;
-    sendCatLog(`[JTCAT] TX power set to ${pct}% by the ${who}` + (pct <= JTCAT_TX_SILENT_PCT ? ' — WARNING: effectively silent, the radio will key with no audio (0 W)' : '')
-      + (passCap > 0 ? ` (the FT8 audio level; the radio's RF power stays capped at the pass's ${passCap} W)` : ''));
+    sendCatLog(jtcatDrive.line(v, origin, passEnforcement && passEnforcement.getState() !== 'idle' ? Number((passEnforcement.getSessionStatus() || {}).maxPowerW) || 0 : 0));
   }, 1200);
   if (origin !== 'main' && win && !win.isDestroyed()) win.webContents.send('jtcat-set-tx-gain', v);
   if (origin !== 'popout' && jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-set-tx-gain', v);
@@ -5079,7 +5020,7 @@ function sendCatFrequency(hz) {
   // band change restores the level that band was last run at.
   jtcatRxGainFollowBand(hz);
   // And its Drive, per radio and band (#1203); a listen SDR's dial is not the radio's.
-  if (!(sdrHoldsDial() && hz === listenSdr.hz)) jtcatTxGainFollowBand(hz);
+  if (!(sdrHoldsDial() && hz === listenSdr.hz)) jtcatDrive.followBand(hz);
   // JTCAT's band follows a dial turned onto another band's FT8/FT4/FT2
   // watering hole (#115); anything else stays refused by the TX guard.
   jtcatDialFollow(hz);
@@ -41358,9 +41299,7 @@ app.whenReady().then(() => {
   // TX power is persisted now (applyJtcatTxGain). Before this the level
   // reset to 100% on every launch and whatever client connected first
   // re-imposed its own copy — headless included.
-  if (typeof settings.jtcatTxGain === 'number' && Number.isFinite(settings.jtcatTxGain)) {
-    _jtcatDirectTxGainLevel = Math.max(0, Math.min(1, settings.jtcatTxGain));
-  }
+  if (Number.isFinite(settings.jtcatTxGain)) _jtcatDirectTxGainLevel = Math.max(0, Math.min(1, settings.jtcatTxGain));
   // #300: Winlink's transmit level is its own now. Until then it was JTCAT's Drive;
   // an operator who never set one keeps exactly that, written down once.
   if (WinlinkTxLevel.seedTxGain(settings, _jtcatDirectTxGainLevel)) saveSettings(settings);
@@ -41837,7 +41776,8 @@ const CloudShacks = require('./lib/cloud-shacks');
     passEnforcement.on('state-change', (state) => {
       // APRS: a Guest Pass pauses the iGate and the pass ending resumes it (Casey 2026-11-19).
       try { aprsIgateSync(); aprsIgatePush(); } catch { /* APRS not set up yet */ }
-      if (state === 'paused') { scopeGuestRestoreOwner('the owner took the radio'); jtcatDriveAfterGuest(); }
+      if (state === 'paused') scopeGuestRestoreOwner('the owner took the radio');
+      jtcatDrive.afterGuest(); // the owner's Drive, once the radio is theirs again
       if (win && !win.isDestroyed()) {
         win.webContents.send('pass-enforcement-state', passEnforcement.getSessionStatus());
       }
@@ -41865,7 +41805,6 @@ const CloudShacks = require('./lib/cloud-shacks');
       // owner's own transmitters alone.
       const stopped = info.wasPaused ? [] : passLeaseStopTransmitters(info.reason);
       scopeGuestRestoreOwner(info.reason || 'ended');
-      jtcatDriveAfterGuest();
       sendCatLog(`[pass] session ended: ${info.reason}${stopped.length ? ' — stopped ' + stopped.join(', ') : ''}; guest disconnected`);
       // #46a: also broadcast to pass-authed WS clients so mobile gets
       // real-time end (its client-side timer is UX-only).
@@ -47103,7 +47042,7 @@ const CloudShacks = require('./lib/cloud-shacks');
   ipcMain.handle('sound-tx-state', () => soundTxState());
   // themeNow: the theme in force (Appearance System decided here), for a
   // window that reads the theme from the settings (#376).
-  ipcMain.handle('get-settings', () => ({ ...settingsForWindow(settings), appVersion: getAppDisplayVersion(), remoteShack: isRemoteMode(), shackGrid: isRemoteMode() ? remoteShackGrid : '', themeNow: themeQuery() }));
+  ipcMain.handle('get-settings', () => ({ ...settingsForWindow(settings), ...jtcatDrive.shown(), appVersion: getAppDisplayVersion(), remoteShack: isRemoteMode(), shackGrid: isRemoteMode() ? remoteShackGrid : '', themeNow: themeQuery() }));
   // The rig editor's Test connection for a Zeus / Thetis TCI server: waits
   // for the server's `ready` and sends nothing (lib/tci-rig.js probeTci).
   ipcMain.handle('probe-tci-rig', async (_e, target) => {
