@@ -140,7 +140,7 @@ autoUpdater.on('update-not-available', (info) => {
   }
 });
 
-autoUpdater.on('error', (err) => {
+autoUpdater.on('error', (/** @type {Error & { code?: string }} */ err) => {
   console.error('autoUpdater error:', err);
   try { sendCatLog('[update] error: ' + (err && err.message || err)); } catch {}
   if (onMacos12 && err && err.code === 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND') { reportNothingNewerOnMacos12({ unknown: true }); return; }
@@ -266,6 +266,7 @@ function offerDownload({ version, url, name }) {
 // question fails, the plain answer still holds for this Mac.
 // `unknown`: its own place could not be read, so nothing is claimed about it; a
 // 1.x version is still offered from the main release page.
+/** @param {{ unknown?: boolean }} why */
 function reportNothingNewerOnMacos12({ unknown }) {
   const currentVersion = app.getVersion();
   askGitHub('latest', (err, res) => {
