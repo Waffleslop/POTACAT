@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 'use strict';
-// The daily streak and its two reminders (lib/streak.js), against the cases shared with ECHOCAT
-// (test/fixtures/streak/streak-cases.json) and against the rule spelled out the slow way.
+// The daily streak and its two reminders (lib/streak.js), against the cases both apps run
+// (test/fixtures/streak/streak-rule-v1.cases.json, ECHOCAT's file unchanged) and against the rule spelled out the slow way.
 // Run: node test/streak-test.js
 const assert = require('assert');
 const Streak = require('../lib/streak');
-const cases = require('./fixtures/streak/streak-cases.json');
+const cases = require('./fixtures/streak/streak-rule-v1.cases.json');
 
 let passed = 0, failed = 0;
 function test(name, fn) {
@@ -14,13 +14,24 @@ function test(name, fn) {
 }
 const utc = (ms) => new Date(ms).toISOString();
 
-for (const c of cases.counts) test(`count: ${c.name}`, () => {
-  const { current, best, doneToday, lastDay, forgivenDay } = c;
-  assert.deepStrictEqual(Streak.count(c.dates, c.today), { current, best, doneToday, lastDay, forgivenDay });
+/** "20270101..20270105" is every day from the first to the last. */
+const spread = (days) => days.flatMap((d) => {
+  const [from, to] = d.split('..').map(Streak.dayNumber);
+  return to == null ? [d] : Array.from({ length: to - from + 1 }, (_, i) => Streak.dateOf(from + i));
+});
+const answer = ({ current, best, doneToday }) => ({ current, best, doneToday });
+for (const c of cases.streak) test(`streak: ${c.name}`, () => assert.deepStrictEqual(answer(Streak.count(spread(c.days), c.today)), answer(c)));
+for (const c of cases.records) test(`records: ${c.name}`, () => {
+  // As the worked list does: a record with no CALL is not a contact.
+  assert.deepStrictEqual(answer(Streak.count(c.records.filter((q) => q.CALL).map((q) => q.QSO_DATE), c.today)), answer(c));
 });
 for (const c of cases.reminders) test(`reminders: ${c.name}`, () => {
-  const r = Streak.reminders(c.day, () => c.offsetMinutes);
-  assert.deepStrictEqual([utc(r.start), utc(r.end)], [utc(Date.parse(c.start)), utc(Date.parse(c.end))]);
+  const r = Streak.reminders(c.day, () => c.offsetMin);
+  assert.deepStrictEqual([utc(r.start), utc(r.end), r.moved], [utc(Date.parse(c.first)), utc(Date.parse(c.second)), c.secondMoved]);
+});
+test('the last day on the air and the forgiven day are named', () => {
+  const { lastDay, forgivenDay } = Streak.count(['20270110', '20270111', '20270113'], '20270114');
+  assert.deepStrictEqual([lastDay, forgivenDay], ['20270113', '20270112']);
 });
 
 test('every pattern of 15 days counts as the rule says, tried the slow way', () => {
@@ -46,9 +57,9 @@ test('the reminders keep to the clock on the days it changes', () => {
     return (Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - Math.floor(ms / 60000) * 60000) / 60000;
   };
   const at = (day, zone) => { const r = Streak.reminders(day, clock(zone)); return [utc(r.start).slice(0, 16), utc(r.end).slice(0, 16)]; };
-  assert.deepStrictEqual(at('20270328', 'Europe/London'), ['2027-03-28T07:00', '2027-03-28T20:55'], 'forward');
-  assert.deepStrictEqual(at('20271031', 'Europe/London'), ['2027-10-31T08:00', '2027-10-31T21:55'], 'back');
-  assert.deepStrictEqual(at('20270327', 'Asia/Tokyo'), ['2027-03-27T00:00', '2027-03-27T12:55']);
+  assert.deepStrictEqual(at('20270328', 'Europe/London'), ['2027-03-28T07:00', '2027-03-28T20:45'], 'forward');
+  assert.deepStrictEqual(at('20271031', 'Europe/London'), ['2027-10-31T08:00', '2027-10-31T21:45'], 'back');
+  assert.deepStrictEqual(at('20270327', 'Asia/Tokyo'), ['2027-03-27T00:00', '2027-03-27T12:45']);
 });
 test('on no clock does a reminder come in the quiet hours, outside its day, or the second before the first', () => {
   for (let offset = -720; offset <= 840; offset += 15) {

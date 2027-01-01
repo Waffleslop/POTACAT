@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "note": "days: YYYYMMDD, or first..last for every day from first to last. Times are UTC.",
+  "streak": [
+    { "name": "empty log", "today": "20270110", "days": [], "current": 0, "best": 0, "doneToday": false },
+    { "name": "first contact today", "today": "20270110", "days": ["20270110"], "current": 1, "best": 1, "doneToday": true },
+    { "name": "yesterday only, today still open", "today": "20270110", "days": ["20270109"], "current": 1, "best": 1, "doneToday": false },
+    { "name": "every day, today done, across a year end", "today": "20270110", "days": ["20261230..20270110"], "current": 12, "best": 12, "doneToday": true },
+    { "name": "every day, today still open", "today": "20270110", "days": ["20261230..20270109"], "current": 11, "best": 11, "doneToday": false },
+    { "name": "one missed day is passed over and adds nothing", "today": "20270110", "days": ["20270101..20270105", "20270107..20270110"], "current": 9, "best": 9, "doneToday": true },
+    { "name": "yesterday missed, today still open: still alive", "today": "20270110", "days": ["20270101..20270108"], "current": 8, "best": 8, "doneToday": false },
+    { "name": "yesterday missed, today done", "today": "20270110", "days": ["20270101..20270108", "20270110"], "current": 9, "best": 9, "doneToday": true },
+    { "name": "two missed in a row end it, today still open", "today": "20270110", "days": ["20270101..20270107"], "current": 0, "best": 7, "doneToday": false },
+    { "name": "two missed in a row end it, today starts a new one", "today": "20270110", "days": ["20270101..20270107", "20270110"], "current": 1, "best": 7, "doneToday": true },
+    { "name": "missed days seven apart are both forgiven", "today": "20270120", "days": ["20270101..20270104", "20270106..20270111", "20270113..20270120"], "current": 18, "best": 18, "doneToday": true },
+    { "name": "missed days six apart: the earlier one ends it", "today": "20270120", "days": ["20270101..20270105", "20270107..20270111", "20270113..20270120"], "current": 13, "best": 13, "doneToday": true },
+    { "name": "second miss within seven drops to the days since the first", "today": "20270115", "days": ["20261201..20270110", "20270112..20270113", "20270115"], "current": 3, "best": 43, "doneToday": true },
+    { "name": "yesterday is the second miss, today still open", "today": "20270115", "days": ["20261201..20270110", "20270112..20270113"], "current": 2, "best": 43, "doneToday": false },
+    { "name": "every other day", "today": "20270109", "days": ["20270101", "20270103", "20270105", "20270107", "20270109"], "current": 2, "best": 2, "doneToday": true },
+    { "name": "an old best, nothing now", "today": "20270110", "days": ["20260201..20260302"], "current": 0, "best": 30, "doneToday": false },
+    { "name": "leap day", "today": "20280301", "days": ["20280227..20280301"], "current": 4, "best": 4, "doneToday": true },
+    { "name": "no leap day: 28 February runs into 1 March", "today": "20270301", "days": ["20270227..20270301"], "current": 3, "best": 3, "doneToday": true },
+    { "name": "a future date is ignored", "today": "20270110", "days": ["20270109..20270110", "20270111", "20280101"], "current": 2, "best": 2, "doneToday": true },
+    { "name": "a broken date is ignored", "today": "20270110", "days": ["20270110", "2027010", "20270231", "", "2027-01-09"], "current": 1, "best": 1, "doneToday": true }
+  ],
+  "records": [
+    { "name": "two records on one day count once; no CALL does not count", "today": "20270110",
+      "records": [
+        { "CALL": "K0TST", "QSO_DATE": "20270110" }, { "CALL": "K0TST", "QSO_DATE": "20270110" },
+        { "CALL": "", "QSO_DATE": "20270109" }, { "QSO_DATE": "20270108" }, { "CALL": "W0TST", "QSO_DATE": " 20270109 " }
+      ], "current": 2, "best": 2, "doneToday": true }
+  ],
+  "reminders": [
+    { "name": "US Eastern, winter", "day": "20270110", "offsetMin": -300, "first": "2027-01-10T00:00:00Z", "second": "2027-01-10T22:00:00Z", "secondMoved": false },
+    { "name": "Hawaii", "day": "20270110", "offsetMin": -600, "first": "2027-01-10T00:00:00Z", "second": "2027-01-10T22:00:00Z", "secondMoved": false },
+    { "name": "UTC-2: the first is at exactly 22:00, quiet", "day": "20270110", "offsetMin": -120, "first": "2027-01-10T10:00:00Z", "second": "2027-01-10T22:00:00Z", "secondMoved": false },
+    { "name": "UK, winter: the second is at exactly 22:00, quiet", "day": "20270110", "offsetMin": 0, "first": "2027-01-10T08:00:00Z", "second": "2027-01-10T21:45:00Z", "secondMoved": true },
+    { "name": "Germany, winter", "day": "20270110", "offsetMin": 60, "first": "2027-01-10T07:00:00Z", "second": "2027-01-10T20:45:00Z", "secondMoved": true },
+    { "name": "India", "day": "20270110", "offsetMin": 330, "first": "2027-01-10T02:30:00Z", "second": "2027-01-10T16:15:00Z", "secondMoved": true },
+    { "name": "UTC+8: the first is at exactly 08:00, not quiet", "day": "20270110", "offsetMin": 480, "first": "2027-01-10T00:00:00Z", "second": "2027-01-10T13:45:00Z", "secondMoved": true },
+    { "name": "Japan", "day": "20270110", "offsetMin": 540, "first": "2027-01-10T00:00:00Z", "second": "2027-01-10T12:45:00Z", "secondMoved": true },
+    { "name": "UTC+10: the second is at exactly 08:00, not quiet", "day": "20270110", "offsetMin": 600, "first": "2027-01-10T00:00:00Z", "second": "2027-01-10T22:00:00Z", "secondMoved": false },
+    { "name": "New Zealand, summer", "day": "20270110", "offsetMin": 780, "first": "2027-01-10T00:00:00Z", "second": "2027-01-10T22:00:00Z", "secondMoved": false }
+  ]
+}
