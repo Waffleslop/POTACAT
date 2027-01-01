@@ -16809,7 +16809,8 @@ function computeActivityState() {
   } else if (mode === 'WSPR') {
     activity = 'wspr';
     detail = {
-      dialMHz: settings.wsprDial || null,
+      dialMHz: eng._wsprDialMHz || settings.wsprDial || null, // the decoder's: a remote band pick never reaches the setting
+      band: (wsprBands.bandForFreq(eng._wsprDialMHz || settings.wsprDial) || {}).band || '', // remote surfaces show a hop from this (#1566)
       hopping: !!jtcatWsprHopEnabled,
       sessionCount: _wsprSession && _wsprSession.active ? _wsprSession.count : 0,
     };
@@ -16818,7 +16819,6 @@ function computeActivityState() {
     detail = { submode: eng._submodeName || 'NORMAL', unread: js8Threads.totalUnread };
   } else if (mode === 'PSK31') {
     activity = 'psk31';
-    detail = {};
   } else if (mode) {
     activity = 'jtcat';
     detail = { mode };
@@ -20728,7 +20728,7 @@ function maybeHopBand() {
   // The purpose lets the band-change ATU tune skip a receive-only hop (#747).
   tuneRadio(mhz * 1000, 'DIGU', undefined, { purpose: 'wspr-hop' }); // kHz dial; WSPR rides USB/DIGU
   _jtcatExpectedDialHz = Math.round(mhz * 1e6); // pre-TX dial guard anchor: the hop is JTCAT's own move (#1360)
-  settings.wsprDial = mhz;
+  settings.wsprDial = mhz; pushActivityState(); // the push tells remote surfaces the band (#1566)
   sendCatLog(`[JTCAT] WSPR band hop → ${nb} (${mhz.toFixed(4)} MHz) for the next cycle`);
   if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-wspr-hop-band', { band: nb });
   if (win && !win.isDestroyed()) win.webContents.send('jtcat-wspr-hop-band', { band: nb });
@@ -31922,7 +31922,7 @@ function connectRemote() {
     // need a separate jtcat-set-wspr-dial message (the popout uses one locally).
     if (ft8Engine && ft8Engine._mode === 'WSPR' && band) {
       const mhz = wsprBands.dialForBand(band);
-      if (mhz) ft8Engine.setWsprDial(mhz);
+      if (mhz) { ft8Engine.setWsprDial(mhz); pushActivityState(); }
       // The web page sends a WSPR band with no freqKhz: the dial is the host's
       // to choose, so it is the host's to tune (it never was, on any band).
       if (mhz && !freqKhz) {
@@ -50163,7 +50163,7 @@ const CloudShacks = require('./lib/cloud-shacks');
   ipcMain.on('jtcat-set-wspr-dial', (_e, bandOrMHz) => {
     if (!ft8Engine || typeof ft8Engine.setWsprDial !== 'function') return;
     const mhz = typeof bandOrMHz === 'string' ? wsprBands.dialForBand(bandOrMHz) : Number(bandOrMHz);
-    if (mhz) { ft8Engine.setWsprDial(mhz); settings.wsprDial = mhz; }
+    if (mhz) { ft8Engine.setWsprDial(mhz); settings.wsprDial = mhz; pushActivityState(); }
   });
   // WSPR beacon controls. txPct/dBm persist; `enabled` starts/stops the
   // scheduler-driven transmit loop. Attended-only (Part 97) — bounded by the
@@ -50183,7 +50183,7 @@ const CloudShacks = require('./lib/cloud-shacks');
         ? `[JTCAT] WSPR band hop ON: ${jtcatWsprHopBands.join(' → ')} (${jtcatWsprHopDwell} cycle${jtcatWsprHopDwell > 1 ? 's' : ''}/band)`
         : (opts.enabled ? '[JTCAT] WSPR band hop needs at least 2 bands selected' : '[JTCAT] WSPR band hop OFF'));
     }
-    saveSettings(settings);
+    saveSettings(settings); pushActivityState();
   });
   // FTx mode hop config from the popout gear popover (Barry 2026-09-07).
   ipcMain.on('jtcat-mode-hop', (_e, opts) => {
