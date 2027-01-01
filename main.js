@@ -449,8 +449,8 @@ const { createLaunchPing } = require('./lib/launch-ping'); // launch statistics 
 const OnboardingEvents = require('./lib/onboarding-events'); // anonymous first-run / Cloud step events
 const InstallDefaults = require('./lib/install-defaults'); // always-on features + the one-time defaults (Casey 2026-10-27)
 const ClusterNodeChoice = require('./lib/cluster-node-choice'); // turn saved cluster nodes on/off from the Source menu (LZ3AW item 1)
-const { parseAdifFile, parseWorkedQsos, parseAllQsos, parseAllRawQsos, parseAdifStream, parseSqliteFile, parseSqliteConfirmed, isSqliteFile, parseRecord: parseAdifRecord, normalizeMode: normalizeLogMode } = require('./lib/adif');
-const { qsoDayInScheduleEntry, matchChecklistItem, matchRegionPatterns, activeScheduleEntry, coveringScheduleEntries, matchingRegionEntry, matchEventQsoForStamp, retroStampMatches, retroCorrectStamps, unplacedCall, boardTouched } = require('./lib/event-progress');
+const { parseWorkedQsos, parseAllQsos, parseAllRawQsos, parseSqliteFile, isSqliteFile, parseRecord: parseAdifRecord, normalizeMode: normalizeLogMode } = require('./lib/adif');
+const { matchRegionPatterns, activeScheduleEntry, matchEventQsoForStamp, retroStampMatches, retroCorrectStamps } = require('./lib/event-progress');
 const { cwPaddleAvailability } = require('./lib/cw-paddle-availability');
 const CwKeyPortRoute = require('./lib/cw-key-port-route');
 const { txrxPttOnlyHint } = require('./lib/cw-paddle-hint');
@@ -460,7 +460,6 @@ const { cwTextUnavailablePlan } = require('./lib/cw-text-fallback');
 const { shouldMuteFlexSidetoneForCwx, shouldMuteFlexSidetoneForWinKeyer } = require('./lib/cwx-sidetone-mute');
 const { sanitizeKiwiSdrList, reconcileSdrSettings } = require('./lib/sdr-list-sync');
 const { stripSigTag, appendTag, ensureSigTag } = require('./lib/log-comment');
-const { buildWrlContactInfo } = require('./lib/wrl-packet');
 const YaesuScope = require('./lib/yaesu-scope');
 const Ft4222Lib = require('./lib/ft4222-library');
 const SdrScope = require('./lib/sdr-scope');
@@ -483,7 +482,6 @@ const AtuWizard = require('./lib/atu-wizard');
 const AppTheme = require('./lib/app-theme');
 const WindowReopen = require('./lib/window-reopen');
 const { stripSecrets, restoreSecrets, settingsForWindow, dropMachineCredentials, stripSdrUserinfo, sdrUserinfo } = require('./lib/settings-secrets');
-const { buildContestHistory } = require('./lib/contest-history');
 const contestsDb = require('./lib/contests-db');
 const { ContestsFeed } = require('./lib/contests-feed');
 const { SstvPackStore } = require('./lib/sstv-packs');
@@ -569,7 +567,7 @@ const WinlinkMailViews = require('./lib/winlink-mail-views');
 const WinlinkTxLevel = require('./lib/winlink-tx-level'); // #300: Winlink's own transmit audio level, and the session's levels
 const ModemAudioServerMod = require('./lib/modem-audio-server');
 const { ModemAudioLane } = require('./lib/modem-audio-lane-client'); // the modem's audio, off the main process (#187)
-const { buildAdifFields, buildAdifRecord, sqliteQsoToAdifFields, ADIF_HEADER, adifField } = require('./lib/adif-writer');
+const { buildAdifFields, ADIF_HEADER, adifField } = require('./lib/adif-writer');
 const LogExportChoice = require('./lib/log-export-choice');
 const { adifAppMode, adifModeSubmode, adifExportRecord } = require('./lib/adif-mode');
 const { PassQsoOutbox } = require('./lib/pass-qso-outbox');
@@ -617,12 +615,8 @@ const QrzLogbookText = require('./lib/qrz-logbook-text'); // #1296: the legend Q
 const { describeJtcatTxAudioFault } = require('./lib/jtcat-tx-audio-fault'); // renderer TX route refused: configured output device unavailable
 const JtcatTxLogGate = require('./lib/jtcat-tx-log-gate'); // #1218: the RR73's log waits until its audio is handed on
 const EventRegistry = require('./lib/event-registry'); // unified Events/Contests registry (roadmap #1 Phase A)
-const EventChecklistScore = require('./lib/event-checklist-score'); // #1298: bonus stations + award tiers
-const { mergeEvents } = require('./lib/events-merge'); // feed + built-ins the feed does not carry
-const EventAnnounce = require('./lib/event-announce'); // the feed's `announce` popup (once per install)
 const EventsFeedSource = require('./lib/events-feed-source'); // POTACAT_EVENTS_URL preview feed
 const CloudAnnounce = require('./lib/cloud-announcements'); // Cloud's GET /v1/announcements, hourly, same popup
-const EventMeter = require('./lib/event-meter'); // counter events with a target: unique count, wolf meter
 const { SstvManager } = require('./lib/sstv-manager');
 const { stopSstvAtQuit } = require('./lib/sstv-at-quit');
 const sstvPost = require('./lib/sstv-post');
@@ -630,7 +624,7 @@ const FreedvSpotMerge = require('./lib/freedv-spot-merge'); // #742: one row per
 const { IambicKeyer } = require('./lib/keyer');
 const { setPreciseTimeout, clearPreciseTimeout } = require('./lib/precise-timer'); // CW key edges on time (Windows timers can be 15 ms late)
 const { WinKeyer } = require('./lib/winkeyer');
-const { parsePotaParksCSV, parsePotaActivationsCSV } = require('./lib/pota-parks');
+const { parsePotaActivationsCSV } = require('./lib/pota-parks');
 const { PotaSync } = require('./lib/pota-sync');
 const { WsjtxClient, extractCallsigns, encodeHeartbeat, encodeStatus, bridgeStatusFields, encodeLoggedAdif, encodeQsoLogged, encodeDecode, decodeFromJtcat, parseBridgeInbound, replySlot } = require('./lib/wsjtx');
 const PskrTx = require('./lib/pskreporter-tx');
@@ -657,7 +651,6 @@ const JtcatRxSource = require('./lib/jtcat-rx-source'); // #243: JTCAT can hear 
 const { StreamResampler } = require('./lib/stream-resampler');
 const { isWinlinkSessionFault } = require('./lib/winlink-fault');
 const WorkedMatrix = require('./lib/worked-matrix');
-const { jtcatDxpeditionDials } = require('./lib/dxpedition-dials');
 const { HeardGrids, enrichDecodeGrid } = require('./lib/heard-grids');
 // The grid each station last said on the air (lib/heard-grids.js): fills a
 // QSO started from an RR73 or report, whose own text carries no grid.
@@ -1944,7 +1937,7 @@ function audioSafeSend(wc, channel, payload) {
   const verdict = _audioBp.offerFrame(info, now, AUDIO_BP_OPTS, _audioBp.frameDurationMs(payload));
   if (verdict.resynced && (info.resyncs === 1 || info.resyncs % 20 === 0)) {
     try {
-      sendCatLog(`[Audio] Resyncing ${channel} (wc#${wc.id}) after ${Math.round((now - info.lastAckMs) / 1000)}s with no ack — resuming flow (resync #${info.resyncs}).`);
+      sendCatLog(_audioBp.describeResync(info, channel, wc.id, now));
     } catch {}
   }
   if (!verdict.send) {
@@ -2551,7 +2544,6 @@ const SetupTestFreq = require('./lib/setup-test-freq');
 const SetupTestMode = require('./lib/setup-test-mode'); // #755: the transmit test keys in the mode FT8 uses
 const HuntFilters = require('./lib/jtcat-hunt-filters');
 const N3fjpDeleted = require('./lib/n3fjp-deleted');
-const N3fjpEdits = require('./lib/n3fjp-edits'); // a contact edited in N3FJP updates ours (#1370)
 // The radio's last mode report ({ mode, at }), set in sendCatMode: what the
 // external tune's mode restore believes, never the command it sent.
 let _lastModeReadback = null;
@@ -34708,7 +34700,7 @@ const echocatAudio = require('./main/echocat-audio')({ onRemoteServer, ipcMain, 
 const echocatPreferences = require('./main/echocat-preferences')({ onRemoteServer, getSettings: () => settings, saveSettings, updateRemoteSettings, getWin: () => win, applyTuneStep, applyTuneSnap, currentTuneStepHz });
 
 const dxcc = require('./main/dxcc')({
-  windows, path, app, fs, isSqliteFile, parseSqliteConfirmed, parseAdifFile, resolveCallsign,
+  windows, settingsOwner, ctyOwner, app, resolveCallsign,
 });
 const {
   buildDxccData, sendDxccData,
@@ -34901,7 +34893,7 @@ function loadWorkedQsos() {
 
 // --- Worked roster and map tints: main/worked-roster.js ---
 const workedRosterMap = require('./main/worked-roster')({
-  appRoot: __dirname, path, fs, WorkedRoster, GridState, resolveCallsign, freqToBand, qrz, saveSettings, sendCatLog,
+  settingsOwner, ctyOwner, serverOwner, appRoot: __dirname, resolveCallsign, qrz, saveSettings, sendCatLog,
   currentWorkedQsos: () => workedQsos, dialHz: () => _currentFreqHz, dialMode: () => _currentMode,
   getWindows: () => [win, popoutWin, jtcatPopoutWin, jtcatMapPopoutWin],
 });
@@ -34945,9 +34937,8 @@ function checkRemoteQsoMilestone(afterContact) {
 
 // --- Earlier contacts and the Contact details window: main/contact-details.js ---
 const contactDetails = require('./main/contact-details')({
-  appRoot: __dirname, app, path, fs, BrowserWindow, ContactCard, contactWeather, JtcatParser, qrz, parseAllRawQsos, adifAppMode,
-  qsoLogPath, resolveOperatingCall, resolveZones, getCallAreaCoords, dxccCodeForEntity, sendCatLog, getThemeWindowBg, windowFrame,
-  getIconPath, rememberWindowPlace, themeQuery,
+  settingsOwner, ctyOwner, appRoot: __dirname, app, BrowserWindow, contactWeather, qrz, qsoLogPath, getCallAreaCoords, sendCatLog,
+  getThemeWindowBg, windowFrame, getIconPath, rememberWindowPlace, themeQuery,
 });
 const {
   buildQsoDetailsIndex, appendToQsoDetailsIndex, lookupPastQsos, contactPrefixInfo, contactCardData, contactCardRefresh,
@@ -35044,7 +35035,7 @@ function notifyVfoVoiceMacros() {
 
 // --- Worked parks: main/worked-parks.js ---
 const parksWorked = require('./main/worked-parks')({
-  windows, app, path, fs, parseAllRawQsos, ParksDb, parsePotaParksCSV, sendCatLog,
+  windows, settingsOwner, serverOwner, app, sendCatLog,
 });
 const {
   saveLocalWorkedPark, loadWorkedParks, currentWorkedParks,
@@ -37585,9 +37576,8 @@ const logbookForwarding = require('./main/logbook-forwarding')({
     rebuildContestHistory();
     if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) qsoPopoutWin.webContents.send('qso-popout-refresh');
   },
-  LogFreqField, adifAppMode, buildAdifRecord, sendCatLog, extraUdpBridge, LoggerForward, StationCounty,
-  hamrsBridge, buildWrlContactInfo, QsoLog, qsoLogPath, qsoLogSink, path, app, fs, mutateQsoLog, N3fjpEdits,
-  N3fjpDeleted, importQsoRecords, saveSettings, loadWorkedQsos, loadWorkedParks, QrzClient,
+  settingsOwner, sendCatLog, extraUdpBridge, hamrsBridge, qsoLogPath, qsoLogSink, app, mutateQsoLog,
+  importQsoRecords, saveSettings, loadWorkedQsos, loadWorkedParks,
 });
 const {
   n3fjpCip, loggerForwardDeps, forwardPulledQsoToLoggers, n3fjpPull, rawQsoToQsoData, forwardToLogbook,
@@ -37929,7 +37919,7 @@ function createWindow() {
 }
 
 // --- Supporters and DXpeditions: main/expeditions.js ---
-const expeditions = require('./main/expeditions')({ app, jtcatDxpeditionDials });
+const expeditions = require('./main/expeditions')({ windows, settingsOwner, serverOwner, app });
 const { fetchDonorList, fetchExpeditions, fetchDxpeditionActivity, getClublogApiKey, postToClublog } = expeditions;
 
 // --- Directory, channels and favourites: main/directory.js ---
@@ -37944,10 +37934,8 @@ const {
 
 // --- Events: main/events.js ---
 const eventBoards = require('./main/events')({
-  windows, app, fs, path, sendCatLog, saveSettings, isRemoteMode, updateRemoteSettings, jtcatEventHuntSync, qsoLogPath,
-  parseAllRawQsos, contestsCatalog, buildContestHistory, adifAppMode, EventsFeedSource, CloudAnnounce, EventAnnounce,
-  EventChecklistScore, EventMeter, EventRegistry, mergeEvents, boardTouched, qsoDayInScheduleEntry, matchChecklistItem,
-  matchingRegionEntry, unplacedCall, activeScheduleEntry, coveringScheduleEntries,
+  windows, settingsOwner, app, sendCatLog, saveSettings, isRemoteMode, updateRemoteSettings, jtcatEventHuntSync, qsoLogPath,
+  contestsCatalog,
 });
 const {
   BUILTIN_EVENTS, EVENTS_FEED_SOURCE, loadEventsCache, fetchActiveEvents, eventUrlAllowed,
@@ -37994,19 +37982,9 @@ function shareWithMain() {
   cwMacroVars.share({ win });
   aprsInternet.share({ win, settings });
   winlinkVara.share({ settings });
-  parksWorked.share({ settings, remoteServer });
-  workedRosterMap.share({ settings, ctyDb, remoteServer });
-  contactDetails.share({ settings, ctyDb });
   launcher.share({ settings, cloudTunnel });
-  dxcc.share({ settings, ctyDb });
   winlinkCatalog.share({ settings, patClient });
-  logbookForwarding.share({ settings });
-  logbookUploads.share({ settings });
-  logImport.share({ win });
-  qrzHandlers.share({ settings, ctyDb });
   updates.share({ win, cloudTunnel });
-  expeditions.share({ win, settings, remoteServer, jtcatPopoutWin });
-  eventBoards.share({ settings, remoteServer });
 }
 
 // --- Anonymous telemetry ---
@@ -41162,23 +41140,22 @@ function kiwiStatusHint() {
 }
 
 const logbookUploads = require('./main/logbook-uploads')({
-  app, fs, path, ipcMain, LotwAuto, activationParkRefList, sendCatLog, parseAllRawQsos, stationLocationFillFor,
-  parkStatesFromLocation, saveSettings, mutateQsoLog, loadWorkedQsos, getClublogApiKey, postToClublog,
+  settingsOwner, app, ipcMain, LotwAuto, activationParkRefList, sendCatLog, stationLocationFillFor,
+  saveSettings, mutateQsoLog, loadWorkedQsos, getClublogApiKey, postToClublog,
   parkByRef: (ref) => getParkDb(parksMap, ref),
   getClublogOutbox: () => clublogOutbox,
   getQsoWindow: () => qsoPopoutWin,
 });
 
 const logImport = require('./main/log-import')({
-  ipcMain, BrowserWindow, dialog, isSqliteFile, parseSqliteFile, sqliteQsoToAdifFields, parseAllRawQsos, path,
-  importQsoRecords, loadWorkedQsos, loadWorkedParks, scanLogForEvents, rebuildContestHistory,
+  windows, ipcMain, BrowserWindow, dialog, importQsoRecords, loadWorkedQsos, loadWorkedParks, scanLogForEvents, rebuildContestHistory,
   workedParkCount: () => currentWorkedParks() ? currentWorkedParks().size : 0,
   getQsoWindow: () => qsoPopoutWin,
 });
 
 const qrzHandlers = require('./main/qrz')({
-  ipcMain, qrz, resolveCallsign, getCallAreaCoords, QrzClient, sendCatLog, parseAdifStream, importQsoRecords,
-  loadWorkedQsos, path, app, fs,
+  settingsOwner, ctyOwner, ipcMain, qrz, resolveCallsign, getCallAreaCoords, QrzClient, sendCatLog, importQsoRecords,
+  loadWorkedQsos, app,
 });
 
 // --- Channel files, park lists, counties ---

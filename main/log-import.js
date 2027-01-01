@@ -1,11 +1,14 @@
 // Register handlers when Electron is ready, in the original startup order.
+const path = require('path');
+const { isSqliteFile, parseSqliteFile, parseAllRawQsos } = require('../lib/adif');
+const { sqliteQsoToAdifFields } = require('../lib/adif-writer');
+
 module.exports = function startLogImport({
-  ipcMain, BrowserWindow, dialog, isSqliteFile, parseSqliteFile, sqliteQsoToAdifFields, parseAllRawQsos,
-  path, importQsoRecords, loadWorkedQsos, loadWorkedParks, scanLogForEvents, rebuildContestHistory,
+  windows, ipcMain, BrowserWindow, dialog, importQsoRecords, loadWorkedQsos, loadWorkedParks, scanLogForEvents, rebuildContestHistory,
   workedParkCount, getQsoWindow,
 }) {
 let win = null;
-function share(now) { ({ win } = now); }
+windows.watch('main', (w) => { win = w; });
 
 function register() {
   // --- Log Import IPC ---
@@ -110,5 +113,5 @@ function register() {
   });
 }
 
-return { share, register };
+return { register };
 };
