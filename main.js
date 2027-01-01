@@ -569,7 +569,7 @@ const WinlinkMailViews = require('./lib/winlink-mail-views');
 const WinlinkTxLevel = require('./lib/winlink-tx-level'); // #300: Winlink's own transmit audio level, and the session's levels
 const ModemAudioServerMod = require('./lib/modem-audio-server');
 const { ModemAudioLane } = require('./lib/modem-audio-lane-client'); // the modem's audio, off the main process (#187)
-const { buildAdifFields, buildAdifRecord, sqliteQsoToAdifFields, ADIF_HEADER, adifField } = require('./lib/adif-writer');
+const { buildAdifFields, buildAdifRecord, ADIF_HEADER, adifField } = require('./lib/adif-writer');
 const LogExportChoice = require('./lib/log-export-choice');
 const { adifAppMode, adifModeSubmode, adifExportRecord } = require('./lib/adif-mode');
 const { PassQsoOutbox } = require('./lib/pass-qso-outbox');
@@ -38015,7 +38015,6 @@ function shareWithMain() {
   winlinkCatalog.share({ settings, patClient });
   logbookForwarding.share({ settings });
   logbookUploads.share({ settings });
-  logImport.share({ win });
   updates.share({ win, cloudTunnel });
   eventBoards.share({ settings, remoteServer });
 }
@@ -41181,8 +41180,7 @@ const logbookUploads = require('./main/logbook-uploads')({
 });
 
 const logImport = require('./main/log-import')({
-  ipcMain, BrowserWindow, dialog, isSqliteFile, parseSqliteFile, sqliteQsoToAdifFields, parseAllRawQsos, path,
-  importQsoRecords, loadWorkedQsos, loadWorkedParks, scanLogForEvents, rebuildContestHistory,
+  windows, ipcMain, BrowserWindow, dialog, importQsoRecords, loadWorkedQsos, loadWorkedParks, scanLogForEvents, rebuildContestHistory,
   workedParkCount: () => currentWorkedParks() ? currentWorkedParks().size : 0,
   getQsoWindow: () => qsoPopoutWin,
 });

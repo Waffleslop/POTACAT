@@ -2,7 +2,7 @@
 // Run the actual factories without Electron, a radio, or external accounts.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { ownedValue } = require('../lib/owned-value');
+const { ownedValue, ownedValues } = require('../lib/owned-value');
 const startRotor = require('../main/rotor');
 const startQrz = require('../main/qrz');
 const startUploads = require('../main/logbook-uploads');
@@ -31,8 +31,9 @@ test('logbook handlers and automatic uploads wait for Electron readiness', async
       autoUploadOn: (s) => s.enabled,
     },
   });
+  const windows = ownedValues(['main']);
   const imports = startImport({
-    ipcMain,
+    windows, ipcMain,
     BrowserWindow: { fromWebContents: () => null },
     dialog: { showOpenDialog: async (parent) => {
       assert.equal(parent, currentWindow);
@@ -43,7 +44,6 @@ test('logbook handlers and automatic uploads wait for Electron readiness', async
   assert.equal(routes.size, 0);
   assert.equal(timers.length, 0);
   uploads.share({ settings: { enabled: true } });
-  imports.share({ win: null });
   const api = uploads.register();
   imports.register();
   assert.deepEqual([...routes.keys()].sort(), [
@@ -52,7 +52,7 @@ test('logbook handlers and automatic uploads wait for Electron readiness', async
   assert.equal(timers.length, 1);
   assert.equal(api.lotwAutoTimer, timers[0]);
   uploads.share({ settings: { enabled: false } });
-  imports.share({ win: currentWindow });
+  windows.set('main', currentWindow);
   assert.equal(await timers[0].run(), null);
   assert.equal(await routes.get('import-adif')({ sender: {} }), null);
   assert.equal((await routes.get('clublog-upload')({}, {})).ok, false);
