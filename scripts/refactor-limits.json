@@ -16,7 +16,7 @@
       "handleRemotePtt": 417,
       "createWindow": 308,
       "tuneRadio": 454,
-      "app.whenReady().then() callback": 10613,
+      "app.whenReady().then() callback": 10486,
       "startSstv": 474,
       "applyRigControl": 786,
       "ipcMain.handle('save-settings') callback": 812,
@@ -150,5 +150,7 @@
     "main/worked-roster.js": 12
   },
   "textTests": 819,
-  "raised": []
+  "raised": [
+    {"measure":"textTests","by":1,"why":"test/jtcat-slice-click-hold-test.js runs the slice waterfall click and the handler behind it against a real engine; both sit inside files that cannot be loaded alone (#1570)"}
+  ]
 }

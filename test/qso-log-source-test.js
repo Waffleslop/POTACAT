@@ -40,9 +40,8 @@ t('ECHOCAT log form and remote JTCAT mark the source; the JTCAT window does not'
 t('rebuilt records and Cloud pull keep the source', () => {
   assert.ok(/logSource: raw\.APP_POTACAT_LOG_SOURCE \|\| ''/.test(main), 'rawQsoToQsoData');
   assert.ok(/logSource: q\.APP_POTACAT_LOG_SOURCE \|\| ''/.test(main), 'Cloud pull forward');
-  const app = readSrc(path.join(__dirname, '..', 'renderer', 'app.js'));
-  const fn = app.slice(app.indexOf('function buildActivationAdifQsos('), app.indexOf('function buildActivationAdifQsos(') + 1500);
-  assert.ok(/logSource: c\.logSource \|\| ''/.test(fn), 'Past Activations export');
+  const { exportQsos } = require('../lib/activation-rows');
+  assert.strictEqual(exportQsos({ date: '20261201', contacts: [{ logSource: 'ECHOCAT' }] })[0].logSource, 'ECHOCAT', 'Past Activations export');
 });
 t('Logbook Source column: off by default, not editable', () => {
   const pop = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'qso-popout.js'), 'utf8');
