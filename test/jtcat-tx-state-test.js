@@ -20,7 +20,7 @@ function station() {
   const s = { shown: false };
   const manager = new JtcatManager();
   s.button = JtcatTxState.button((on) => { s.shown = on; });
-  manager.on('tx-enabled', () => s.button.real(!!s.engine._txEnabled));
+  manager.on('tx-enabled', () => s.button.real(!!manager.engine._txEnabled)); // main.js reads the engine of the moment too
   s.engine = manager.startSlice({ sliceId: 'default', mode: 'FT8' });
   s.manager = manager;
   return s;
@@ -60,6 +60,17 @@ test('the engine still works through the watched property, and only a change is 
   assert.strictEqual(told, 2);
   assert.strictEqual(s.engine._txEnabled, false);
   assert.strictEqual(s.engine.tryImmediateTx(), false, 'TX off: nothing goes out');
+});
+
+test('another mode family builds a new engine: the button does not keep the old one\'s TX On', () => {
+  for (const mode of ['JTTY', 'PSK31', 'FT8']) {
+    const s = make();
+    s.engine._txEnabled = true;
+    assert.strictEqual(s.shown, true);
+    const fresh = s.manager.startSlice({ sliceId: 'default', mode });
+    assert.strictEqual(!!fresh._txEnabled, false);
+    assert.strictEqual(s.shown, false, mode);
+  }
 });
 
 test('driving another shack: its QSO messages move the button, as before', () => {
