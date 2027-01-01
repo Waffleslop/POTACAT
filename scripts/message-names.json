@@ -1097,6 +1097,7 @@
         "jtcat-tune-state",
         "jtcat-tx-audio",
         "jtcat-tx-freq-set",
+        "jtcat-tx-on",
         "jtcat-tx-slot-state",
         "jtcat-tx-status",
         "jtcat-ultracat",

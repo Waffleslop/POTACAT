@@ -39,6 +39,7 @@ test('Hunt does not pick it, and still picks the real CQ beside it', () => {
     jtcatCurrentBandMode: () => ({ band: '20m', mode: 'FT8' }),
     jtcatIsWorkedCall: () => false,
     JtcatSnrFloor: { floorFor: () => null, passes: () => true },
+    jtcatHuntCallers: { skips: () => false }, // nobody cancelled
     jtcatIgnoreList: () => [], jtcatAutoSkipMin: () => 30, jtcatAutoSkip: new HuntFilters.AutoSkip(),
     jtcatHomeContinent: () => 'NA',
     matchesAutoCqFilter: (t, m) => sm.matchesHuntFilter(t, m),

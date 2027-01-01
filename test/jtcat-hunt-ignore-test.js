@@ -56,7 +56,9 @@ test('Hunt counts ignored and skipped CQs, and the status line says so', () => {
   const f = main.slice(main.indexOf('function jtcatWorkableCallers('), main.indexOf('let _jtcatFloorNoteAt'));
   assert.ok(/if \(HuntFilters\.isIgnored\(d\.call, ignore\)\) \{ reasons\.ignored\+\+; return false; \}/.test(f));
   assert.ok(/if \(jtcatAutoSkip\.has\(d\.call, dupeBandMode\.band, dupeBandMode\.mode, skipMin\)\) \{ reasons\.skipped\+\+; return false; \}/.test(f));
-  assert.ok(/ignored: r\.ignored \|\| 0, skipped: r\.skipped \|\| 0,/.test(main));
+  const sent = [];
+  require('../lib/jtcat-hunt-status').createHuntStatus({ send: (s) => sent.push(s), log() {} }).push({ reasons: { heard: 3, ignored: 1, skipped: 2 } }, null, 'strongest');
+  assert.ok(sent[0].ignored === 1 && sent[0].skipped === 2);
   assert.strictEqual(HuntFilters.quietReasonText({ heard: 3, ignored: 1, skipped: 2 }),
     'Hunt: 3 CQs heard, 1 ignored, 2 skipped after a failed QSO · nobody to answer this period');
 });
@@ -69,9 +71,9 @@ test('a QSO that gives up at the tries cap puts its call on the skip list; a CQ 
 });
 
 test('Never answer also covers stations calling me and Run\'s callers', () => {
-  const direct = main.slice(main.indexOf('async function jtcatTryAnswerDirectCaller('), main.indexOf('async function jtcatTryAnswerDirectCaller(') + 2000);
-  assert.ok(/!HuntFilters\.isIgnored\(parts\[1\], jtcatIgnoreList\(\)\)\)/.test(direct));
-  assert.ok(/deps\.skipCall = \(call\) => jtcatIsWorkedCall\(call, band, mode\) \|\| HuntFilters\.isIgnored\(call, jtcatIgnoreList\(\)\);/.test(main));
+  // What Hunt's callers are held to (lib/jtcat-hunt-callers.js; run in test/jtcat-hunt-callers-test.js).
+  assert.ok(/blocked: \(call, band, mode\) => HuntFilters\.isIgnored\(call, jtcatIgnoreList\(\)\) \|\| jtcatLogReviews\.holds\(call, band, mode\)\n\s+\|\| jtcatWorkedInfo\(call, band, mode\)\.blocking,/.test(main));
+  assert.ok(/deps\.skipCall = \(call\) => jtcatIsWorkedCall\(call, band, mode\) \|\| HuntFilters\.isIgnored\(call, jtcatIgnoreList\(\)\) \|\|/.test(main));
 });
 
 test('both settings are per profile, bridged, and re-send the state', () => {

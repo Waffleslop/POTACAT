@@ -70,16 +70,21 @@ Rule: a setting that is operating policy is per profile; a setting about this ma
   the watch ends. Run's fresh CQ is interrupted by a resend; an operator's own CQ ends the watch.
 
 ### Hunt's waiting callers (jtcatAnswerCallers; #323, #1320)
-- Hunt has its own queue of the Run class (jtcatHuntCallers), fed each cycle by jtcatHuntCallersTick while Hunt is on.
-  When no QSO is running, jtcatTryAnswerDirectCaller answers jtcatHuntCallerPick: same window, "confirmed" rule,
-  worked-before, Never answer and slot lock as Run, but in the order they called (huntOrder), not "Who goes first".
-- A station Hunt gave up on (q._hunt, noteAbandoned) that answers while Hunt is calling another who has not replied:
-  jtcatHuntLateAnswerTick drops that call and answers them, once per station. Never an operator's own pick, never a
+- lib/jtcat-hunt-callers.js holds all of it (main.js hands it what it reads and does); lib/jtcat-hunt-status.js is the
+  Hunt line. Hunt has its own queue of the Run class, fed each cycle while Hunt is on. When no QSO is running,
+  jtcatTryAnswerDirectCaller answers `next()`: same window, "confirmed" rule, worked-before, Never answer and slot lock
+  as Run, but in the order they called (huntOrder), not "Who goes first".
+- A station Hunt gave up on (q._hunt, gaveUp) that answers while Hunt is calling another who has not replied:
+  lateAnswer drops that call and answers them, once per station. Never an operator's own pick, never a
   station that has answered, never while the radio is transmitting.
-- A station the operator cancels or skips is not answered when it calls us until Hunt is switched off (drop), from the
-  queue or straight from a decode.
+- A station the operator cancels or skips is not answered or called by Hunt until Hunt is switched off (drop, skips), and
+  that holds while Hunt's fallback Run fills in: not picked, and not counted as a reason to go back to Hunt. In a Run the
+  operator started, every station may be answered.
 - TX off by the operator: Hunt starts nothing (no caller, no CQ, no fallback Run) until TX is on again, the operator
-  calls someone, or Hunt is switched on (jtcatHuntTxHeld); the Hunt line says it is waiting. A Cancel alone is not TX off.
+  calls someone, or Hunt is switched on (txHeld); the Hunt line says it is waiting, and clears at once when TX is on or
+  Hunt ends. A fallback Run does not call CQ again either: it goes back to Hunt, which waits. A Cancel alone is not TX off.
+- The JTCAT window's TX button follows the engine (lib/jtcat-tx-state.js, jtcat-tx-on), and is on while Hunt may turn TX
+  on by itself. Never set it from a QSO message, except while the window drives another shack.
 - Emptied by Hunt off, Halt, TX off (and kept empty until TX is on again), a Run, or the setting off. Not in Field Day or hound mode.
 
 ### Chimes (jtcatChimeCall, jtcatChimeStop; machine-wide; Casey 2026-11-24)

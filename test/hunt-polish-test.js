@@ -25,18 +25,46 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 test('6: Hunt engaging a station says "working" on every surface; a direct caller too', () => {
   const sent = [];
-  const ctx = {
-    _jtcatHuntStatusLast: null,
+  const ctx = { require: (f) => require(path.join('..', f)),
     jtcatPopoutWin: { isDestroyed: () => false, webContents: { send: (ch, d) => sent.push(['win', ch, d]) } },
     remoteServer: { hasClient: () => true, sendToClient: (m) => sent.push(['ws', m.type, m]) },
   };
   vm.createContext(ctx);
-  vm.runInContext(main.slice(main.indexOf('function jtcatHuntStatusWorking('), main.indexOf('function jtcatHuntStatusClear(')) + '\nthis.w = jtcatHuntStatusWorking;', ctx);
+  vm.runInContext(main.slice(main.indexOf('const jtcatHuntStatus = require('), main.indexOf('// Settings that change what Hunt answers')) + '\nthis.w = jtcatHuntStatusWorking;', ctx);
   ctx.w('K4POT');
   assert.deepStrictEqual(sent.map((s) => [s[0], s[1], s[2].text]), [['win', 'jtcat-hunt-status', 'Hunt: working K4POT'], ['ws', 'jtcat-hunt-status', 'Hunt: working K4POT']]);
   assert.ok(/if \(best\) \{[\s\S]{0,600}?jtcatHuntStatusWorking\(best\.call\);/.test(main), 'the Hunt pick');
   const direct = main.slice(main.indexOf('async function jtcatTryAnswerDirectCaller('), main.indexOf('// One give-up executor'));
   assert.ok(/jtcatHuntStatusWorking\(senderCall\);/.test(direct), 'a station calling us');
+});
+
+test('#1320: the window TX button shows what main says TX is, and no QSO or Run message moves it', async () => {
+  // main.js: every push reads the state then; null while this window drives another shack.
+  const sent = [];
+  const m = {
+    setImmediate: (fn) => fn(), remote: false, on: false, isRemoteMode: () => m.remote, jtcatHuntCallers: { txShown: () => m.on },
+    jtcatPopoutWin: { isDestroyed: () => false, webContents: { send: (ch, d) => sent.push([ch, d.on]) } },
+  };
+  vm.createContext(m);
+  vm.runInContext(main.slice(main.indexOf('function jtcatTxStatePush() {'), main.indexOf('function jtcatRunCallersWindowMs()')) + '\nthis.push = jtcatTxStatePush;', m);
+  m.push(); m.on = true; m.push(); m.remote = true; m.push();
+  assert.deepStrictEqual(sent, [['jtcat-tx-on', false], ['jtcat-tx-on', true], ['jtcat-tx-on', null]]);
+  assert.strictEqual(main.split("jtcatManager.on('tx-enabled', jtcatTxStatePush);").length, 3, 'one engine and several');
+
+  // The window's own button code, told by main.
+  const btn = { active: false, textContent: '', classList: { toggle: (c, on) => { btn.active = on; } } };
+  let tell = null;
+  const w = { document: { getElementById: () => btn }, JtcatTxState: require('../lib/jtcat-tx-state'), window: { api: { onJtcatTxOn: (cb) => { tell = cb; } } }, txEnabled: false };
+  vm.createContext(w);
+  vm.runInContext(pop.slice(pop.indexOf("var enableTxBtn = document.getElementById('jp-enable-tx');"), pop.indexOf("var tuneBtn = document.getElementById('jp-tune');")) + '\nthis.b = txButton;', w);
+  tell({ on: true }); tell({ on: false });
+  w.b.guessFromQso({ phase: 'r+report' });
+  assert.deepStrictEqual([btn.active, btn.textContent], [false, 'TX Off'], 'TX off in the middle of a QSO');
+  const handler = (from) => pop.slice(pop.indexOf(from), pop.indexOf('\n  });\n', pop.indexOf(from)));
+  const qso = handler('window.api.onJtcatQsoState(function(data) {');
+  assert.ok(/txButton\.guessFromQso\(data\);/.test(qso) && !/setTxOnState\(/.test(qso));
+  const run = handler('window.api.onJtcatFullAutoCqState(function(state) {');
+  assert.ok(/txButton\.guess\(false\)/.test(run) && !/setTxOnState\(/.test(run));
 });
 
 test('7: Hunt off, the web sheet shows the saved Custom list and saves every change', () => {

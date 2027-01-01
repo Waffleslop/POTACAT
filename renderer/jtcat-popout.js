@@ -583,6 +583,9 @@ function _applyPopoutTheme(payload) {
     // HALT shows the state now: solid red while TX is on.
     if (haltTxBtn) haltTxBtn.classList.toggle('armed', txEnabled);
   }
+  // The engine's own state, from the main process (lib/jtcat-tx-state.js).
+  var txButton = JtcatTxState.button(setTxOnState);
+  window.api.onJtcatTxOn(function(d) { txButton.real(d.on); });
   var haltTxBtn = document.getElementById('jp-halt-tx');
   var tuneBtn = document.getElementById('jp-tune');
   var txMsgEl = document.getElementById('jp-tx-msg');
@@ -1914,11 +1917,11 @@ function _applyPopoutTheme(payload) {
 
   // --- QSO state from main process ---
   window.api.onJtcatQsoState(function(data) {
+    txButton.guessFromQso(data);
     if (!data || data.phase === 'idle') {
       qsoState = null;
     } else if (data.phase === 'error') {
       qsoState = null;
-      setTxOnState(false);
       cqBtn.classList.remove('active');
       setTxMsgDisplay(data.error || 'Error');
       if (data.txRefused || data.followRadio) {
@@ -1973,9 +1976,6 @@ function _applyPopoutTheme(payload) {
     // Keep TX msg in sync
     if (qsoState && qsoState.txMsg) setTxMsgDisplay(qsoState.txMsg);
     else if (!qsoState) setTxMsgDisplay('\u2014');
-    // Sync TX button state
-    if (qsoState && qsoState.phase !== 'done') setTxOnState(true);
-    if (qsoState && qsoState.phase === 'done') setTxOnState(false);
   });
 
   // --- QSO Logged notification ---
@@ -3183,7 +3183,7 @@ function _applyPopoutTheme(payload) {
     }
     // A paused run still owns TX and will resume on its own, so the TX-armed
     // indicator stays on — only a real stop clears it.
-    if (!fullAutoCqActive) setTxOnState(false);
+    if (!fullAutoCqActive) txButton.guess(false);
   });
   if (maxAttemptsInput) {
     maxAttemptsInput.addEventListener('change', function() {

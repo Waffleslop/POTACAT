@@ -29,6 +29,7 @@ function workable(home, results) {
     jtcatCurrentBandMode: () => ({ band: '20m', mode: 'FT8' }),
     jtcatIsWorkedCall: () => false,
     JtcatSnrFloor: { floorFor: () => null, passes: () => true },
+    jtcatHuntCallers: { skips: () => false }, // nobody cancelled
     jtcatIgnoreList: () => [], jtcatAutoSkipMin: () => 30, jtcatAutoSkip: new HuntFilters.AutoSkip(),
     jtcatHomeContinent: () => home,
     matchesAutoCqFilter: (t, m) => sm.matchesHuntFilter(t, m),
@@ -68,7 +69,9 @@ test('a plain CQ, or an unknown continent, is answered as before', () => {
 });
 
 test('the status line names the CQs that were not calling us', () => {
-  assert.ok(/notForUs: r\.notForUs \|\| 0,/.test(main));
+  const sent = [];
+  require('../lib/jtcat-hunt-status').createHuntStatus({ send: (s) => sent.push(s), log() {} }).push({ reasons: { heard: 1, notForUs: 1 } }, null, 'strongest');
+  assert.strictEqual(sent[0].notForUs, 1);
   assert.ok(/1 not calling us \(CQ DX or another continent\)/.test(HuntFilters.quietReasonText({ heard: 1, notForUs: 1 })));
 });
 

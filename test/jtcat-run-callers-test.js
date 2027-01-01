@@ -309,9 +309,16 @@ function harness(over) {
     jtcatPeriodUtc: (mode, ms) => String(ms),
     jtcatRunPauseAfter: () => 8, jtcatHopModeForDrainedRun: () => false, jtcatPauseRunCq() {},
     jtcatMaxQsoRetries: () => 5, JTCAT_MAX_CQ_RETRIES: 5, jtcatAutoSkipMin: () => 0,
-    stopFullAutoCq() {}, jtcatChimeTxStopped() {},
+    jtcatChimeTxStopped() {}, jtcatAutoCqOwner: 'popout', _jtcatTxPushes: 0, setImmediate() {},
+    isRemoteMode: () => false, jtcatSwrLatchBlocksHunt: () => false, jtcatHuntStatus: { txOn() {}, txOff() {} },
+    broadcastFullAutoCqState() {}, broadcastAutoCqState() {},
+    // Hunt's own view of the band (the CQ filters have their own tests)
+    JtcatSnrFloor: { floorFor: () => null, passes: () => true }, jtcatAutoSkip: new HuntFilters.AutoSkip(),
+    jtcatHomeContinent: () => 'NA', jtcatHuntProgramMatch: () => true, jtcatModeHopDefersCqFallback: () => false,
+    matchesAutoCqFilter: (t, m) => SM.matchesHuntFilter(t, m),
+    parseCqMessage: (t) => require('../renderer/jtcat-parser').parseCq(t),
     // the session limit (#1068) is off here: Run may always start something new
-    JtcatSessionLimit: { mayStartNew: () => true }, _jtcatSessionLimit: {}, jtcatSessionLimitStop() {},
+    JtcatSessionLimit: { mayStartNew: () => true, noteStop() {} }, _jtcatSessionLimit: {}, jtcatSessionLimitStop() {},
     jtcatBuildCqQso: async () => { built.push('CQ'); engine._txEnabled = true; engine.msg = 'CQ W5XY EM12'; return { mode: 'cq', phase: 'cq', call: null, grid: null, txMsg: 'CQ W5XY EM12', report: null, sentReport: null, myCall: ME, myGrid: 'EM12', txRetries: 0 }; },
   };
   ctx.jtcatWorkedInfo = (call) => ({ blocking: ctx.workedSet.has(call) });
@@ -325,9 +332,13 @@ function harness(over) {
     'function jtcatRunCallersTick(', 'function jtcatRunAnswerWaiting(',
     // #1243: the advance wrapper passes the RR73-resend setting (off here).
     'function jtcatResendRr73On(', 'function jtcatResendYieldsToCallers(',
-  ].map(fnSrc).join('\n');
+    'function jtcatWorkableCallers(', 'function stopFullAutoCq(', 'async function jtcatResumeRunCq(', 'function jtcatHuntCqFallbackTick(',
+    'function jtcatHuntFallbackHeld(', 'function jtcatHuntFallbackResume(',
+  ].map(fnSrc).join('\n') + main.slice(main.indexOf("const jtcatHuntCallers = require("), main.indexOf("// The JTCAT window's TX button follows"))
+    .replace('./lib/', '../lib/');
   vm.runInContext(`var popoutJtcatQso = null, remoteJtcatQso = null, jtcatAutoCqMode = 'off';
 var jtcatFullAutoCq = true, jtcatFullAutoCqOwner = 'popout', jtcatFullAutoCqModifier = '';
+var jtcatHuntFallbackMode = '', jtcatHuntQuietPeriods = 0;
 var jtcatFullAutoCqUnanswered = 0, jtcatFullAutoCqPaused = false, jtcatFullAutoCqLastActivity = 0;
 var jtcatAutoCqWorkedSession = new Set();
 ${fns}
@@ -353,7 +364,9 @@ this.cycle = async function (texts, periodKey) {
   await new Promise((r) => setImmediate(r));
 };
 this.setQso = (q) => { popoutJtcatQso = q; };
-this.getQso = () => popoutJtcatQso;`, ctx);
+this.getQso = () => popoutJtcatQso;
+this.hunt = jtcatHuntCallers;
+this.resume = jtcatResumeRunCq; this.fallbackTick = jtcatHuntCqFallbackTick; this.workable = jtcatWorkableCallers;`, ctx);
   ctx.setImmediate = setImmediate;
   return { ctx, engine, catLog, tx, built, clock };
 }
@@ -434,6 +447,123 @@ test('vm: nobody waiting after the QSO gives CQ', async () => {
   h.ctx.setQso({ mode: 'cq', phase: 'done', call: 'K1ABC', myCall: ME, myGrid: 'EM12', txRetries: 0 });
   await h.ctx.cycle([['CQ K9XYZ EN52', -3], ['W5XY K1ABC 73', -5]], 'P1');
   assert.deepStrictEqual(h.built, ['CQ']);
+});
+
+// --- Hunt's own fallback Run (#1320) ------------------------------------------
+// Hunt was on, nobody was calling CQ, so Hunt calls CQ itself.
+function fallback(over) {
+  const h = harness(Object.assign({ jtcatHuntCqFallback: true }, over));
+  h.ctx.jtcatHuntFallbackMode = 'all';
+  return h;
+}
+const doneWith = (call) => ({ mode: 'cq', phase: 'done', call, myCall: ME, myGrid: 'EM12', txRetries: 0 });
+
+test('fallback Run: a station the operator cancelled is not answered; in a Run the operator started it is', async () => {
+  for (const waitingToo of [false, true]) {
+    const h = fallback();
+    h.ctx.hunt.drop('N8PFK');
+    h.ctx.setQso(await h.ctx.jtcatBuildCqQso());
+    await h.ctx.cycle([['W5XY N8PFK EM79', -2]].concat(waitingToo ? [['W5XY KD0AA EN34', -20]] : []), 'P1');
+    assert.strictEqual(h.ctx.getQso().call, waitingToo ? 'KD0AA' : null, 'never the cancelled one');
+    assert.ok(!h.engine.msg.includes('N8PFK') && !h.tx.some((m) => m.includes('N8PFK')));
+  }
+  // After a QSO: the CQ goes out, not an answer to them.
+  const after = fallback();
+  after.ctx.hunt.drop('N8PFK');
+  after.ctx.setQso(doneWith('K1ABC'));
+  await after.ctx.cycle([['W5XY N8PFK EM79', -2]], 'P1');
+  assert.deepStrictEqual(after.built, ['CQ']);
+  // With the queue off the state machine picks, and skips them the same.
+  const plain = fallback({ jtcatAnswerCallers: false });
+  plain.ctx.hunt.drop('N8PFK');
+  plain.ctx.setQso(await plain.ctx.jtcatBuildCqQso());
+  await plain.ctx.cycle([['W5XY N8PFK EM79', -2]], 'P1');
+  assert.strictEqual(plain.ctx.getQso().call, null);
+
+  const own = harness();
+  own.ctx.hunt.drop('N8PFK');
+  own.ctx.setQso(await own.ctx.jtcatBuildCqQso());
+  await own.ctx.cycle([['W5XY N8PFK EM79', -2]], 'P1');
+  assert.strictEqual(own.ctx.getQso().call, 'N8PFK', 'the operator\'s own Run answers everybody');
+});
+
+test('fallback Run: a cancelled station calling CQ is not a reason to go back to Hunt, nor for Hunt to wait', () => {
+  const cq = (call) => [{ text: `CQ ${call} EM79`, db: -5, slot: 'odd' }];
+  const h = fallback();
+  h.ctx.hunt.drop('N8PFK');
+  h.ctx.fallbackTick(cq('N8PFK'), 'FT8');
+  assert.strictEqual(h.ctx.jtcatHuntFallbackMode, 'all', 'still filling in');
+  h.ctx.fallbackTick(cq('KD0AA'), 'FT8');
+  assert.strictEqual(h.ctx.jtcatHuntFallbackMode, '', 'somebody else: back to Hunt');
+  assert.strictEqual(h.ctx.jtcatAutoCqMode, 'all');
+  assert.strictEqual(h.ctx.workable(cq('N8PFK'), ME, {}).length, 0, 'Hunt does not pick them');
+  const own = harness();
+  own.ctx.hunt.drop('N8PFK');
+  assert.strictEqual(own.ctx.workable(cq('N8PFK'), ME, {}).length, 1, 'a Run the operator started counts them');
+});
+
+test('TX off holds the fallback Run: no CQ after a QSO, none on resuming from a pause; Hunt waits', async () => {
+  const held = (h) => {
+    assert.deepStrictEqual(h.built, [], 'no CQ built');
+    assert.strictEqual(h.engine._txEnabled, false, 'TX stays off');
+    assert.strictEqual(h.ctx.jtcatHuntFallbackMode, '');
+    assert.strictEqual(h.ctx.jtcatFullAutoCq, false);
+    assert.strictEqual(h.ctx.jtcatAutoCqMode, 'all', 'Hunt is on again, and waits for TX');
+    assert.strictEqual(h.ctx.getQso(), null);
+  };
+  const h = fallback();
+  h.ctx.setQso(doneWith('K1ABC'));
+  h.ctx.hunt.txSwitch(false);
+  await h.ctx.cycle([['W5XY N8PFK EM79', -2]], 'P1');
+  held(h);
+  const p = fallback();
+  p.ctx.jtcatFullAutoCqPaused = true;
+  p.ctx.hunt.txSwitch(false);
+  await p.ctx.resume(2);
+  held(p);
+  assert.ok(!p.catLog.some((l) => /RESUMING/.test(l)));
+  // TX on: as before.
+  const on = fallback();
+  on.ctx.setQso(doneWith('K1ABC'));
+  await on.ctx.cycle([], 'P1');
+  assert.deepStrictEqual(on.built, ['CQ']);
+  // A Run the operator started is theirs.
+  const own = harness();
+  own.ctx.setQso(doneWith('K1ABC'));
+  own.ctx.hunt.txSwitch(false);
+  await own.ctx.cycle([], 'P1');
+  assert.deepStrictEqual(own.built, ['CQ']);
+});
+
+test('TX off: Hunt does not fall back to calling CQ; TX on again, it does', () => {
+  const h = harness({ jtcatHuntCqFallback: true });
+  let period = 0, started = 0;
+  Object.assign(h.ctx, { jtcatFullAutoCq: false, jtcatAutoCqMode: 'all', _jtcatHuntQuietPeriod: '', JTCAT_HUNT_FALLBACK_PERIODS: 3,
+    jtcatPeriodUtc: () => ++period, jtcatHuntFallbackStart: () => { started++; } });
+  h.ctx.hunt.txSwitch(false);
+  for (let i = 0; i < 8; i++) h.ctx.fallbackTick([], 'FT8');
+  assert.strictEqual(started, 0);
+  h.ctx.hunt.txSwitch(true);
+  for (let i = 0; i < 3; i++) h.ctx.fallbackTick([], 'FT8');
+  assert.strictEqual(started, 1);
+});
+
+test('wiring (#1320): TX off holds Hunt before callers and CQs; Cancel and Skip drop the station on both surfaces', () => {
+  assert.ok(/if \(jtcatAutoCqMode !== 'off' && !popoutJtcatQso && !remoteJtcatQso\) \{[\s\S]{0,200}if \([^\n]* && !jtcatHuntCallers\.txHeld\(\)\) \{[\s\S]{0,500}jtcatTryAnswerDirectCaller\([\s\S]{0,300}jtcatWorkableCallers\(/.test(main));
+  assert.strictEqual(main.split('jtcatHuntCallers.txSwitch(enabled);').length, 3);
+  for (const s of ['remote', 'popout']) {
+    assert.ok(main.includes(`jtcatHuntCallers.drop(${s}JtcatQso && ${s}JtcatQso.call);`), s + ' Cancel');
+    assert.ok(main.includes(`${s}JtcatQso = null; jtcatHuntCallers.drop(q.call);`), s + ' Skip');
+  }
+  assert.ok(fnSrc('async function jtcatSupersedeQsos(').includes('jtcatHuntCallers.undrop(newCall);'));
+  assert.ok(fnSrc('function jtcatHandleRetryStall(').includes('jtcatHuntCallers.gaveUp(qso, o.engine);'));
+  assert.ok(/!wasHunting\) jtcatHuntCallers\.started\(\);/.test(fnSrc('function setJtcatHuntMode(')));
+  const feed = main.indexOf('jtcatHuntCallers.tick(data.results || []);');
+  const done = main.indexOf("if (remoteJtcatQso && remoteJtcatQso.phase === 'done') {", feed);
+  const late = main.indexOf('jtcatHuntCallers.beforePick(data.mode);', done);
+  assert.ok(feed > 0 && done > feed && late > done && late < main.indexOf('jtcatTryAnswerDirectCaller(results, myCall, myGrid);', late), 'fed before the QSO is cleared');
+  const web = readSrc(path.join(ROOT, 'renderer', 'remote.js'));
+  assert.ok(/ft8Send\(\{ type: 'jtcat-cancel-qso' \}\); ft8Send\(\{ type: 'jtcat-enable-tx', enabled: false \}\);/.test(web), 'the web page\'s TX button');
 });
 
 (async () => {
