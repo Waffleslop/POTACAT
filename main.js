@@ -34963,9 +34963,8 @@ function checkRemoteQsoMilestone(afterContact) {
 
 // --- Earlier contacts and the Contact details window: main/contact-details.js ---
 const contactDetails = require('./main/contact-details')({
-  appRoot: __dirname, app, path, fs, BrowserWindow, ContactCard, contactWeather, JtcatParser, qrz, parseAllRawQsos, adifAppMode,
-  qsoLogPath, resolveOperatingCall, resolveZones, getCallAreaCoords, dxccCodeForEntity, sendCatLog, getThemeWindowBg, windowFrame,
-  getIconPath, rememberWindowPlace, themeQuery,
+  settingsOwner, ctyOwner, appRoot: __dirname, app, BrowserWindow, contactWeather, qrz, qsoLogPath, getCallAreaCoords, sendCatLog,
+  getThemeWindowBg, windowFrame, getIconPath, rememberWindowPlace, themeQuery,
 });
 const {
   buildQsoDetailsIndex, appendToQsoDetailsIndex, lookupPastQsos, contactPrefixInfo, contactCardData, contactCardRefresh,
@@ -38012,7 +38011,6 @@ function shareWithMain() {
   cwMacroVars.share({ win });
   aprsInternet.share({ win, settings });
   winlinkVara.share({ settings });
-  contactDetails.share({ settings, ctyDb });
   launcher.share({ settings, cloudTunnel });
   winlinkCatalog.share({ settings, patClient });
   logbookForwarding.share({ settings });

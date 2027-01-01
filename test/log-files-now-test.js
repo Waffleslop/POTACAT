@@ -119,3 +119,25 @@ test('worked-roster: scope and saving follow the settings, names the countries, 
   serverOwner.set(null); roster.sendWorkedOverlayToClients();
   assert.deepEqual(sent, ['old sendWorkedOverlay', 'new sendWorkedOverlay']);
 });
+
+test('contact-details: the contact comes from the log of the operator who is on', async () => {
+  const QsoIdentity = require('../lib/qso-identity'), { parseAllRawQsos } = require('../lib/adif');
+  const settingsOwner = own({ adifLogPath: logA, grid: 'FN31' }), ctyOwner = ownedValue();
+  const details = require('../main/contact-details')({
+    settingsOwner, ctyOwner, appRoot: dir, app, BrowserWindow: class {}, contactWeather: {}, qrz: {}, qsoLogPath: () => logA,
+    getCallAreaCoords: () => null, sendCatLog: silent, getThemeWindowBg: silent, windowFrame: () => ({}), getIconPath: silent,
+    rememberWindowPlace: silent, themeQuery: () => ({}),
+  });
+  const asked = { call: 'K1ABC', idx: 0, identity: QsoIdentity.of(parseAllRawQsos(logB)[0]) };
+  const shows = async () => JSON.stringify(await details.contactCardData(asked)).includes('second');
+  assert.equal(await shows(), false, 'not in the first log');
+  settingsOwner.set({ adifLogPath: logB, grid: 'FN31' });
+  assert.equal(await shows(), true);
+  assert.equal(details.contactPrefixInfo('W1AW'), null, 'no country database yet');
+  const { loadCtyDat } = require('../lib/cty');
+  const real = loadCtyDat(path.join(__dirname, '..', 'assets', 'cty.dat'));
+  ctyOwner.set(real);
+  assert.equal(details.contactPrefixInfo('W1AW').entity, 'United States');
+  ctyOwner.set(null);
+  assert.equal(details.contactPrefixInfo('W1AW'), null);
+});
