@@ -554,6 +554,7 @@ const TESTS = [
   'test/winlink-idle-listen-test.js', // answer calls when idle: start/stop, the finish limit, the hour's transmit, the PTT watchdog
   'test/winlink-listen-guard-test.js', // Pat's --listen is written only from the listening policy path
   'test/winlink-vara-test.js',
+  'test/winlink-vara-cables-test.js', // the cables VARA setup found stay on the saved radio when Settings are saved meanwhile; a deleted radio or a choice by hand is said
   'test/vara-dial-test.js', // the first VARA call after a start: a dial VARA refused is placed again while nothing was keyed, never read as 'did not answer'; a box set to the radio's own sound card is not a virtual cable
   'test/winlink-vara-anywhere-test.js', // #287: VARA HF and VARA FM on Linux, macOS and Windows, at a host and port; a fake VARA TNC (real Pat when its binary is present)
   'test/winlink-connect-test.js', // #128: /api/connect over http.request with no headers timeout; VARA and ARDOP send the same request
