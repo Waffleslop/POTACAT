@@ -152,8 +152,8 @@ test('main: migrates once at start, follows the OS live, every window opens with
   assert.ok(/function resolveTheme\(\) \{[\s\S]*?nativeTheme\.shouldUseDarkColors[\s\S]*?AppTheme\.resolveAppTheme\(settings, dark\)/.test(m));
   assert.ok(/function broadcastAppTheme\(\)[\s\S]*?BrowserWindow\.getAllWindows\(\)/.test(m));
   assert.ok(/nativeTheme\.on\('updated', \(\) => \{ if \(settings && settings\.appearance === 'system'\) broadcastAppTheme\(\); \}\)/.test(m));
-  assert.ok(/settings = loadSettings\(\);\n\s+shareWithMain\(\);\n\s+healActiveRigNow\('startup'\);[\s\S]{0,1200}AppTheme\.migrateThemeSettings\(settings\);[\s\S]{0,200}themeNotice: mig\.theme\.name[\s\S]{0,60}saveSettings\(settings\);/.test(m));
-  assert.ok(/const _themeBefore = JSON\.stringify\(resolveTheme\(\)\);[^]{0,300}?\n\s+settings = \{ \.\.\.settings, \.\.\.newSettings \};\n\s+shareWithMain\(\);[^]{0,400}?\n\s+if \(JSON\.stringify\(resolveTheme\(\)\) !== _themeBefore\) broadcastAppTheme\(\);/.test(m));
+  assert.ok(/settings = loadSettings\(\);\n\s+settingsOwner\.set\(settings\);\n\s+healActiveRigNow\('startup'\);[\s\S]{0,1200}AppTheme\.migrateThemeSettings\(settings\);[\s\S]{0,200}themeNotice: mig\.theme\.name[\s\S]{0,60}saveSettings\(settings\);/.test(m));
+  assert.ok(/const _themeBefore = JSON\.stringify\(resolveTheme\(\)\);[^]{0,300}?\n\s+settings = \{ \.\.\.settings, \.\.\.newSettings \};\n\s+settingsOwner\.set\(settings\);[^]{0,400}?\n\s+if \(JSON\.stringify\(resolveTheme\(\)\) !== _themeBefore\) broadcastAppTheme\(\);/.test(m));
   for (const k of ["'appearance',", "'themeLight', 'themeDark',", "'themeLegacy',", "'themeNotice',", "'appTheme',"]) assert.ok(m.includes('  ' + k), k + ' in GLOBAL_KEYS');
   assert.ok(m.includes('themeNow: themeQuery() }));'), 'get-settings carries the theme in force');
   assert.ok(/'themeNow' in newSettings\) delete newSettings\.themeNow;/.test(m), 'never stored');

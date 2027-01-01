@@ -27,7 +27,7 @@ console.log('remote server rewire');
 test('connectRemote runs every onRemoteServer hook on the new server', () => {
   assert.ok(start > 0 && end > start, 'connectRemote/disconnectRemote not found');
   const body = lines.slice(start, end).join('\n');
-  assert.ok(/remoteServer = new RemoteServer\(\);\n\s*shareWithMain\(\);\n\s*for \(const hook of _remoteServerHooks\)/.test(body));
+  assert.ok(/remoteServer = new RemoteServer\(\);\n\s*serverOwner\.set\(remoteServer\);\n\s*for \(const hook of _remoteServerHooks\)/.test(body));
 });
 
 test('no listener or one-time setter is attached to remoteServer outside connectRemote', () => {
@@ -102,14 +102,13 @@ test('onRemoteServer applies to the current server immediately and to later ones
 test('a new server reaches its owner first, then every hook, in the order they were added', () => {
   const made = lines.slice(start, end).join('\n').match(/ {2}remoteServer = new RemoteServer\(\);\n[\s\S]*?\n {2}\}\n/);
   const registry = src.match(/const _remoteServerHooks = \[\];\nfunction onRemoteServer\(fn\) \{[\s\S]*?\n\}/);
-  const told = src.match(/^function shareWithMain\(\) \{\n[^\n]*(serverOwner\.set\(remoteServer\);)/m);
-  assert.ok(made && registry && told, 'not found');
+  assert.ok(made && registry, 'not found');
   const seen = [], serverOwner = require('../lib/owned-value').ownedValue();
   let n = 0, reader = null;
   serverOwner.watch((s) => { reader = s; });
   // eslint-disable-next-line no-new-func
   const r = new Function('RemoteServer', 'serverOwner', 'sendCatLog', `let remoteServer = null;\n${registry[0]}
-    function shareWithMain() { ${told[1]} }\nreturn { onRemoteServer, connect() { ${made[0]} } };`)(function RemoteServer() { this.n = ++n; }, serverOwner, () => { seen.push('failed'); });
+    return { onRemoteServer, connect() { ${made[0]} } };`)(function RemoteServer() { this.n = ++n; }, serverOwner, () => { seen.push('failed'); });
   r.onRemoteServer((s) => { seen.push('first ' + s.n + (reader === s)); });
   r.onRemoteServer(() => { throw new Error('a hook that fails'); });
   r.onRemoteServer((s) => { seen.push('last ' + s.n + (reader === s)); });
