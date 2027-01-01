@@ -2,11 +2,12 @@
 const DxRule = require('../lib/dx-rule'); // what counts as DX: another entity, or the operator's distance
 
 module.exports = function startSpotMerge({
-  resolveCallsign,
+  ctyOwner, settingsOwner, resolveCallsign,
 }) {
 let settings = null;
 let ctyDb = null;
-function share(now) { ({ settings, ctyDb } = now); }
+ctyOwner.watch((db) => { ctyDb = db; });
+settingsOwner.watch((s) => { settings = s; });
 
 // Priority order for cross-source dedup. Same callsign + same kHz across these
 // sources is the same activator; we collapse to one row whose `source` is the
@@ -121,6 +122,6 @@ function stampParkEntityZones(spots) {
 }
 
 return {
-  share, ctyEntityByName, dedupeCrossSource, stampSpotDx, stampParkEntityZones,
+  ctyEntityByName, dedupeCrossSource, stampSpotDx, stampParkEntityZones,
 };
 };

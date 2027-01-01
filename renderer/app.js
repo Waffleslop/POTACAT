@@ -1202,7 +1202,7 @@ let clusterConnected = false;
 // inlining `true` because 2-3 visibility checks downstream read it.
 let enableRemote = true;
 let remoteConnected = false;
-let clusterNodeStatuses = []; // [{id, name, host, connected}, ...]
+let clusterNodeStatuses = []; // lib/cluster-node-status.js list()
 let currentClusterNodes = []; // live node list for settings UI
 let currentNetReminders = []; // live net list for settings UI
 
@@ -2195,7 +2195,7 @@ document.addEventListener('keydown', (e) => {
 // Format: "K3SBP, K4SWL:20m, KI6NAZ:CW, W1AW:40m:SSB, US-NJ, WY:20m"
 // A state token (`US-NJ`, bare `NJ`, `CA-ON`) is a STATE rule: it matches
 // every park spot whose location names that state (N0KAH 2026-10-06).
-// Mirrored in main.js for the desktop notifications.
+// Mirrored in lib/watchlist-rules.js for the desktop notifications.
 const WATCH_BANDS = new Set(['2200m','630m','160m','80m','60m','40m','30m','20m','17m','15m','12m','10m','6m','4m','2m','70cm','1.25m','33cm','23cm','13cm','9cm','6cm','3cm','1.25cm']);
 function parseWatchlist(str) {
   if (!str) return [];
@@ -4809,7 +4809,7 @@ function updateSettingsConnBar() {
   connCluster.classList.toggle('connected', clusterConnected);
   // Tooltip showing per-node status breakdown
   if (clusterNodeStatuses.length > 0) {
-    connCluster.title = clusterNodeStatuses.map(n => n.name + ': ' + (n.connected ? 'connected' : 'disconnected')).join('\n');
+    connCluster.title = clusterNodeStatuses.map(n => n.name + ': ' + window.ClusterNodeStatus.words(n)).join('\n');
   } else {
     connCluster.title = '';
   }
@@ -5923,9 +5923,6 @@ function renderClusterNodeList(nodes) {
 
     const dot = document.createElement('span');
     dot.className = 'node-status-dot';
-    // Update from live status
-    const status = clusterNodeStatuses.find(s => s.id === node.id);
-    if (status && status.connected) dot.classList.add('connected');
 
     const delBtn = document.createElement('button');
     delBtn.className = 'node-item-btn node-delete-btn';
@@ -5942,6 +5939,7 @@ function renderClusterNodeList(nodes) {
     item.appendChild(dot);
     item.appendChild(delBtn);
     clusterNodeList.appendChild(item);
+    window.ClusterNodeStatus.paint(item, clusterNodeStatuses.find(s => s.id === node.id)); // the dot, and why a login failed
   }
 }
 
@@ -14139,7 +14137,7 @@ function updateDxCommandNodeList() {
   for (const ns of clusterNodeStatuses) {
     const opt = document.createElement('option');
     opt.value = ns.id;
-    opt.textContent = ns.name + (ns.connected ? '' : ' (offline)');
+    opt.textContent = ns.name + window.ClusterNodeStatus.suffix(ns);
     dxCommandNode.appendChild(opt);
   }
   // Restore previous selection if still present
@@ -22731,9 +22729,8 @@ window.api.onClusterStatus((s) => {
     clusterNodeStatuses = s.nodes;
     clusterConnected = s.nodes.some(n => n.connected);
     // Update status dots in settings node list if visible
-    for (const ns of s.nodes) {
-      const dot = clusterNodeList.querySelector(`.node-item[data-id="${ns.id}"] .node-status-dot`);
-      if (dot) dot.classList.toggle('connected', ns.connected);
+    for (const item of clusterNodeList.children) {
+      window.ClusterNodeStatus.paint(item, s.nodes.find(n => n.id === item.dataset.id));
     }
   } else {
     // Legacy single-node format fallback

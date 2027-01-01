@@ -2,13 +2,15 @@
 const { eventStationGeo } = require('../lib/event-geo');
 const { haversineDistanceMiles, bearing, gridToLatLon } = require('../lib/grid');
 const ClusterNodeChoice = require('../lib/cluster-node-choice');
+const ClusterNodeStatus = require('../lib/cluster-node-status');
 const { looksLikeCallsign: clusterCallsignOk, DxClusterClient } = require('../lib/dxcluster');
 const { RbnClient } = require('../lib/rbn');
 const InstallDefaults = require('../lib/install-defaults');
+const { parseWatchlist, watchlistMatch } = require('../lib/watchlist-rules');
 
 module.exports = function startSpotFeeds({
-  currentEvents, resolveCallsign, qrz, cwSpeeds, _SPOT_HISTORY_CAP, onAirCall, panadapterWantsSource, parseWatchlist,
-  watchlistMatch, notifyWatchlistSpot, sendMergedSpots, sendPropStatus, updateRemoteSettings, saveSettings, sendCatLog,
+  windows, ctyOwner, serverOwner, settingsOwner, currentEvents, resolveCallsign, qrz, cwSpeeds, _SPOT_HISTORY_CAP, onAirCall, panadapterWantsSource,
+  notifyWatchlistSpot, sendMergedSpots, sendPropStatus, updateRemoteSettings, saveSettings, sendCatLog,
 }) {
 let win = null;
 let settings = null;
@@ -17,7 +19,13 @@ let remoteServer = null;
 let logPopoutWin = null;
 let clusterPopoutWin = null;
 let propPopoutWin = null;
-function share(now) { ({ win, settings, ctyDb, remoteServer, logPopoutWin, clusterPopoutWin, propPopoutWin } = now); }
+ctyOwner.watch((db) => { ctyDb = db; });
+windows.watch('main', (w) => { win = w; });
+windows.watch('log', (w) => { logPopoutWin = w; });
+windows.watch('cluster', (w) => { clusterPopoutWin = w; });
+windows.watch('prop', (w) => { propPopoutWin = w; });
+serverOwner.watch((rs) => { remoteServer = rs; });
+settingsOwner.watch((s) => { settings = s; });
 
 let clusterSpots = []; // streaming DX cluster spots (FIFO, max 500)
 let _dxcSpotHistory = [];
@@ -240,10 +248,7 @@ function refineClusterSpotWithQrz(rawCallsign, spot, myPos, getSpots = () => clu
 let clusterClients = new Map(); // id -> { client, nodeConfig }
 
 function sendClusterStatus() {
-  const nodes = [];
-  for (const [id, entry] of clusterClients) {
-    nodes.push({ id, name: entry.nodeConfig.name, host: entry.nodeConfig.host, connected: entry.client.connected });
-  }
+  const nodes = getClusterNodeList();
   const s = { nodes };
   if (win && !win.isDestroyed()) win.webContents.send('cluster-status', s);
   // Mirror to the log pop-out so its "Spot this DX on the cluster" toggle
@@ -258,11 +263,7 @@ function sendClusterStatus() {
 }
 
 function getClusterNodeList() {
-  const nodes = [];
-  for (const [id, entry] of clusterClients) {
-    nodes.push({ id, name: entry.nodeConfig.name, host: entry.nodeConfig.host, connected: entry.client.connected });
-  }
-  return nodes;
+  return ClusterNodeStatus.list(clusterClients);
 }
 
 // The Spots Source menu's cluster-node choice (LZ3AW item 1): ONE writer for
@@ -271,7 +272,7 @@ function getClusterNodeList() {
 // on, and echoes the list to every surface so they agree.
 function clusterNodeConnected(id) {
   const entry = clusterClients.get(id);
-  return !!(entry && entry.client && entry.client.connected);
+  return !!(entry && entry.client && entry.client.ready);
 }
 function pushClusterNodeChoices() {
   const list = ClusterNodeChoice.nodesForMenu(settings.clusterNodes, clusterNodeConnected);
@@ -405,6 +406,9 @@ function connectCluster() {
       }
     });
 
+    // Refused logins, socket errors, a missing password and the give-up.
+    client.on('log', sendCatLog);
+
     client.on('status', (st) => {
       sendClusterStatus();
       sendClusterNodesToPopout();
@@ -505,6 +509,7 @@ function connectCwSpots() {
       // Same QRZ grid placement as DX Cluster spots (#1061): the shared qrz cache and lookup queue, low priority.
       refineClusterSpotWithQrz(raw.callsign, spot, myPos, () => cwSpots);
     });
+    client.on('log', sendCatLog); // why it was refused, or why it stopped trying
     client.on('status', (s) => {
       sendCatLog(`[CW Spots] ${s.connected ? 'Connected to' : 'Disconnected from'} ${host}:${port}`);
       if (win && !win.isDestroyed()) win.webContents.send('cw-spots-status', s);
@@ -826,7 +831,6 @@ function rbnSpotHistory() { return _rbnSpotHistory; }
 function clearRbnSpots() { rbnSpots = []; }
 
 return {
-  share,
   CLUSTER_PRESETS, clusterClients, cwSpotsClients, sendClusterStatus, getClusterNodeList, clusterNodeConnected, pushClusterNodeChoices,
   applyClusterNodeChoice, connectCluster, disconnectCluster, connectCwSpots, disconnectCwSpots, migrateClusterNodes, getCallAreaCoords,
   sendRbnStatus, sendRbnSpots, connectRbn, disconnectRbn, clearRbnSpots,
