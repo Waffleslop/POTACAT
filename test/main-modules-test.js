@@ -2,7 +2,7 @@
 // Run the actual factories without Electron, a radio, or external accounts.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { ownedValue } = require('../lib/owned-value');
+const { ownedValue, ownedValues } = require('../lib/owned-value');
 const startRotor = require('../main/rotor');
 const startQrz = require('../main/qrz');
 const startUploads = require('../main/logbook-uploads');
@@ -24,26 +24,27 @@ function handlers() {
 test('logbook handlers and automatic uploads wait for Electron readiness', async () => {
   const { routes, ipcMain } = handlers();
   const timers = [];
+  const settingsOwner = ownedValue();
   const uploads = startUploads({
-    ipcMain,
+    settingsOwner, ipcMain,
     LotwAuto: {
       createQuietTimer(options) { timers.push(options); return options; },
       autoUploadOn: (s) => s.enabled,
     },
   });
+  const windows = ownedValues(['main']);
   const imports = startImport({
-    ipcMain,
+    windows, ipcMain,
     BrowserWindow: { fromWebContents: () => null },
     dialog: { showOpenDialog: async (parent) => {
       assert.equal(parent, currentWindow);
       return { canceled: true };
     } },
   });
-  const currentWindow = {};
+  let currentWindow = {};
   assert.equal(routes.size, 0);
   assert.equal(timers.length, 0);
-  uploads.share({ settings: { enabled: true } });
-  imports.share({ win: null });
+  settingsOwner.set({ enabled: true });
   const api = uploads.register();
   imports.register();
   assert.deepEqual([...routes.keys()].sort(), [
@@ -51,22 +52,26 @@ test('logbook handlers and automatic uploads wait for Electron readiness', async
   ]);
   assert.equal(timers.length, 1);
   assert.equal(api.lotwAutoTimer, timers[0]);
-  uploads.share({ settings: { enabled: false } });
-  imports.share({ win: currentWindow });
+  settingsOwner.set({ enabled: false });
+  windows.set('main', currentWindow);
   assert.equal(await timers[0].run(), null);
   assert.equal(await routes.get('import-adif')({ sender: {} }), null);
   assert.equal((await routes.get('clublog-upload')({}, {})).ok, false);
+  currentWindow = { second: true };
+  windows.set('main', currentWindow); // closed and opened again
+  assert.equal(await routes.get('import-adif')({ sender: {} }), null);
 });
 
 test('QRZ and the map use the current operator and callsign database', async () => {
   const { routes, ipcMain } = handlers();
+  const settingsOwner = ownedValue(), ctyOwner = ownedValue();
   const qrz = startQrz({
-    ipcMain,
+    settingsOwner, ctyOwner, ipcMain,
     QrzClient: { checkApiKey: async (_, call) => call },
     resolveCallsign: (call, database) => database[call],
     getCallAreaCoords: () => null,
   });
-  qrz.share({ settings: { myCallsign: 'W1AW' }, ctyDb: null });
+  settingsOwner.set({ myCallsign: 'W1AW' });
   assert.equal(routes.size, 0);
   const { qrzDownloadLogbook } = qrz.register();
   assert.deepEqual([...routes.keys()].sort(), [
@@ -77,9 +82,12 @@ test('QRZ and the map use the current operator and callsign database', async () 
   assert.equal(await verify({}, 'test'), 'W1AW');
   assert.equal(locate({}, 'W1AW'), null);
   const entity = { lat: 40, lon: -100, name: 'United States' };
-  qrz.share({ settings: { myCallsign: 'N0CALL' }, ctyDb: { W1AW: entity } });
+  settingsOwner.set({ myCallsign: 'N0CALL' });
+  ctyOwner.set({ W1AW: entity });
   assert.equal(await verify({}, 'test'), 'N0CALL');
   assert.deepEqual(locate({}, 'W1AW'), { ...entity, source: 'cty' });
+  ctyOwner.set({ W1AW: { ...entity, lat: 41 } });
+  assert.equal(locate({}, 'W1AW').lat, 41, 'a country file loaded later');
   const download = await qrzDownloadLogbook();
   assert.equal(download.ok, false);
   assert.deepEqual(await routes.get('qrz-download-logbook')(), download);

@@ -1,11 +1,16 @@
 // Register handlers when Electron is ready, in the original startup order.
+const fs = require('fs');
+const path = require('path');
+const { parseAdifStream } = require('../lib/adif');
+
 module.exports = function startQrzHandlers({
-  ipcMain, qrz, resolveCallsign, getCallAreaCoords, QrzClient, sendCatLog, parseAdifStream,
-  importQsoRecords, loadWorkedQsos, path, app, fs,
+  settingsOwner, ctyOwner, ipcMain, qrz, resolveCallsign, getCallAreaCoords, QrzClient, sendCatLog,
+  importQsoRecords, loadWorkedQsos, app,
 }) {
 let settings = null;
 let ctyDb = null;
-function share(now) { ({ settings, ctyDb } = now); }
+settingsOwner.watch((s) => { settings = s; });
+ctyOwner.watch((db) => { ctyDb = db; });
 
 function register() {
   // --- QRZ single callsign lookup (for Quick Log) ---
@@ -136,5 +141,5 @@ function register() {
   return { qrzDownloadLogbook };
 }
 
-return { share, register };
+return { register };
 };

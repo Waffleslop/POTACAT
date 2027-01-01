@@ -12,6 +12,7 @@ const https = require('node:https');
 const { EventEmitter } = require('node:events');
 const { readSrc } = require('./_src');
 const { QrzClient } = require('../lib/qrz');
+const { ownedValue } = require('../lib/owned-value');
 const startQrz = require('../main/qrz');
 
 let asked = []; // "user/password" of each sign-in that reached "QRZ"
@@ -42,8 +43,9 @@ function shack(settings) {
   const qrz = new QrzClient();
   qrz.setLogger((m) => output.push(m));
   if (settings.enableQrz) qrz.configure(settings.qrzUsername, settings.qrzPassword);
-  const h = startQrz({ ipcMain: { handle: (n, f) => routes.set(n, f) }, qrz, QrzClient, sendCatLog: (m) => output.push(m) });
-  h.share({ settings, ctyDb: null });
+  const settingsOwner = ownedValue();
+  settingsOwner.set(settings);
+  const h = startQrz({ settingsOwner, ctyOwner: ownedValue(), ipcMain: { handle: (n, f) => routes.set(n, f) }, qrz, QrzClient, sendCatLog: (m) => output.push(m) });
   h.register();
   const check = routes.get('qrz-check-sub');
   return { qrz, onOpen: () => check({}), recheck: (username, password) => check({}, true, { username, password }) };
