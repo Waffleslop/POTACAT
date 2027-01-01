@@ -44,6 +44,46 @@ wo_orig, wo_new = edit('Waveout.c', [
 	}
 
 	header[Index].dwBufferLength = n * 2;"""),
+    # GetSoundDevices runs on every start, before InitSound looks at the device
+    # it was given, and opened every sound device on the PC to read its name
+    # (and never closed the recording ones). Under socket audio there is
+    # nothing to look up. A listing run asks for each name by number, which
+    # opens nothing. The lists stay valid strings: the CAPTUREDEVICES and
+    # PLAYBACKDEVICES host commands print them.
+    ("""void GetSoundDevices()
+{
+	int i;
+""",
+     """void GetSoundDevices()
+{
+	int i;
+
+	if (sa_active()) {
+		CaptureDevices = calloc(1, 1);
+		PlaybackDevices = calloc(1, 1);
+		ZF_LOGI("Socket audio: sound devices are not listed or opened");
+		return;
+	}
+"""),
+    ("""		waveInOpen(&hWaveIn, i, &wfx, 0, 0, CALLBACK_NULL);  // WAVE_MAPPER
+		waveInGetDevCaps((UINT_PTR)hWaveIn, &pwic, sizeof(WAVEINCAPS));
+
+		if (CaptureDevices)""",
+     """		waveInGetDevCaps((UINT_PTR)i, &pwic, sizeof(WAVEINCAPS));  // POTACAT: by number, the device is not opened
+
+		if (CaptureDevices)"""),
+    ("""		waveOutOpen(&hWaveOut, i, &wfx, 0, 0, CALLBACK_NULL);  // WAVE_MAPPER
+		waveOutGetDevCaps((UINT_PTR)hWaveOut, &pwoc, sizeof(WAVEOUTCAPS));
+
+		if (PlaybackDevices[0])""",
+     """		waveOutGetDevCaps((UINT_PTR)i, &pwoc, sizeof(WAVEOUTCAPS));  // POTACAT: by number, the device is not opened
+
+		if (PlaybackDevices[0])"""),
+    ("""		_strupr(&PlaybackNames[i][0]);
+		waveOutClose(hWaveOut);
+""",
+     """		_strupr(&PlaybackNames[i][0]);
+"""),
     # InitSound: no sound card at all.
     ("""int InitSound(BOOL Report)
 {

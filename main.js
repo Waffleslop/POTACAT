@@ -14378,7 +14378,7 @@ async function winlinkAutoAudio({ inputLabel, outputLabel } = {}) {
   return { ok: true, auto: false, devices: listing.devices, proposal: { capture: p.capture && p.capture.name, playback: p.playback && p.playback.name } };
 }
 
-/** ardopcf with POTACAT's socket audio backend: no device listing, no sound card. */
+/** ardopcf with POTACAT's socket audio backend: no device listing, no sound card (our patch, third_party/ardopcf/README.md). */
 async function spawnArdopSocket() {
   const dev = await winlinkModemAudioReady({ modemRate: ModemAudioServerMod.MODEM_RATE, modemName: 'ardop' });
   const p = winlinkPaths();
