@@ -931,6 +931,8 @@ const TESTS = [
   'test/cloud-phase2-ui-test.js',
   'test/onair-callsign-test.js',
   'test/activated-parks-test.js',
+  'test/past-activations-test.js',
+  'test/contact-parks-test.js',
   'test/serial-port-busy-hint-test.js',
   'test/local-paddle-route-test.js',
   'test/bands-everywhere-test.js',
@@ -966,6 +968,7 @@ const TESTS = [
   'test/decode-contract-test.js',
   'test/ft8-wasm-bracket-test.js',
   'test/layout-alignment-test.js',
+  'test/menu-close-click-test.js', // the click that closes a menu or the spot history pop-up does nothing else (rendered; skips without Electron)
   'test/header-wrap-layout-test.js', // the main header on a narrow or vertical screen: nothing off the edge, breaks between whole groups (rendered; skips without Electron)
   'test/jtcat-stations-test.js', // #557: the Stations view, one line per station heard (fold, expiry, clear, sort, row, click)
   'test/jtcat-stations-needed-test.js', // #557 part 2: needed marks from the roster under the map's scope, the Park column, Wanted in Stations
@@ -1082,6 +1085,7 @@ const TESTS = [
   'test/run-tests-runner-test.js', // #175: this runner keeps going past a failing file, names every failure, exits non-zero; parallel output never interleaves
   'test/run-tests-changed-test.js', // --changed picks the tests that mention a changed file; main.js narrowed by changed function names and strings
   'test/update-check-feedback-test.js', // #186: a manual Check for Updates always ends in a visible message (checking, up to date, found, or the error + download page)
+  'test/macos12-updates-test.js', // macOS 12 is never offered 2.0, takes updates from its own release, and hears "last planned version"
   'test/startup-prefetch-test.js', // the first window sooner: startup read-ahead, electron-updater on first use
   'test/tls-der-int-test.js', // ECHOCAT self-signed cert: the random serial is minimal DER (a leading 0x00 made OpenSSL reject ~1 in 512 certs)
   'test/rigctld-data-fm-test.js', // #259: DIGFM/DIGAM have rigctld tokens (PKTFM/PKTAM), so a packet key-down on FM sends the DATA mode
