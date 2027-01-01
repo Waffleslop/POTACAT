@@ -58,6 +58,11 @@ function sendUpdateCheckStatus(outcome, info) {
   if (win && !win.isDestroyed()) win.webContents.send('update-check-status', Object.assign({ outcome }, msg));
 }
 
+/** "Auto-update failed: ...", with the page to download from by hand on macOS 12 (elsewhere the window names it). */
+function sendUpdateError(message) {
+  win.webContents.send('update-error', message, onMacos12 ? downloadPage : '');
+}
+
 function startManualCheck(canAutoInstall) {
   if (manualUpdateCheck) clearTimeout(manualUpdateCheck.timer);
   const timer = setTimeout(() => {
@@ -146,7 +151,7 @@ autoUpdater.on('error', (/** @type {Error & { code?: string }} */ err) => {
   if (onMacos12 && err && err.code === 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND') { reportNothingNewerOnMacos12({ unknown: true }); return; }
   if (reportManualCheck('error', { message: updateFeedback.describeUpdateError(err) })) return;
   if (win && !win.isDestroyed()) {
-    win.webContents.send('update-error', err?.message || String(err));
+    sendUpdateError(err?.message || String(err));
   }
 });
 return autoUpdater;
@@ -174,7 +179,7 @@ ipcMain.on('install-update', async () => {
   const blocker = macUpdateBlocker();
   if (blocker) {
     sendCatLog('[update] REFUSING install: ' + blocker);
-    if (win && !win.isDestroyed()) win.webContents.send('update-error', blocker);
+    if (win && !win.isDestroyed()) sendUpdateError(blocker);
     return;
   }
   sendCatLog('[update] quitAndInstall — applying the downloaded update now');
@@ -188,7 +193,7 @@ ipcMain.on('install-update', async () => {
     // operator the download, instead of leaving them clicking.
     const stall = setTimeout(() => {
       sendCatLog('[update] STALLED: still running 20 s after quitAndInstall — the updater did not restart POTACAT (see the [updater] lines above). Offered the manual download.');
-      if (win && !win.isDestroyed()) win.webContents.send('update-error', 'The update downloaded but did not start. Install it by hand this once — the download page is opening — and automatic updates carry on from there.');
+      if (win && !win.isDestroyed()) sendUpdateError('The update downloaded but did not start. Install it by hand this once — the download page is opening — and automatic updates carry on from there.');
       try { require('electron').shell.openExternal(downloadPage); } catch {}
     }, 20000);
     if (typeof stall.unref === 'function') stall.unref();
@@ -197,7 +202,7 @@ ipcMain.on('install-update', async () => {
     } catch (err) {
       clearTimeout(stall);
       sendCatLog('[update] quitAndInstall threw: ' + (err && err.message || err));
-      if (win && !win.isDestroyed()) win.webContents.send('update-error', 'The update could not be applied: ' + (err && err.message || err));
+      if (win && !win.isDestroyed()) sendUpdateError('The update could not be applied: ' + (err && err.message || err));
     }
   });
 });

@@ -19613,7 +19613,7 @@ window.api.onDownloadProgress(({ percent }) => {
   actionBtn.textContent = `Downloading... ${percent}%`;
 });
 
-window.api.onUpdateError((msg) => {
+window.api.onUpdateError((msg, page) => {
   const actionBtn = document.getElementById('update-action-btn');
   actionBtn.textContent = 'Upgrade';
   actionBtn.disabled = false;
@@ -19623,7 +19623,7 @@ window.api.onUpdateError((msg) => {
   // something failed and can grab the build manually if needed.
   if (typeof showLogToast === 'function') {
     showLogToast('Auto-update failed: ' + (msg || 'unknown error') +
-      ' — download manually from github.com/Waffleslop/POTACAT/releases',
+      ' — download manually from ' + (page || 'github.com/Waffleslop/POTACAT/releases').replace('https://', ''),
       { duration: 8000 });
   }
 });

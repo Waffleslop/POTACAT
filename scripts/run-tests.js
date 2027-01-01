@@ -1081,8 +1081,8 @@ const TESTS = [
   'test/jtcat-tx-refused-test.js', // #190: a refused JS8 tx-start is not "fully transmitted"; FT8 refusal events identical to master; HALT never hidden by mode
   'test/run-tests-runner-test.js', // #175: this runner keeps going past a failing file, names every failure, exits non-zero; parallel output never interleaves
   'test/run-tests-changed-test.js', // --changed picks the tests that mention a changed file; main.js narrowed by changed function names and strings
-  'test/update-check-feedback-test.js',
-  'test/macos12-updates-test.js', // macOS 12 is never offered 2.0, takes updates from its own release, and hears "last planned version" // #186: a manual Check for Updates always ends in a visible message (checking, up to date, found, or the error + download page)
+  'test/update-check-feedback-test.js', // #186: a manual Check for Updates always ends in a visible message (checking, up to date, found, or the error + download page)
+  'test/macos12-updates-test.js', // macOS 12 is never offered 2.0, takes updates from its own release, and hears "last planned version"
   'test/startup-prefetch-test.js', // the first window sooner: startup read-ahead, electron-updater on first use
   'test/tls-der-int-test.js', // ECHOCAT self-signed cert: the random serial is minimal DER (a leading 0x00 made OpenSSL reject ~1 in 512 certs)
   'test/rigctld-data-fm-test.js', // #259: DIGFM/DIGAM have rigctld tokens (PKTFM/PKTAM), so a packet key-down on FM sends the DATA mode

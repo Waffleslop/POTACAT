@@ -91,7 +91,7 @@ async function check({ current, platform = 'darwin', release = '21.6.0', signed 
       app: { getVersion: () => current, getPath: () => dir }, fs, path, ipcMain: { on() {}, handle() {} },
       sendCatLog: (l) => log.push(l), txAtQuit: { before: (fn) => fn() },
     });
-    updates.share({ win: { isDestroyed: () => false, webContents: { send: (ch, d) => sent.push([ch, d]) } }, cloudTunnel: null });
+    updates.share({ win: { isDestroyed: () => false, webContents: { send: (ch, ...d) => sent.push([ch, ...d]) } }, cloudTunnel: null });
     updates.checkForUpdates({ manual });
     const settled = () => sent.some(([ch, d]) => ['update-up-to-date', 'update-error', 'update-available'].includes(ch) || (ch === 'update-check-status' && d.outcome !== 'checking'));
     for (let i = 0; i < 300 && !settled(); i++) await new Promise((r) => setTimeout(r, 5));
@@ -118,7 +118,7 @@ const no2 = (r) => assert.ok(!JSON.stringify([r.bar, r.says]).includes('2.0.0'),
       assert.strictEqual(r.says[0].text, 'You have POTACAT v1.14.13, the last planned version for macOS 12. Newer versions need macOS 13 or later.');
       assert.strictEqual(r.says[0].openUrl, null);
     });
-    await test(`macOS 12, ${how}: 2.0 is out and macos-12 has a newer 1.x: that one is offered`, async () => {
+    await test(`macOS 12, ${how}: an older 1.x finds the newest 1.x, not 2.0`, async () => {
       const r = await check({ current: '1.14.13', signed, network: net({ main: '2.0.0', on12: '1.14.14' }) });
       no2(r); assert.strictEqual(r.bar.version, '1.14.14');
       assert.strictEqual(r.bar.url, signed ? undefined : line.PAGE_URL);
@@ -167,6 +167,21 @@ const no2 = (r) => assert.ok(!JSON.stringify([r.bar, r.says]).includes('2.0.0'),
     const r = await check({ current: '1.14.13', signed: false, network });
     assert.ok(/internet connection/.test(r.says[0].text)); assert.strictEqual(r.says[0].openUrl, line.PAGE_URL);
   });
+  await test('macOS 12: a failed automatic update names the macOS 12 page; on other computers nothing changes', async () => {
+    const bad = (release) => { const n = net({ main: '2.0.0', on12: '1.14.14' }); const get = n.get; n.get = (u) => (/\.yml|\.atom/.test(u) ? 'not a manifest: [' : get(u)); return check({ current: '1.14.13', release, manual: false, network: n }); };
+    assert.strictEqual((await bad('21.6.0')).error[2], line.PAGE_URL);
+    assert.strictEqual((await bad('22.0.0')).error[2], '');
+    const app = fs.readFileSync(path.join(root, 'renderer/app.js'), 'utf8').replace(/\r\n/g, '\n');
+    const a = app.indexOf('window.api.onUpdateError('), b = app.indexOf('\n});\n', a) + 5;
+    const toast = (...args) => { let said = ''; new Function('window', 'document', 'console', 'showLogToast', app.slice(a, b))({ api: { onUpdateError: (cb) => cb(...args) } }, { getElementById: () => ({}) }, { error() {} }, (t) => { said = t; }); return said; };
+    assert.strictEqual(toast('x', line.PAGE_URL), 'Auto-update failed: x \u2014 download manually from github.com/Waffleslop/POTACAT/releases/tag/macos-12');
+    assert.strictEqual(toast('x', ''), 'Auto-update failed: x \u2014 download manually from github.com/Waffleslop/POTACAT/releases');
+  });
+  await test('macos-12 never goes back to an older version', async () => {
+    const p = (version, live) => problem({ line: 'macos-12', version, packageVersion: version, electronVersion: '39.8.3', live });
+    assert.ok(p('1.14.13', yml('1.14.14')) && p('1.14.13', 'nonsense'));
+    assert.strictEqual(p('1.14.14', yml('1.14.14')) + p('1.14.15', yml('1.14.14')), '');
+  });
   await test('the newest version is not known: plain "up to date"', async () => {
     assert.strictEqual(line.verdict('1.14.13', null), 'up-to-date');
   });
@@ -193,6 +208,7 @@ const no2 = (r) => assert.ok(!JSON.stringify([r.bar, r.says]).includes('2.0.0'),
     const pub = job('publish-macos-12');
     assert.ok(pub.indexOf('check-release-line.js macos-12') < pub.indexOf('gh release'), 'checked first');
     assert.ok(pub.indexOf('upload macos-12 dist/latest-mac.yml') > pub.indexOf('upload macos-12 dist/POTACAT-*.dmg'), 'manifest last');
+    assert.ok(pub.indexOf('live.yml"\n') > 0 && pub.lastIndexOf('live.yml') < pub.indexOf('gh release upload'), 'compared with what is there first');
     const makes = pub.match(/gh release (create|edit) [^\n]*/g);
     assert.ok(makes.length === 2 && makes.every((l) => l.includes('--latest=false')), makes.join());
     assert.ok(job('create-release').includes('check-release-line.js main'));

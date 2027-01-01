@@ -7,8 +7,7 @@ on:
   push:
     tags:
       - 'v*.*.*'
-      # macOS only, for Macs that cannot run POTACAT 2.0: goes to the "macos-12"
-      # release and nowhere else (job publish-macos-12).
+      # The Mac builds only, to the "macos-12" release (job publish-macos-12).
       - 'macos12-v*.*.*'
   workflow_dispatch:
     inputs:
@@ -854,7 +853,16 @@ jobs:
         run: |
           TITLE="POTACAT ${{ steps.version.outputs.version }} for macOS 12"
           NOTES="For Macs on macOS 12. On an Apple Silicon Mac take the file with arm64 in its name; on an Intel Mac take the other one. Newer Macs: use the latest release instead."
-          if ! gh release view macos-12 >/dev/null 2>&1; then
+          # A failed answer from GitHub stops here; it is not taken for "no release yet".
+          TAGS=$(gh release list --limit 1000 --json tagName -q '.[].tagName')
+          if grep -qx macos-12 <<< "$TAGS"; then
+            # An older build must not take the place of a newer one.
+            FILES=$(gh release view macos-12 --json assets -q '.assets[].name')
+            if grep -qx latest-mac.yml <<< "$FILES"; then
+              gh release download macos-12 -p latest-mac.yml -O "$RUNNER_TEMP/live.yml"
+              node scripts/check-release-line.js macos-12 "${{ steps.version.outputs.version }}" "$RUNNER_TEMP/live.yml"
+            fi
+          else
             gh release create macos-12 --target "$GITHUB_SHA" --latest=false --title "$TITLE" --notes "$NOTES"
           fi
           gh release upload macos-12 dist/POTACAT-*.dmg dist/POTACAT-*.zip --clobber
