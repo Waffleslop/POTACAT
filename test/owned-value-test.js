@@ -114,7 +114,7 @@ test('main/worked-parks.js sends to the main window that is open now', () => {
 const stubbed = () => {};
 require('../lib/dxcluster').DxClusterClient.prototype.connect = stubbed;
 require('../lib/pskreporter').PskrClient.prototype.connect = stubbed;
-const feedSettings = { myCallsign: 'W1AW', enableCwSpots: true, enablePskr: true, spotHides: [], clusterNodes: [] };
+const feedSettings = { myCallsign: 'W1AW', clublogApiKey: 'key', enableCwSpots: true, enablePskr: true, spotHides: [], clusterNodes: [] };
 /** What a feed file is handed, with nothing behind it. */
 const owning = (value) => { const o = ownedValue(); o.set(value); return o; };
 const handedNothing = (more) => ({
@@ -229,6 +229,7 @@ const settingsReaders = [
   ['reporter-feeds', {}, (m) => { m.connectPskr(); m.disconnectPskr(); }],
   ['watchlist', { Notification: class {} }, (m) => m.fetchAllWatchlistGroupsRemote()],
   ['directory', { app: { getPath: () => '' }, landmarksFeed, CHANNELS_CATALOG: {} }, (m) => m.favoritesPayload()],
+  ['expeditions', { app: {} }, (m) => { m.getClublogApiKey(); }],
   ['dxcc', { app: { getPath: () => '' }, ctyOwner: owning({ entities: [] }) }, (m) => { m.buildDxccData(); }],
 ];
 test('every main/ file that watches the settings is in the list below', () => {

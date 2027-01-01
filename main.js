@@ -655,7 +655,6 @@ const JtcatRxSource = require('./lib/jtcat-rx-source'); // #243: JTCAT can hear 
 const { StreamResampler } = require('./lib/stream-resampler');
 const { isWinlinkSessionFault } = require('./lib/winlink-fault');
 const WorkedMatrix = require('./lib/worked-matrix');
-const { jtcatDxpeditionDials } = require('./lib/dxpedition-dials');
 const { HeardGrids, enrichDecodeGrid } = require('./lib/heard-grids');
 // The grid each station last said on the air (lib/heard-grids.js): fills a
 // QSO started from an RR73 or report, whose own text carries no grid.
@@ -37948,7 +37947,7 @@ function createWindow() {
 }
 
 // --- Supporters and DXpeditions: main/expeditions.js ---
-const expeditions = require('./main/expeditions')({ app, jtcatDxpeditionDials });
+const expeditions = require('./main/expeditions')({ windows, settingsOwner, serverOwner, app });
 const { fetchDonorList, fetchExpeditions, fetchDxpeditionActivity, getClublogApiKey, postToClublog } = expeditions;
 
 // --- Directory, channels and favourites: main/directory.js ---
@@ -38023,7 +38022,6 @@ function shareWithMain() {
   logImport.share({ win });
   qrzHandlers.share({ settings, ctyDb });
   updates.share({ win, cloudTunnel });
-  expeditions.share({ win, settings, remoteServer, jtcatPopoutWin });
   eventBoards.share({ settings, remoteServer });
 }
 

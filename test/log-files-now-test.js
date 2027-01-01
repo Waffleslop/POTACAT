@@ -64,3 +64,21 @@ test('dxcc: the log of the operator who is on, the countries loaded now, the win
   windows.set('main', null); await dxcc.sendDxccData();
   assert.deepEqual(sent, ['one dxcc-data', 'two dxcc-data']);
 });
+
+test('expeditions: lists go to the windows and the server of now, and the Club Log key is the one set now', async () => {
+  const windows = ownWindows(), serverOwner = ownedValue(), settingsOwner = own({ clublogApiKey: 'old' }), sent = [];
+  const ex = require('../main/expeditions')({ windows, settingsOwner, serverOwner, app });
+  const round = async () => { sent.length = 0; ex.fetchDonorList(); await tick(); await ex.fetchExpeditions(); return sent.join(); };
+  await withHttps('[]', async () => {
+    assert.equal(await round(), '', 'nobody there');
+    for (const name of ['old', 'new']) {
+      windows.set('main', win(name, sent)); windows.set('jtcat', win(name + '-jtcat', sent)); serverOwner.set(server(name, sent));
+      assert.equal(await round(), [`${name} donor-callsigns`, `${name} broadcastDonorCallsigns`, `${name}-jtcat jtcat-dxpeditions`, `${name} expedition-callsigns`, `${name} setExpeditions`].join());
+    }
+    windows.set('main', null); windows.set('jtcat', null); serverOwner.set(null);
+    assert.equal(await round(), '', 'all closed');
+  });
+  assert.equal(await ex.getClublogApiKey(), 'old');
+  settingsOwner.set({ clublogApiKey: 'new' });
+  assert.equal(await ex.getClublogApiKey(), 'new');
+});
