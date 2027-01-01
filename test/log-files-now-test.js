@@ -141,3 +141,31 @@ test('contact-details: the contact comes from the log of the operator who is on'
   ctyOwner.set(null);
   assert.equal(details.contactPrefixInfo('W1AW'), null);
 });
+
+test('events: the board is counted from the log of the operator who is on, and saved in their settings', () => {
+  const ev = { id: 'e1', name: 'Event', board: 'checklist', callsignPatterns: ['W1AW', 'K1ABC'],
+    schedule: [{ region: 'ALL', start: '2026-01-01T00:00:00Z', end: '2026-01-31T00:00:00Z' }],
+    tracking: { type: 'checklist', total: 2, items: [{ id: 'W1AW' }, { id: 'K1ABC' }] } };
+  const of = (adifLogPath) => ({ adifLogPath, events: { e1: { optedIn: true, progress: {} } } });
+  const first = of(logA), second = of(logB), saved = [], sent = [], windows = ownWindows(), settingsOwner = own(first);
+  const events = require('../main/events')({
+    windows, settingsOwner, app, sendCatLog: silent, saveSettings: (s) => saved.push(s), isRemoteMode: () => false, updateRemoteSettings: silent,
+    jtcatEventHuntSync: silent, qsoLogPath: () => logA, contestsCatalog: () => [],
+  });
+  events.seedEvents({ events: [ev] });
+  const scan = () => { sent.length = 0; saved.length = 0; events.scanLogForEvents(); return [...sent]; };
+  assert.deepEqual(scan(), [], 'no window yet');
+  assert.equal(saved[0], first);
+  assert.deepEqual(Object.keys(first.events.e1.progress), ['W1AW']);
+  settingsOwner.set(second);
+  windows.set('main', win('old', sent));
+  assert.deepEqual(scan(), ['old active-events', 'old event-announce']);
+  assert.equal(saved[0], second);
+  assert.deepEqual(Object.keys(second.events.e1.progress), ['K1ABC']);
+  assert.deepEqual(Object.keys(first.events.e1.progress), ['W1AW'], 'the first operator keeps theirs');
+  windows.set('main', win('new', sent));
+  assert.deepEqual(scan(), ['new active-events', 'new event-announce']);
+  for (const name of ['old', 'new']) { windows.set('jtcat', win(name, sent)); sent.length = 0; events.recountEventMeters('log'); assert.deepEqual(sent, [name + ' jtcat-event-meter']); }
+  windows.set('jtcat', null); sent.length = 0; events.recountEventMeters('log');
+  assert.deepEqual(sent, [], 'closed');
+});
