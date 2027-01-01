@@ -19855,7 +19855,7 @@ async function jtcatBuildCqQso(modifier) {
   const msIntoCycle = StationClock.now() % cycleMs; // wall clock — TX scheduling never uses the RX-latency-adjusted clock
   jtcatCqSlot(ft8Engine);
   const qso = { mode: 'cq', call: null, grid: null, phase: 'cq', txMsg, cqMsg: txMsg,
-    report: null, sentReport: null, myCall, myGrid, txRetries: 0 };
+    report: null, sentReport: null, myCall, myGrid, txRetries: 0, _auto: !!jtcatHuntFallbackMode };
   if (fd) { qso.fd = true; qso.myExch = fd.myExch; }
   ft8Engine._txEnabled = true;
   // Await the encode BEFORE the immediate attempt — the old un-awaited call
@@ -19873,7 +19873,7 @@ async function rearmCq(owner) {
   // Session limit FIRST ("Stop Run and Hunt after N minutes"): past the deadline
   // Run neither answers a waiting caller nor calls CQ; it stops here.
   if (!JtcatSessionLimit.mayStartNew(_jtcatSessionLimit, Date.now())) { jtcatSessionLimitStop(); return false; }
-  if (jtcatHuntFallbackHeld()) return false;
+  if (jtcatHuntFallbackHeld(owner)) return false;
   // Any other check that ends Run or Hunt here belongs ABOVE this point:
   // past it, Run answers a waiting caller or calls CQ.
   // Someone called us during the QSO that just ended: answer them, not CQ.
@@ -19885,7 +19885,7 @@ async function rearmCq(owner) {
   }
   const qso = await jtcatBuildCqQso(jtcatFullAutoCqModifier);
   if (!qso) { stopFullAutoCq('callsign/grid not set'); return false; }
-  if (!jtcatFullAutoCq || jtcatHuntFallbackHeld()) return false; // stopped while the CQ was encoded (Halt; TX off in Hunt's fallback)
+  if (!jtcatFullAutoCq || jtcatHuntFallbackHeld(owner)) return false; // stopped while the CQ was encoded (Halt; TX off in Hunt's fallback)
   // A re-arm follows real activity (a QSO finished, stalled, or the band came
   // back), so the drained-band counters start over.
   jtcatFullAutoCqUnanswered = 0;
@@ -20042,7 +20042,7 @@ function jtcatRunAnswerWaiting(owner, opts) {
   const best = pick.best;
   if (!best) return false;
   const shell = { mode: 'cq', phase: 'cq', call: null, grid: null, txMsg: '',
-    report: null, sentReport: null, myCall, myGrid, txRetries: 0,
+    report: null, sentReport: null, myCall, myGrid, txRetries: 0, _auto: !!jtcatHuntFallbackMode,
     // The previous QSO's last TX is not a try for this one.
     _retryTxCounted: ft8Engine._lastTxPeriodKey || '' };
   let msg = '';
@@ -20121,7 +20121,7 @@ async function startFullAutoCq(owner, modifier, opts) {
     stopFullAutoCq('callsign/grid not set', opts && opts.why ? { silent: true } : undefined);
     return false;
   }
-  if (!jtcatFullAutoCq || jtcatHuntFallbackHeld()) return true; // stopped while the CQ was encoded: not a refusal, and no CQ left behind
+  if (!jtcatFullAutoCq || jtcatHuntFallbackHeld(owner)) return true; // stopped while the CQ was encoded: not a refusal, and no CQ left behind
   if (owner === 'remote') { remoteJtcatQso = qso; remoteJtcatBroadcastQso(); }
   else { popoutJtcatQso = qso; popoutBroadcastQso(); }
   broadcastFullAutoCqState();
@@ -20201,12 +20201,13 @@ async function jtcatResumeRunCq(count) {
 // only fills the gaps. Never switches mid-QSO in either direction — a QSO in
 // progress resets the quiet counter and returns.
 function jtcatHuntCqFallbackTick(results, mode) {
+  jtcatHuntCallers.leaveHeld(); // TX off; also with the setting just switched off
   if (!settings.jtcatHuntCqFallback || !settings.ultracat || !ft8Engine) return;
   const myCall = onAirCall();
   if (!myCall) return;
   const busy = (popoutJtcatQso && popoutJtcatQso.phase !== 'done')
             || (remoteJtcatQso && remoteJtcatQso.phase !== 'done');
-  if (busy) { jtcatHuntCallers.holdFallback(); jtcatHuntQuietPeriods = 0; return; }
+  if (busy) { jtcatHuntQuietPeriods = 0; return; }
 
   if (jtcatHuntFallbackMode) {
     // We're filling dead air. Someone worth hunting under the SUSPENDED Hunt
@@ -20301,9 +20302,9 @@ function setJtcatHuntMode(mode, owner) {
 }
 
 /** Hunt's own fallback Run with TX turned off by the operator: no new CQ. Back to Hunt, which waits for TX. */
-function jtcatHuntFallbackHeld() {
+function jtcatHuntFallbackHeld(over) {
   if (!jtcatHuntFallbackMode || !jtcatHuntCallers.txHeld()) return false;
-  jtcatHuntFallbackResume(0);
+  jtcatHuntCallers.leaveHeld(over);
   return true;
 }
 
@@ -20316,8 +20317,7 @@ function jtcatHuntFallbackResume(count) {
   stopFullAutoCq('handing back to Hunt', { quiet: true });
   // Drop the CQ shell. stopFullAutoCq silences TX but leaves the QSO object,
   // and the Hunt selector below refuses to engage while one exists — without
-  // this the handback would restore the Hunt mode and then never hunt.
-  // The tick already guaranteed no QSO is in progress.
+  // this the handback would restore the Hunt mode and then never hunt. No QSO is in progress here.
   if (owner === 'remote') { remoteJtcatQso = null; remoteJtcatBroadcastQso(); }
   else { popoutJtcatQso = null; popoutBroadcastQso(); }
   jtcatAutoCqMode = mode;         // restore the Hunt the operator actually chose
@@ -21963,7 +21963,7 @@ async function jtcatTryAnswerDirectCaller(results, myCall, myGrid) {
 
   // CQ-side QSO shell — identical shape to a CQ we called and they answered.
   const qso = { mode: 'cq', phase: 'cq', call: null, grid: null, txMsg: '',
-    report: null, sentReport: null, myCall, myGrid, txRetries: 0 };
+    report: null, sentReport: null, myCall, myGrid, txRetries: 0, _auto: true }; // Hunt chose it (leaveHeld)
   const fd = jtcatFdContext();
   if (fd) { qso.fd = true; qso.myExch = fd.myExch; }
 

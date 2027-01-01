@@ -343,20 +343,98 @@ const inQso = (call) => ({ mode: 'reply', phase: 'r+report', call, _hunt: true }
     const c = filling(inQso('K9XYZ'));
     c.q.txSwitch(false);
     assert.strictEqual(c.popout.call, 'K9XYZ');
-    c.now += 59000; c.q.holdFallback();
+    c.now += 59000; c.q.leaveHeld();
     assert.strictEqual(c.popout.call, 'K9XYZ');
     c.q.txSwitch(false); // pressed again: the minute does not start over
-    c.now += 1000; c.q.holdFallback();
+    c.now += 1000; c.q.leaveHeld();
     assert.deepStrictEqual([c.popout, c.hunt], [null, true]);
     assert.ok(c.log.some((l) => /left the contact with K9XYZ, not logged/.test(l)));
     // A contact that just closed is left to the cycle that marks it worked.
     const done = filling(Object.assign(inQso('N8PFK'), { phase: 'done' }));
-    done.q.txSwitch(false); done.now += 61000; done.q.holdFallback();
+    done.q.txSwitch(false); done.now += 61000; done.q.leaveHeld();
     assert.strictEqual(done.popout.call, 'N8PFK');
     const on = filling(inQso('K9XYZ'));
     on.q.txSwitch(false); on.now += 30000; on.q.txSwitch(true);
-    on.now += 60000; on.q.holdFallback();
+    on.now += 60000; on.q.leaveHeld();
     assert.strictEqual(on.popout.call, 'K9XYZ');
+  });
+
+  const picked = (call) => ({ mode: 'reply', phase: 'reply', call }); // by the operator
+  await test('the operator\'s own contact is never left, on the window or the phone; the fallback ends when it is over', () => {
+    for (const where of ['popout', 'remote']) {
+      const c = filling(null);
+      c.popout = { mode: 'cq', phase: 'cq', call: null, _auto: true };
+      const mine = c[where] = picked('K9XYZ');
+      c.q.txSwitch(false);
+      for (let i = 0; i < 20; i++) { c.now += 15000; c.q.leaveHeld(); }
+      assert.strictEqual(c[where], mine, where);
+      if (where === 'remote') assert.strictEqual(c.popout, null, 'the fallback\'s own CQ is gone: it would take a caller');
+      assert.strictEqual(c.filling, true);
+      assert.deepStrictEqual(c.sent, [], 'its message stays armed');
+      assert.ok(!c.log.some((l) => /left the contact/.test(l)));
+      c[where] = null; // over
+      c.q.leaveHeld();
+      assert.deepStrictEqual([c.filling, c.hunt], [false, true]);
+    }
+    // The fallback's contact ends while the operator's runs on the phone.
+    const c = filling({ mode: 'cq', phase: 'done', call: 'N8PFK', _auto: true });
+    c.remote = picked('K9XYZ');
+    c.q.txSwitch(false); c.q.leaveHeld('popout');
+    assert.deepStrictEqual([c.popout, c.remote.call, c.filling], [null, 'K9XYZ', true]);
+  });
+
+  await test('no automatic QSO is left behind on the other surface when the fallback ends', () => {
+    const c = filling({ mode: 'cq', phase: 'cq-report', call: 'K9XYZ', _auto: true });
+    const gone = [];
+    c.remote = { mode: 'cq', phase: 'cq', call: null, _auto: true };
+    Object.defineProperty(c, 'remote', { get() { return this._r; }, set(v) { this._r = v; gone.push(c.filling); } });
+    c._r = { mode: 'cq', phase: 'cq', call: null, _auto: true };
+    c.q.txSwitch(false);
+    assert.strictEqual(c.remote, null);
+    assert.strictEqual(c.popout.call, 'K9XYZ', 'inside the minute');
+    c.now += 60000; c.q.leaveHeld();
+    assert.deepStrictEqual([c.popout, c.remote, c.hunt], [null, null, true]);
+  });
+
+  await test('TX off during the over: nothing is stopped until the message has ended', () => {
+    for (const other of [false, true]) { // another slice may be the one transmitting
+      const c = filling({ mode: 'cq', phase: 'cq', call: null, _auto: true });
+      const eng = other ? (c.slices = [{ _txEnabled: true, setTxMessage() {} }])[0] : c.eng;
+      eng._txActive = true;
+      c.q.txSwitch(false); c.q.leaveHeld(); c.q.leaveHeld('popout');
+      assert.strictEqual(c.filling, true);
+      assert.ok(c.popout);
+      assert.strictEqual(eng._txEnabled, false, 'nothing more after it');
+      eng._txActive = false;
+      c.q.leaveHeld();
+      assert.deepStrictEqual([c.filling, c.popout], [false, null]);
+      assert.match(c.line[c.line.length - 1].text, /TX is off/);
+    }
+  });
+
+  await test('plain Hunt: a station Hunt picked or answered is left after a minute of TX off; the operator\'s pick is not', async () => {
+    for (const mine of [hunting('K9XYZ'), { mode: 'cq', phase: 'cq-report', call: 'K9XYZ', _auto: true }]) {
+      const c = shack({ popout: mine });
+      c.q.txSwitch(false);
+      c.now += 59000; c.q.leaveHeld();
+      assert.strictEqual(c.popout, mine);
+      c.now += 1000; c.q.leaveHeld();
+      assert.strictEqual(c.popout, null);
+      assert.deepStrictEqual(c.sent, [''], 'nothing armed');
+      assert.ok(c.log.some((l) => /left the contact with K9XYZ, not logged/.test(l)));
+      c.q.txSwitch(true);
+      assert.strictEqual(await c.cycle([dec('W1ME N8PFK EM79', 3)]), true, 'Hunt is free again');
+    }
+    const c = shack({ popout: picked('K9XYZ') });
+    c.q.txSwitch(false); c.now += 600000; c.q.leaveHeld();
+    assert.strictEqual(c.popout.call, 'K9XYZ');
+    assert.deepStrictEqual(c.sent, []);
+    // TX on, or Hunt off: not this rule's business.
+    for (const set of [(x) => x.q.txSwitch(true), (x) => { x.hunt = false; }]) {
+      const x = shack({ popout: hunting('K9XYZ') });
+      x.q.txSwitch(false); set(x); x.now += 600000; x.q.leaveHeld();
+      assert.strictEqual(x.popout.call, 'K9XYZ');
+    }
   });
 
   await test('the queue is emptied by Hunt off and by TX off: nobody from before is answered', async () => {

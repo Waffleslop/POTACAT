@@ -87,9 +87,13 @@ Rule: a setting that is operating policy is per profile; a setting about this ma
   armed spot target goes out either (quiet), until the operator turns TX on or starts Hunt, a Run, a CQ or a reply
   (operatorStarts). An engine whose TX is on proves nothing: automatic sends turn it on. The Hunt line says it is
   waiting, and clears at once when TX is on or Hunt ends. A Cancel alone is not TX off.
-- TX off in Hunt's fallback Run (holdFallback): in its CQ, or paused, it goes back to Hunt at once and the CQ is dropped,
-  so nothing old goes out when TX comes on. A contact under way is kept for the callers' window (60 s FT8) in case TX
-  comes on again, then left.
+- TX off in Hunt or its fallback Run (leaveHeld, at TX off and each decode cycle, also with "Hunt calls CQ" switched off
+  meanwhile): the fallback's CQ is dropped and Hunt is back at once, so nothing old goes out when TX comes on. A contact
+  Hunt or the fallback started itself (_hunt, _auto) is kept for the callers' window (60 s FT8) in case TX comes on
+  again, then left with a log line. The operator's own pick is never left, in the window or on the phone; the fallback
+  Run stays on, silent, until it is over, because ending it would empty the engine's message.
+- TX off during an over lets that message finish with PTT on, as everywhere: the fallback ends at the next decode cycle
+  after it. Never release PTT there without jtcat-tx-abort: the tones would go on.
 - The JTCAT window's TX button follows the engine (lib/jtcat-tx-state.js, jtcat-tx-on), and is on while Hunt may turn TX
   on by itself. Told again when an engine is rebuilt (mode family).
   Never set it from a QSO message, except while the window drives another shack.
