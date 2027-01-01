@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // NJ2DX 2026-11-21 (macOS Ventura): "Fix it" said it was not supported and
 // "Time settings" did nothing. Each OS now gets only the clock buttons it can
 // honour, and Time settings opens the Mac's Date & Time page.
@@ -16,7 +17,7 @@ function test(name, fn) {
   try { fn(); pass++; console.log('  ok  ' + name); }
   catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + (e.stack || e.message)); }
 }
-const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+const read = (f) => readSrc(path.join(__dirname, '..', f));
 
 console.log('Clock buttons per OS');
 

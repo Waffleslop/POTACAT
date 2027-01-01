@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // Sweep 3c (Casey 2026-11-21): learn the CI-V address from the radio's own
 // replies. An Icom ignores frames not addressed to it, so a wrong address was
 // a healthy link and a silent radio. Every Icom reply carries the radio's own
@@ -94,7 +95,7 @@ test('without learnAddress (a CI-V bus, the network path) nothing is learned and
 });
 
 test('main: only the USB serial Icom path learns; it hunts after 5 s of silence and saves what it found', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const main = readSrc(path.join(__dirname, '..', 'main.js'));
   assert.strictEqual((main.match(/learnAddress: true/g) || []).length, 1, 'one path only');
   const icomSerial = main.slice(main.indexOf("} else if (target.type === 'icom') {"), main.indexOf("} else if (target.type === 'icom') {") + 1500);
   assert.ok(/learnAddress: true/.test(icomSerial));
@@ -110,7 +111,7 @@ test('main: on the LAN the radio\'s own CI-V address is used, and the log says n
   // The Radio Model picker sets no address and POTACAT already uses the one
   // the radio announced, so "Set the Radio Model picker to match" sent the
   // operator to change something that does nothing (reported by email).
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const main = readSrc(path.join(__dirname, '..', 'main.js'));
   const i = main.indexOf("transport.on('radio-info'");
   assert.ok(i > 0, 'radio-info handler not found');
   const block = main.slice(i, main.indexOf('});', i));

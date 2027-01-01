@@ -250,7 +250,7 @@ test('the phone path is gated too: a client may ask for the wait, never skip the
   // main: the phone's picture is marked and goes through the same encode-complete gate
   const mainPhoto = handler(main, "remoteServer.on('sstv-photo'");
   assert.ok(/waitQuiet/.test(mainPhoto.slice(0, 120)), 'main reads waitQuiet');
-  assert.ok(/_sstvNextPicture = \{ requested: waitQuiet === true/.test(main), 'main marks the next picture');
+  assert.ok(/const ask = sstvQuietGateGet\(\)\.ask\(\{ requested: waitQuiet === true/.test(main), 'main marks the next picture');
       // the protocol: registry and doc
   const proto = src('lib/echocat-protocol.js');
   assert.ok(/'sstv-photo': \{[^\n]*waitQuiet: f\.optBoolean/.test(proto), 'registry: sstv-photo waitQuiet');

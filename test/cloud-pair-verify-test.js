@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // Two desktops on one Cloud address (CLOUD_TO_DESKTOP handoff 2026-11-26, KI7LIK).
 // The member picked the shack that was not running the tunnel; Cloud refused the
 // pairing code with 403 shack_mismatch and a message + hint, and the browser
@@ -16,7 +17,7 @@ const WebGate = require('../lib/echocat-web-gate');
 const CloudSyncClient = require('../lib/cloud-sync');
 
 const ROOT = path.join(__dirname, '..');
-const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+const read = (p) => readSrc(path.join(ROOT, p));
 
 const tests = [];
 function t(name, fn) { tests.push([name, fn]); }

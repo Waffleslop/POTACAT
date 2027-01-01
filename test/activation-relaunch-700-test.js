@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /* eslint-disable no-console */
 'use strict';
+const { readSrc } = require('./_src');
 //
 // GitHub #700: an operator activated the same park two days running without
 // pressing End. On the second launch the activation still looked live, then
@@ -61,7 +62,7 @@ section('atLaunch: the saved clock judged once at launch');
 
 section('wiring: main.js judges the saved clock at launch');
 {
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const main = readSrc(path.join(__dirname, '..', 'main.js'));
   const i = main.indexOf('activationClockLoad();');
   ok(i > 0, 'main loads the saved clock at launch');
   const boot = main.slice(i, i + 1200);

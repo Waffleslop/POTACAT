@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #634 (based on w5lee's PR): a contact logged from ECHOCAT (phone or Web)
 // carries ADIF APP_POTACAT_LOG_SOURCE=ECHOCAT; one logged at the station or
 // by a POTACAT desktop client carries nothing.
@@ -30,7 +31,7 @@ t('ADIF carries APP_POTACAT_LOG_SOURCE only when set', () => {
   assert.ok(!('APP_POTACAT_LOG_SOURCE' in buildAdifFields(base)));
 });
 
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const main = readSrc(path.join(__dirname, '..', 'main.js'));
 t('ECHOCAT log form and remote JTCAT mark the source; the JTCAT window does not', () => {
   assert.ok(/logSource: opts\?\.fromWindow \? '' : echoCatLogSource\(\)/.test(main), 'jtcatAutoLog');
   assert.ok(/logSource: echoCatLogSource\(\),/.test(main), 'remote log form');
@@ -39,9 +40,8 @@ t('ECHOCAT log form and remote JTCAT mark the source; the JTCAT window does not'
 t('rebuilt records and Cloud pull keep the source', () => {
   assert.ok(/logSource: raw\.APP_POTACAT_LOG_SOURCE \|\| ''/.test(main), 'rawQsoToQsoData');
   assert.ok(/logSource: q\.APP_POTACAT_LOG_SOURCE \|\| ''/.test(main), 'Cloud pull forward');
-  const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
-  const fn = app.slice(app.indexOf('function buildActivationAdifQsos('), app.indexOf('function buildActivationAdifQsos(') + 1500);
-  assert.ok(/logSource: c\.logSource \|\| ''/.test(fn), 'Past Activations export');
+  const { exportQsos } = require('../lib/activation-rows');
+  assert.strictEqual(exportQsos({ date: '20261201', contacts: [{ logSource: 'ECHOCAT' }] })[0].logSource, 'ECHOCAT', 'Past Activations export');
 });
 t('Logbook Source column: off by default, not editable', () => {
   const pop = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'qso-popout.js'), 'utf8');

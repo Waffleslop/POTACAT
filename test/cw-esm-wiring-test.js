@@ -47,6 +47,7 @@ function load(opts = {}) {
     activatorModeSelect: { value: opts.mode || 'CW', addEventListener() {} },
     blMode: { value: opts.blModeVal || 'CW', addEventListener() {} },
     activatorCallsignInput: field(''), blCallsign: field(''),
+    blParkOwner: { cue: (c) => c, notSent: () => false }, // lib/log-park-owner.js, on the real bar in log-park-owner-test.js
     blRef: field(''), blType: { value: '' }, blRstSent: field('599'),
     document: { getElementById: (id) => els[id] || null, querySelectorAll: () => [] },
     window: { confirm: () => false, api: {

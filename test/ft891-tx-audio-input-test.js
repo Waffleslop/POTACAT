@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // FT-891 transmit audio input per rig (GitHub #602): front microphone jack or
 // rear RTTY/DATA jack. POTACAT sets the radio's MIC SELECT / DATA IN SELECT
 // menus while it is connected and puts the operator's values back when it
@@ -174,7 +175,7 @@ test('never a menu outside the four, never EX0401 (standing Yaesu rule)', async 
 // disconnect path (reconnect, rig switch, CAT test, WSJT-X takeover, quit)
 // puts the menus back through restoreIcomNetworkDataMod, which they all call.
 const ROOT = path.join(__dirname, '..');
-const MAIN = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
+const MAIN = readSrc(path.join(ROOT, 'main.js'));
 test('main.js: attached on the serial Kenwood-protocol link, restored on every disconnect path', () => {
   assert.ok(/require\('\.\/lib\/yaesu-tx-audio-input'\)/.test(MAIN));
   const serial = MAIN.slice(MAIN.indexOf('// Kenwood/Yaesu serial'));
@@ -189,7 +190,7 @@ test('main.js: attached on the serial Kenwood-protocol link, restored on every d
 });
 
 test('rig editor: the Transmit audio input row is offered for the FT-891 and saved on the rig', () => {
-  const APP = fs.readFileSync(path.join(ROOT, 'renderer', 'app.js'), 'utf8');
+  const APP = readSrc(path.join(ROOT, 'renderer', 'app.js'));
   const HTML = fs.readFileSync(path.join(ROOT, 'renderer', 'index.html'), 'utf8');
   assert.ok(/<script src="\.\.\/lib\/yaesu-tx-audio-input\.js"><\/script>/.test(HTML));
   const sync = APP.slice(APP.indexOf('function syncTxAudioInputRow('));

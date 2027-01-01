@@ -940,6 +940,7 @@ html, body {
 .em-group { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .em-label { color: #888; font-weight: 600; }
 .em-val { color: #ccc; font-weight: 700; min-width: 36px; }
+#echo-supply-text { color: var(--text); }
 
 /* Bottom bar: connect audio prompt */
 .bb-connect-btn {
@@ -1802,6 +1803,24 @@ html, body {
   appearance: none;
 }
 
+/* The park came with another station, so it was cleared (#1431). */
+.log-park-note { margin-top: 8px; font-size: 15px; line-height: 1.5; color: var(--text); }
+.log-park-note button {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 8px 12px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
 .log-row {
   display: flex;
   gap: 10px;
@@ -1866,6 +1885,11 @@ html, body {
 }
 
 .log-toast.error {
+  width: max-content;
+  max-width: min(92vw, 32rem);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
   border-color: var(--accent);
   color: var(--accent);
 }
@@ -4265,6 +4289,17 @@ html, body {
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
 }
+/* Contour, notch and shift (lib/rx-dsp.js createPanel) */
+.rxdsp { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.rxdsp [hidden], .rxdsp[hidden] { display: none; }
+.rxdsp-row, .rxdsp-part { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rxdsp-part { flex: 1; font-size: 13px; color: var(--text); }
+.rxdsp-part input[type="range"] { flex: 1; min-width: 40px; }
+.rxdsp-val { min-width: 34px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rxdsp-btn { background: transparent; border: 1px solid var(--border); color: var(--text); padding: 6px 10px; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.rxdsp-btn:hover:not(:disabled) { background: var(--bg-hover); }
+.rxdsp-btn:disabled { opacity: 0.5; cursor: default; }
+.rxdsp-btn.on { background: var(--pota); color: #000; border-color: var(--pota); }
 .vf-bw-label {
   font-family: 'Courier New', monospace;
   font-size: 13px;

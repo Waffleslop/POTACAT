@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #1120: leaving a remote shack or a Guest Pass puts an open FT8 window back
 // on this PC's radio. The window enters remote mode once (jtcat-popout.js)
 // and has no way back, so main reloads it when the session ends.
@@ -13,7 +14,7 @@ function test(name, fn) {
   try { fn(); passed++; } catch (e) { console.error(`FAIL ${name}\n  ${e.message}`); process.exitCode = 1; }
 }
 
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const main = readSrc(path.join(__dirname, '..', 'main.js'));
 const at = main.indexOf('function tearDownRemoteClient()');
 const end = main.indexOf('\n}\n', at);
 const body = main.slice(at, end);

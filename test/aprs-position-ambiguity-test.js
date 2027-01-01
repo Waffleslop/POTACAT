@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // "Near my home (about 1 mile)" (Casey 2026-11-20: "give users ability to
 // change this. by default, make it with some ambiguity") and the APRS map's
 // view (home at a local zoom on the first open, then wherever it was left).
@@ -30,7 +31,7 @@ function test(name, fn) {
   catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + (e.message || e)); }
 }
 const root = path.join(__dirname, '..');
-const read = (f) => fs.readFileSync(path.join(root, f), 'utf8').replace(/\r\n/g, '\n');
+const read = (f) => readSrc(path.join(root, f)).replace(/\r\n/g, '\n');
 const fnBody = (src, name) => {
   const i = src.indexOf('\nfunction ' + name + '(');
   assert.ok(i >= 0, name + ' exists');

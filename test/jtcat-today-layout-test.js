@@ -114,6 +114,21 @@ test('its Logbook link opens today from both windows and closes the panel', () =
   assert.strictEqual(d.afterLink, true);
 });
 
+test('#1453: ALC shows only for a radio that reports it; another radio starts from the dash', () => {
+  assert.strictEqual(d.alcBefore.alc, 0);
+  assert.ok(d.alcDash.alc > 0 && d.alcDash.alcText === '\u2014', JSON.stringify(d.alcDash));
+  assert.strictEqual(d.audioRow[1440].alcText, '20%');
+  assert.strictEqual(d.alcSameRadio.alcText, '20%', 'a power change is not another radio');
+  assert.ok(d.alcOtherRadio.alc > 0 && d.alcOtherRadio.alcText === '\u2014', JSON.stringify(d.alcOtherRadio));
+});
+
+test('#1453: with every meter on, no slider is under 100 px and nothing runs off the side, 760 to 1920 px', () => {
+  for (const [width, r] of Object.entries(d.audioRow)) {
+    assert.ok(Math.min(...r.sliders) >= 100, `${width}: ${r.sliders}`);
+    assert.ok(r.over <= 0 && r.h <= 80, `${width}: ${JSON.stringify(r)}`);
+  }
+});
+
 test('the main window still counts 42 from the worked list', () => assert.deepStrictEqual(d.main, { text: '42', hidden: false }));
 
 function luminance(rgb) {

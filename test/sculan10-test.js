@@ -282,7 +282,7 @@ async function fakeUnit({ user = 'defaultuser', pass = 'defaultuser', sid = 0x22
     const R = u.radio;
     let m;
     if (text === 'FA;') answer = `FA${R.fa};`;
-    else if (text === 'ID;') answer = 'ID0670;';
+    else if (text === 'ID;') answer = 'ID0761;';
     else if (text === 'MD0;') answer = `MD0${R.mode};`;
     else if ((m = /^MD0([0-9A-F]);$/.exec(text))) R.mode = m[1];
     else if ((m = /^FA(\d{9});$/.exec(text))) R.fa = m[1];
@@ -376,7 +376,7 @@ test('CAT: each command twice with one cmd_seq; the doubled reply reaches the co
     c.t.connect({ host: '127.0.0.1', basePort: u.base, ...FAST });
     assert.ok(await until(() => c.connects === 1));
     c.t.write('FA;ID;');
-    assert.ok(await until(() => c.data.includes('FA014074000;') && c.data.includes('ID0670;')), c.data.join());
+    assert.ok(await until(() => c.data.includes('FA014074000;') && c.data.includes('ID0761;')), c.data.join());
     await sleep(80);
     const fa = u.catSeen.filter((x) => x.text === 'FA;');
     assert.strictEqual(fa.length, 2, 'sent twice');

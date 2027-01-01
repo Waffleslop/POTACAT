@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /* eslint-disable no-console */
 'use strict';
+const { readSrc } = require('./_src');
 // #747: a receive-only WSPR band hop does not run "Auto-tune ATU on band
 // change". Run: node test/wspr-hop-atu-test.js
 
@@ -85,7 +86,7 @@ check('owed tune: only on that band, only when set to transmit, only with the se
 
 // Glue: main.js must route every band-change tune through the rule, and the
 // hop must say it is a hop.
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const main = readSrc(path.join(__dirname, '..', 'main.js'));
 
 check('the WSPR hop tunes with purpose wspr-hop', () => {
   const fn = main.slice(main.indexOf('function maybeHopBand()'), main.indexOf('function wsprDbmAuto()'));

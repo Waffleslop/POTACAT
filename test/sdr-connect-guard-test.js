@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 /**
  * Gentle automatic SDR connects (#1339). Every tune outside the radio's range
  * connected the first WebSDR in the list again, whatever had happened the last
@@ -184,7 +185,7 @@ async function refusalEvents(text) {
   });
 
   console.log('main.js uses it');
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const main = readSrc(path.join(__dirname, '..', 'main.js'));
   await check('the automatic connect asks the guard before it connects', () => {
     const i = main.indexOf('function listenSdrConnectFor(');
     assert.ok(i > 0);

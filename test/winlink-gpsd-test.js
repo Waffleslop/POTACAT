@@ -128,7 +128,7 @@ test('Pat config: gpsd points at the stand-in and allows forms; nothing else of 
 test('main.js: the stand-in starts before Pat\'s config is written and is the only gpsd address Pat gets', () => {
   const main = readSrc(path.join(ROOT, 'main.js'));
   const body = (n) => { const i = main.indexOf(`function ${n}(`); return main.slice(i, main.indexOf('\n}\n', i)); };
-  assert.ok(/gpsdAddr: _winlinkGpsd \? `127\.0\.0\.1:\$\{_winlinkGpsd\.port\}` : ''/.test(body('writePatConfig')));
+  assert.ok(/gpsdAddr: currentWinlinkGpsd\(\) \? `127\.0\.0\.1:\$\{currentWinlinkGpsd\(\)\.port\}` : ''/.test(body('writePatConfig')));
   for (const f of ['connectWinlink', 'winlinkRestartPat']) {
     const b = body(f);
     assert.ok(b.indexOf('await startWinlinkGpsd()') > 0 && b.indexOf('await startWinlinkGpsd()') < b.indexOf('writePatConfig('), f);

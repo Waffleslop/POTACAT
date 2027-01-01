@@ -4,13 +4,14 @@
 // sends the mic down the link (handleRemotePtt -> keyRemoteShack), the same
 // as HOLD TO TALK. Source guard on renderer/vfo-popout.html pttStart.
 'use strict';
+const { readSrc } = require('./_src');
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 
 const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'renderer', 'vfo-popout.html'), 'utf8').replace(/\r\n/g, '\n');
-const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8').replace(/\r\n/g, '\n');
+const main = readSrc(path.join(root, 'main.js')).replace(/\r\n/g, '\n');
 
 const start = html.indexOf('async function pttStart()');
 assert.ok(start > 0, 'pttStart found');

@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #1366: contacts already logged with the wrong country or state for
 // W1AW/4AL-style calls. lib/slash-call-repair.js over the real country file.
 const assert = require('assert');
@@ -14,7 +15,7 @@ const { parseAllRawQsos } = require('../lib/adif');
 
 const db = loadCtyDat(path.join(__dirname, '..', 'assets', 'cty.dat'));
 const ctx = { placeOf: (c) => resolveOperatingCall(c, db), zonesOf: (c) => resolveZones(c, db), dxccOf: dxccCodeForEntity };
-const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n');
+const read = (f) => readSrc(path.join(__dirname, '..', f)).replace(/\r\n/g, '\n');
 
 let pass = 0, fail = 0;
 function test(name, fn) {

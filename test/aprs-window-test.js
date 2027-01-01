@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // The APRS window's layout (Casey 2026-11-19, the approved mock-up): the three
 // status cards with no heading, the internet timer banner (only with an
 // interval), the red on-the-air banner (only while a radio beacon is keyed)
@@ -24,7 +25,7 @@ function test(name, fn) {
   catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + (e && e.stack ? e.stack.split('\n').slice(0, 3).join('\n       ') : e)); }
 }
 const root = path.join(__dirname, '..');
-const read = (f) => fs.readFileSync(path.join(root, f), 'utf8').replace(/\r\n/g, '\n');
+const read = (f) => readSrc(path.join(root, f)).replace(/\r\n/g, '\n');
 const W = require('../lib/aprs-window-state');
 const fnBody = (src, name) => {
   let i = src.indexOf('\nfunction ' + name + '(');

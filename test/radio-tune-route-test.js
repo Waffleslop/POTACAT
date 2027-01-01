@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // The one "is the radio reachable for tuning" decision (lib/radio-tune-route.js),
 // in tuneRadio's order: TCI, WSJT-X + SmartSDR API, Flex Direct, CAT. Found on a
 // FLEX-8600M on 2026-11-18: Flex Direct up, APRS refused because it asked
@@ -88,7 +89,7 @@ test('the place before: an Icom on CAT in USB + DATA is saved as its data form',
 });
 
 // ── tuneRadio still checks the routes in the order the lib mirrors ────────
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
+const main = readSrc(path.join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n');
 const fnBody = (name) => {
   const i = main.indexOf('function ' + name + '(');
   assert.ok(i >= 0, name + ' not found');

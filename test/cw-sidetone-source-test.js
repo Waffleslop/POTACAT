@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #1263: on a remote-shack client the sidetone plays only the local keyer's
 // edges; the shack's late cw-state echo drives the keying indicator only.
 const assert = require('assert');
@@ -47,8 +48,8 @@ t('held dah sequence: only the local edges reach the sidetone', () => {
 
 t('wiring: main.js tags the cw-state echo as shack, the keyer edges stay untagged; app.js asks the module', () => {
   const root = path.join(__dirname, '..');
-  const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
-  const app = fs.readFileSync(path.join(root, 'renderer', 'app.js'), 'utf8');
+  const main = readSrc(path.join(root, 'main.js'));
+  const app = readSrc(path.join(root, 'renderer', 'app.js'));
   const html = fs.readFileSync(path.join(root, 'renderer', 'index.html'), 'utf8');
   assert.ok(/case 'cw-state':[\s\S]{0,300}send\('cw-key', \{ down: !!msg\.keying, source: 'shack' \}\)/.test(main),
     'cw-state echo must reach the main window tagged source: shack');

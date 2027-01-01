@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #550: a Launcher run consumed the GUI's clean-exit marker and rotated its
 // startup.log, so the next GUI start reported a crash that never happened.
 // These tests drive lib/clean-exit-marker.js against a real temp folder the
@@ -113,7 +114,7 @@ test('modes: only the GUI session (including --headless) owns the marker', () =>
 });
 
 test('wiring: main.js takes rotation and the marker from the lib, nowhere else', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const src = readSrc(path.join(__dirname, '..', 'main.js'));
   assert.ok(/CleanExitMarker\.prepareStartupLog\(\{ dir, argv: process\.argv, fs: fsx \}\)/.test(src),
     'the first log line prepares the log through the lib with the real argv');
   const req = src.indexOf("const CleanExitMarker = require('./lib/clean-exit-marker');");

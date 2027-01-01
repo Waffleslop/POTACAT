@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // Spot filter presets: named sets of the spot filters. Run: node test/spot-filter-presets-test.js
 
 const assert = require('assert');
@@ -124,9 +125,9 @@ check('describe: says what the preset sets', () => {
 });
 
 // Wiring: the window and main use the module, and a preset goes the way of a click.
-const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
+const app = readSrc(path.join(__dirname, '..', 'renderer', 'app.js'));
 const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const main = readSrc(path.join(__dirname, '..', 'main.js'));
 
 check('wiring: the main window loads the module and has the Presets menu', () => {
   assert.ok(html.includes('<script src="../lib/spot-filter-presets.js"></script>'));

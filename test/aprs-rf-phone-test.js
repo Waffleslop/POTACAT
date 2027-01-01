@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // ECHOCAT ask 2026-11-21 (ECHOCAT_TO_DESKTOP_HANDOFF_2026-11-21_APRS_RADIO_BEACON;
 // Casey: "go on the APRS radio beacon handoff"): the owner's phone may ask for
 // ONE beacon over the radio (aprs-beacon-rf). It is the window's run, gate and
@@ -19,7 +20,7 @@ function test(name, fn) {
   try { fn(); pass++; console.log('  ok  ' + name); }
   catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + (e.stack || e.message)); }
 }
-const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+const read = (f) => readSrc(path.join(__dirname, '..', f));
 
 const LIVE = {
   remote: false, windowOpen: false, askedFrom: 'phone', listenOn: true, listenState: 'listening', band: '2m',

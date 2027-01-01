@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // APRS window, 2026-11-19 (Casey: "I should just be able to do a 1-click
 // transmit. Also I should be able to see my SWR, S-meter and also change my
 // tx signal power"; and "shouldn't I be able to change my callsign addendum
@@ -21,7 +22,7 @@ function test(name, fn) {
   catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + (e.message || e)); }
 }
 const root = path.join(__dirname, '..');
-const read = (f) => fs.readFileSync(path.join(root, f), 'utf8').replace(/\r\n/g, '\n');
+const read = (f) => readSrc(path.join(root, f)).replace(/\r\n/g, '\n');
 const exists = (f) => fs.existsSync(path.join(root, f));
 const fnBody = (src, name) => {
   let i = src.indexOf('\nfunction ' + name + '(');

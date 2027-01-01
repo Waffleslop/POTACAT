@@ -5,6 +5,7 @@
 // centred; USB, DIGU and CW keep their old edges.
 // Run: node test/flex-slice-filter-test.js
 'use strict';
+const { readSrc } = require('./_src');
 
 const assert = require('assert');
 const fs = require('fs');
@@ -58,7 +59,7 @@ test('filter-width change on an LSB slice keeps the lower side (dispatcher)', ()
 });
 
 test('main.js filter-width paths use sliceFilterEdges, not +100..+w', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const src = readSrc(path.join(__dirname, '..', 'main.js'));
   assert.ok(!/lo = 100;\s*hi = 100 \+ width;/.test(src), 'main.js still hard-codes the upper sideband');
   assert.ok((src.match(/sliceFilterEdges\(_currentMode, width\)/g) || []).length >= 2);
 });

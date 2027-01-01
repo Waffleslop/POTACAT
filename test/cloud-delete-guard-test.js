@@ -1,3 +1,4 @@
+const { readSrc } = require('./_src');
 // Cloud delete guard (GitHub #245): accounts with several station callsigns
 // lost hundreds to thousands of QSOs to delete pushes in one go. The push now
 // holds:
@@ -291,7 +292,7 @@ check('a profile sharing its account with another profile does not re-pull the w
 });
 
 check('main.js gives cloud-ipc the window the dialog belongs to', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf-8');
+  const src = readSrc(path.join(__dirname, '..', 'main.js'));
   const at = src.indexOf('cloudIpc = registerCloudIpc({');
   assert.ok(/win:\s*\(\)\s*=>\s*win/.test(src.slice(at, at + 400)));
   const ipc = fs.readFileSync(path.join(__dirname, '..', 'lib', 'cloud-ipc.js'), 'utf-8');

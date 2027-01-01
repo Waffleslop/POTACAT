@@ -148,7 +148,7 @@ test('wiring: only the window prompts, a phone never does, and a held call count
   assert.ok(!remote.includes('fromWindow'));
   assert.ok(/jtcatLogReviews\.holds\(c, band, mode\)/.test(main));
   assert.ok(!Object.keys(require('../lib/remote-bridge').JTCAT_PREFS).includes('jtcatLogPrompt'), 'never sent to a shack, where nobody may be sitting');
-  assert.ok(/app\.on\('before-quit', \(e\) => \{\s+if \(jtcatLogReviews\.size\)/.test(main), 'quitting writes what is waiting');
+  assert.ok(/app\.on\('before-quit', \(e\) => \{\s+(?:if \(txAtQuit\.hold\([^\n]*\s+)?if \(jtcatLogReviews\.size\)/.test(main), 'quitting writes what is waiting');
   const html = R('renderer/jtcat-popout.html');
   assert.ok(html.includes('id="jp-log-prompt"'));
   assert.ok(R('renderer/log-popout.html').includes('<option value="FT2">FT2</option>'));
@@ -161,7 +161,8 @@ test('the window a review opened closes after the last Save; one the operator ha
   assert.ok(/if \(!logPopoutWin \|\| logPopoutWin\.isDestroyed\(\)\) _logPopoutForReview = true;/.test(m));
   assert.ok(/if \(jtcatLogReviews\.current\) jtcatShowLogReview\(\);[\s\S]{0,200}logReviewCloseSoon\(\)/.test(m));
   assert.ok(/function logReviewCloseSoon\(\) \{\s*if \(!_logPopoutForReview \|\| !logPopoutWin/.test(m), 'only a window the review opened');
-  assert.ok(/logPopoutWin = null;[\s\S]{0,120}_logPopoutForReview = false;/.test(m));
+  assert.ok(/logPopoutWin = null;\n\s+windows\.set\('log', logPopoutWin\);\n\s+onClosed\(\);/.test(m) && /onClosed: logWindowClosed\b/.test(m)); // main/log-window.js to main.js
+  assert.ok(/function logWindowClosed\(\) \{[\s\S]{0,120}_logPopoutForReview = false;/.test(m));
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

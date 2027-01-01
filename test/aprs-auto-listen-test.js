@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // APRS listen on open (Casey 2026-11-20: "The main goal is to listen on my
 // radio, so that should switch on by default when the user opens APRS"):
 // lib/aprs-listen.js autoListenOnOpen decides whether the window, just opened,
@@ -79,7 +80,7 @@ test('once per open: already listening, a reload, or the operator switched it of
 });
 
 // ── main.js wiring ──────────────────────────────────────────────────────────
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const main = readSrc(path.join(__dirname, '..', 'main.js'));
 function fnBody(name) {
   const at = main.indexOf('function ' + name + '(');
   assert.ok(at >= 0, name + ' exists');

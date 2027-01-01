@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #633 (based on w5lee's PR): the radio a contact was logged on is ADIF MY_RIG.
 // The active rig's name is captured in logContact; an external logger
 // (WSJT-X bridge) keeps its own value; rebuilt records carry it through.
@@ -22,7 +23,7 @@ t('MY_RIG left out when there is no rig', () => {
   assert.ok(!('MY_RIG' in buildAdifFields({ ...base, myRig: '' })));
 });
 
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const main = readSrc(path.join(__dirname, '..', 'main.js'));
 const lc = main.slice(main.indexOf('async function logContact('), main.indexOf('async function logContact(') + 2500);
 t('logContact captures the active rig, not for the WSJT-X bridge or a remote client', () => {
   assert.ok(/const myRig = entry\.myRig \|\|/.test(lc), 'myRig capture');
@@ -36,9 +37,8 @@ t('WSJT-X bridge, rebuilt records and Cloud pull read MY_RIG', () => {
   assert.ok(/myRig: q\.MY_RIG \|\| ''/.test(main), 'Cloud pull forward');
 });
 t('Past Activations export carries the rig', () => {
-  const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
-  const fn = app.slice(app.indexOf('function buildActivationAdifQsos('), app.indexOf('function buildActivationAdifQsos(') + 1500);
-  assert.ok(/myRig: c\.myRig \|\| ''/.test(fn));
+  const { exportQsos } = require('../lib/activation-rows');
+  assert.strictEqual(exportQsos({ date: '20261201', contacts: [{ myRig: 'IC-7300' }] })[0].myRig, 'IC-7300');
 });
 t('Logbook has a Rig column, editable, off by default', () => {
   const pop = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'qso-popout.js'), 'utf8');

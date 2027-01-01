@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #1239: "QSOs today" in the main toolbar, beside VFO. The same rules as
 // ECHOCAT's header count (echocat src/utils/qsosToday.ts, its tests' cases),
 // so the desktop and the phone show the same number for the same log.
@@ -85,10 +86,10 @@ test('wiring: the main window loads the module and counts from the worked list i
   const vfo = html.indexOf('id="vfo-popout-btn"');
   const label = html.indexOf('id="qsos-today"');
   assert.ok(vfo > 0 && label > vfo && label - vfo < 400, 'the label sits right after the VFO button');
-  const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
+  const app = readSrc(path.join(__dirname, '..', 'renderer', 'app.js'));
   const onWorked = app.slice(app.indexOf('window.api.onWorkedQsos('), app.indexOf('window.api.onWorkedQsos(') + 400);
   assert.ok(onWorked.includes('updateQsosToday('), 'every worked-list refresh (log, edit, delete, import, sync) recounts');
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const main = readSrc(path.join(__dirname, '..', 'main.js'));
   assert.ok(main.includes("ipcMain.handle('qsos-today-summary'"));
   assert.ok(main.includes('QsosToday.summarize('));
 });

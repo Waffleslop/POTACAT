@@ -48,7 +48,7 @@ function dispatcherActions() {
   assert.ok(start > 0 && end > start, 'applyRigControl located');
   const body = mainSrc.slice(start, end);
   const out = new Set();
-  for (const m of body.matchAll(/^      case '([^']+)':/gm)) out.add(m[1]);
+  for (const m of body.matchAll(/\bcase '([^']+)':/g)) out.add(m[1]);
   return out;
 }
 

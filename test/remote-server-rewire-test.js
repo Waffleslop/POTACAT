@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-const { readSrc } = require('./_src');
+const { readSrc, readFileOnly } = require('./_src');
 // connectRemote() removes every listener from the old RemoteServer and builds
 // a new one. Anything main.js wires onto the server must therefore live
 // inside connectRemote() or go through onRemoteServer(), which re-runs on
@@ -27,19 +27,53 @@ console.log('remote server rewire');
 test('connectRemote runs every onRemoteServer hook on the new server', () => {
   assert.ok(start > 0 && end > start, 'connectRemote/disconnectRemote not found');
   const body = lines.slice(start, end).join('\n');
-  assert.ok(/remoteServer = new RemoteServer\(\);\n\s*for \(const hook of _remoteServerHooks\)/.test(body));
+  assert.ok(/remoteServer = new RemoteServer\(\);\n\s*shareWithMain\(\);\n\s*for \(const hook of _remoteServerHooks\)/.test(body));
 });
 
 test('no listener or one-time setter is attached to remoteServer outside connectRemote', () => {
   const offenders = [];
+  // A main/echocat-*.js file attaches its listeners in one onRemoteServer block whose parameter is
+  // named remoteServer, so a handler reads the same there, indentation included, as it did inside connectRemote().
+  let inHook = false;
   lines.forEach((l, i) => {
     if (i >= start && i < end) return;
+    if (/^onRemoteServer\(\(\/\*\* @type \{RemoteServer\} \*\/ remoteServer\) => \{$/.test(l)) { inHook = true; return; }
+    if (inHook) { if (l === '});') inHook = false; return; }
     if (/^\s*\/\//.test(l)) return;
     if (/\bremoteServer\.on\(/.test(l) || /\bremoteServer\.set(PassValidator|PassAuthCallback)\(/.test(l)) {
       offenders.push(`main.js:${i + 1}: ${l.trim()}`);
     }
   });
   assert.deepStrictEqual(offenders, [], 'use onRemoteServer((rs) => rs.on(...)):\n' + offenders.join('\n'));
+});
+
+// main/echocat-*.js: handlers moved out of connectRemote(). A hook runs when the server is made, which is
+// earlier than the place the handler had in connectRemote(). That changes nothing only while the hook does
+// nothing but attach listeners, and no other listener waits for the same event (listeners for one event
+// run in the order they were attached).
+test('a main/echocat file only attaches listeners, each for an event nobody else listens for', () => {
+  const dir = path.join(__dirname, '..', 'main');
+  const files = fs.readdirSync(dir).filter((f) => /^echocat-.*\.js$/.test(f));
+  assert.ok(files.length >= 16, 'main/echocat-*.js not found');
+  for (const f of files) {
+    const ls = readFileOnly(path.join(dir, f)).split('\n');
+    const a = ls.indexOf('onRemoteServer((/** @type {RemoteServer} */ remoteServer) => {');
+    const z = ls.indexOf('});', a);
+    assert.ok(a > 0 && z > a, f + ': one onRemoteServer((/** @type {RemoteServer} */ remoteServer) => { ... }); block');
+    assert.strictEqual(ls.filter((l) => /\bonRemoteServer\(/.test(l) && !/^\s*\/\//.test(l)).length, 1, f + ': one block');
+    const names = [];
+    for (const l of ls.slice(a + 1, z)) {
+      if (l === '' || /^ {3}/.test(l) || /^ {2}(\/\/|\}\);$)/.test(l)) continue; // inside a handler, its last line, or a comment
+      const m = /^ {2}remoteServer\.on\('([^']+)', /.exec(l);
+      assert.ok(m, `${f}: the block holds handlers only, found: ${l}`);
+      names.push(m[1]);
+    }
+    assert.ok(names.length, f + ': no handler');
+    for (const n of names) {
+      const hits = src.split('\n').filter((l) => new RegExp(`\\b(remoteServer|rs)\\.on\\('${n}'`).test(l) && !/^\s*\/\//.test(l));
+      assert.strictEqual(hits.length, 1, `${f}: '${n}' has ${hits.length} listeners in the main process`);
+    }
+  }
 });
 
 test('pairing, Guest Pass and VFO lock are wired through onRemoteServer', () => {
@@ -61,6 +95,26 @@ test('onRemoteServer applies to the current server immediately and to later ones
   r.on((s) => seen.push(s));
   r.hooks.forEach((h) => h('B')); // what connectRemote does on a rebuild
   assert.deepStrictEqual(seen, ['A', 'B']);
+});
+
+// The owner of the server is told before the hooks run, so a hook and what it calls find the files in main/
+// on the new server. Run here: the lines of connectRemote() that make the server, with a real owner.
+test('a new server reaches its owner first, then every hook, in the order they were added', () => {
+  const made = lines.slice(start, end).join('\n').match(/ {2}remoteServer = new RemoteServer\(\);\n[\s\S]*?\n {2}\}\n/);
+  const registry = src.match(/const _remoteServerHooks = \[\];\nfunction onRemoteServer\(fn\) \{[\s\S]*?\n\}/);
+  const told = src.match(/^function shareWithMain\(\) \{\n[^\n]*(serverOwner\.set\(remoteServer\);)/m);
+  assert.ok(made && registry && told, 'not found');
+  const seen = [], serverOwner = require('../lib/owned-value').ownedValue();
+  let n = 0, reader = null;
+  serverOwner.watch((s) => { reader = s; });
+  // eslint-disable-next-line no-new-func
+  const r = new Function('RemoteServer', 'serverOwner', 'sendCatLog', `let remoteServer = null;\n${registry[0]}
+    function shareWithMain() { ${told[1]} }\nreturn { onRemoteServer, connect() { ${made[0]} } };`)(function RemoteServer() { this.n = ++n; }, serverOwner, () => { seen.push('failed'); });
+  r.onRemoteServer((s) => { seen.push('first ' + s.n + (reader === s)); });
+  r.onRemoteServer(() => { throw new Error('a hook that fails'); });
+  r.onRemoteServer((s) => { seen.push('last ' + s.n + (reader === s)); });
+  r.connect(); r.connect();
+  assert.deepStrictEqual(seen, ['first 1true', 'failed', 'last 1true', 'first 2true', 'failed', 'last 2true']);
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

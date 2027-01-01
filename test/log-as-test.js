@@ -120,7 +120,7 @@ test('the record is the other operator\'s: OPERATOR and STATION_CALLSIGN forced,
 });
 test('the active operator\'s caches are untouched by a QSO logged for someone else', () => {
   assert.ok(/if \(!logAs && qsoData\.callsign\) \{\n\s*const call = qsoData\.callsign\.toUpperCase\(\);/.test(saveBody), 'worked QSOs');
-  assert.ok(/if \(!logAs && loggedParkRef && !workedParks\.has\(loggedParkRef\)\)/.test(saveBody), 'worked parks');
+  assert.ok(/if \(!logAs && loggedParkRef && !currentWorkedParks\(\)\.has\(loggedParkRef\)\)/.test(saveBody), 'worked parks');
   assert.ok(/if \(!logAs\) checkEventQso\(qsoData\);/.test(saveBody), 'event progress');
   assert.ok(/if \(!logAs\) scheduleContestHistoryRebuild\(\);/.test(saveBody), 'contest history');
   assert.ok(/if \(!logAs && !qsoData\.eventId && qsoData\.callsign\)/.test(saveBody), 'event stamping');

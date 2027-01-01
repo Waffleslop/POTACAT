@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // ECHOCAT ask 2026-11-21 "cloud trial just works", item 4 (Casey: yes):
 // - the Cloud form opens on starting a trial for a desktop that never had an account;
 // - one label for the tunnel button everywhere: "Turn on Cloud Tunnel";
@@ -11,7 +12,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+const read = (f) => readSrc(path.join(__dirname, '..', f));
 
 let pass = 0, fail = 0;
 function test(name, fn) {

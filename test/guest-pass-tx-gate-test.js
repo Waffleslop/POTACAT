@@ -86,9 +86,10 @@ test('effectiveTxFreqHz(): the other VFO in split, the dial otherwise, null when
 });
 test('every TX gate hands the pass the effective TX frequency and the split flag — none the dial', () => {
   const gates = mainSrc.match(/interceptCatCommand\(\{ type: '(tx_enable|sstv_tx)'[^}]*\}\)/g) || [];
-  assert.strictEqual(gates.length, 4, 'passTxAllowed, gatedSetTransmit, gatedSmartSdrTransmit, sstv-photo: ' + gates.length);
+  assert.strictEqual(gates.length, 4, 'passAllowsTx, gatedSetTransmit, gatedSmartSdrTransmit, sstv-photo: ' + gates.length);
   for (const g of gates) {
-    assert.ok(/freqHz: effectiveTxFreqHz\(\), split: _currentSplit/.test(g), g);
+    // passAllowsTx takes the frequency of the transmission when the caller names one (a JTCAT slice).
+    assert.ok(/freqHz: (freqHz != null \? freqHz : )?effectiveTxFreqHz\(\), split: _currentSplit/.test(g), g);
     assert.ok(!/freqHz: _currentFreqHz/.test(g), g);
   }
 });

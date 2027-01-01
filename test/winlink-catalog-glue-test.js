@@ -1,6 +1,6 @@
-// The Winlink catalog glue in main.js, RUN (docs/winlink-catalog.md).
+// The Winlink catalog glue (docs/winlink-catalog.md).
 //
-// main.js's catalog functions are lifted out as they are written and run here
+// Run the production catalog module here
 // with stand-ins for Pat, the settings, the mailbox cache and the file write.
 // The rules they call are the real lib/winlink-catalog.js. This is what a
 // source-text guard cannot show: what the glue does when Pat's Outbox and the
@@ -14,11 +14,8 @@ const WinlinkCatalog = require('../lib/winlink-catalog');
 const RS = require('../lib/winlink-remote-shack');
 
 const ROOT = path.join(__dirname, '..');
-const main = readSrc(path.join(ROOT, 'main.js'));
-const A = '// ── Winlink catalog requests (docs/winlink-catalog.md) ──';
-const B = "/**\n * The fields of a favourite request (the mail window's invoke, an ECHOCAT\n";
-assert.ok(main.includes(A) && main.indexOf(B) > main.indexOf(A), 'the catalog block is where it is expected in main.js');
-const BLOCK = main.slice(main.indexOf(A), main.indexOf(B));
+const startCatalog = require('../main/winlink-catalog');
+const { ownedValue } = require('../lib/owned-value');
 
 // ── a catalog reply, written by hand ───────────────────────────────────────
 function catalogBody(n) {
@@ -27,7 +24,7 @@ function catalogBody(n) {
   return rows.join('\n');
 }
 
-/** A stand-in station: Pat's folders, the cached lists main keeps, the settings, and the lifted functions. */
+/** A stand-in station: Pat's folders, the cached lists main keeps, the settings, and the catalog module. */
 function station(o = {}) {
   let seq = 0;
   const pat = { in: [], out: [], sent: [] };
@@ -39,9 +36,8 @@ function station(o = {}) {
   const files = {};
   const entry = (m) => ({ mid: m.mid, to: m.to, subject: m.subject, date: m.date, from: m.from });
   const env = {
-    path, app: { getPath: () => 'USERDATA' },
+    app: { getPath: () => 'USERDATA' },
     fs: { readFileSync: (p) => { if (!(p in files)) throw new Error('ENOENT'); return files[p]; } },
-    WinlinkCatalog, settings,
     saveSettings: () => { flags.saves++; },
     winlinkState: { list: (box) => cache[box].slice() },
     winlinkLog: (l) => logs.push(l),
@@ -73,15 +69,17 @@ function station(o = {}) {
       return { ...entry(m), body: m.body };
     },
   };
-  const make = new Function('env', `
-    let { path, app, fs, WinlinkCatalog, settings, saveSettings, winlinkState, winlinkLog, winlinkPush, winlinkPopoutSend, winlinkMailboxDir, _settingsWriteStatus, _writeJsonAtomic, winlinkSend } = env;
-    let patClient = env.patClient;
-    ${BLOCK}
-    return { get: winlinkCatalogGet, request: winlinkCatalogRequest, requestList: winlinkCatalogRequestList, star: winlinkCatalogStar, offer: winlinkCatalogOfferAnswer,
-      scan: winlinkCatalogScan, listed: winlinkCatalogListed, settle: winlinkCatalogSettle, stamp: winlinkCatalogStamp, scanning: () => _winlinkCatalogScanning };
-  `);
-  env.patClient = client;
-  const fns = make(env);
+  const settingsOwner = ownedValue(), patOwner = ownedValue();
+  const catalog = startCatalog({ ...env, settingsOwner, patOwner });
+  settingsOwner.set(settings);
+  patOwner.set(client);
+  const fns = {
+    get: catalog.winlinkCatalogGet, request: catalog.winlinkCatalogRequest,
+    requestList: catalog.winlinkCatalogRequestList, star: catalog.winlinkCatalogStar,
+    offer: catalog.winlinkCatalogOfferAnswer, scan: catalog.winlinkCatalogScan,
+    listed: catalog.winlinkCatalogListed, settle: catalog.winlinkCatalogSettle,
+    stamp: catalog.winlinkCatalogStamp, scanning: catalog.scanning,
+  };
   /** A refresh, as winlinkRefreshMailboxes does it: list the folders, say which ones listed, let the catalog look. */
   const refresh = async (boxes = ['in', 'out', 'sent'], failing = []) => {
     const listed = [];

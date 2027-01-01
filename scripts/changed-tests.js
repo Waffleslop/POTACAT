@@ -119,12 +119,17 @@ function stringLiterals(lines) {
   return out;
 }
 
+// main.js and the files its code moves to: tests read them as one text (test/_src.js).
+const isMain = (file) => file === 'main.js' || /^main\/[^/]+\.js$/.test(file);
+
 // The strings that make a test "mention" a changed file (not main.js).
 function fileKeys(file) {
   const noExt = file.replace(/\.[^./]+$/, '');
   const base = path.posix.basename(file);
   const bare = path.posix.basename(noExt);
   const keys = new Set([noExt, base]);
+  // renderer/app/*.js is app.js in pieces, and tests read them as one text.
+  if (/^renderer\/app\/[^/]+\.js$/.test(file)) for (const k of fileKeys('renderer/app.js')) keys.add(k);
   if (bare.length >= 6) keys.add(bare);
   return [...keys];
 }
@@ -141,7 +146,7 @@ function pick({ tests, sources, changes, skipped }) {
     // Most tests check that they are listed in the runner; editing the list
     // (every new test does) only needs the runner's own checks, added above.
     if (ch.file === 'scripts/run-tests.js') continue;
-    if (ch.file === 'main.js') {
+    if (isMain(ch.file)) {
       const readers = tests.filter((t) => !picked.has(t) && (sources.get(t) || '').includes('main.js'));
       // A term most main.js tests mention ('window', 'device', 'connected')
       // narrows nothing; it is dropped (and reported) instead of picking them all.
@@ -191,7 +196,7 @@ function pickChangedTests({ root, tests, base = 'origin/master', log = console.l
   for (const file of files) {
     if (!SOURCE_EXT.test(file)) continue;
     const ch = { file };
-    if (file === 'main.js') {
+    if (isMain(file)) {
       const h = parseHunks(git(root, ['diff', '-U0', mb, '--', file]));
       const nowLines = fs.existsSync(path.join(root, file)) ? fs.readFileSync(path.join(root, file), 'utf8').split(/\r?\n/) : [];
       let oldLines = [];
@@ -202,7 +207,7 @@ function pickChangedTests({ root, tests, base = 'origin/master', log = console.l
       for (const hd of h.headers) { const f = declName(hd); if (f) fns.add(f); }
       ch.functions = fns;
       ch.strings = stringLiterals(h.text);
-      log(`[run-tests] --changed: main.js functions: ${[...fns].join(', ') || '(none found)'}; ${ch.strings.size} changed-line string(s)`);
+      log(`[run-tests] --changed: ${file} functions: ${[...fns].join(', ') || '(none found)'}; ${ch.strings.size} changed-line string(s)`);
     }
     changes.push(ch);
   }

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /* eslint-disable no-console */
 'use strict';
+const { readSrc } = require('./_src');
 //
 // PSKReporter ingest encoder regression. Run: node test/pskreporter-tx-test.js
 //
@@ -149,7 +150,7 @@ check('empty report list -> valid datagram, zero records', () => {
 // signal report `db` and the queue read `snr`. This runs main.js's own queue
 // function, not a copy of it.
 function queued(results, mode = 'FT8') {
-  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
+  const src = readSrc(require('path').join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n');
   const i = src.indexOf('function pskrQueueDecodes(');
   assert.ok(i > 0, 'pskrQueueDecodes not found');
   const body = src.slice(i, src.indexOf('\n}\n', i) + 2);

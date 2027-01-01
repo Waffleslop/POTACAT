@@ -19,7 +19,7 @@ function test(name, fn) {
   try { fn(); pass++; console.log('  ok  ' + name); }
   catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + (e && e.message)); }
 }
-const R = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+const R = (f) => require('./_src').readSrc(path.join(__dirname, '..', f));
 const MAIN = R('main.js');
 function slice(src, start, end) {
   const i = src.indexOf(start);
@@ -84,7 +84,7 @@ test('ownCopy: its own buffer; an emptied picture is an error, not a silent blan
 });
 test('the engine copies every time (lib/sstv-engine.js)', () => {
   const src = R('lib/sstv-engine.js');
-  const enc = slice(src, '  encode(imageData, width, height, mode) {', '\n  }\n');
+  const enc = slice(src, '  encode(imageData, width, height, mode, ask = null) {', '\n  }\n');
   assert.ok(/const data = new Uint8ClampedArray\(imageData\);/.test(enc), 'always a copy');
   assert.ok(!/imageData instanceof Uint8ClampedArray \? imageData/.test(enc), 'the caller\'s array is never the one transferred');
 });
@@ -124,7 +124,7 @@ test('main: the phone-picture handler fails only through sstvSendFailed, and gua
   assert.ok(/sstvSendFailed\('Picture not sent: the picture could not be read\.'\)/.test(h));
   assert.ok(/\} catch \(err\) \{\n      sstvSendFailed\(SstvSend\.failText\(err\)/.test(h), 'the catch is a status line');
   assert.ok(/const pushTxImage = SstvSend\.guard\(\(\) => \{/.test(h), 'the 1.5 s preview timer cannot throw out of its timeout');
-  assert.ok(/sstvEngine\.encode\(SstvSend\.ownCopy\(rgba\), size\.width, size\.height, mode\)/.test(h), 'the encoder gets its own copy');
+  assert.ok(/sstvEngine\.encode\(SstvSend\.ownCopy\(rgba\), size\.width, size\.height, mode, ask\)/.test(h), 'the encoder gets its own copy');
 });
 test('main: the encode-complete handler and its audio timer are guarded, and release PTT on a throw', () => {
   // #326: the guarded key-and-send body is held by the quiet gate at encode-complete.
@@ -192,10 +192,10 @@ test('main: plan, open the window on that frequency, tune, then encode', () => {
   assert.ok(/const plan = guest \? \{ act: 'stay' \} : SstvSend\.sendChannel\(\{/.test(h), 'a guest\'s picture never moves the radio');
   assert.ok(/radioHz: _currentFreqHz, requestedKhz: freqKhz, bands: activeRigBands\(\)/.test(h));
   const tune = h.indexOf("tuneRadio(plan.freqKhz, plan.mode, undefined, { origin: 'SSTV picture from ECHOCAT' })");
-  const open = h.indexOf('openSstvPopout(hereKhz > 0 ? {');
+  const open = h.indexOf('openSstvPopout({ openedBy: \'app\', noTune: true');
   const enc = h.indexOf('sstvEngine.encode(');
   assert.ok(open > 0 && tune > open && enc > tune, 'the window (it releases JTCAT), then the tune, then the encode');
-  assert.ok(/openedBy: 'app', freqKhz: hereKhz, mode: plan\.mode \|\| ''/.test(h), 'the window opens where the radio is going, not on its own selection');
+  assert.ok(/openedBy: 'app', noTune: true, freqKhz: hereKhz > 0 \? hereKhz : 0, mode: plan\.mode \|\| ''/.test(h), 'the window opens where the radio is going, not on its own selection');
   // The guest gate still asks the pass on the effective TX frequency (guest-pass-tx-gate-test).
   assert.ok(/interceptCatCommand\(\{ type: 'sstv_tx', freqHz: effectiveTxFreqHz\(\), split: _currentSplit \}\)/.test(h));
 });

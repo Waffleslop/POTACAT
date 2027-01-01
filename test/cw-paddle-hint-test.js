@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // The "paddle cannot make CW" log hint names the right radio's menus.
 const assert = require('assert');
 const fs = require('fs');
@@ -44,7 +45,7 @@ t('the Kenwood hint quotes labels that exist in the settings page', () => {
 });
 
 t('main.js takes the hint from lib/cw-paddle-hint.js, not inline text', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const src = readSrc(path.join(__dirname, '..', 'main.js'));
   assert.ok(/txrxPttOnlyHint\(rigModel\)/.test(src));
   assert.ok(!/Paddle keying on this Yaesu\/Kenwood rig would only key PTT/.test(src));
 });

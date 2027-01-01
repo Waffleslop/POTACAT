@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // #856 (NA4DQ, IC-7300, 1.14.7, Discord "APRS TX Bug"): the APRS radio beacon
 // keyed the radio for about 5 s, then said "The radio never went to transmit,
 // so nothing was sent." RigController.setTransmit() sets POTACAT's own TX
@@ -146,7 +147,7 @@ test('a radio that answers RX the whole time is still "nothing was sent"', async
 });
 
 test('main feeds the beacon from every readback', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const main = readSrc(path.join(__dirname, '..', 'main.js'));
   assert.ok(/controller\.on\('ptt-readback', \(on\) => \{ if \(on && controller === cat\) aprsRfNoteRadioTx\(\); \}\);/.test(main));
   assert.ok(!/controller\.on\('ptt', \(on\) => \{ if \(on && controller === cat\) aprsRfNoteRadioTx\(\); \}\);/.test(main), 'not the change-only event');
 });

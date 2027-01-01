@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #1270: the desktop-made CW audio copy sent to the phone stops on every CW
 // stop (the phone's CW Stop, the desktop's Stop and ESC, the phone's
 // emergency stop). Audio only; keying is untouched.
@@ -8,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const V = require('../lib/cw-sidetone-voices');
 
-const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+const read = (f) => readSrc(path.join(__dirname, '..', f));
 
 function fakeTone() {
   const calls = [];
@@ -87,5 +88,5 @@ test('every CW stop path sends cw-sidetone-stop, and keying calls are unchanged'
   assert.ok(!body.includes('stopCwSidetoneCopy'), 'cancelAllCwSends is unchanged');
   // The server tells an emergency stop apart from a plain PTT release.
   const rs = read('lib/remote-server.js');
-  assert.ok(/case 'estop':[\s\S]{0,400}this\.emit\('estop'\);/.test(rs));
+  assert.ok(/case 'estop':[\s\S]{0,400}this\.emit\('estop', /.test(rs));
 });

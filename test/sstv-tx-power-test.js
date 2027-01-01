@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // #279: Transmit power for SSTV. Empty (the default) changes nothing. A level
 // is set just before the picture keys and the radio's own level goes back
 // when the picture ends, however it ends (finished, HALT, an error, the SWR
@@ -179,7 +180,7 @@ test('a different level since is left alone; another rig is not touched', () => 
 
 console.log('wiring (main.js, the SSTV window, ECHOCAT)');
 const ROOT = path.join(__dirname, '..');
-const MAIN = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
+const MAIN = readSrc(path.join(ROOT, 'main.js'));
 const HTML = fs.readFileSync(path.join(ROOT, 'renderer/sstv-popout.html'), 'utf8');
 const POP = fs.readFileSync(path.join(ROOT, 'renderer/sstv-popout.js'), 'utf8');
 const RS = fs.readFileSync(path.join(ROOT, 'lib/remote-server.js'), 'utf8');

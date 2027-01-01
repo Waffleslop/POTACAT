@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // GitHub #680: a band button returns to the radio's last frequency on that band.
 const assert = require('assert');
 const fs = require('fs');
@@ -63,13 +64,13 @@ t('Hz precision is kept', () => {
 // dial reading the radio reports.
 t('wiring', () => {
   const root = path.join(__dirname, '..');
-  const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
+  const main = readSrc(path.join(root, 'main.js'));
   assert.ok(/ipcMain\.handle\('band-jump-target'/.test(main), 'main answers band-jump-target');
   assert.ok(/BandLastFreq\.noteDial\(/.test(main), 'main notes the dial');
   assert.ok(/'bandLastFreq'/.test(main), 'bandLastFreq is a machine-wide setting');
   const vfo = fs.readFileSync(path.join(root, 'renderer', 'vfo-popout.html'), 'utf8');
   assert.ok(/bandJumpTarget\(/.test(vfo), 'VFO band buttons ask for the target');
-  const app = fs.readFileSync(path.join(root, 'renderer', 'app.js'), 'utf8');
+  const app = readSrc(path.join(root, 'renderer', 'app.js'));
   assert.ok(/bandJumpTarget\(/.test(app), 'main-window band buttons ask for the target');
   for (const p of ['preload.js', 'preload-vfo-popout.js']) {
     const src = fs.readFileSync(path.join(root, p), 'utf8');

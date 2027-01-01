@@ -282,6 +282,35 @@ t('main.js: every settings file write passes the gate, and the switch closes it'
   assert.ok(!/setActiveProfilePointer\(call\)/.test(sw), 'the pointer moves only inside commitProfileSwitch');
 });
 
+// The keys of paired shacks and devices (lib/settings-secrets.js, test/shack-keys-test.js).
+t('main.js: windows get the settings and the shack list without keys, and cannot save them', () => {
+  const src = readSrc(path.join(__dirname, '..', 'main.js'));
+  assert.strictEqual(src.split("'connection-targets-updated'").length - 1, 1, 'one place sends the list');
+  assert.ok(/ipcMain\.handle\('get-settings', \(\) => \(\{ \.\.\.settingsForWindow\(settings\), /.test(src));
+  const h = src.slice(src.indexOf("  ipcMain.handle('save-settings', "));
+  const body = h.slice(0, h.indexOf('\n  });\n'));
+  const drop = body.indexOf('\n    dropMachineCredentials(newSettings);');
+  assert.ok(drop > 0 && drop < body.indexOf('ProfileSwitchGuard.enteredKeys(') && drop < body.indexOf('settings = { ...settings, ...newSettings };'), 'dropped before the save');
+  assert.ok(/\n {4}return settingsForWindow\(settings\);$/.test(body), 'the answer to a save');
+  assert.ok(!/\breturn settings;/.test(body));
+  assert.ok(/restoreSecrets\(imported, settings\);/.test(src));
+});
+t('main.js: a Guest Pass row gets its id from addPassRow, and no log line writes a shack id', () => {
+  const src = readSrc(path.join(__dirname, '..', 'main.js'));
+  assert.ok(/settings\.connectionTargets = addPassRow\(settings\.connectionTargets, row, /.test(src));
+  assert.ok(!/'gp-' \+/.test(src));
+  const fn = src.slice(src.indexOf('function ensureRemoteClient() {'));
+  assert.ok(!/sendCatLog\([^\n]*\b(id|activeTargetId|passCode)\}/.test(fn.slice(0, fn.indexOf('\n}\n'))));
+  assert.ok(!/emit\('log'[^\n]*_target\.id\b/.test(readSrc(path.join(__dirname, '..', 'lib', 'remote-client.js'))));
+});
+t('no window script looks for a key', () => {
+  const root = path.join(__dirname, '..');
+  const files = fs.readdirSync(root).filter((f) => /^preload.*\.js$/.test(f)).map((f) => path.join(root, f));
+  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (/\.(js|html)$/.test(e.name)) files.push(p); } };
+  walk(path.join(root, 'renderer'));
+  for (const f of files) assert.ok(!/\.(deviceToken|passSessionId|pairedDevices)\b/.test(readSrc(f)), path.basename(f));
+});
+
 (async () => {
   for (const run of pending) await run();
   console.log(`\n${pass} passed, ${fail} failed`);

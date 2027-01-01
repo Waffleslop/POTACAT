@@ -148,7 +148,7 @@ The main table shows one row per spot with these columns (right-click any column
 
 ### Map View
 
-Toggle between Table and Map using the view buttons in the toolbar (or press **S** for split view).
+Switch between Table and Map with the **Table** and **Map** buttons in the toolbar. To see both at once, turn both on (see Split View below).
 
 The map uses dark OpenStreetMap tiles and shows:
 
@@ -163,7 +163,7 @@ Click any marker to see spot details in a popup. Click the frequency in the popu
 
 ### Split View
 
-Press **S** or enable **Split view** in Settings → Display to show the table and map side-by-side (or stacked — configurable). A draggable splitter lets you resize the panes. The split height/width is saved.
+Click **Table** and **Map** in the toolbar so that both are on, to show the table and map side-by-side (or stacked — configurable). A draggable splitter lets you resize the panes. The split height/width is saved. This needs **Enable split view** in Settings → Display, which is on by default.
 
 ### Pop-out Windows
 
@@ -424,7 +424,7 @@ Win4Yaesu caches radio state, so POTACAT's polling doesn't add load on the radio
 | Radio | Connection | Baud | DTR/RTS Off? | Notes |
 |-------|-----------|------|:------------:|-------|
 | FlexRadio 6000/8000 | FlexRadio (SmartSDR) | — | — | Works out of the box |
-| QRPLabs QMX | Serial CAT (Kenwood) | 38400 | No | Don't use Hamlib; power cycle if stuck in terminal mode |
+| QRPLabs QMX | Serial CAT (Kenwood) | 38400 | Yes | Don't use Hamlib; power cycle if stuck in terminal mode |
 | QRPLabs QDX | Serial CAT (Kenwood) | 38400 | Yes | DTR = PTT on QDX |
 | Yaesu FTX-1 | Serial CAT (Kenwood) | 38400 | No | Hamlib backend failed in testing |
 | Xiegu G90 | Other Rig (Hamlib) | 19200 | Only with Digirig | CI-V protocol; try X5105 or IC-718 backend as fallback |
@@ -586,7 +586,6 @@ Press **F1** to see this list in the app.
 | **F5** | Check for updates |
 | **F11** | Show welcome/setup screen |
 | **Space** | Start / stop scan |
-| **S** | Toggle split view (table + map) |
 | **Ctrl+L** | Quick log (unspotted QSO) |
 | **Ctrl+R** | Quick re-spot |
 | **Ctrl+M** | Multi-park dialog (activator mode) |
@@ -746,7 +745,7 @@ While WSJT-X Mode is on, POTACAT leaves the radio to WSJT-X: an amber **WSJT-X M
 
 - Make sure WSJT-X is configured to send UDP reports
 - The UDP port must match (default 2237 in both apps)
-- POTACAT must be started before WSJT-X (or restart WSJT-X after opening POTACAT)
+- Start WSJT-X first, then POTACAT, then your logging program
 
 ### CW Keyer not producing audio
 
@@ -776,4 +775,4 @@ Open **Device Manager** → expand **Ports (COM & LPT)**. Your radio's USB seria
 
 **Author:** Casey Stanton, K3SBP
 
-**License:** MIT. Bundles [Hamlib](https://hamlib.github.io/) (GPL v2).
+**License:** POTACAT as a whole is GNU GPL v3.0 or later; files marked Apache-2.0 are also available under that license. See [LICENSE](../LICENSE) and [NOTICE](../NOTICE).

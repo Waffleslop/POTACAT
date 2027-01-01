@@ -64,7 +64,7 @@ test('Desktop: only DXpeditions on the air, never contests or aliases', () => {
 test('Desktop: main sends the list to the JTCAT window', () => {
   const main = read('main.js');
   assert.ok(/_jtcatDxpDials = jtcatDxpeditionDials\(potacatResult\.value\);\s*sendJtcatDxpeditions\(\);/.test(main));
-  assert.ok(/ipcMain\.handle\('jtcat-dxpeditions-get', \(\) => _jtcatDxpDials\)/.test(main));
+  assert.ok(/ipcMain\.handle\('jtcat-dxpeditions-get', \(\) => expeditions\.dials\(\)\)/.test(main));
   assert.ok(read('lib/remote-bridge.js').includes("'jtcat-dxpeditions-get':"));
 });
 

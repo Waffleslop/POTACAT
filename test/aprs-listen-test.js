@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // APRS phase 2: when "Listen on my radio" may start, and the one sentence the
 // window shows when it may not (lib/aprs-listen.js). Plus the main.js wiring
 // rules: receive only, one audio user at a time, the window closing stops it.
@@ -49,7 +50,7 @@ test('a rig with neither 2 m nor 30 m: "Your radio has neither 2 m nor 30 m."', 
 
 test('the old "APRS on 30 m is coming" sentence is gone from the code and the window', () => {
   for (const f of ['lib/aprs-listen.js', 'main.js', 'renderer/aprs-window.js', 'lib/aprs-window-state.js', 'renderer/aprs-popout.html']) {
-    assert.ok(!/30 m is coming/.test(fs.readFileSync(path.join(__dirname, '..', f), 'utf8')), f);
+    assert.ok(!/30 m is coming/.test(require('./_src').readSrc(path.join(__dirname, '..', f))), f);
   }
 });
 
@@ -102,7 +103,7 @@ test('#842: on 30 m the readback must be within 50 Hz; 2 m keeps 1 kHz', () => {
   assert.strictEqual(L.tuneAccepted(10147600, 10147900, '30m'), false, '300 Hz off: the decoder hears nothing');
   assert.strictEqual(L.tuneAccepted(10147600, 10147100, '30m'), false);
   assert.strictEqual(L.tuneAccepted(144390000, 144390500, '2m'), true);
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const main = readSrc(path.join(__dirname, '..', 'main.js'));
   assert.strictEqual((main.match(/AprsListen\.tuneAccepted\(hz, _currentFreqHz, aprsListen\.band\)/g) || []).length, 2, 'the start waits with the tolerance of the band');
 });
 
@@ -129,7 +130,7 @@ test('the setup line is lib/rig-setup-notes.js\'s own PKT RATE step, never writt
 });
 
 // ── main.js wiring (source-text guards; CRLF and LF both pass) ────────────
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
+const main = readSrc(path.join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n');
 const fnBody = (name) => {
   const i = main.indexOf('function ' + name + '(');
   assert.ok(i >= 0, name + ' not found');
@@ -395,7 +396,7 @@ test('#841: the modem starts again when its lane changed, it exited, or its moni
 });
 
 test('#841: main refuses a start whose AGW port never opened, and marks a monitor that closes on its own', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const main = readSrc(path.join(__dirname, '..', 'main.js'));
   const spawnFn = main.slice(main.indexOf('async function aprsSpawnDirewolf('), main.indexOf('function aprsDevFeed('));
   assert.ok(/if \(!ready\) \{[\s\S]*?throw new Error\(/.test(spawnFn), 'no open port: the start fails with a reason');
   assert.ok(/onClose: \(code\) => \{[\s\S]*?aprsListen\.monitorLost = true/.test(spawnFn), 'a lost monitor is noted');

@@ -8,6 +8,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const { readSrc } = require('./_src');
 const PassWording = require('../lib/pass-wording');
 
 assert.strictEqual(typeof PassWording.guestsUsedText, 'function');
@@ -19,10 +20,10 @@ assert.strictEqual(PassWording.guestsUsedText(12), '12 guests have used this pas
 
 // The renderer uses the formatter and the old phrase is gone everywhere.
 const root = path.join(__dirname, '..');
-const app = fs.readFileSync(path.join(root, 'renderer', 'app.js'), 'utf8');
+const app = readSrc(path.join(root, 'renderer', 'app.js'));
 assert.ok(app.includes('PassWording.guestsUsedText('), 'pass list must use PassWording.guestsUsedText');
 for (const f of ['renderer/app.js', 'renderer/remote.js', 'renderer/index.html', 'main.js']) {
-  const src = fs.readFileSync(path.join(root, f), 'utf8');
+  const src = require('./_src').readSrc(path.join(root, f));
   assert.ok(!/guests? connected now/.test(src), f + ' still says "guest connected now"');
 }
 console.log('pass-list-used-by-test: ok');

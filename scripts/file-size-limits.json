@@ -1,0 +1,32 @@
+{
+  "strict": {
+    "main.js": 51926,
+    "renderer/app.js": 34274,
+    "renderer/remote.js": 17975,
+    "lib/remote-server.js": 9427,
+    "renderer/jtcat-popout.js": 7886
+  },
+  "other": {
+    "renderer/sstv-popout.js": 4000,
+    "lib/sstv-worker.js": 3000,
+    "lib/codecs/kenwood-codec.js": 2750,
+    "renderer/winlink-popout.js": 2750,
+    "lib/cat.js": 2750,
+    "lib/rsba1-transport.js": 2500,
+    "lib/rig-controller.js": 2250,
+    "renderer/cloud-ui.js": 2250,
+    "lib/ft8-engine.js": 2250,
+    "lib/smartsdr.js": 2250,
+    "renderer/qso-popout.js": 2000,
+    "lib/codecs/rigctld-codec.js": 2000,
+    "lib/cloud-ipc.js": 2000,
+    "lib/echocat-protocol.js": 1750,
+    "lib/codecs/civ-codec.js": 1750,
+    "renderer/index.html": 6000,
+    "renderer/jtcat-popout.html": 1750,
+    "renderer/remote-audio.html": 1750,
+    "renderer/remote.html": 2500,
+    "renderer/vfo-popout.html": 5500
+  },
+  "raised": []
+}

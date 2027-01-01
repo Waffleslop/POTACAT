@@ -1,4 +1,5 @@
 'use strict';
+const { readSrc } = require('./_src');
 // #394: an SDR wired to a radio's IF output stays on the IF; an antenna or
 // RX OUT connection follows the dial exactly as before.
 const assert = require('assert');
@@ -68,7 +69,7 @@ test('fixed IF: a listener sharing the IQ is given the dial as the centre', () =
 });
 
 test('main.js tunes, retunes and shares through the fixed-IF helpers', () => {
-  const MAIN = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const MAIN = readSrc(path.join(__dirname, '..', 'main.js'));
   assert.ok(/sdrScopeTunedHz = SdrScope\.sdrTuneHz\(dial, cfg\)/.test(MAIN));
   assert.ok(/SdrScope\.sdrTuneHz\(dialHz, sdrScopeCfg\)/.test(MAIN));
   assert.ok(/SdrScope\.sdrTuneHz\(yaesuScopeState\.centerHz, sdrScopeCfg\)/.test(MAIN));
@@ -79,7 +80,7 @@ test('main.js tunes, retunes and shares through the fixed-IF helpers', () => {
 test('rig editor: the connection choice, IF frequency and mirror box are saved', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
   for (const id of ['set-sdr-scope-tap', 'set-sdr-scope-if', 'set-sdr-scope-invert']) assert.ok(html.includes('id="' + id + '"'), id);
-  const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
+  const app = readSrc(path.join(__dirname, '..', 'renderer', 'app.js'));
   assert.ok(/tapMode: el\('set-sdr-scope-tap'\)/.test(app));
   assert.ok(/ifHz: el\('set-sdr-scope-if'\)/.test(app));
   assert.ok(/invertIf: !!\(el\('set-sdr-scope-invert'\)/.test(app));

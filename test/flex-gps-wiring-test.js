@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // The radio's GPS wiring (source text): both beacons ask lib/aprs-position.js,
 // the GPS state reaches the APRS window and Settings, and the Settings grid
 // changes only when the operator presses the offer.
@@ -7,7 +8,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+const read = (f) => readSrc(path.join(__dirname, '..', f));
 const main = read('main.js');
 const app = read('renderer/app.js');
 const html = read('renderer/index.html');

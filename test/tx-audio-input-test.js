@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { readSrc } = require('./_src');
 // Transmit audio input per rig (#594): the Kenwood key-down that picks the
 // socket. Byte-exact through the real codecs, plus the main.js wiring.
 // Run: node test/tx-audio-input-test.js
@@ -109,7 +110,7 @@ test('the refusal names where to answer', () => {
 
 // main.js wiring: the model the codecs get carries the choice, and both key-down
 // gates ask before keying.
-const MAIN = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const MAIN = readSrc(path.join(__dirname, '..', 'main.js'));
 test('getActiveRigModel applies the rig\'s transmit audio input', () => {
   assert.ok(/function _activeRigModelBase\(\) \{\n[^\n]*\n  return TxAudioInput\.applyToModel\(_activeRigModelPicked\(\), r, r && r\.model\);/.test(MAIN));
 });
