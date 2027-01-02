@@ -577,7 +577,6 @@ const JtcatSessionLimit = require('./lib/jtcat-session-limit'); // "Stop Run and
 const JtcatRunRefusal = require('./lib/jtcat-run-refusal'); // why the shack refused Run, and TX left off after it (#1085)
 const OriginHealth = require('./lib/origin-health');
 const RemoteAccess = require('./lib/remote-access'); // ECHOCAT access: off | cloud | lan (the door itself)
-const PairingSessionLib = require('./lib/pairing-session'); // simpler pairing: the code that renews itself
 const PairingScreen = require('./lib/pairing-screen'); // simpler pairing: the https link, best web address, state line
 const { findDuplicateGroups } = require('./lib/qso-match');
 const { SmartSdrClient, setColorblindMode: setSmartSdrColorblind, sliceFilterEdges } = require('./lib/smartsdr');
@@ -1771,14 +1770,6 @@ let spotsPopoutWin = null; // pop-out spots window (activator mode)
 let clusterPopoutWin = null; // pop-out DX cluster terminal window
 let propPopoutWin = null;    // pop-out propagation map window
 let pairPopoutWin = null;    // pop-out ECHOCAT pairing QR window
-let _pairScreen = null;      // the open "Pair my device" screen (simpler pairing), see pairing-screen-open
-// What the mDNS advert says for simpler pairing (lib/pairing-session.js advertTxtExtras).
-function _pairScreenAdvertState() {
-  return {
-    pairingOpen: !!_pairScreen,
-    cloudDeviceId: settings && settings.cloudAccessToken ? (settings.cloudDeviceId || '') : '',
-  };
-}
 let pairRequestPopoutWin = null; // tap-to-pair Approve/Deny popout
 let vfoPopoutWin = null;     // pop-out VFO window
 let _lastVfoTunedSpot = null; // the last activator card sent to the VFO window
@@ -28814,11 +28805,8 @@ function cancelAllCwSends() {
 // subsequent ipcMain.handle registration in the .then() block, producing
 // the "No handler registered" errors for save-settings / save-qso /
 // QRZ lookup / rig switching reported in v1.5.17.
-const launcher = require('./main/launcher')({ settingsOwner, tunnelOwner, appRoot: __dirname, app, sendCatLog });
-const {
-  _refreshInstalledLauncher, launcherCloudSync, _installLauncher, _uninstallLauncher, _launcherStatus,
-  launcherDiagLine, _startLauncher,
-} = launcher;
+const launcher = require('./main/launcher')({ ipcMain, settingsOwner, tunnelOwner, saveSettings, appRoot: __dirname, app, sendCatLog });
+const { _refreshInstalledLauncher, launcherCloudSync } = launcher;
 
 let _restartInFlight = null;
 const _restartHistory = [];
@@ -29227,7 +29215,7 @@ function connectRemote() {
   // Settings → ECHOCAT if they share their LAN with strangers.
   try { remoteServer.setAllowPairRequests(settings.allowPairRequests !== false); } catch {}
   // mDNS: pair=1 while the pairing screen is open; sid = derived Cloud id.
-  try { remoteServer.setAdvertState(_pairScreenAdvertState()); } catch {}
+  try { remoteServer.setAdvertState(pairingScreen.advertState()); } catch {}
   // More than one of the owner's devices at a time (default off for one release).
   try { remoteServer.setMultiClient(settings.echocatMultiClient === true); } catch {}
 
@@ -41092,6 +41080,14 @@ const shackList = require('./main/shack-list')({
   ipcMain, windows, getSettings: () => settings, saveSettings, sendCatLog, getRemoteServer: () => remoteServer,
 });
 
+const pairingScreen = require('./main/pairing-screen')({
+  ipcMain, onRemoteServer, getRemoteServer: () => remoteServer, settingsOwner, tunnelOwner, sendCatLog, _pairQrParamsFor, ensureTailscaleCertReady,
+});
+const cloudShacks = require('./main/cloud-shacks')({
+  ipcMain, settingsOwner, saveSettings, sendCatLog, sendShackList: shackList.sendList, getCloudIpc: () => cloudIpc,
+  ensureCloudDeviceRegistered, doPairAccountRedeem: _doPairAccountRedeem, tearDownRemoteClient, ensureRemoteClient,
+});
+
 // The windows that files in main/ open: main.js keeps a copy of each, for what it sends them.
 windows.watch('log', (w) => { logPopoutWin = w; });
 windows.watch('logbook', (w) => { qsoPopoutWin = w; });
@@ -41536,7 +41532,6 @@ app.whenReady().then(() => {
 
   // One shack per Cloud address: the question, and the notices on every surface: main/cloud-tray.js.
 const TunnelClaim = require('./lib/tunnel-claim');
-const CloudShacks = require('./lib/cloud-shacks');
 
 // --- POTACAT Cloud (CF tunnel manager) ---
   // Owns the cloudflared child process (#35), 5-min health-check (#38),
@@ -46254,123 +46249,7 @@ const CloudShacks = require('./lib/cloud-shacks');
 
   pairingCodes.register(_refreshAltHosts); // the pairing QR code: main/pairing-codes.js
 
-  // ─── Simpler pairing: the "Pair my device" screen (2026-11-25) ─────────
-  // lib/pairing-session.js keeps one fresh single-use code on screen and
-  // revokes every code when the screen closes; lib/pairing-screen.js builds
-  // the https link and the state line. This block only wires them to the
-  // ECHOCAT server and the main window. The older potacat:// QR window
-  // (echocat-create-pairing-qr) is untouched.
-  function _pairScreenBestWeb() {
-    const t = cloudTunnel ? cloudTunnel.getState() : null;
-    const access = RemoteAccess.normalizeRemoteAccess(settings).access;
-    const originOk = !(t && t.origin) || t.origin.state === 'ok';
-    let lan = [];
-    try { lan = RemoteServer.getLocalIPs().filter((ip) => !ip.tailscale).map((ip) => ip.address); } catch {}
-    return PairingScreen.bestWeb({
-      access,
-      cloudUrl: (t && t.status === 'live' && t.cloudHost && originOk) ? 'https://' + t.cloudHost : '',
-      addresses: access === 'cloud' ? [] : lan,
-      port: (remoteServer && remoteServer._port) || 7300,
-    });
-  }
-
-  function _pairScreenFingerprint() {
-    try {
-      if (remoteServer && remoteServer._tlsCertPem) {
-        return new (require('crypto').X509Certificate)(remoteServer._tlsCertPem).fingerprint256 || '';
-      }
-    } catch {}
-    return '';
-  }
-
-  async function _pairScreenPush() {
-    const ps = _pairScreen;
-    if (!ps || !ps.sender || ps.sender.isDestroyed()) return;
-    const seq = ++ps.seq;
-    const web = _pairScreenBestWeb();
-    const webUrl = web.url;
-    const payload = { seq, state: ps.state, line: PairingScreen.stateLine(ps.state), webUrl, webKind: web.kind, webHint: PairingScreen.browserHint(web.kind) };
-    const cur = ps.session.current();
-    if (cur && remoteServer) {
-      const p = _pairQrParamsFor(cur.token, {});
-      const link = PairingScreen.buildPairLink(p.qrParamsObj, { web: webUrl });
-      const legacy = PairingScreen.buildLegacyPairUri(p.qrParamsObj);
-      const qrcode = require('qrcode');
-      let qrSvg = '';
-      let legacyQrSvg = '';
-      try { qrSvg = await qrcode.toString(link, { type: 'svg', errorCorrectionLevel: 'M', margin: 2 }); } catch (err) { sendCatLog('[Pair screen] QR render failed: ' + err.message); }
-      try { legacyQrSvg = await qrcode.toString(legacy, { type: 'svg', errorCorrectionLevel: 'M', margin: 2 }); } catch {}
-      Object.assign(payload, { link, legacy, qrSvg, legacyQrSvg, host: p.wsUrl, token: cur.token, fingerprint: p.fingerprint });
-    }
-    if (_pairScreen !== ps || ps.sender.isDestroyed()) return; // closed meanwhile
-    ps.sender.send('pairing-screen-update', payload);
-  }
-
-  function _pairScreenSetState(ev) {
-    const ps = _pairScreen;
-    if (!ps) return;
-    const next = PairingScreen.nextState(ps.state, ev);
-    if (next === ps.state) return;
-    ps.state = next;
-    _pairScreenPush();
-    if (next.phase === 'connected' && !ps.closeTimer) {
-      sendCatLog('[Pair screen] connected: ' + next.name);
-      ps.closeTimer = setTimeout(() => {
-        if (_pairScreen === ps && !ps.sender.isDestroyed()) ps.sender.send('pairing-screen-done');
-      }, PairingScreen.CLOSE_AFTER_CONNECT_MS);
-    }
-  }
-
-  function _pairScreenClose(why) {
-    const ps = _pairScreen;
-    if (!ps) return;
-    _pairScreen = null;
-    ps.session.stop(); // every code this screen showed is revoked here
-    clearInterval(ps.watch);
-    clearTimeout(ps.closeTimer);
-    try { if (remoteServer) remoteServer.setAdvertState(_pairScreenAdvertState()); } catch {}
-    sendCatLog('[Pair screen] closed (' + why + '); its codes are revoked');
-  }
-
-  ipcMain.handle('pairing-screen-open', async (e) => {
-    _pairScreenClose('reopened');
-    if (!remoteServer || !remoteServer.running) {
-      return { error: 'ECHOCAT is not running. Choose who can reach this computer under Settings > ECHOCAT first.' };
-    }
-    // Same preparation as the older QR: a Tailscale certificate if one is
-    // due, and the current Tailscale / Cloud hosts.
-    try { await ensureTailscaleCertReady((msg) => sendCatLog('[Pair screen] ' + msg)); } catch {}
-    try { await _refreshAltHosts(); } catch {}
-    if (!remoteServer || !remoteServer.running) return { error: 'ECHOCAT restarted. Close this window and open it again.' };
-    const sender = e.sender;
-    const session = new PairingSessionLib.PairingSession({
-      // Owner's own phone: a trusted device, as the 24-hour owned link was.
-      mint: (ttlMs) => remoteServer.createPairingToken({ ttlMs, trusted: true }),
-      revoke: (token) => { try { if (remoteServer) remoteServer.revokePairingToken(token); } catch {} },
-      onRotate: ({ reason }) => { if (reason !== 'renew') sendCatLog('[Pair screen] new code (' + reason + ')'); _pairScreenPush(); },
-    });
-    const ps = { session, sender, state: PairingScreen.initialState(), seq: 0, watch: null, closeTimer: null };
-    _pairScreen = ps;
-    session.start(_pairScreenFingerprint());
-    // A certificate change or an ECHOCAT restart makes the code on screen
-    // dead; replace it within seconds, never leave it up.
-    ps.watch = setInterval(() => {
-      if (_pairScreen !== ps || !remoteServer) return;
-      if (session.noteFingerprint(_pairScreenFingerprint())) return;
-      const cur = session.current();
-      if (cur && !remoteServer.hasPairingToken(cur.token)) session.rotate('server');
-    }, 5000);
-    // The window going away or reloading closes the screen too: no code
-    // (and no pair=1 advert) may outlive the dialog that showed it.
-    sender.once('destroyed', () => { if (_pairScreen === ps) _pairScreenClose('window gone'); });
-    sender.once('did-navigate', () => { if (_pairScreen === ps) _pairScreenClose('window reloaded'); }); // main frame only; iframes do not fire it
-    sender.once('render-process-gone', () => { if (_pairScreen === ps) _pairScreenClose('window crashed'); });
-    try { remoteServer.setAdvertState(_pairScreenAdvertState()); } catch {}
-    sendCatLog('[Pair screen] open; code renews every ' + Math.round(session.rotateMs / 1000) + ' s');
-    return { ok: true, allowTapToPair: settings.allowPairRequests !== false };
-  });
-
-  ipcMain.on('pairing-screen-close', () => _pairScreenClose('closed'));
+  pairingScreen.register(_refreshAltHosts); // the "Pair my device" screen: main/pairing-screen.js
 
   // The first run's Cloud step reports what happened on it (lib/onboarding-events.js).
   // Only the Cloud step's four events; first-run is main's own (save-settings).
@@ -46378,33 +46257,8 @@ const CloudShacks = require('./lib/cloud-shacks');
     if (OnboardingEvents.RENDERER_EVENTS.includes(event)) onboardingEvents.track(event);
   });
 
-  onRemoteServer((rs) => {
-    rs.on('pairing-token-redeemed', ({ token, deviceId, name }) => {
-      const ps = _pairScreen;
-      if (!ps || !ps.session.owns(token)) return;
-      ps.session.noteRedeemed(token, deviceId); // replaced at once
-      _pairScreenSetState({ type: 'paired', deviceId, name });
-    });
-    rs.on('pair-request', (req) => {
-      if (_pairScreen) _pairScreenSetState({ type: 'request', name: req.deviceName, code: req.code });
-    });
-    rs.on('pair-request-resolved', ({ approved, deviceId }) => {
-      const ps = _pairScreen;
-      if (!ps) return;
-      if (approved && deviceId) ps.session.pairedDeviceIds.add(String(deviceId));
-      _pairScreenSetState({ type: 'request-resolved', approved, deviceId });
-    });
-    rs.on('paired-device-connected', ({ deviceId, name }) => {
-      const ps = _pairScreen;
-      if (!ps || !ps.session.pairedDeviceIds.has(String(deviceId))) return;
-      _pairScreenSetState({ type: 'connected', deviceId, name });
-    });
-  });
-
-  ipcMain.handle('echocat-list-paired-devices', () => {
-    if (!remoteServer) return [];
-    return remoteServer.listPairedDevices();
-  });
+  launcher.register(); // the Remote Launcher buttons: main/launcher.js
+  pairingScreen.registerDevices(); // the paired devices: main/pairing-screen.js
 
   pairingCodes.registerLinks();
 
@@ -46450,16 +46304,6 @@ const CloudShacks = require('./lib/cloud-shacks');
     } catch (err) {
       return { ok: false, error: err && err.message ? err.message : String(err) };
     }
-  });
-
-  ipcMain.handle('connection-targets-rename', (_e, id, newName) => {
-    if (!Array.isArray(settings.connectionTargets)) return { ok: false };
-    const row = settings.connectionTargets.find(t => t.id === id);
-    if (!row) return { ok: false, reason: 'not-found' };
-    row.name = String(newName || '').trim().slice(0, 60) || row.name;
-    saveSettings(settings);
-    shackList.sendList();
-    return { ok: true };
   });
 
   ipcMain.handle('connection-targets-remove', (_e, id) => {
@@ -46567,161 +46411,7 @@ const CloudShacks = require('./lib/cloud-shacks');
   shackList.registerFinding(); // finding a shack on this network: main/shack-list.js
   shackList.registerAsking(); // asking it to pair
 
-  // ─── Cloud-attested pair flow (Path 1, v1.9) ───────────────────────
-  //
-  // The magic "sign in, see your shacks, one-click pair" path. Used by
-  // the welcome screen and the Remote Radios "+ Add new" flow.
-  //
-  // 1. cloud-find-shacks — ensures this desktop is registered as a
-  //    client in cloud_devices, then lists every shack on the same
-  //    account. Returns [{deviceId, name, rigModel, lastSeenAt, …}].
-  // 2. cloud-pair-shack — authorizePair to mint a pairToken, then
-  //    dial the shack and POST /api/pair-account with the token. The
-  //    shack verifies the token against cloud, mints a long-lived
-  //    deviceToken flagged accountLinked:true (no expiry), returns it.
-  //    Persisted into settings.connectionTargets[] as `trust: 'account'`.
-
-  ipcMain.handle('cloud-find-shacks', async () => {
-    if (!cloudIpc) return { error: 'Cloud not initialized' };
-    if (!settings.cloudAccessToken) return { error: 'Not signed in to POTACAT Cloud' };
-    const sync = cloudIpc.getCloudSync();
-    if (!sync) return { error: 'Cloud sync unavailable' };
-    // Ensure THIS desktop is registered first — without that, the
-    // /authorize step later would reject because the client_device_id
-    // isn't known to the cloud yet.
-    try { await ensureCloudDeviceRegistered(); }
-    catch (err) { return { error: 'Could not register this device: ' + (err.message || err) }; }
-    try {
-      const r = await sync.listDevices('shack');
-      // A shack whose Cloud address another shack of the account answers
-      // (holds_cloud_host: false) is left out, as login.potacat.com does.
-      const shacks = CloudShacks.listableShacks(r && r.devices);
-      // Don't surface our own row if this desktop happens to be a shack.
-      const filtered = shacks.filter(s => s.device_id !== settings.cloudDeviceId);
-      return { ok: true, shacks: filtered };
-    } catch (err) {
-      return { error: err.message || String(err) };
-    }
-  });
-
-  ipcMain.handle('cloud-pair-shack', (_e, shackDeviceId) => cloudPairShackById(shackDeviceId));
-
-  // Re-pair a shack whose pairing the shack refused (expired / removed there).
-  // Account-linked: find it again in the Cloud account (same fingerprint or
-  // tunnel host) and pair in one click, replacing the dead row. Others need a
-  // fresh link from the shack, which the caller is told.
-  ipcMain.handle('connection-targets-repair', async (_e, id) => {
-    const old = (settings.connectionTargets || []).find(t => t && t.id === id);
-    if (!old) return { ok: false, error: 'That shack is no longer in the list.' };
-    if (old.kind === 'pass') return { ok: false, error: 'A Guest Pass cannot be re-paired. Ask the owner for a fresh pass.' };
-    if (!(old.trust === 'account' || old.accountLinked)) {
-      return { ok: false, needsLink: true, error: 'On the shack, click Pair my device... on the ECHOCAT card, copy the link, and paste it in the box at the top.' };
-    }
-    if (!settings.cloudAccessToken) return { ok: false, error: 'Sign in to POTACAT Cloud first (Settings > Cloud), then Re-pair.' };
-    if (!cloudIpc || !cloudIpc.getCloudSync()) return { ok: false, error: 'Cloud sync unavailable' };
-    let shacks = [];
-    try {
-      await ensureCloudDeviceRegistered();
-      const r = await cloudIpc.getCloudSync().listDevices('shack');
-      shacks = Array.isArray(r && r.devices) ? r.devices : [];
-    } catch (err) { return { ok: false, error: 'Could not list your shacks: ' + (err.message || err) }; }
-    const norm = (x) => String(x || '').toUpperCase().replace(/:/g, '');
-    const match = shacks.find(s => s && old.fingerprint && norm(s.fingerprint) === norm(old.fingerprint))
-      || shacks.find(s => s && old.cloudHost && (s.cloud_host || s.cloudHost) === old.cloudHost)
-      || shacks.find(s => s && (s.name || '') === (old.name || ''));
-    if (!match) return { ok: false, error: 'That shack is not in your Cloud account any more. Turn on Cloud on the shack, then try again.' };
-    const r = await cloudPairShackById(match.device_id || match.deviceId);
-    if (!r || !r.ok) return { ok: false, error: (r && r.error) || 'Re-pair failed' };
-    if (r.targetId !== id) {
-      settings.connectionTargets = (settings.connectionTargets || []).filter(t => t.id !== id);
-    }
-    if (settings.activeTargetId === id || settings.activeTargetId === r.targetId) {
-      tearDownRemoteClient();
-      settings.activeTargetId = r.targetId;
-    }
-    saveSettings(settings);
-    ensureRemoteClient();
-    shackList.sendList();
-    sendCatLog(`[RemoteClient] Re-paired with ${old.name || 'the shack'} through the Cloud account`);
-    return { ok: true, targetId: r.targetId };
-  });
-
-  async function cloudPairShackById(shackDeviceId) {
-    if (!cloudIpc) return { error: 'Cloud not initialized' };
-    if (!settings.cloudAccessToken) return { error: 'Not signed in to POTACAT Cloud' };
-    const sync = cloudIpc.getCloudSync();
-    if (!sync) return { error: 'Cloud sync unavailable' };
-    if (!shackDeviceId) return { error: 'shackDeviceId required' };
-    const pairErrors = require('./lib/cloud-pair-errors');
-
-    // Register (or refresh) this computer first, as cloud-find-shacks does:
-    // a pair never runs on a stale or missing directory row.
-    const reg = await ensureCloudDeviceRegistered('pair').catch((err) => ({ error: err }));
-    if (reg && reg.error) return { error: pairErrors.cloudRegisterErrorText(reg.error) };
-
-    // Mint a pairToken from the cloud. The cloud verifies same-account
-    // and binds the token to our clientDeviceId.
-    let authz;
-    try {
-      authz = await sync.authorizePair(shackDeviceId, {
-        clientDeviceId: settings.cloudDeviceId,
-        clientFingerprint: '', // laptops don't have a server cert; left blank
-      });
-    } catch (err) {
-      sendCatLog(`[cloud-pair] authorize failed: ${err.code || ''} ${err.message || err}`);
-      return { error: pairErrors.cloudPairErrorText(err) };
-    }
-    if (!authz || !authz.pairToken || !authz.shack) {
-      return { error: 'cloud authorize returned no token' };
-    }
-
-    // Build a connection target from the shack metadata the cloud
-    // gave us, then dial it with the pairToken. Three legs as usual:
-    // LAN → Tailscale → Cloud Tunnel.
-    const shack = authz.shack;
-    const candidates = [];
-    if (shack.lanHost) candidates.push({ leg: 'lan', wssUrl: shack.lanHost, pin: shack.fingerprint });
-    if (shack.tsHost) candidates.push({ leg: 'tailscale', wssUrl: tsWssUrl(shack.tsHost), pin: shack.fingerprint });
-    if (shack.cloudHost) candidates.push({ leg: 'cloud', wssUrl: `wss://${shack.cloudHost}`, pin: '' });
-    if (candidates.length === 0) {
-      return { error: 'Shack has no reachable hosts on file. Ask it to come online once so it can update its hosts.' };
-    }
-
-    let lastErr = null;
-    for (const cand of candidates) {
-      try {
-        const result = await _doPairAccountRedeem(cand.wssUrl, cand.pin, authz.pairToken, shack.deviceId);
-        if (!Array.isArray(settings.connectionTargets)) settings.connectionTargets = [];
-        const row = {
-          id: result.deviceId || ('ct_' + Date.now().toString(36)),
-          name: shack.name || 'Remote shack',
-          serviceName: shack.name || '',
-          rigModel: shack.rigModel || '',
-          fingerprint: result.fingerprint || shack.fingerprint || '',
-          deviceToken: result.deviceToken,
-          lanHost: shack.lanHost || '',
-          tsHost: shack.tsHost || '',
-          cloudHost: shack.cloudHost || '',
-          pairedAt: Date.now(),
-          expiresAt: null,
-          trust: 'account',
-          accountLinked: true,
-          lastConnectedAt: Date.now(),
-          lastReachableLeg: cand.leg,
-        };
-        settings.connectionTargets = settings.connectionTargets.filter(t => t.id !== row.id);
-        settings.connectionTargets.push(row);
-        saveSettings(settings);
-        shackList.sendList();
-        sendCatLog(`[cloud-pair] OK via ${cand.leg}: ${shack.name} → ${row.id}`);
-        return { ok: true, targetId: row.id, leg: cand.leg, name: shack.name };
-      } catch (err) {
-        lastErr = err;
-        sendCatLog(`[cloud-pair] ${cand.leg} leg failed: ${err.message || err}`);
-      }
-    }
-    return { error: lastErr ? (lastErr.message || String(lastErr)) : 'all legs failed' };
-  }
+  cloudShacks.register(); // pairing with a shack of the same Cloud account: main/cloud-shacks.js
 
   // Multi-operator profiles — back the Settings → Summary → Operator
   // dropdown + Manage Operators dialog. Returning shape matches what
@@ -46754,18 +46444,6 @@ const CloudShacks = require('./lib/cloud-shacks');
 
   logReads.register(); // counts, recent and all contacts, today, where calls are: main/log-reads.js
 
-  ipcMain.handle('echocat-revoke-device', (_e, deviceId) => {
-    if (!remoteServer) return { ok: false, error: 'server not running' };
-    const ok = remoteServer.revokeDevice(String(deviceId || ''));
-    return { ok };
-  });
-
-  ipcMain.handle('echocat-rename-device', (_e, deviceId, newName) => {
-    if (!remoteServer) return { ok: false, error: 'server not running' };
-    const ok = remoteServer.renameDevice(String(deviceId || ''), String(newName || ''));
-    return { ok };
-  });
-
   // Desktop "Reset audio devices" button → restartEchoAudio helper (defined
   // at module scope). The mobile-triggered WS 'restart-audio' listener
   // lives inside connectRemote() so it only registers when remoteServer
@@ -46774,37 +46452,6 @@ const CloudShacks = require('./lib/cloud-shacks');
   // subsequent ipcMain.handle in this block (the v1.5.17 regression).
   ipcMain.handle('remote-audio-output-id', () => settings.remoteAudioOutput || '');
   ipcMain.handle('echocat-restart-audio', () => restartEchoAudio('desktop'));
-
-  // --- Remote Launcher install / uninstall / status ---
-  // Lets the phone start/restart POTACAT when it crashes or the user
-  // closes it. The launcher itself (scripts/launcher.js) is a standalone
-  // Node script on port 7301 — separate process so it outlives POTACAT.
-  // Install logic ported inline from scripts/launcher-install.js so we
-  // don't need a shell-out (and `node` doesn't need to be on PATH).
-  // Install/Uninstall ARE the opt-in: persist it so boot re-asserts the login
-  // item only for operators who chose it (and stops for those who removed it).
-  ipcMain.handle('launcher-install', async () => {
-    const r = await _installLauncher();
-    if (r && r.ok && settings.enableLauncher !== true) { settings.enableLauncher = true; saveSettings(settings); }
-    launcherCloudSync('launcher installed');
-    return r;
-  });
-  ipcMain.handle('launcher-uninstall', async () => {
-    const r = await _uninstallLauncher();
-    if (r && r.ok && settings.enableLauncher !== false) { settings.enableLauncher = false; saveSettings(settings); }
-    launcherCloudSync('launcher uninstalled');
-    return r;
-  });
-  // "Restart from anywhere through your Cloud Tunnel" (Settings > ECHOCAT).
-  ipcMain.handle('launcher-set-via-cloud', async (_e, on) => {
-    settings.launcherViaCloud = !!on;
-    saveSettings(settings);
-    launcherCloudSync(on ? 'turned on in Settings' : 'turned off in Settings');
-    return _launcherStatus();
-  });
-  ipcMain.handle('launcher-diag', async () => launcherDiagLine());
-  ipcMain.handle('launcher-status', async () => _launcherStatus());
-  ipcMain.handle('launcher-start', async () => _startLauncher());
 
   // TX EQ live update — push from app.js settings UI to the audio bridge
   // without tearing down WebRTC. The bridge maintains an active filter
