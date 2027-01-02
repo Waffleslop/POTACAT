@@ -76,7 +76,8 @@ check('an SDR that is held back: the refusal says so, and does not ask for an SD
   const r = L.refusal(162.55e6, { source: 'none', reason: 'rig-only' }, 'IC-7300', null, { held });
   assert.ok(r.startsWith('162.550') && r.includes("outside IC-7300's range. " + held) && !/Add an SDR/.test(r), r);
   assert.strictEqual(L.refusal(162.55e6, { source: 'none', reason: 'no-rig' }, 'x', null, { held }), 'No radio is connected. ' + held);
-  assert.ok(/tick it under/.test(L.refusal(144.2e6, { source: 'none', reason: 'rig-only' }, 'x', null, { held, unlistedBand: '2m' })));
+  const band = L.refusal(144.2e6, { source: 'none', reason: 'rig-only' }, 'x', null, { held, unlistedBand: '2m' });
+  assert.ok(/tick it under/.test(band) && band.endsWith('Edit). ' + held), band);
 });
 check('450 MHz with no SDR, or an SDR that cannot hear it: refused with a reason', () => {
   assert.deepStrictEqual(L.decide(450e6, FLEX, null), { source: 'none', reason: 'rig-only' });
