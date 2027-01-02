@@ -34812,7 +34812,7 @@ const voiceMacroFiles = require('./main/voice-macro-files')({
   shackVoiceMacros: () => (isRemoteMode() ? remoteShackVoice : null),
 });
 const { voiceMacroStoreSync, VOICE_MACRO_MAX } = voiceMacroFiles;
-require('./main/echocat-vfo-profiles')({ onRemoteServer, windows, settingsOwner, saveSettings });
+const echocatVfoProfiles = require('./main/echocat-vfo-profiles')({ onRemoteServer, windows, settingsOwner, saveSettings });
 
 // --- Worked parks: main/worked-parks.js ---
 const parksWorked = require('./main/worked-parks')({
