@@ -62,15 +62,20 @@ test('a main/echocat file only attaches listeners, each for an event nobody else
     assert.ok(a > 0 && z > a, f + ': one onRemoteServer((/** @type {RemoteServer} */ remoteServer) => { ... }); block');
     assert.strictEqual(ls.filter((l) => /\bonRemoteServer\(/.test(l) && !/^\s*\/\//.test(l)).length, 1, f + ': one block');
     const names = [];
-    for (const l of ls.slice(a + 1, z)) {
+    // The Cloud account answers through one wrapper, which attaches the listener it is given and nothing else.
+    const w = ls.indexOf('  const cloudBridge = (event, handler) => {');
+    const wEnd = w < 0 ? -1 : ls.indexOf('  };', w);
+    if (w >= 0) assert.ok(f === 'echocat-cloud-account.js' && ls[w + 1] === '    remoteServer.on(event, async (...args) => {' && ls[wEnd - 1] === '    });', f + ': the wrapper only attaches');
+    for (const [i, l] of ls.slice(a + 1, z).entries()) {
+      if (a + 1 + i === w || (w >= 0 && a + 1 + i === wEnd)) continue;
       if (l === '' || /^ {3}/.test(l) || /^ {2}(\/\/|\}\);$)/.test(l)) continue; // inside a handler, its last line, or a comment
-      const m = /^ {2}remoteServer\.on\('([^']+)', /.exec(l);
+      const m = (w >= 0 ? /^ {2}(?:remoteServer\.on|cloudBridge)\('([^']+)', / : /^ {2}remoteServer\.on\('([^']+)', /).exec(l);
       assert.ok(m, `${f}: the block holds handlers only, found: ${l}`);
       names.push(m[1]);
     }
     assert.ok(names.length, f + ': no handler');
     for (const n of names) {
-      const hits = src.split('\n').filter((l) => new RegExp(`\\b(remoteServer|rs)\\.on\\('${n}'`).test(l) && !/^\s*\/\//.test(l));
+      const hits = src.split('\n').filter((l) => new RegExp(`\\b((remoteServer|rs)\\.on|cloudBridge)\\('${n}'`).test(l) && !/^\s*\/\//.test(l));
       assert.strictEqual(hits.length, 1, `${f}: '${n}' has ${hits.length} listeners in the main process`);
     }
   }
