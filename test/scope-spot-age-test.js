@@ -148,7 +148,7 @@ test('the table and every panadapter pop-out feed use the same age function', ()
   assert.ok(/bandspreadPopoutWin\.webContents\.send\('spots', spotsForScope\(merged\)\)/.test(merged), 'bandspread push');
   assert.ok(/scopePopoutWin\.webContents\.send\('spots', spotsForScope\(merged\)\)/.test(merged), 'scope push');
   assert.ok(/scopePopoutWin\.webContents\.send\('spots', spotsForScope\(lastMergedSpots \|\| \[\]\)\)/.test(main), 'scope first paint');
-  assert.ok(/const panaSpots = spotsForScope\(lastMergedSpots\);/.test(main), 'bandspread independent-source override');
+  assert.ok(/ownPanadapterSpots: \(\) => \(settings\.panadapterSyncTable === false \? spotsForScope\(lastMergedSpots\) : null\)/.test(main), 'bandspread independent-source override');
   assert.ok(!/send\('spots', spotsForPanadapter\(/.test(main), 'no pop-out gets the source-only feed');
 });
 

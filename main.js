@@ -1765,7 +1765,7 @@ function applyCwWpm(wpm, origin) {
 }
 const { ownedValue, ownedValues } = require('./lib/owned-value');
 // The owner of the open windows, by name: null when it is closed. A main/ file is handed this.
-const windows = ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop', 'map', 'spots', 'actmap', 'conditions', 'logbook', 'pair', 'pairRequest']);
+const windows = ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop', 'map', 'spots', 'actmap', 'conditions', 'logbook', 'pair', 'pairRequest', 'bandspread']);
 const ctyOwner = ownedValue(), serverOwner = ownedValue(), patOwner = ownedValue(), patCodesOwner = ownedValue(), settingsOwner = ownedValue(), tunnelOwner = ownedValue(); // for ctyDb, remoteServer, patClient (Winlink), _patServiceCodes, settings and cloudTunnel: null when there is none
 // How a window opens: theme, frame, icon and its place (main/window-look.js).
 const windowLook = require('./main/window-look')({ appRoot: __dirname, screen, nativeTheme, getSettings: () => settings, saveSettings });
@@ -2499,6 +2499,7 @@ let _jtcatExpectedDialHz = 0;
 let _catLinkUpLast = false;
 let _catLinkUpKnown = false; // false until the first status of the session
 let _currentMode = '';
+const dialView = Object.freeze({ hz: () => _currentFreqHz, mode: () => _currentMode }); // the dial for files in main/: to read, never to tune or key
 let _remoteTxState = false;
 // External RF-sensing ATU (LDG/MFJ) state + tune routine. Declared at module
 // scope so the single applyRigControl() dispatcher can reach the impl no matter
@@ -35237,6 +35238,14 @@ function yaesuScopeWanted() {
   return !!(yaesuScopeRemoteWants && remoteServer && remoteServer.running && remoteServer.hasClient());
 }
 
+// The Bandspread window closed: it no longer asks for the scope.
+function bandspreadWindowClosed() {
+  if (yaesuScopeBandspreadWants) {
+    yaesuScopeBandspreadWants = false;
+    if (!yaesuScopeWanted()) { try { stopYaesuScope('Bandspread closed'); } catch { /* not running */ } }
+  }
+}
+
 function findYaesuScopeHelper() {
   const cands = YaesuScope.helperPathCandidates({
     settings, isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appDir: __dirname, platform: process.platform,
@@ -37908,6 +37917,10 @@ const logWindow = require('./main/log-window')({
 });
 const conditionsWindow = require('./main/conditions-window')({
   appRoot: __dirname, ipcMain, BrowserWindow, windows, windowLook, getSettings: () => settings, saveSettings, showSolarConditions,
+});
+const bandspreadWindow = require('./main/bandspread-window')({
+  appRoot: __dirname, ipcMain, BrowserWindow, windows, windowLook, dialView, scopeState: yaesuScopeStatePayload,
+  ownPanadapterSpots: () => (settings.panadapterSyncTable === false ? spotsForScope(lastMergedSpots) : null), onClosed: bandspreadWindowClosed,
 });
 
 // --- Anonymous telemetry ---
@@ -41153,6 +41166,7 @@ windows.watch('pairRequest', (w) => { pairRequestPopoutWin = w; });
 windows.watch('spots', (w) => { spotsPopoutWin = w; });
 windows.watch('actmap', (w) => { actmapPopoutWin = w; });
 windows.watch('conditions', (w) => { conditionsPopoutWin = w; });
+windows.watch('bandspread', (w) => { bandspreadPopoutWin = w; });
 
 app.whenReady().then(() => {
   logStartupStage('app.whenReady fired');
@@ -42266,113 +42280,7 @@ const CloudShacks = require('./lib/cloud-shacks');
 
   spotWindows.register(); // the Spots and DX Cluster windows: main/spot-windows.js
 
-  // --- Bandspread Pop-out ---
-  ipcMain.on('bandspread-popout-open', () => {
-    if (bandspreadPopoutWin && !bandspreadPopoutWin.isDestroyed()) {
-      bandspreadPopoutWin.focus();
-      return;
-    }
-    const isMac = process.platform === 'darwin';
-    bandspreadPopoutWin = new BrowserWindow({
-      minWidth: 480, minHeight: 240, // never smaller than its own controls (N0KAH 2026-10-24)
-      width: 900,
-      height: 320,
-      title: 'Bandspread',
-      backgroundColor: getThemeWindowBg(),
-      show: false,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-bandspread-popout.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-    // #252: the same rule as the Band Scope. Its own code never saved while
-    // maximized, so the monitor it was maximized on was forgotten.
-    rememberWindowPlace(bandspreadPopoutWin, 'bandspreadPopoutBounds', { minWidth: 480, minHeight: 240 });
-    bandspreadPopoutWin.show();
-    bandspreadPopoutWin.setMenuBarVisibility(false);
-    bandspreadPopoutWin.loadFile(path.join(__dirname, 'renderer', 'bandspread-popout.html'), { query: themeQuery() });
-
-    bandspreadPopoutWin.on('closed', () => {
-      bandspreadPopoutWin = null;
-      if (yaesuScopeBandspreadWants) {
-        yaesuScopeBandspreadWants = false;
-        if (!yaesuScopeWanted()) { try { stopYaesuScope('Bandspread closed'); } catch { /* not running */ } }
-      }
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('bandspread-popout-status', false);
-      }
-    });
-    bandspreadPopoutWin.webContents.on('did-finish-load', () => {
-      const themePayload = themeQuery();
-      bandspreadPopoutWin.webContents.send('bandspread-popout-theme', themePayload);
-      // Whether the active rig has a scope: the window shows its Scope toggle only then.
-      bandspreadPopoutWin.webContents.send('scope-state', yaesuScopeStatePayload());
-      // Tell the main renderer the popout is up so it can push the filtered
-      // view (spots + active band) immediately. We no longer push an initial
-      // unfiltered snapshot from main — the renderer is the source of truth.
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('bandspread-popout-status', true);
-      }
-      // Also push the current frequency right away so the cursor draws on
-      // first paint, instead of waiting for the next CAT poll.
-      if (typeof _currentFreqHz === 'number' && _currentFreqHz > 0) {
-        bandspreadPopoutWin.webContents.send('bandspread-popout-freq', _currentFreqHz / 1000);
-      }
-      if (typeof _currentMode === 'string' && _currentMode) {
-        bandspreadPopoutWin.webContents.send('bandspread-popout-mode', _currentMode);
-      }
-    });
-    bandspreadPopoutWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') {
-        bandspreadPopoutWin.webContents.toggleDevTools();
-      }
-    });
-  });
-
-  ipcMain.on('bandspread-popout-minimize', () => { if (bandspreadPopoutWin) bandspreadPopoutWin.minimize(); });
-  ipcMain.on('bandspread-popout-maximize', () => {
-    if (!bandspreadPopoutWin) return;
-    if (bandspreadPopoutWin.isMaximized()) bandspreadPopoutWin.unmaximize();
-    else bandspreadPopoutWin.maximize();
-  });
-  ipcMain.on('bandspread-popout-close', () => { if (bandspreadPopoutWin) bandspreadPopoutWin.close(); });
-
-  ipcMain.on('bandspread-popout-theme', (_e, theme) => {
-    if (bandspreadPopoutWin && !bandspreadPopoutWin.isDestroyed()) {
-      bandspreadPopoutWin.webContents.send('bandspread-popout-theme', theme);
-    }
-  });
-
-  // Forwards the main window's filtered spot list + active-band hint to the
-  // bandspread popout. The popout used to receive raw `spots` and run its own
-  // (frequency-only) filter, which meant disabled sources / age limits / mode
-  // filters / watchlist all leaked into the bandspread.
-  ipcMain.on('bandspread-popout-push', (_e, payload) => {
-    if (bandspreadPopoutWin && !bandspreadPopoutWin.isDestroyed()) {
-      // When the operator has chosen an independent panadapter source set,
-      // substitute the renderer's table-filtered payload with the
-      // panadapter allowlist so DX-only-panadapter / POTA-only-table
-      // setups actually behave that way for the bandspread too.
-      if (settings.panadapterSyncTable === false) {
-        const panaSpots = spotsForScope(lastMergedSpots);
-        payload = Object.assign({}, payload || {}, { spots: panaSpots });
-      }
-      bandspreadPopoutWin.webContents.send('bandspread-popout-view', payload);
-    }
-  });
-
-  // Bandspread-side click-to-tune sends the spot here so the main window can
-  // mark it as the active tuned spot — same highlight + scroll behavior as
-  // clicking the freq cell in Table View.
-  ipcMain.on('bandspread-popout-tuned-spot', (_e, payload) => {
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('bandspread-tuned-spot', payload);
-    }
-  });
-
+  bandspreadWindow.register(); // the Bandspread window: main/bandspread-window.js
 
   activationMapWindow.register(); // the Activation Map window: main/activation-map-window.js
   // Saving or copying its picture (drawn there) stays here: it asks for a file and looks up countries.
