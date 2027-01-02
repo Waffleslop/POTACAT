@@ -14,10 +14,9 @@ const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
 const required = process.env.LAYOUT_REQUIRED === '1';
-let electronPath = null;
-try { electronPath = require('electron'); } catch { electronPath = null; }
+const electronPath = require('./_electron').electronPath();
 if (!electronPath || typeof electronPath !== 'string' || !fs.existsSync(electronPath)) {
-  console.log('modem bridge: SKIP (electron binary not available)');
+  console.log('modem bridge: SKIP (Electron not installed, or no screen)');
   process.exit(required ? 1 : 0);
 }
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'potacat-modem-bridge-'));

@@ -39,23 +39,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22' # same as release.yml; the suite needs ws and serialport from the lockfile
-      # The disk filled up during the suite on three runs on 2027-01-02 (ENOSPC in the log tests). The Android and
-      # .NET tools that come with the machine are not used here; what is left is printed before and after.
-      - name: Make room on the disk
-        run: |
-          df -h / /tmp
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet
-          df -h / /tmp
       - name: npm ci (the suite requires ws, serialport and the other runtime deps)
         run: npm ci --no-audit --no-fund
       - name: Run the whole npm test suite in parallel (scripts/run-tests.js)
         run: node scripts/run-tests.js --jobs 4
-      - name: What the suite left on the disk
+      # The disk filled up here on several runs on 2027-01-02; see test/_electron.js.
+      - name: Room left on the disk
         if: always()
-        run: |
-          df -h / /tmp
-          sudo du -xh --max-depth=1 /tmp 2>/dev/null | sort -rh | head -15
-          sudo du -xh --max-depth=2 / 2>/dev/null | sort -rh | head -15
+        run: df -h / /tmp
       - name: Validate SSTV style packs in data/sstv-packs
         run: node scripts/validate-sstv-packs.js
       - name: Compile the FT-710 scope helper and round-trip one synthetic frame through the parser
