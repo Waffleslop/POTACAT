@@ -31,6 +31,11 @@ test('a message from the main process keeps its time, its colour and "until dism
   assert.strictEqual(M.look(M.noticeOptions({ duration: 12000 })).ms, 12000);
   assert.strictEqual(M.look(M.noticeOptions({ warn: true, sticky: true, keep: true, clears: false, duration: 0 })).ms, 0, 'ECHOCAT is not reachable');
 });
+test('the two ways a sender writes a message both reach the operator, a warning as a warning (#1591)', () => {
+  assert.deepStrictEqual(M.notice({ text: 'nobody can hear it', kind: 'warn' }), { text: 'nobody can hear it', kind: 'warn', message: 'nobody can hear it', warn: true });
+  assert.deepStrictEqual(M.notice({ message: 'saved', duration: 9 }), { message: 'saved', duration: 9, warn: false });
+  for (const d of [null, {}, { message: '' }]) assert.strictEqual(M.notice(d), null);
+});
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

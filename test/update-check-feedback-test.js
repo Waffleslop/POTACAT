@@ -160,6 +160,8 @@ t('a main-window message leaves when asked to, not before, and a sticky one only
   window.say({ message: 'address', duration: 12000 });
   assert.deepStrictEqual([shown[0].textContent, shown[0].style.animationDuration, timers[0].ms], ['address', '12000ms', 12000]);
   timers[0].fn(); assert.strictEqual(shown.length, 0);
+  window.say({ text: 'nobody can hear it', kind: 'warn' }); // the other way a sender writes it (#1591)
+  assert.deepStrictEqual([shown[0].textContent, shown[0].className], ['nobody can hear it', 'log-toast warn']); shown[0].remove(); timers.pop();
   window.say({ message: 'not reachable', warn: true, sticky: true, duration: 0 });
   assert.deepStrictEqual([timers.length, shown[0].className], [1, 'log-toast warn sticky']);
   // Other messages come and go over it, and it is back after them; clicked, or settled, it stays away.
@@ -176,6 +178,15 @@ t('a main-window message leaves when asked to, not before, and a sticky one only
   shown[0].on.click({ target: shown[0] }); assert.strictEqual(shown.length, 0);
   assert.ok(/ECHOCAT is off', duration: 5000, clears: true/.test(main)); assert.ok(/server is up on port[^\n]*clears: true/.test(main));
   assert.ok(/<script src="\.\.\/lib\/app-message\.js"><\/script>/.test(require('fs').readFileSync(require('path').join(__dirname, '..', 'renderer', 'index.html'), 'utf8')));
+});
+
+t('every message sent to the main window is written in a way it reads (#1591)', () => {
+  const sent = [...main.matchAll(/send\('app-notice', \{\s*(\w+)/g)].map((m) => m[1]);
+  assert.ok(sent.length > 40);
+  assert.strictEqual(sent.length, main.split("send('app-notice'").length - 1, 'each one is written out where it is sent');
+  const cloud = [...readSrc(require('path').join(__dirname, '..', 'lib', 'cloud-ipc.js')).matchAll(/sendToRenderer\('app-notice', \{\s*(\w+)/g)].map((m) => m[1]);
+  assert.ok(cloud.length); sent.push(...cloud);
+  assert.deepStrictEqual(sent.filter((k) => !require('../lib/app-message').notice({ [k]: 'x' })), []);
 });
 
 console.log(`\n${passed} passed`);
