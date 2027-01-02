@@ -36,7 +36,7 @@ function pictures(dial = [14230000, 'USB'], folder = dir) {
   const t = world({});
   t.mod = require('../main/sstv-pictures')({
     ...t.given, dialView: { hz: () => dial[0], mode: () => dial[1] }, onAirCall: () => 'W1AW/P', ensureSstvGalleryDirAsync: async () => folder,
-    sstvGalleryRecordFromFile: async (f) => ({ filename: path.basename(f), filePath: f }), onSaved: (json) => t.log.push(['kept', json]),
+    sstvGalleryRecordFromFile: async (f) => ({ filename: path.basename(f), filePath: f }), onSaved: (json) => t.log.push(['kept', fs.existsSync(json) ? json : 'not written yet']),
   });
   t.mod.register();
   return t;
@@ -104,7 +104,8 @@ test('style packs: list, claim and choose reach the window and the device; a dev
   const fetchWas = global.fetch;
   global.fetch = async () => { throw new Error('no network in a test'); };
   const timers = ['setTimeout', 'setInterval'].map((k) => [k, global[k]]);
-  for (const [k] of timers) global[k] = () => ({ unref() {} });
+  const armed = [];
+  for (const [k] of timers) global[k] = () => { armed.push(k); return { unref() {} }; };
   try {
     require('../main/sstv-style-packs')({
       ...t.given, appRoot: path.join(__dirname, '..'), app: { getPath: () => dir, getVersion: () => '9.9.9' }, onRemoteServer: (fn) => fn(server),
@@ -112,6 +113,7 @@ test('style packs: list, claim and choose reach the window and the device; a dev
     }).register();
   } finally { for (const [k, v] of timers) global[k] = v; }
   t.settingsOwner.set(t.settings = { ...t.settings }); // replaced since the start: the ones that hold now
+  assert.deepStrictEqual(armed, ['setTimeout', 'setInterval'], 'started: the first look for packs, then every few hours');
   const list = await t.ask('sstv-packs-list');
   const packs = Array.isArray(list) ? list : list.packs;
   assert.ok(packs.length > 0, 'the packs that ship with the app');
@@ -130,6 +132,11 @@ test('style packs: list, claim and choose reach the window and the device; a dev
   for (let i = 0; i < 50 && !(t.settings.sstvLookShuffle === 9 && !t.settings.sstvActivePack && sent.length); i++) await new Promise((r) => setTimeout(r, 10));
   assert.ok(t.settings.sstvLookShuffle === 9 && !t.settings.sstvActivePack && sent.length > 0, JSON.stringify(t.settings));
   await t.ask('sstv-pack-unclaim', id);
+  assert.ok(!t.settings.sstvPacksClaimed.includes(id));
+  // A device that holds the claim: merged here. One with nothing new: answered all the same, and nothing else tells it.
+  const claims = async (claimed, done) => { sent.length = 0; server.emit('sstv-pack-claims', { claimed }); for (let i = 0; i < 50 && !done(); i++) await new Promise((r) => setTimeout(r, 10)); assert.ok(done()); };
+  await claims([id], () => t.settings.sstvPacksClaimed.includes(id) && sent.length === 2); // the change, then the answer
+  await claims([id], () => sent.length === 1);
   global.fetch = fetchWas;
 });
 
