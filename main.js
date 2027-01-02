@@ -449,7 +449,7 @@ const { createLaunchPing } = require('./lib/launch-ping'); // launch statistics 
 const OnboardingEvents = require('./lib/onboarding-events'); // anonymous first-run / Cloud step events
 const InstallDefaults = require('./lib/install-defaults'); // always-on features + the one-time defaults (Casey 2026-10-27)
 const ClusterNodeChoice = require('./lib/cluster-node-choice'); // turn saved cluster nodes on/off from the Source menu (LZ3AW item 1)
-const { parseWorkedQsos, parseAllQsos, parseAllRawQsos, parseSqliteFile, isSqliteFile, parseRecord: parseAdifRecord, normalizeMode: normalizeLogMode } = require('./lib/adif');
+const { parseWorkedQsos, parseAllQsos, parseAllRawQsos, isSqliteFile, parseRecord: parseAdifRecord, normalizeMode: normalizeLogMode } = require('./lib/adif');
 const { matchRegionPatterns, activeScheduleEntry, matchEventQsoForStamp, retroStampMatches, retroCorrectStamps } = require('./lib/event-progress');
 const { cwPaddleAvailability } = require('./lib/cw-paddle-availability');
 const CwKeyPortRoute = require('./lib/cw-key-port-route');
@@ -565,7 +565,7 @@ const ModemAudioServerMod = require('./lib/modem-audio-server');
 const { ModemAudioLane } = require('./lib/modem-audio-lane-client'); // the modem's audio, off the main process (#187)
 const { buildAdifFields, ADIF_HEADER, adifField } = require('./lib/adif-writer');
 const LogExportChoice = require('./lib/log-export-choice');
-const { adifAppMode, adifModeSubmode, adifExportRecord } = require('./lib/adif-mode');
+const { adifModeSubmode, adifExportRecord } = require('./lib/adif-mode');
 const { PassQsoOutbox } = require('./lib/pass-qso-outbox');
 const { ClublogOutbox } = require('./lib/clublog-outbox');
 const QsoLog = require('./lib/qso-log');
@@ -34853,6 +34853,10 @@ const {
   openContactCard, contactCardWindow,
 } = contactDetails;
 
+const logReads = require('./main/log-reads')({
+  ipcMain, ctyOwner, qsoLogPath, resolveCallsign, getCallAreaCoords, callZonesOf, streakForPanel: () => streak.forPanel(),
+});
+
 // --- ECHOCAT messages that need the pieces started above: main/echocat-*.js ---
 const echocatLookups = require('./main/echocat-lookups')({ onRemoteServer, getSettings: () => settings, getCtyDb: () => ctyDb, qrz, resolveCallsign, contactCardData, sendCatLog });
 const echocatAwards = require('./main/echocat-awards')({ onRemoteServer, getSettings: () => settings, buildDxccData, currentWorkedRoster, sendCatLog });
@@ -46879,34 +46883,7 @@ const CloudShacks = require('./lib/cloud-shacks');
   });
   ipcMain.handle('profiles-archive', (_e, callsign) => { const r = archiveProfile(callsign); pushOperatorsToClients(); return r; });
 
-  // QSO counts grouped by mode-family — feeds the Settings → Summary
-  // Logbook card. Falls back to zeros if the log file is missing
-  // (fresh install) rather than throwing.
-  ipcMain.handle('get-qso-counts', () => {
-    const logPath = settings.adifLogPath || path.join(app.getPath('userData'), 'potacat_qso_log.adi');
-    const out = { total: 0, ssb: 0, cw: 0, digital: 0, sstv: 0, other: 0, logPath };
-    try {
-      if (!fs.existsSync(logPath)) return out;
-      const qsos = isSqliteFile(logPath) ? (parseSqliteFile(logPath) || []) : parseAllRawQsos(logPath);
-      out.total = qsos.length;
-      for (const q of qsos) {
-        const mode = (q.MODE || q.mode || '').toUpperCase();
-        const submode = (q.SUBMODE || q.submode || '').toUpperCase();
-        // SubMode wins when MODE is a generic container (e.g. MODE=DATA,
-        // SUBMODE=FT8 from WSJT-X). Fall back to MODE otherwise.
-        const m = submode || mode;
-        if (!m) { out.other++; continue; }
-        if (m === 'CW') out.cw++;
-        else if (/^(USB|LSB|SSB|AM|FM|NFM|WFM|DIGITALVOICE)$/.test(m)) out.ssb++;
-        else if (/^(FT8|FT4|JT9|JT65|JS8|MFSK|JT4|FST4|Q65|RTTY|PSK|PSK31|PSK63|OLIVIA|MT63|DOMINO|HELL|THOR|CONTESTI|VARA|PACTOR|DSTAR|C4FM|DMR|D-STAR|DATA)$/.test(m)) out.digital++;
-        else if (m === 'SSTV') out.sstv++;
-        else out.other++;
-      }
-    } catch (err) {
-      console.error('[get-qso-counts]', err.message);
-    }
-    return out;
-  });
+  logReads.register(); // counts, recent and all contacts, today, where calls are: main/log-reads.js
 
   ipcMain.handle('echocat-revoke-device', (_e, deviceId) => {
     if (!remoteServer) return { ok: false, error: 'server not running' };
@@ -50329,73 +50306,6 @@ const CloudShacks = require('./lib/cloud-shacks');
     } catch (err) {
       return { success: false, error: err.message };
     }
-  });
-
-  // --- Resolve callsigns to lat/lon via cty.dat (for activation map) ---
-  ipcMain.handle('resolve-callsign-locations', (_e, callsigns) => {
-    if (!ctyDb || !Array.isArray(callsigns)) return {};
-    const result = {};
-    for (const cs of callsigns) {
-      const entity = resolveCallsign(cs, ctyDb);
-      if (entity && entity.lat != null && entity.lon != null) {
-        // Use call-area regional coords for large countries instead of country centroid
-        const area = getCallAreaCoords(cs, entity.name);
-        if (area) {
-          result[cs] = { lat: area.lat, lon: area.lon, name: entity.name || '', continent: entity.continent || '' };
-        } else {
-          result[cs] = { lat: entity.lat, lon: entity.lon, name: entity.name || '', continent: entity.continent || '' };
-        }
-      }
-    }
-    return result;
-  });
-
-  // --- Recent QSOs IPC ---
-  ipcMain.handle('get-recent-qsos', () => {
-    const logPath = settings.adifLogPath || path.join(app.getPath('userData'), 'potacat_qso_log.adi');
-    try {
-      if (!fs.existsSync(logPath)) return [];
-      const qsos = parseAllQsos(logPath);
-      qsos.sort((a, b) => (b.qsoDate + b.timeOn).localeCompare(a.qsoDate + a.timeOn));
-      return qsos.slice(0, 10).map(q => ({
-        call: q.call,
-        qsoDate: q.qsoDate,
-        timeOn: q.timeOn,
-        band: q.band,
-        mode: q.mode,
-        freq: q.freq,
-        rstSent: q.rstSent,
-        rstRcvd: q.rstRcvd,
-        comment: q.comment,
-      }));
-    } catch {
-      return [];
-    }
-  });
-
-  // --- Full Log Viewer IPC ---
-  ipcMain.handle('get-all-qsos', () => {
-    const logPath = settings.adifLogPath || path.join(app.getPath('userData'), 'potacat_qso_log.adi');
-    try {
-      if (!fs.existsSync(logPath)) return [];
-      const qsos = parseAllRawQsos(logPath);
-      return CallZones.withQsoZones(qsos.map((fields, idx) => ({ idx, ...fields })), callZonesOf); // + derived CQ/ITU zones (display only)
-    } catch {
-      return [];
-    }
-  });
-
-  // QSOs today (#1239): the Today panel's totals, from the log file the Logbook and the phone read, and the streak. Read-only.
-  ipcMain.handle('qsos-today-summary', () => {
-    const dateKey = QsosToday.utcDateKey(Date.now());
-    let records = [];
-    try {
-      const logPath = qsoLogPath();
-      if (fs.existsSync(logPath)) records = parseAllRawQsos(logPath);
-    } catch { records = []; }
-    return { ...QsosToday.summarize(QsosToday.todayRecords(records, dateKey), dateKey, {
-      freqToBand, mode: (q) => adifAppMode(q.MODE, q.SUBMODE),
-    }), streak: streak.forPanel() };
   });
 
   ipcMain.handle('update-qso', async (event, { idx, fields: edit, identity }) => {
