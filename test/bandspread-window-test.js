@@ -80,6 +80,7 @@ test('closing: the owner has no window by the time the scope is let go, then the
   const t = start();
   t.say('bandspread-popout-open');
   assert.deepStrictEqual(t.say('bandspread-popout-close'), [['closed', null], ['main', 'bandspread-popout-status', false]]);
+  for (const ch of ['minimize', 'maximize', 'close', 'theme']) assert.deepStrictEqual(t.say('bandspread-popout-' + ch, {}), [], ch + ' after it closed');
   t.say('bandspread-popout-open');
   assert.strictEqual(t.opened.length, 2);
 });

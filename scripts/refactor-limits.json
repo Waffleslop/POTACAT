@@ -155,7 +155,7 @@
       "measure": "handed",
       "file": "main/bandspread-window.js",
       "by": 1,
-      "why": "a window file needs the five names of window-look.js, so it cannot stay at 8; the Bandspread window also reads the dial, the scope state and the panadapter's own spots, and says when it closed"
+      "why": "five things every window file is handed, and four of its own: the dial, the scope state, the panadapter's own spots, and the word that it closed"
     },
     {
       "measure": "reach",
