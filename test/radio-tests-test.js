@@ -79,6 +79,21 @@ test('no answer with RTS low: RTS/CTS is tried, but never where RTS keys the rad
   assert.ok(no.success === false && no.portError === true && opens() === 1, JSON.stringify(no));
   assert.strictEqual(v.after.pop(), 'connect serial CAT test finished', 'a failed test connects it again too');
 });
+test('a radio keyed by DTR or RTS: both lines are put low at every open, and only flow control raises RTS', async () => {
+  const lines = () => fake.log.filter((l) => /^lines/.test(l)), low = 'lines {"dtr":false,"rts":false}';
+  const t = start();
+  fake.port = { answer: () => 'FA014074000;' };
+  await t.ask('test-serial-cat', { portPath: 'COM3', dtrOff: true });
+  assert.strictEqual(lines()[0], low);
+  const u = start();
+  fake.port = { answer: (d, o) => (o.rtscts ? 'FA014074000;' : null) };
+  await u.ask('test-serial-cat', { portPath: 'COM3', model: 'FTDX10' });
+  assert.deepStrictEqual([lines()[0], lines()[1]], [low, 'lines {"dtr":false,"rts":true}']);
+  const v = start();
+  fake.port = { answer: () => CIV_14074 };
+  await v.ask('test-icom-civ', { portPath: 'COM5', civAddress: 0x94 });
+  assert.strictEqual(lines()[0], low);
+});
 test('WSJT-X Mode: the test says so, and the radio is not taken from WSJT-X', async () => {
   const t = start({ enableWsjtx: true, catTarget: { type: 'serial' } });
   fake.port = { answer: () => 'FA014074000;' };
