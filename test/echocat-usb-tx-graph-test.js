@@ -234,6 +234,19 @@ console.log('ECHOCAT USB CODEC TX graph');
     assert.ok(/_echoTxOutputBlocked = status\.txOutputBlocked;/.test(main));
   });
 
+  await test('main.js: the reports are wired up, and the audio window stopping opens the voice again', () => {
+    const main = readSrc(path.join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n');
+    for (const call of ['remoteAudioStatus.register();', 'linuxSoundCapture.register();', 'linuxSoundCapture.stopAll();']) assert.ok(main.includes('\n  ' + call), call);
+    assert.match(main, /require\('\.\/main\/remote-audio-status'\)\(\{[^}]*noteTxOutput: noteEchoTxOutput,/);
+    const at = main.indexOf('function noteEchoTxOutput('), log = [];
+    const g = new Function('sendCatLog', 'let _echoTxOutputBlocked = false;' + main.slice(at, main.indexOf('\n}', at) + 2)
+      + 'return (s) => { noteEchoTxOutput(s); return _echoTxOutputBlocked; };')((l) => log.push(l));
+    assert.deepStrictEqual([g({ txOutputBlocked: true }), g({ warning: 'x' }), log.length], [true, true, 0]);
+    assert.deepStrictEqual([g({ txOutputBlocked: false }), log.length], [false, 1]);
+    g({ txOutputBlocked: true });
+    assert.deepStrictEqual([g({ status: 'started' }), g({ status: 'stopped' })], [true, false]);
+  });
+
   await test('teardown closes the graph and live EQ updates reach it (source guard)', () => {
     const stop = html.slice(html.indexOf('window.api.onStopAudio('), html.indexOf('window.api.onStopAudio(') + 600);
     assert.ok(/stopSinkTxGraph\(\);/.test(stop));

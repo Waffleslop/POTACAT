@@ -36,7 +36,8 @@ test('main: one line per remote press — peak dBFS, or SILENT', () => {
   const ptt = main.slice(main.indexOf("remoteServer.on('ptt', ({ state }) => {"));
   const refused = ptt.indexOf('_echoTxOutputBlocked');
   assert.ok(refused > 0 && ptt.indexOf('return;', refused) < ptt.indexOf('noteRemoteTxPress(!!state);'), 'a refused press is not counted as one (#1414)');
-  assert.ok(/ipcMain\.on\('remote-audio-tx-meter', \(_e, peak\) => \{\n\s*if \(_remoteTxPress\.on && Number\(peak\) > _remoteTxPress\.peak\) _remoteTxPress\.peak = Number\(peak\);/.test(main), 'the meter feeds the press');
+  assert.ok(/ipcMain\.on\('remote-audio-tx-meter', \(_e, peak\) => \{\n\s*notePeak\(peak\);/.test(main)
+    && /notePeak: \(peak\) => \{ if \(_remoteTxPress\.on && Number\(peak\) > _remoteTxPress\.peak\) _remoteTxPress\.peak = Number\(peak\); \}/.test(main), 'the meter feeds the press');
   assert.ok(/device microphone during that \$\{secs\} s press: SILENT/.test(main) && /peak \$\{\(20 \* Math\.log10\(p\)\)\.toFixed\(0\)\} dBFS/.test(main));
 });
 

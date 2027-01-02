@@ -32,6 +32,8 @@
 | Windows | `winlink-window.js` | Open and close the Winlink mail window, its buttons, save an attachment, choose files to attach. `winlink-folders.js`, `winlink-catalog.js`, `winlink-gateways.js` and `winlink-vara.js` answer their own messages (`register()`). Sessions, sending and the audio bridge stay in `main.js` |
 | Windows | `aprs-window.js`, `aprs-feed.js`, `aprs-templates.js` | The APRS window, the APRS-IS feed behind it (receive only; also for an ECHOCAT device), and message templates. Listening, beacons and messages stay in `main.js` |
 | SSTV | `sstv-pictures.js`, `sstv-template-import.js`, `sstv-style-packs.js` | Save a received picture and its record; import templates from a file; the style packs and their claims. Decoding and sending stay in `main.js` |
+| ECHOCAT audio | `remote-audio-status.js` | Log what the hidden audio window reports, pass its state and the voice level on. Whether the voice may transmit stays in `main.js` |
+| Sound | `linux-sound-capture.js` | On Linux: list raw ALSA devices, start and stop captures, stop them all at quit |
 | Windows | `window-look.js` | Open every window in the theme, with its frame and icon, where it was the last time |
 | ECHOCAT audio | `remote-audio-health.js` | Take the audio window's report that the radio's audio is silent or back, tell the phone, and answer the status push. Audio set-up, the TX meter and everything that keys stay in `main.js` |
 | Application | `launcher.js`, `updates.js`, `tx-at-quit.js` | Manage the remote launcher, check for updates and coordinate transmitter release at shutdown |

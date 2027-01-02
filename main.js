@@ -346,7 +346,6 @@ const { CatClient, RigctldClient, CivClient, listSerialPorts } = require('./lib/
 const { RigController } = require('./lib/rig-controller');
 const { attachCatWireLog } = require('./lib/cat-wire-log');
 const { RIG_CONTROLS } = require('./lib/rig-controls');
-const { voiceTapOverSummary } = require('./lib/voice-tap-stats');
 const _rigGainSteps = require('./lib/rig-gain-steps'); // preamp/ATT ladders (KB2UXB)
 const { normalizeMuteRules } = require('./lib/spot-mute-rules'); // per-band region mutes (N7BBQ)
 const { normalizePresets: normalizeSpotFilterPresets } = require('./lib/spot-filter-presets'); // named spot filter sets
@@ -745,9 +744,7 @@ const PassWording = require('./lib/pass-wording');
 const { RemoteRigState } = require('./lib/remote-rig');
 const RemoteFeatures = require('./lib/remote-features');
 const RigPower = require('./lib/rig-power');
-// Linux-only ALSA bridge. On non-Linux, alsa.isAvailable() returns false
-// and every other call is a stable no-op — safe to require unconditionally.
-const alsa = require('./lib/alsa');
+const linuxSoundCapture = require('./main/linux-sound-capture')({ ipcMain });
 const { TilesRateLimitError } = require('./lib/tiles');
 const { postSpot: postWwbotaSpot, disconnect: wwbotaDisconnect, setLogger: wwbotaSetLogger } = require('./lib/wwbota');
 wwbotaSetLogger(sendCatLog); // surface WWBOTA SSE reconnects/errors in the CAT log (sendCatLog is hoisted)
@@ -2397,12 +2394,6 @@ function onOwnerIdleOffered(session) {
 // power), debounced to 1 s: the owner on the hand mic at the radio is using
 // it (#200 step 4). Counts only while the owner holds a lent radio.
 const _radioTxWatch = require('./lib/pass-owner-activity').createRadioTxWatch({ onActive: (kind) => noteOwnerActivity(kind) });
-// Active ALSA capture sessions (Linux raw hw:/plughw: devices). Assigned in the
-// ipcMain handler block below; declared here at module scope so gracefulCleanup()
-// can stop every session on quit. If left running, each session's setInterval
-// keeps calling native.readCapture() into a half-torn-down Node env, producing an
-// empty Napi::Error -> std::terminate -> SIGBUS on shutdown. (Sleuth, Arch Linux)
-let alsaSessions = null;
 // RemoteClient — this desktop acting as a client to ANOTHER POTACAT
 // shack (the desktop-to-desktop initiative). Distinct from
 // remoteServer; the two are mutually compatible (a desktop with a
@@ -37958,6 +37949,17 @@ function aprsWindowClosed() {
   aprsBeaconStop(); // phase 5: the beacon timer runs only while the window is open
   aprsRfTimerStop(); // and the 2 m radio timer
 }
+function noteEchoTxOutput(status) {
+  if (typeof status.txOutputBlocked === 'boolean') {
+    if (_echoTxOutputBlocked && !status.txOutputBlocked) sendCatLog('[Echo CAT Audio] the radio\'s sound device is open: ECHOCAT voice can transmit');
+    _echoTxOutputBlocked = status.txOutputBlocked;
+  }
+  if (status.status === 'stopped') _echoTxOutputBlocked = false;
+}
+const remoteAudioStatus = require('./main/remote-audio-status')({
+  ipcMain, windows, currentRemoteServer: () => remoteServer, getRemoteAudioWin: () => remoteAudioWin, sendCatLog, noteTxOutput: noteEchoTxOutput,
+  notePeak: (peak) => { if (_remoteTxPress.on && Number(peak) > _remoteTxPress.peak) _remoteTxPress.peak = Number(peak); },
+});
 const sstvPictures = require('./main/sstv-pictures')({
   ipcMain, settingsOwner, dialView, onAirCall, ensureSstvGalleryDirAsync, sstvGalleryRecordFromFile, sendCatLog,
   onSaved: (jsonPath) => { _sstvLastSaved = { jsonPath, at: Date.now() }; },
@@ -42067,63 +42069,7 @@ const CloudShacks = require('./lib/cloud-shacks');
     if (win && !win.isDestroyed()) win.webContents.send('pota-sync-status', s);
   });
 
-  // --- ALSA (Linux-only) ---------------------------------------------
-  // Surfaces raw hw:/plughw: ALSA devices to the renderer so SDR users
-  // on Pi-based setups (sBitx with snd-aloop, audioinjectorpi, etc.)
-  // can pick the loopback subdevices that Chromium's getUserMedia
-  // hides. On Windows / macOS the wrapper short-circuits; we still
-  // register the handlers so the preload bridge always resolves.
-  ipcMain.handle('alsa-available', () => alsa.isAvailable());
-  ipcMain.handle('alsa-list-devices', () => alsa.listDevices());
-  ipcMain.handle('alsa-load-error', () => alsa._loadError());
-
-  // Active capture sessions keyed by an opaque id so the renderer can
-  // start / stop several streams concurrently (e.g. FT8 RX alongside
-  // ECHOCAT mic). Each session forwards Float32 chunks to the renderer
-  // via the channel `alsa-audio-chunk-<id>` so multi-stream IPC stays
-  // demuxed without per-frame routing logic on the JS side.
-  // Assigned to the module-scoped `alsaSessions` (declared near remoteServer) so
-  // gracefulCleanup() can stop every active capture on quit — see SIGBUS note there.
-  alsaSessions = new Map();
-  let alsaSessionSeq = 0;
-
-  ipcMain.handle('alsa-start-capture', async (event, { device, rate, channels, chunkFrames, intervalMs }) => {
-    if (!alsa.isAvailable()) {
-      throw new Error('ALSA not available on this platform');
-    }
-    const sessionId = ++alsaSessionSeq;
-    const channel = `alsa-audio-chunk-${sessionId}`;
-    const sender = event.sender;
-    let session;
-    try {
-      session = alsa.startCapture(device, {
-        rate, channels, chunkFrames, intervalMs,
-        onAudio: (frames, meta) => {
-          if (sender.isDestroyed()) { try { session.stop(); } catch {} return; }
-          // Forward the underlying ArrayBuffer — structured-clone copies
-          // it once, but that's still cheaper than per-sample JSON for
-          // the 5-10ms ECHOCAT chunk size we'll be using.
-          sender.send(channel, { samples: frames, rate: meta.rate, channels: meta.channels });
-        },
-        onError: (err) => {
-          if (!sender.isDestroyed()) sender.send(channel, { error: err.message });
-          alsaSessions.delete(sessionId);
-        },
-      });
-    } catch (err) {
-      throw new Error('alsa-start-capture: ' + err.message);
-    }
-    alsaSessions.set(sessionId, session);
-    return { sessionId, channel, rate: session.rate, channels: session.channels };
-  });
-
-  ipcMain.handle('alsa-stop-capture', (_e, sessionId) => {
-    const s = alsaSessions.get(sessionId);
-    if (!s) return false;
-    try { s.stop(); } catch {}
-    alsaSessions.delete(sessionId);
-    return true;
-  });
+  linuxSoundCapture.register(); // raw ALSA devices: main/linux-sound-capture.js
 
   ipcMain.handle('pota-sync-status', () => potaSync.status());
   ipcMain.handle('pota-sync-connect', async () => potaSync.connect());
@@ -47322,87 +47268,8 @@ const CloudShacks = require('./lib/cloud-shacks');
     sendCatLog(`[ECHOCAT] Phone waterfall: the radio's audio input could not be opened for the spectrum (${String(why || '').slice(0, 200)})`);
   });
 
-  ipcMain.on('remote-audio-status', (_e, status) => {
-    console.log('[Echo CAT Audio]', JSON.stringify(status));
-    // Hide audio window once getUserMedia has captured (was shown briefly for Chromium 134+)
-    if (status.status === 'started' && remoteAudioWin && !remoteAudioWin.isDestroyed()) {
-      remoteAudioWin.hide();
-    }
-    // Forward audio connection state to phone
-    if (status.connectionState && remoteServer) {
-      remoteServer.broadcastRadioStatus({ audioState: status.connectionState });
-    }
-    // Relay diagnostics for the [CAT] log — the offerer (shack) side of the
-    // double-CGNAT proof. Mirrors the answerer's rac-state logging.
-    // Gather summary: proves whether the shack side actually has srflx/relay
-    // candidates. Host-only WITH servers configured = the bridge window's
-    // STUN/TURN path is broken (DNS -105 incident, 2026-08-02) — the session
-    // will still connect on the LAN but an off-LAN client cannot.
-    if (status.iceGathered) {
-      const g = status.iceGathered;
-      const starved = g.servers > 0 && g.srflx === 0 && g.relay === 0;
-      sendCatLog(`[Echo CAT Audio] ICE gathered — host ${g.host}, srflx ${g.srflx}, relay ${g.relay}` +
-        ` (${g.servers} servers configured)` +
-        (starved ? ' — HOST-ONLY: STUN/TURN unreachable from the bridge (DNS or UDP blocked); off-LAN clients will NOT get audio' : ''));
-    }
-    if (status.iceCandidateError) {
-      const e = status.iceCandidateError;
-      sendCatLog(`[Echo CAT Audio] ICE gather error ${e.errorCode} for ${e.url}` +
-        (e.errorText ? ` — ${e.errorText}` : ''));
-    }
-    if (status.selectedPair) {
-      const p = status.selectedPair;
-      const relayed = (p.local === 'relay' || p.remote === 'relay');
-      sendCatLog(`[Echo CAT Audio] ICE connected via ${p.local}/${p.remote} (${p.protocol})` +
-        (relayed ? ' — RELAY (CGNAT path working)' : ' — direct'));
-    }
-    if (status.iceConnectionState === 'failed') {
-      sendCatLog('[Echo CAT Audio] ICE FAILED — no working path (CGNAT clients need TURN relay creds)');
-    }
-    // The capture device actually opened, and any refusal/warning about it.
-    // These went to console.error only, so they never reached session.log or a
-    // bug report — which is why N2FSM's log showed no trace of the app opening
-    // his microphone (2026-08-28).
-    if (status.captureLabel) {
-      sendCatLog(`[Echo CAT Audio] capturing radio audio from: ${status.captureLabel}`);
-    }
-    if (typeof status.txOutputBlocked === 'boolean') {
-      if (_echoTxOutputBlocked && !status.txOutputBlocked) sendCatLog('[Echo CAT Audio] the radio\'s sound device is open: ECHOCAT voice can transmit');
-      _echoTxOutputBlocked = status.txOutputBlocked;
-    }
-    if (status.status === 'stopped') _echoTxOutputBlocked = false;
-    if (status.txOutputLabel) {
-      sendCatLog(`[Echo CAT Audio] playing the device's microphone to: ${status.txOutputLabel}`);
-    }
-    if (status.warning) {
-      sendCatLog(`[Echo CAT Audio] WARNING: ${status.warning}`);
-    }
-    if (status.error) {
-      sendCatLog(`[Echo CAT Audio] ERROR: ${status.error}`);
-      console.error('[Echo CAT Audio] Error:', status.error);
-    }
-    // #1177: one line per over on the direct routes, the bridge's own count
-    // of what its TX tap rendered and forwarded (lib/voice-tap-stats.js).
-    if (status.txTap && typeof status.txTap === 'object') {
-      sendCatLog(`[Echo CAT Audio] ${voiceTapOverSummary(status.txTap).line}`);
-    }
-  });
 
-  // PC-side TX peak from the ECHOCAT remote-audio bridge — forward to the VFO
-  // popout so its TX meter shows whether phone audio is actually reaching the
-  // radio's USB CODEC. Also pushed to the phone so users on small screens who
-  // can't see the desktop VFO can monitor their own TX level from the phone
-  // Settings panel.
-  ipcMain.on('remote-audio-tx-meter', (_e, peak) => {
-    if (_remoteTxPress.on && Number(peak) > _remoteTxPress.peak) _remoteTxPress.peak = Number(peak);
-    if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) {
-      vfoPopoutWin.webContents.send('vfo-popout-tx-meter', peak);
-    }
-    if (remoteServer && remoteServer.running) {
-      remoteServer.sendToClient({ type: 'tx-meter', value: peak });
-    }
-  });
-
+  remoteAudioStatus.register(); // main/remote-audio-status.js
   remoteAudioHealth.register(); // main/remote-audio-health.js
 
   // --- Directory IPC ---
@@ -51052,15 +50919,7 @@ function gracefulCleanup() {
   try { if (potaSync) potaSync.stop(); } catch {}
   try { if (cloudTunnel) cloudTunnel.shutdown(); } catch {}
   try { wwbotaDisconnect(); } catch {}
-  // Stop every active ALSA capture (Linux). Each session's setInterval calls the
-  // N-API addon; if left running while Node tears down its environment it throws
-  // an empty Napi::Error and the process aborts with SIGBUS, leaving zombies.
-  try {
-    if (alsaSessions) {
-      for (const s of alsaSessions.values()) { try { s.stop(); } catch {} }
-      alsaSessions.clear();
-    }
-  } catch {}
+  linuxSoundCapture.stopAll(); // main/linux-sound-capture.js
   // Winlink before the CAT link goes: ending a live session unkeys the radio.
   try { disconnectWinlink({ quit: true }); } catch {}
   killRigctld();
