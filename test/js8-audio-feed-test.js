@@ -50,7 +50,7 @@ check('stopping a JS8 session releases the main-window capture', () => {
 
 check('closing the FT8 pop-out mid-JS8 hands the feed to the main window', () => {
   const i = mainSrc.indexOf("jtcatPopoutWin.on('closed', () => {");
-  assert.ok(mainSrc.slice(i, i + 400).includes('if (js8Engine()) js8AudioFeed(true);'));
+  assert.ok(mainSrc.slice(i, i + 450).includes('if (js8Engine()) js8AudioFeed(true);'));
 });
 
 check('the renderer capture is still dropped where main feeds the engine itself (no double feed on Flex / K4 / Icom Network)', () => {

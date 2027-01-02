@@ -11101,6 +11101,7 @@ const {
 
 /** The service codes in the config Pat was last given (winlinkGateways downloads again when they changed). */
 let _patServiceCodes = ['PUBLIC'];
+patCodesOwner.set(_patServiceCodes);
 /** Write Pat's config for this launch / this session. Returns the varahf address written. */
 function writePatConfig({ varaAddr, ardopBw } = {}) {
   const p = winlinkPaths();
@@ -11131,7 +11132,7 @@ function writePatConfig({ varaAddr, ardopBw } = {}) {
     serviceCodes: settings.winlinkServiceCodes || '',
   });
   _patServiceCodes = cfg.service_codes;
-  shareWithMain();
+  patCodesOwner.set(_patServiceCodes);
   // Written owner-only where the OS honours it: it holds the Winlink password.
   fs.writeFileSync(p.config, JSON.stringify(cfg, null, 2), { mode: 0o600 });
   _patVaraAddr = addr;
@@ -11139,7 +11140,7 @@ function writePatConfig({ varaAddr, ardopBw } = {}) {
 }
 
 function killPat() {
-  if (patClient) { try { patClient.close(); } catch {} patClient = null; shareWithMain(); }
+  if (patClient) { try { patClient.close(); } catch {} patClient = null; patOwner.set(patClient); }
   if (patProc) { patProc._potacatStopping = true; try { patProc.kill(); } catch {} patProc = null; }
   _patListening = false;
 }
@@ -11345,7 +11346,7 @@ async function connectWinlink() {
     return;
   }
   patClient = new WinlinkClient({ port: _patHttpPort });
-  shareWithMain();
+  patOwner.set(patClient);
   patClient.on('event', winlinkOnPatEvent);
   patClient.openEvents();
   if (!(await winlinkWaitPatReady())) {
@@ -11389,7 +11390,7 @@ function winlinkRestartPat(why, { listenArgs = null, ardopBw } = {}) {
       writePatConfig({ varaAddr: _patVaraAddr || undefined, ardopBw });
       await spawnPat(listenArgs);
       patClient = new WinlinkClient({ port: _patHttpPort });
-      shareWithMain();
+      patOwner.set(patClient);
       patClient.on('event', winlinkOnPatEvent);
       patClient.openEvents();
       if (!(await winlinkWaitPatReady(15000))) throw new Error(`its API on 127.0.0.1:${_patHttpPort} did not answer within 15 s`);
@@ -29236,7 +29237,7 @@ function connectRemote() {
   sendCatLog('[Echo CAT] Access: ' + RemoteAccess.describeRemoteAccess(remoteAccess));
 
   remoteServer = new RemoteServer();
-  shareWithMain();
+  serverOwner.set(remoteServer);
   for (const hook of _remoteServerHooks) {
     try { hook(remoteServer); } catch (err) { sendCatLog('[Echo CAT] wiring hook failed: ' + (err && err.message ? err.message : err)); }
   }
@@ -32136,7 +32137,7 @@ function disconnectRemote() {
     remoteServer.removeAllListeners();
     remoteServer.stop();
     remoteServer = null;
-    shareWithMain();
+    serverOwner.set(remoteServer);
   }
   destroyRemoteAudioWindow();
 }
@@ -37570,7 +37571,7 @@ function createWindow() {
       autoplayPolicy: 'no-user-gesture-required',
     },
   });
-  shareWithMain();
+  windows.set('main', win);
 
   // Restore the saved place after creation (#1159: its own monitor, maximized
   // if it was, mixed DPI re-applied), and save it on move, resize and close.
@@ -37635,7 +37636,7 @@ function createWindow() {
   // outlives its frame and every `if (win && !win.isDestroyed())` guard in the
   // file still passes — which is how a closed window kept receiving meter
   // updates until the process exited.
-  win.on('closed', () => { win = null; shareWithMain(); });
+  win.on('closed', () => { win = null; windows.set('main', win); });
 
   win.on('close', (e) => {
     if (txAtQuit.hold(() => { if (win && !win.isDestroyed()) win.close(); })) { e.preventDefault(); return; }
@@ -37906,12 +37907,6 @@ const logWindow = require('./main/log-window')({
 const conditionsWindow = require('./main/conditions-window')({
   appRoot: __dirname, ipcMain, BrowserWindow, windows, windowLook, getSettings: () => settings, saveSettings, showSolarConditions,
 });
-
-/** Tells the files in main/ the new value of a variable they read. Called right
- *  after each assignment (test/main-process-names-test.js checks that). */
-function shareWithMain() {
-  windows.set('main', win); windows.set('jtcat', jtcatPopoutWin); ctyOwner.set(ctyDb); serverOwner.set(remoteServer); patOwner.set(patClient); patCodesOwner.set(_patServiceCodes); settingsOwner.set(settings); tunnelOwner.set(cloudTunnel);
-}
 
 // --- Anonymous telemetry ---
 // On by default for NEW installs only (Casey 2026-10-01): the fresh-install
@@ -41200,7 +41195,7 @@ app.whenReady().then(() => {
     console.error('[multi-op] nested-profile migration failed:', err.message);
   }
   settings = loadSettings();
-  shareWithMain();
+  settingsOwner.set(settings);
   healActiveRigNow('startup');
   // A port typed as Device Manager shows it ("COM Port 10") never opened.
   // Repair what is already saved, once, and say so (lib/serial-path.js).
@@ -41307,7 +41302,7 @@ app.whenReady().then(() => {
       // Reload so the merged-shape `settings` matches what every
       // consumer expects after migration.
       settings = loadSettings();
-      shareWithMain();
+      settingsOwner.set(settings);
       console.log('[multi-op] migration complete; activeProfile=' + settings.activeProfile);
     } catch (err) {
       console.error('[multi-op] migration failed:', err.message);
@@ -41326,7 +41321,7 @@ app.whenReady().then(() => {
       if (profs.length === 1) {
         setActiveProfilePointer(profs[0]);
         settings = loadSettings();
-        shareWithMain();
+        settingsOwner.set(settings);
         console.log('[multi-op] healed missing activeProfile pointer -> ' + profs[0]);
       } else if (profs.length > 1) {
         console.log('[multi-op] activeProfile pointer missing and ' + profs.length + ' profiles exist — leaving for the operator picker');
@@ -41369,7 +41364,7 @@ app.whenReady().then(() => {
   // Load cty.dat for DXCC lookups
   try {
     ctyDb = loadCtyDat(path.join(__dirname, 'assets', 'cty.dat'));
-    shareWithMain();
+    ctyOwner.set(ctyDb);
   } catch (err) {
     console.error('Failed to load cty.dat:', err.message);
   }
@@ -41612,7 +41607,7 @@ const CloudShacks = require('./lib/cloud-shacks');
         return { deviceId: settings.cloudDeviceId, name: require('os').hostname() || 'POTACAT', rigModel: (rig && (rig.model || rig.name)) || '' };
       },
     });
-    shareWithMain();
+    tunnelOwner.set(cloudTunnel);
     // One shack per Cloud address (KQ5O, 2026-11-03): another desktop on the
     // same account already holds it. Never start both silently: ask.
     cloudTunnel.on('conflict', (c) => { cloudTunnelAskConflict(c).catch((e) => sendCatLog('[cloud-tunnel] conflict prompt failed: ' + (e.message || e))); });
@@ -42707,7 +42702,7 @@ const CloudShacks = require('./lib/cloud-shacks');
         backgroundThrottling: false,
       },
     });
-    shareWithMain();
+    windows.set('jtcat', jtcatPopoutWin);
     rememberWindowPlace(jtcatPopoutWin, 'jtcatPopoutBounds', { minWidth: 760, minHeight: 480 });
     jtcatPopoutWin.show();
     jtcatPopoutWin.setMenuBarVisibility(false);
@@ -42722,7 +42717,7 @@ const CloudShacks = require('./lib/cloud-shacks');
     }
     jtcatPopoutWin.on('closed', () => {
       jtcatPopoutWin = null;
-      shareWithMain();
+      windows.set('jtcat', jtcatPopoutWin);
       // The operator closed the window an idle-RX session was running in (a
       // teardown that closes it itself clears the flag first). The session is
       // over — without this its flag outlived the engine.
@@ -47881,7 +47876,7 @@ const CloudShacks = require('./lib/cloud-shacks');
       restoreSecrets(imported, settings);
       imported.smartSdrClientId = settings.smartSdrClientId;
       settings = { ...settings, ...imported };
-      shareWithMain();
+      settingsOwner.set(settings);
       saveSettings(settings);
       return true;
     } catch (err) {
@@ -48500,7 +48495,7 @@ const CloudShacks = require('./lib/cloud-shacks');
     const _actWasActive = !!settings.activationActive;
     const _entered = settings.activeProfile ? null : ProfileSwitchGuard.enteredKeys(settings, newSettings); // #1413
     settings = { ...settings, ...newSettings };
-    shareWithMain();
+    settingsOwner.set(settings);
     activationClockFollow(!_actWasActive && !!settings.activationActive); // #147: a desktop Start starts the activation clock, an End clears it
     if (JSON.stringify(resolveTheme()) !== _themeBefore) broadcastAppTheme();
     // The rig editor saved a receive level for the active rig: route it through
