@@ -195,18 +195,19 @@ async function refusalEvents(text) {
     assert.ok(ask > 0 && go > ask, 'allowAuto before the kiwi-connect emit');
   });
   await check('every connect reports to the guard: hand connect, refusal, error, close, audio', () => {
-    const i = main.indexOf("ipcMain.on('kiwi-connect'");
-    const body = main.slice(i, main.indexOf("ipcMain.on('kiwi-disconnect'", i));
+    const i = main.indexOf('function wireClient(');
+    const body = main.slice(i, main.indexOf('\n}\n', i));
     for (const s of ['sdrConnectGuard.noteManual(', 'sdrConnectGuard.noteRefusal(', 'sdrConnectGuard.noteFailure(',
       'sdrConnectGuard.noteSuccess(', "kiwiClient.on('refused'"]) {
       assert.ok(body.includes(s), 'missing ' + s);
     }
-    assert.match(body, /kiwiClient\.on\('error', \(msg\) => \{\s*attemptFailed\(\);/);
+    assert.match(body, /kiwiClient\.on\('error', [^\n]*msg\) => \{\s*attemptFailed\(\);/);
     assert.match(body, /kiwiClient\.on\('disconnected', \(\) => \{\s*attemptFailed\(\);/);
   });
   await check('a disconnect by choice is not counted as a failure', () => {
     const n = (main.match(/kiwiAttempt = null; \/\/ closed by choice/g) || []).length;
-    assert.strictEqual(n, 2, 'desktop and ECHOCAT disconnects both clear the attempt');
+    assert.strictEqual(n, 1);
+    assert.ok(main.includes("ipcMain.on('kiwi-disconnect', () => { close(); sdr.closed(); });") && /remoteServer\.on\('kiwi-disconnect', \(\) => \{\s+sdrConnect\.close\(\);/.test(main), 'desktop and ECHOCAT disconnects both clear the attempt');
   });
 
   console.log(`\n${passed} passed, ${failed} failed`);

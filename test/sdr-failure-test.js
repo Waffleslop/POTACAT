@@ -71,7 +71,7 @@ test('the same receiver however its address is written', () => {
 });
 
 test('main says which receiver failed', () => {
-  assert.ok(/wc\.send\('kiwi-status', \{ connected: false, error: msg, host: kiwiFullHost \}\)/.test(main), 'the error carries the host');
+  assert.ok(/wc\.send\('kiwi-status', \{ connected: false, error: msg, host \}\)/.test(main) && /sdr\.failed\(msg, kiwiFullHost\)/.test(main), 'the error carries the host');
 });
 
 test('the VFO window shows the error with Try again, and marks the receiver in the list', () => {

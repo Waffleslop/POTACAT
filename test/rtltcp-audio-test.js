@@ -305,15 +305,15 @@ function bodyOf(name) {
 }
 
 test('main.js: kiwi-connect probes any port but 8073, and a newer connect wins', () => {
-  const at = MAIN.indexOf("ipcMain.on('kiwi-connect', async");
+  const at = MAIN.indexOf('\nfunction sdrKindOf(');
   assert.ok(at > 0, 'the handler is async (the probe)');
   const h = MAIN.slice(at, at + 12000); // the handler grew an SDRconnect branch
   assert.ok(/const isKiwi = port === 8073/.test(h));
-  assert.ok(/isKiwi \|\| scopeShare \|\| isSdrConnect \? null : await RtlTcpAudio\.probeRtlTcp\(host, port, 1000\)/.test(h), 'SDRconnect (port 5454) is never probed as rtl_tcp');
+  assert.ok(/isSdrConnect \? 'sdrconnect' : scopeShare \? 'rtl_tcp' : isKiwi \? 'kiwisdr' : 'websdr';\n  return \{ kind: sdrKind, scopeShare, ask: sdrKind === 'websdr' \};/.test(h) && h.includes('found.ask ? await RtlTcpAudio.probeRtlTcp(host, port, 1000) : null'), 'SDRconnect (port 5454) is never probed as rtl_tcp');
   assert.ok(/if \(seq !== kiwiConnectSeq\) return;/.test(h));
-  assert.ok(/new RtlTcpAudio\.RtlTcpAudioClient\(\{ sdr: rtlTcpSdrSettingsFor\(host, port\) \}\)/.test(h));
+  assert.ok(/new RtlTcpAudio\.RtlTcpAudioClient\(\{ sdr: scope\.rtlTcpFor\(host, port\) \}\)/.test(h));
   assert.ok(/kiwiClient\.attach\(scopeShare\.client, scopeShare\)/.test(h), 'shares a server the scope already holds');
-  assert.ok(/kiwiKind = sdrKind;/.test(h) && /kind: kiwiKind \|\| undefined/.test(MAIN), 'kiwi-status names the kind to windows and ECHOCAT (broadcastKiwiStatus)');
+  assert.ok(/sdr\.arrived\(kiwiFullHost, sdrKind, !auto\)/.test(h) && /kiwiKind = kind;/.test(MAIN) && /kind: kiwiKind \|\| undefined/.test(MAIN), 'kiwi-status names the kind to windows and ECHOCAT (broadcastKiwiStatus)');
 });
 
 test('main.js: the band scope hands the server to and from a listener', () => {

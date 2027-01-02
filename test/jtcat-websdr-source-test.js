@@ -166,20 +166,22 @@ test('source selection: with the WebSDR chosen, both windows draw the 12 kHz fra
   assert.strictEqual((POP.match(/startPopoutAudio\(s\.remoteAudioInput \|\| '', jpCaptureSource\(s\)\)/g) || []).length, 2, 'both pop-out start paths');
   // The window's capture is the SDR audio coming back: main does not feed it twice.
   const ipc = MAIN.slice(MAIN.indexOf("ipcMain.on('jtcat-audio'"), MAIN.indexOf("ipcMain.on('jtcat-slice-audio'"));
-  assert.ok(/if \(jtcatRxFromWebSdr\(\)\) return;/.test(ipc));
+  assert.ok(/if \(jtcatSdr\.jtcatRxFromWebSdr\(\)\) return;/.test(ipc));
 });
 
-// ── The feed (main.js feedJtcatFromWebSdr, run) ──────────────────────────────
+// ── The feed (main/jtcat-websdr.js feedJtcatFromWebSdr, run) ──────────────────────────────
 test('wiring: SDR audio reaches the FT8 engine at 12 kHz and the waterfall, even when the SDR is not what you hear', () => {
-  const audioAt = MAIN.indexOf("kiwiClient.on('audio', (pcmFloat, sampleRate) => {");
+  const audioAt = MAIN.indexOf("kiwiClient.on('audio', (/** @type {Float32Array} */ pcmFloat,");
   const handler = MAIN.slice(audioAt, audioAt + 400);
-  assert.ok(handler.indexOf('feedJtcatFromWebSdr(pcmFloat, sampleRate)') < handler.indexOf('if (!listenSdr.live) return;'), 'fed before the listen gate');
+  assert.ok(handler.includes('jtcat.sdrAudio(pcmFloat, sampleRate)') && handler.indexOf('jtcat.sdrAudio(') < handler.indexOf('if (!sdr.listenSdr.live) return;'), 'fed before the listen gate');
   const fed = [], ui = [];
   // eslint-disable-next-line no-new-func
   const make = new Function('StreamResampler', `
     var jtcatManager = { running: true, feedAudio: function(id, s) { fed.push([id, s.length]); } };
     var ft8Engine = null, win = { id: 'main' }, jtcatPopoutWin = { id: 'pop', webContents: 'popWC' };
     var fed = this.fed, ui = this.ui;
+    var windows = { get: function(n) { return n === 'jtcat' ? jtcatPopoutWin : win; } };
+    function engines() { return { jtcatManager: jtcatManager, ft8Engine: ft8Engine }; }
     function isJtcatIpAudioReady(w) { return w === jtcatPopoutWin; }
     function audioSafeSend(wc, ch, frame) { ui.push([wc, ch, frame.sampleRate, frame.pcm.length]); }
     function sendCatLog() {}
@@ -241,15 +243,18 @@ test('dial follow: main retunes the connected SDR only while JTCAT receives from
 test('wiring: a JTCAT band pick (either window, or ECHOCAT) retunes the SDR, even with no radio on the CAT link', () => {
   const tuneAt = MAIN.indexOf("ipcMain.on('tune', (_e, { frequency, mode, bearing, slicePort, origin, pickSideband }) => {");
   const tune = MAIN.slice(tuneAt, MAIN.indexOf('// --- Rig Control Panel IPC ---', tuneAt));
-  const follow = tune.indexOf("const sdrFollowed = JtcatRxSource.isJtcatDialMode(mode) && jtcatWebSdrFollowDial(parseFloat(frequency), 'band pick');");
+  const follow = tune.indexOf("const sdrFollowed = JtcatRxSource.isJtcatDialMode(mode) && jtcatSdr.jtcatWebSdrFollowDial(parseFloat(frequency), 'band pick');");
   const dead = tune.indexOf('if (!((smartSdr && smartSdr.canTune) || (cat && cat.connected) || tciRigLinked())) {');
   assert.ok(follow > 0 && dead > follow, 'the follow comes before the radio-link refusal');
   assert.ok(/if \(!\(\(smartSdr && smartSdr\.canTune\) \|\| \(cat && cat\.connected\) \|\| tciRigLinked\(\)\)\) \{\s*if \(sdrFollowed\) return;/.test(tune), 'no "radio not connected" when the SDR took the tune');
-  assert.ok(tune.includes('if (!sdrFollowed && kiwiActive && kiwiClient && kiwiClient.connected) {'), 'the voice-passband auto-tune does not undo it');
+  assert.ok(tune.includes('if (!sdrFollowed && sdrConnect.tunable()) {'), 'the voice-passband auto-tune does not undo it');
+  // main.js's own uses of the connected receiver (main/sdr-connect.js).
+  for (const [want, times] of [['sdrConnect.tunable().tune(freqKhz, m);', 2], ['sdrConnect.tunable().tune(fKhz, m);', 1], ["if (sdrConnect.isActive()) {", 1], ['    jtcatSdr.newStream();', 1],
+    ['    sdrConnect.close();', 1], ['  sdrConnect.register();', 1], ['sdrConnected: !!(sdrClientOwner.get() && sdrClientOwner.get().connected),', 1]]) assert.strictEqual(MAIN.split(want).length - 1, times, want);
   const band = MAIN.slice(MAIN.indexOf("remoteServer.on('jtcat-set-band'"), MAIN.indexOf("remoteServer.on('jtcat-log-qso'"));
   assert.ok(band.includes("jtcatWebSdrFollowDial(freqKhz, 'ECHOCAT band pick');"));
   const conn = MAIN.slice(MAIN.indexOf("kiwiClient.on('connected', () => {"), MAIN.indexOf("kiwiClient.on('audio'"));
-  assert.ok(conn.includes("jtcatWebSdrFollowDial(_jtcatExpectedDialHz / 1000, 'connected')"), 'a WebSDR that connects goes to JTCAT\'s dial');
+  assert.ok(conn.includes('if (jtcat.sdrConnected()) {') && /jtcatWebSdrFollowDial\(jtcatDialHz\(\) \/ 1000, 'connected'\)/.test(extractFn(MAIN, 'sdrConnected')), 'a WebSDR that connects goes to JTCAT\'s dial');
 });
 
 // ── TX refusal ───────────────────────────────────────────────────────────────

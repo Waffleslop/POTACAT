@@ -129,7 +129,7 @@ test('main: a tap recalls when the channel has a memory and the link can, else t
 test('main: every tune leaves a recalled memory for VFO mode before the frequency is written', () => {
   const t = fnBody(main, 'tuneRadio');
   const leave = t.indexOf("if (_memoryRecalled) channelLeaveMemory(");
-  assert.ok(leave > 0 && leave < t.indexOf('kiwiClient.tune(') && leave < t.indexOf('smartSdr.tuneSlice(') && leave < t.indexOf('cat.tune('), 'before any frequency write');
+  assert.ok(leave > 0 && leave < t.indexOf('sdrConnect.tunable().tune(') && leave < t.indexOf('smartSdr.tuneSlice(') && leave < t.indexOf('cat.tune('), 'before any frequency write');
   assert.ok(leave < t.indexOf('REJECTED implausible frequency'), 'even for a rejected tune');
   const leaveFn = fnBody(main, 'channelLeaveMemory');
   assert.ok(/_memoryRecalled = null;/.test(leaveFn) && /cat\.selectVfoMode\(\)/.test(leaveFn));

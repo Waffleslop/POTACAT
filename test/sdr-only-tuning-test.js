@@ -76,7 +76,7 @@ check('the desktop tune handler asks desktopTune before the refusal and returns 
   assert.ok(at > 0, 'tune handler');
   const h = main.slice(at, main.indexOf("// --- Rig Control Panel IPC ---", at));
   const dead = h.indexOf('if (!((smartSdr && smartSdr.canTune) || (cat && cat.connected) || tciRigLinked())) {');
-  const ask = h.indexOf("ListenSource.desktopTune(sdrHz, false, rigReachNow(), listenSdrState()) === 'sdr'");
+  const ask = h.indexOf("ListenSource.desktopTune(sdrHz, false, rigReachNow(), sdrListen.listenSdrState()) === 'sdr'");
   const refusal = h.indexOf('CatGate.tuneRefusal(');
   const noCat = h.indexOf("_e.sender.send('tune-blocked', `No CAT control");
   assert.ok(dead > 0 && ask > dead, 'inside the no-link branch');
@@ -98,7 +98,7 @@ check('the SDR-only take sends nothing to the radio and holds every readout', ()
 check('ECHOCAT\'s tune without a rig uses the same take (one path for both)', () => {
   const at = main.indexOf("remoteServer.on('tune', ({ freqKhz, mode, bearing, channelId");
   const h = main.slice(at, at + 4000);
-  assert.ok(/if \(route === 'sdr'\) \{ listenSdrTakeWithoutRig\(hz, mode, why\); return; \}/.test(h));
+  assert.ok(/if \(route === 'sdr'\) \{ sdrListen\.listenSdrTakeWithoutRig\(hz, mode, why\); return; \}/.test(h));
 });
 check('the radio back: SDR-only ends, the radio is NOT tuned to the SDR\'s frequency', () => {
   const b = fnBody('listenSdrRadioBack');
@@ -106,19 +106,20 @@ check('the radio back: SDR-only ends, the radio is NOT tuned to the SDR\'s frequ
   assert.ok(!/tuneRadio|\bcat\.|smartSdr\.|setTransmit/.test(b), 'the radio keeps its own dial');
   assert.ok(/kiwiGoIdle\('the radio is back'\)/.test(b), 'an SDR brought in only for SDR-only goes idle');
   const s = main.slice(main.indexOf('function sendCatStatus('), main.indexOf("sendCatLog('[CAT] Radio link restored.')"));
-  assert.ok(/listenSdrRadioBack\(\);/.test(s.slice(s.lastIndexOf('} else {'))), 'called on the link-up transition');
+  assert.ok(/sdrListen\.listenSdrRadioBack\(\);/.test(s.slice(s.lastIndexOf('} else {'))), 'called on the link-up transition');
 });
 check('the flag clears with the SDR (disconnect, error, idle)', () => {
-  assert.ok((main.match(/listenSdr\.withoutRig = false;/g) || []).length >= 4);
+  assert.ok((main.match(/listenSdr\.withoutRig = false;/g) || []).length >= 3);
+  for (const end of ['lost()', 'failed(msg, host)', 'closed()']) { const at = main.indexOf('function ' + end); assert.ok(at > 0 && /stopHearing\(\)/.test(main.slice(at, main.indexOf('\n}\n', at))), end); }
   assert.ok(/listenSdr\.withoutRig = false;/.test(fnBody('kiwiGoIdle')));
 });
 check('the state rides on vfo-radio-state and kiwi-status (the phone gets it too)', () => {
   assert.ok(/sdrOnly: sdrOnlyNow\(\),/.test(fnBody('sendVfoState')));
-  assert.ok(/sdrOnly: sdrOnlyNow\(\)/.test(fnBody('broadcastKiwiStatus')));
+  assert.ok(/sdrOnly: rig\.sdrOnly\(\)/.test(fnBody('broadcastKiwiStatus')));
   const s = fnBody('sdrOnlyNow');
   assert.ok(/ListenSource\.sdrOnly\(/.test(s) && /rigLinked: rigTuneLinked\(\)/.test(s));
   const st = main.slice(main.indexOf('function sendCatStatus('), main.indexOf("sendCatLog('[CAT] Radio link restored.')"));
-  assert.ok(st.includes('if (kiwiClient && kiwiClient.connected) broadcastKiwiStatus(listenSdr.live'), 'a link change re-sends kiwi-status');
+  assert.ok(st.includes('if (sdrClientOwner.get() && sdrClientOwner.get().connected) sdrListen.broadcastKiwiStatus(listenSdr.live'), 'a link change re-sends kiwi-status');
   const r = fnBody('rigTuneLinked');
   assert.ok(r.includes('(smartSdr && smartSdr.canTune) || (cat && cat.connected) || tciRigLinked()'), 'the tune handler\'s own test');
 });
