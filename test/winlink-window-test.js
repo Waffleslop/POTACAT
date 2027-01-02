@@ -94,10 +94,17 @@ test('an attachment is saved where the operator says, and its name cannot point 
 test('files to attach come back with their size and content; over 2 MB is refused by name', async () => {
   const t = start(), pick = () => t.ask('winlink-pick-attachments');
   assert.deepStrictEqual(await pick(), { ok: false, canceled: true });
+  assert.strictEqual(t.over, t.mainWin);
+  t.mod.open();
   const small = path.join(dir, 'small.txt'), big = path.join(dir, 'big.bin');
   fs.writeFileSync(small, 'abc'); fs.writeFileSync(big, Buffer.alloc(2 * 1024 * 1024 + 1));
   t.answer = { filePaths: [small] };
   assert.deepStrictEqual(await pick(), { ok: true, files: [{ name: 'small.txt', size: 3, dataBase64: 'YWJj' }] });
+  assert.strictEqual(t.over, t.opened[0], 'over its own window when that is open');
+  const whole = path.join(dir, 'whole.bin');
+  fs.writeFileSync(whole, Buffer.alloc(2 * 1024 * 1024)); // exactly 2 MB still goes
+  t.answer = { filePaths: [whole] };
+  assert.strictEqual((await pick()).files[0].size, 2 * 1024 * 1024);
   t.answer = { filePaths: [small, big] };
   const r = await pick();
   assert.ok(!r.ok && !r.files && /^big\.bin is 2\.0 MB/.test(r.error), JSON.stringify(r));
@@ -142,18 +149,25 @@ test('catalog and gateways: each message is answered by its own rule', async () 
   assert.strictEqual((await t.ask('winlink-cmd-gateways')).ok, false, 'no Pat, no list');
 });
 test('VARA: Test uses what is typed, else what is saved, and says what it found', async () => {
-  const t = ipc(), heard = [];
+  const t = ipc(), heard = [], saved = settingsOwner({ winlinkVaraHost: 'bad host:1' });
   const server = net.createServer((c) => { c.on('error', () => {}); c.on('data', (d) => { heard.push(String(d)); c.write('VERSION 4.9.1\r'); }); });
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   const port = server.address().port;
   require('../main/winlink-vara')({
-    ipcMain: t.ipcMain, settingsOwner: settingsOwner({ winlinkVaraHost: 'bad host:1' }), saveSettings: never('a save'), winlinkActiveRig: () => null, _findBinary: () => ({ found: false, path: '' }),
-    findArdop: () => null, winlinkAutoAudio: never('a sound search'), listArdopDevices: async () => ({ ok: true, devices: [] }), winlinkLog() {}, winlinkVaraReady: never('VARA'), winlinkPush() {},
+    ipcMain: t.ipcMain, settingsOwner: saved, saveSettings: never('a save'), winlinkActiveRig: () => null, _findBinary: () => ({ found: false, path: '' }),
+    findArdop: () => null, winlinkAutoAudio: never('a sound search'), listArdopDevices: async () => ({ ok: true, devices: ['a sound card'] }), winlinkLog() {}, winlinkVaraReady: never('VARA'), winlinkPush() {},
   }).register();
   assert.deepStrictEqual(t.names(), ['winlink-list-ardop-devices', 'winlink-vara-find', 'winlink-vara-setup']);
   const r = await t.ask('winlink-vara-find', { kind: 'fm', host: '127.0.0.1', port: String(port) });
   assert.deepStrictEqual([r.kind, r.host, r.port, r.running, r.version], ['fm', '127.0.0.1', port, true, '4.9.1']);
   assert.deepStrictEqual(heard, ['VERSION\r'], 'asked its version, nothing else');
+  saved.set({ winlinkVaraHost: 'localhost', winlinkVaraPort: String(port), winlinkVaraFmHost: '127.0.0.1', winlinkVaraFmPort: port });
+  const hf = await t.ask('winlink-vara-find', {}), fm = await t.ask('winlink-vara-find', { kind: 'fm' });
+  assert.deepStrictEqual([hf.kind, hf.host, hf.port], ['hf', 'localhost', port], 'nothing typed: what is saved');
+  assert.deepStrictEqual([fm.kind, fm.host, fm.port, fm.running], ['fm', '127.0.0.1', port, true]);
+  const cards = await t.ask('winlink-list-ardop-devices');
+  if (require('../lib/ardop-process').ardopSupported(process.platform)) assert.deepStrictEqual(cards, { ok: true, devices: ['a sound card'] });
+  else assert.match(cards.error, /not available on this system/);
   server.close();
   const bad = await t.ask('winlink-vara-find', { host: 'pc:8300' });
   assert.ok(!bad.ok && bad.kind === 'hf' && /has a port in it/.test(bad.text));
