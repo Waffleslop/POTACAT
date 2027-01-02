@@ -116,11 +116,16 @@ test('Tuner Memories: saved runs are listed newest first; a damaged file is left
   assert.deepStrictEqual(t.mod.atuWizardListRuns('rig 1').map((r) => [r.file, r.verify]), [['2026-02-01.json', true], ['2026-01-01.json', false]]);
   const get = (f) => t.handlers['atu-wizard-run-get']({}, f);
   assert.strictEqual(get('2026-01-01.json').phase, 'done');
-  fs.writeFileSync(path.join(t.dir, 'outside.json'), '{}');
+  fs.writeFileSync(path.join(t.mod.atuWizardRunsDir('rig 1'), '..', 'outside.json'), '{}');
   for (const f of ['../outside.json', '..\\outside.json', '', null, 'gone.json', '2026-03-01.json']) assert.strictEqual(get(f), null, String(f));
   assert.deepStrictEqual(t.mod.atuWizardTrend('rig 1'), [], 'one calibration is no trend');
   t.rig = null;
   assert.strictEqual(get('2026-01-01.json'), null, 'no radio');
+});
+test('Tuner Memories: the newest calibration is compared with the one before it, verify runs left out', () => {
+  const t = tuner(), run = (bypassSwr, verify) => ({ runAt: 1, phase: 'done', verify, points: [{ id: 'a', band: '20m', freqKhz: 14074, bypassSwr }] });
+  t.save('1.json', run(1.5)); t.save('2.json', run(9)); t.save('3.json', run(1.1, true));
+  assert.deepStrictEqual(t.mod.atuWizardTrend('rig 1'), [{ id: 'a', band: '20m', freqKhz: 14074, from: 1.5, to: 9 }]);
 });
 test('Tuner Memories: export writes the run asked for, else the last one, and says why when it can\'t', async () => {
   const t = tuner(), save = (f) => t.handlers['atu-wizard-export-csv']({}, f);
@@ -134,6 +139,10 @@ test('Tuner Memories: export writes the run asked for, else the last one, and sa
   assert.deepStrictEqual(await save(), { ok: true, path: t.picked });
   assert.strictEqual(t.over, t.opened[0]);
   assert.strictEqual(fs.readFileSync(t.picked, 'utf8'), require('../lib/atu-wizard').csvFor({ points: [] }));
+  const asked = { points: [{ band: '40m', mode: 'FT8', freqKhz: 7074 }] };
+  t.save('asked.json', asked);
+  await save('asked.json');
+  assert.strictEqual(fs.readFileSync(t.picked, 'utf8'), require('../lib/atu-wizard').csvFor(asked), 'the run asked for, not the last one');
   t.picked = path.join(t.dir, 'no', 'such', 'folder.csv');
   assert.strictEqual((await save()).ok, false);
 });
