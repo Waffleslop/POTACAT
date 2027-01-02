@@ -248,6 +248,9 @@ test('wiring: a JTCAT band pick (either window, or ECHOCAT) retunes the SDR, eve
   assert.ok(follow > 0 && dead > follow, 'the follow comes before the radio-link refusal');
   assert.ok(/if \(!\(\(smartSdr && smartSdr\.canTune\) \|\| \(cat && cat\.connected\) \|\| tciRigLinked\(\)\)\) \{\s*if \(sdrFollowed\) return;/.test(tune), 'no "radio not connected" when the SDR took the tune');
   assert.ok(tune.includes('if (!sdrFollowed && sdrConnect.tunable()) {'), 'the voice-passband auto-tune does not undo it');
+  // main.js's own uses of the connected receiver (main/sdr-connect.js).
+  for (const [want, times] of [['sdrConnect.tunable().tune(freqKhz, m);', 2], ['sdrConnect.tunable().tune(fKhz, m);', 1], ["if (sdrConnect.isActive()) {", 1], ['    jtcatSdr.newStream();', 1],
+    ['    sdrConnect.close();', 1], ['  sdrConnect.register();', 1], ['sdrConnected: !!(sdrClientOwner.get() && sdrClientOwner.get().connected),', 1]]) assert.strictEqual(MAIN.split(want).length - 1, times, want);
   const band = MAIN.slice(MAIN.indexOf("remoteServer.on('jtcat-set-band'"), MAIN.indexOf("remoteServer.on('jtcat-log-qso'"));
   assert.ok(band.includes("jtcatWebSdrFollowDial(freqKhz, 'ECHOCAT band pick');"));
   const conn = MAIN.slice(MAIN.indexOf("kiwiClient.on('connected', () => {"), MAIN.indexOf("kiwiClient.on('audio'"));

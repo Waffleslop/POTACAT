@@ -110,6 +110,43 @@ test('another receiver picked while the first is still asked what it is: only th
   await t.open({ host: 'next' });
   assert.deepStrictEqual([first.did.pop(), t.sdr.listenSdr.live], [['disconnect'], false]);
 });
+test('two messages read together: the first receiver is there already, so a second pick or a disconnect closes it', async () => {
+  const both = (o, p) => { ipcMain.emit('kiwi-connect', {}, { ...KIWI, ...o }); if (p) ipcMain.emit('kiwi-connect', {}, { ...KIWI, ...p }); else ipcMain.emit('kiwi-disconnect'); };
+  for (const first of [{}, { port: 5454 }, { port: 1234 }]) {
+    const t = start(); t.share = first.port === 1234 ? { client: 'the scope' } : null;
+    both(first, { host: 'second' }); await soon();
+    assert.deepStrictEqual([made.length, made[0].did.pop(), t.owner.get() === made[1]], [2, ['disconnect'], true]);
+    const u = start(); u.share = t.share;
+    both(first); await soon();
+    assert.deepStrictEqual([made.length, made[0].did.pop(), u.owner.get()], [1, ['disconnect'], null]);
+  }
+});
+test('what each end leaves behind: the name, who chose it, and who may still tune it', async () => {
+  const t = start(), named = () => { told.length = 0; t.sdr.kiwiStatusHint(); return t.to('main', 'kiwi-status')[0].host; };
+  let c = await t.up({ tls: true });
+  assert.deepStrictEqual([c.did[0][5], named(), t.sdr.listenSdrState().manual], [{ tls: true }, 'k.example:8073', true]);
+  c.emit('error', 'busy');
+  assert.deepStrictEqual([named(), t.link.isActive()], ['k.example:8073', true], 'an error alone does not end it');
+  c.connected = false; assert.strictEqual(t.link.tunable(), null, 'not connected: not tuned');
+  c.connected = true; c.disconnect(); assert.strictEqual(named(), undefined);
+  c.connected = true; assert.strictEqual(t.link.tunable(), null, 'closed: not tuned');
+  c = await t.up(); c.disconnect = () => {}; ipcMain.emit('kiwi-disconnect');
+  assert.strictEqual(named(), undefined);
+  t.owner.set(c); assert.strictEqual(t.sdr.listenSdrState().manual, false, 'closed in a window: no longer the operator\'s choice');
+  c = await t.up(); t.link.close(); t.owner.set(Object.assign(c, { connected: true }));
+  assert.strictEqual(t.sdr.listenSdrState().manual, true, 'closed from a device: as it always was');
+});
+test('with one connected, a tune nobody can hear does not bring up another; the scope\'s own server is not asked again', async () => {
+  const t = start(), c = await t.up({ auto: true }); c.reach = [[0, 30e6]];
+  probe.answer = { tunerName: 'R820T' };
+  assert.deepStrictEqual([t.sdr.listenSdrArbitrate(162550000, 'FM'), made.length], ['none', 1]);
+  let asked = 0; const real = fakes['../lib/rtltcp-audio'].probeRtlTcp;
+  fakes['../lib/rtltcp-audio'].probeRtlTcp = async () => { asked++; return null; };
+  t.share = { client: 'the scope' }; await t.open({ port: 1234 });
+  t.share = null; await t.open({ port: 1234 });
+  fakes['../lib/rtltcp-audio'].probeRtlTcp = real;
+  assert.strictEqual(asked, 1);
+});
 test('a frequency the radio cannot reach: a listed SDR comes up and takes it; back in range the radio is heard again', async () => {
   const t = start();
   assert.strictEqual(t.sdr.listenSdrArbitrate(14200000, 'USB'), 'rig');

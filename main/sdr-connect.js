@@ -65,21 +65,16 @@ function sdrAddress({ host: rawHost, port: rawPort, password, tls: tlsAsked }) {
 // WebSDR.org has its own byte-tagged binary protocol over a WebSocket at
 // /~~stream — see lib/websdr.js. All three clients share the same
 // EventEmitter shape so the wiring below works for any of them.
-/** @param {string} host @param {any} port @returns {Promise<{ kind: string, scopeShare: any, rtlHeader: any } | null>} null: the operator picked another receiver meanwhile */
-async function sdrKindOf(host, port) {
-  const seq = ++kiwiConnectSeq;
+/** @param {string} host @param {any} port @returns {{ kind: string, scopeShare: any, ask: boolean }} ask: only an rtl_tcp probe can tell */
+function sdrKindOf(host, port) {
   const isKiwi = port === 8073;
   // SDRconnect (an SDRplay nRSP-ST, or any SDRplay): its WebSocket API port
   // 5454, or the address the rig's band scope reads through SDRconnect.
   // Known before the rtl_tcp probe, which would only cost it a second.
   const isSdrConnect = !isKiwi && (Number(port) === SdrConnectProto.DEFAULT_PORT || scope.sdrConnectFor(host, port) !== null);
   const scopeShare = isKiwi || isSdrConnect ? null : scope.shareFor(host, port);
-  const rtlHeader = isKiwi || scopeShare || isSdrConnect ? null : await RtlTcpAudio.probeRtlTcp(host, port, 1000);
-  if (seq !== kiwiConnectSeq) return null; // the operator picked another receiver meanwhile
-  const isRtlTcp = !!(scopeShare || rtlHeader);
-  const isWebSdr = !isKiwi && !isRtlTcp && !isSdrConnect;
-  const sdrKind = isSdrConnect ? 'sdrconnect' : isRtlTcp ? 'rtl_tcp' : isWebSdr ? 'websdr' : 'kiwisdr';
-  return { kind: sdrKind, scopeShare, rtlHeader };
+  const sdrKind = isSdrConnect ? 'sdrconnect' : scopeShare ? 'rtl_tcp' : isKiwi ? 'kiwisdr' : 'websdr';
+  return { kind: sdrKind, scopeShare, ask: sdrKind === 'websdr' };
 }
 
 /** The client for that kind becomes the receiver. @param {string} kind @param {string} host @param {any} port @param {any} rtlHeader */
@@ -190,11 +185,16 @@ async function connect(_e, asked) {
   if (!host) { sendCatLog('[WebSDR] No host specified'); return; }
   kiwiAttempt = null; // the receiver being left is not a failed attempt
   if (kiwiClient) kiwiClient.disconnect();
-  const found = await sdrKindOf(host, port);
-  if (!found) return;
-  makeClient(found.kind, host, port, found.rtlHeader);
-  wireClient(host + ':' + port, found.kind, auto);
-  startClient(found.kind, address, found.scopeShare);
+  const seq = ++kiwiConnectSeq;
+  const found = sdrKindOf(host, port);
+  // Only a receiver that has to be asked is waited for. Any other is there before the next message is read,
+  // so that a second connect, or a disconnect, finds it.
+  const rtlHeader = found.ask ? await RtlTcpAudio.probeRtlTcp(host, port, 1000) : null;
+  if (seq !== kiwiConnectSeq) return; // the operator picked another receiver meanwhile
+  const kind = rtlHeader ? 'rtl_tcp' : found.kind;
+  makeClient(kind, host, port, rtlHeader);
+  wireClient(host + ':' + port, kind, auto);
+  startClient(kind, address, found.scopeShare);
 }
 
 /** Closed by choice, in a window here or on a device. */

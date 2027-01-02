@@ -334,7 +334,7 @@
       "measure": "reach",
       "file": "main/sdr-connect.js",
       "by": 10,
-      "why": "the receiver's connection tells sdr-listen.js each thing that happens to it (up, heard, meter, lost, failed, closed) and asks it one thing, the mode; main.js would only be a relay between the two"
+      "why": "the receiver's connection tells sdr-listen.js each thing that happens to it (up, heard, meter, lost, failed, closed), asks it the mode and whether the receiver is the one heard, and uses its connect guard; JTCAT's two calls get the same audio. main.js would only be a relay between them"
     }
   ]
 }
