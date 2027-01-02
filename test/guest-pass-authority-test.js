@@ -21,9 +21,11 @@ const { RemoteServer } = require('../lib/remote-server');
 const protocol = require('../lib/echocat-protocol');
 
 let passed = 0, failed = 0;
+const pending = [];
 function test(name, fn) {
-  try { fn(); passed++; console.log('  ok  ' + name); }
-  catch (e) { failed++; console.log('  FAIL ' + name + '\n       ' + (e && e.message)); }
+  const ok = () => { passed++; console.log('  ok  ' + name); };
+  const bad = (e) => { failed++; console.log('  FAIL ' + name + '\n       ' + (e && e.message)); };
+  try { const r = fn(); if (r && r.then) pending.push(r.then(ok, bad)); else ok(); } catch (e) { bad(e); }
 }
 const root = path.join(__dirname, '..');
 const rsSrc = readSrc(path.join(root, 'lib', 'remote-server.js'));
@@ -186,6 +188,76 @@ test('a type refused inside its case keeps the typed reply the phone displays â€
   assert.strictEqual(ws.sent[4].ok, false);
   assert.deepStrictEqual(ws.sent.filter(m => m.type === 'refused'), []);
 });
+test('logbook messages: who gets which', () => {
+  const qsos = [{ idx: 0, CALL: 'N8PFK', QSO_DATE: '20270101' }];
+  const run = (guest, caps) => {
+    const ws = fakeWs({ guest });
+    ws._clientCapabilities = caps;
+    const rs = serverWith(ws);
+    assert.strictEqual(rs.hasLogClient(), !guest);
+    rs.sendQsoAdded(qsos[0], 1); rs.sendAllQsos(qsos);
+    rs.sendQsoUpdated({ success: true, idx: 0, fields: qsos[0] }); rs.sendQsoDeleted({ success: true, idx: 0 });
+    rs.sendWorkedQsos([['N8PFK', [{ date: '20270101', band: '20M' }]]]); rs.sendWorkedParks(['US-0001']);
+    rs.addSessionContact({ callsign: 'N8PFK' }); rs.sendSessionContacts();
+    rs._requestWs = ws;
+    rs.sendPastActivations([{ parkRef: 'US-0001' }]); rs.sendActivationMapData({ contacts: qsos });
+    rs.sendAwardTable(ws, { rows: [] });
+    rs.sendJtcatWorkedUpdate({ call: 'N8PFK' }); rs.sendToClient({ type: 'qso-milestone', count: 10 }); rs._sendToAll({ type: 'worked-overlay', states: {} });
+    rs._remoteSettings = { contestHistory: {} };
+    assert.strictEqual('contestHistory' in rs._settingsFor(ws), !guest);
+    rs.sendLogResult({ success: true, callsign: 'K9XYZ' });
+    return ws.sent.map((m) => m.type);
+  };
+  for (const caps of [[], ['qso-delta', 'chunked-all-qsos', 'chunked-worked-qsos', 'worked-incremental']]) {
+    const got = run(true, caps);
+    assert.deepStrictEqual(got, ['log-ok'], 'only the answer to what the guest logs, not ' + got);
+    const owner = new Set(run(false, caps));
+    for (const t of A.OWNER_LOG_MESSAGES) if (t !== 'qso-added' && t !== 'worked-qsos-skipped') assert.ok(owner.has(t), t);
+    assert.strictEqual(owner.has('qso-added'), caps.length > 0);
+  }
+  for (const t of A.OWNER_LOG_MESSAGES) assert.ok(protocol.validate({ type: t }, protocol.Dir.S2C).known !== false, t);
+});
+test('pass-leave: the order of things', () => {
+  const ws = fakeWs({ guest: true });
+  const rs = serverWith(ws);
+  let has = null;
+  rs.on('pass-guest-left', () => { has = rs.hasClient(); rs.sendToClient({ type: 'settings-update', settings: {} }); });
+  rs._pttActive = true; rs._pttOwnerWs = ws;
+  rs._handleMessage(ws, { type: 'pass-leave' }, null);
+  assert.strictEqual(has, false);
+  assert.deepStrictEqual(rs.emitted.map((e) => e.ev), ['pass-guest-left', 'ptt', 'client-disconnected']);
+  let asked = 0;
+  rs._passValidator = async () => null;
+  rs._authenticatePass = async () => { asked++; };
+  for (const type of Object.keys(protocol.MESSAGES)) if (type !== 'pass-leave') rs._handleMessage(ws, { type, mode: 'pass', passCode: 'x' }, null);
+  assert.strictEqual(asked, 0);
+  assert.strictEqual(rs.emitted.length, 3);
+  assert.deepStrictEqual(ws.sent.map((m) => m.type), ['pass-left']);
+});
+test('pass-leave: a fault in a listener does not keep the connection open', async () => {
+  const ws = fakeWs({ guest: true });
+  const rs = serverWith(ws);
+  rs.on('pass-guest-left', () => { throw new Error('x'); });
+  try { rs._handleMessage(ws, { type: 'pass-leave' }, null); } catch { /* the listener's */ }
+  await new Promise((r) => setTimeout(r, 90));
+  assert.strictEqual(ws.readyState, WebSocket.CLOSED);
+});
+test('a connection that closed while its pass was checked loads no pass', async () => {
+  const ws = fakeWs(); ws._authenticated = false;
+  const rs = serverWith(ws);
+  let loaded = 0;
+  rs.setPassValidator(async () => { ws.close(); return { code: 'otter', status: 'active' }; });
+  rs.setPassAuthCallback(async () => { loaded++; });
+  await rs._authenticatePass(ws, { passCode: 'otter', sessionId: 'x' }, null);
+  assert.strictEqual(loaded, 0);
+  const ws2 = fakeWs(); ws2._authenticated = false;
+  const rs2 = serverWith(ws2); rs2._clients.clear(); rs2._client = null;
+  rs2.setPassValidator(async () => ({ code: 'otter', status: 'active' }));
+  rs2.setPassAuthCallback(async () => { ws2.close(); });
+  await rs2._authenticatePass(ws2, { passCode: 'otter', sessionId: 'x' }, null);
+  assert.ok(!rs2._clients.has(ws2));
+  assert.deepStrictEqual(rs2.emitted.map((e) => e.ev).filter((e) => e !== 'log'), ['pass-client-disconnected']);
+});
 test('the log is rate-limited per type per socket; the device is told every time', () => {
   const ws = fakeWs({ guest: true });
   const rs = serverWith(ws);
@@ -277,5 +349,7 @@ test('the web client shows a refusal instead of a dead control', () => {
   assert.ok(/case 'refused':\s*\n\s*showToast\(msg\.text \|\|/.test(webSrc));
 });
 
-console.log(`\n${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+Promise.all(pending).then(() => {
+  console.log(`\n${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+});

@@ -2294,7 +2294,7 @@ async function loadPrefs() {
   // already set to its localStorage default before settings.json was
   // even read. (bjh report on v1.5.7 — earlier 5230570 fix only
   // reconciled inside openSettingsDialog, which the user never opened.)
-  setQsosTodayEnabled(settings.showQsosToday !== false); headerKA.show(settings.showHeaderKA === true); // #1239 on by default; K and A off
+  setQsosTodayEnabled(settings.showQsosToday !== false); streakPill.setEnabled(settings.showStreak !== false); headerKA.show(settings.showHeaderKA === true); // #1239 on by default; K and A off
   if (typeof settings.showMeterBox === 'boolean') {
     meterBoxVisible = settings.showMeterBox;
     try { localStorage.setItem('meterBoxVisible', meterBoxVisible); } catch {}
@@ -19660,6 +19660,7 @@ const qsosTodayWidget = QsosTodayWidget.create({
   summary: () => window.api.qsosTodaySummary(),
   openDates: (from, to) => window.api.qsoPopoutOpenDates(from, to),
 });
+const streakPill = StreakPill.create({ button: document.getElementById('streak-pill'), number: document.getElementById('streak-n'), onClick: (b) => qsosTodayWidget.toggle(b) });
 
 function setQsosTodayEnabled(on) {
   qsosTodayEnabled = on !== false;
@@ -19680,6 +19681,7 @@ window.api.onWorkedQsos((entries) => {
   workedQsosInitialized = true;
   checkQsoMilestone(); // its first call marks the rungs already passed, silently
   updateQsosToday(); // #1239: every log write, edit, delete, import and sync arrives here
+  streakPill.update(workedQsos);
   render();
 });
 

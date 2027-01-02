@@ -1412,6 +1412,11 @@ function resolveLogAsForSave(qsoData) {
   if (!r || r.error) return r;
   return { call: r.call, settings: operatorSettingsFor(r.call) };
 }
+/** Whose log this copy goes into: the operator named in logAs, else the active one. */
+function bookOfCopy(q, activeCall) {
+  const as = String(q.logAs || '').trim().toUpperCase();
+  return as && as !== String(settings.activeProfile || '').toUpperCase() ? as : activeCall;
+}
 // The operator list the ECHOCAT clients draw their Log-as chooser from
 // (S2C operators; hydrated at connect, pushed after add/archive).
 function operatorsPayload() {
@@ -4201,6 +4206,7 @@ function _rigCapabilitiesForType(rigType) {
   }
 }
 
+const streak = require('./main/streak')({ windows, settingsOwner, worked: () => workedQsos });
 const watchlist = require('./main/watchlist')({
   windows, settingsOwner, Notification, updateRemoteSettings, saveSettings, sendCatLog,
 });
@@ -17507,12 +17513,13 @@ function announceActivationContact(records, targets) {
         qsoDataList: list,
       });
     }
-    if (targets.session && remoteServer && remoteServer.running) {
+    const own = list.filter((r) => r.bookOf === String(settings.myCallsign || '').toUpperCase());
+    if (own.length && targets.session && remoteServer && remoteServer.running) { // the phone's list is the active operator's
       const dupe = remoteServer.getSessionContacts().some((c) =>
         c.callsign && c.callsign.toUpperCase() === String(call).toUpperCase() && c.band === (first.band || ''));
       remoteServer.addSessionContact({
         callsign: call, timeUtc: timeOn, freqKhz: String(freqKhz || ''), mode: first.mode,
-        band: first.band || '', rstSent: first.rstSent, rstRcvd: first.rstRcvd, dupe, myRefs: ContactParks.fromRecords(list),
+        band: first.band || '', rstSent: first.rstSent, rstRcvd: first.rstRcvd, dupe, myRefs: ContactParks.fromRecords(own),
       });
       remoteServer.sendSessionContacts();
     }
@@ -17677,6 +17684,7 @@ async function logContact(entry, opts) {
     const targets = LogAs.logAsTargets(rec.logAs);
     const copies = targets.length > 1 ? LogAs.splitForOperators(rec, targets) : [rec];
     for (const q of copies) {
+      const bookOf = bookOfCopy(q, activeCall); // before the save, which strips logAs
       let r;
       if (opts.replyOnWrite) {
         const w = await LogAfterWrite.untilWritten((onWritten) => saveQsoRecord(q, { ...opts, onWritten }));
@@ -17690,7 +17698,7 @@ async function logContact(entry, opts) {
       }
       if (!first) first = r;
       if (r && r.success) {
-        q.bookOf = (typeof q.logAs === 'string' && q.logAs.trim()) ? q.logAs.trim().toUpperCase() : activeCall;
+        q.bookOf = bookOf;
         written.push(q);
         if (!r.forwarded) chased.push(...sotaChaseSummits(q)); // not a guest's or another desktop's contact
       } else if (!failure) failure = r;
@@ -17699,8 +17707,7 @@ async function logContact(entry, opts) {
   const sotaNote = settings.sotaUpload ? chaseNotUploadedNotice(calls, chased) : null; // #1388
   if (sotaNote) showSotaNotice(sotaNote);
   if (written.length && mine.from === 'activation') activationNoteContact(actAt);
-  // The live activation list hears of it here, once, whichever surface saved
-  // it; the main window's own forms list it themselves (opts.listed). #508
+  // The live activation list hears of it here, once; the main window's own forms list it (opts.listed). #508
   if (written.length) {
     try { announceActivationContact(written, ActivationAnnounce.announceTargets(opts)); } catch (err) {
       console.error('[Activation] live list not told:', err.message);
@@ -18168,7 +18175,7 @@ async function saveQsoRecord(qsoData, opts) {
     // On a 124k-QSO log that held the main process ~1 s after every save with
     // the ECHOCAT server merely listening, and the FT8 engine missed the 73's
     // slot (IK4IDF 2026-10-17). A device that connects later gets the log then.
-    if (remoteServer && remoteServer.running && remoteServer.hasClient()) {
+    if (!logAs && remoteServer && remoteServer.running && remoteServer.hasLogClient()) { // not another operator's log
       const logPath = ops.adifLogPath || path.join(app.getPath('userData'), 'potacat_qso_log.adi');
       const qsos = parseAllRawQsos(logPath);
       const mapped = CallZones.withQsoZones(qsos.map((q, i) => ({ idx: i, ...q })), callZonesOf); // + derived CQ/ITU zones (display only)
@@ -51179,8 +51186,7 @@ const CloudShacks = require('./lib/cloud-shacks');
     }
   });
 
-  // QSOs today (#1239): the Today panel's totals, read from the same log file
-  // the Logbook and the phone's all-qsos read. Read-only.
+  // QSOs today (#1239): the Today panel's totals, from the log file the Logbook and the phone read, and the streak. Read-only.
   ipcMain.handle('qsos-today-summary', () => {
     const dateKey = QsosToday.utcDateKey(Date.now());
     let records = [];
@@ -51188,9 +51194,9 @@ const CloudShacks = require('./lib/cloud-shacks');
       const logPath = qsoLogPath();
       if (fs.existsSync(logPath)) records = parseAllRawQsos(logPath);
     } catch { records = []; }
-    return QsosToday.summarize(QsosToday.todayRecords(records, dateKey), dateKey, {
+    return { ...QsosToday.summarize(QsosToday.todayRecords(records, dateKey), dateKey, {
       freqToBand, mode: (q) => adifAppMode(q.MODE, q.SUBMODE),
-    });
+    }), streak: streak.forPanel() };
   });
 
   ipcMain.handle('update-qso', async (event, { idx, fields: edit, identity }) => {
