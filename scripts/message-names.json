@@ -2283,7 +2283,7 @@
     "clock-apply": 1,
     "cloud-bulk-upload": 1,
     "cloud-get-status": 1,
-    "cloud-login": 2,
+    "cloud-login": 1,
     "cloud-logout": 1,
     "cloud-register": 1,
     "cloud-save-bmac-email": 1,
