@@ -13,6 +13,7 @@ let cloudTunnel = null;
 settingsOwner.watch((s) => { settings = s; });
 tunnelOwner.watch((t) => { cloudTunnel = t; });
 let _pairScreen = null;      // the open screen, see pairing-screen-open
+let _pairScreenAsked = 0;    // each open and each close counts: an open that is no longer the latest stops
 
 // What the mDNS advert says for simpler pairing (lib/pairing-session.js advertTxtExtras).
 function advertState() {
@@ -59,7 +60,7 @@ async function _pairScreenPush() {
   const webUrl = web.url;
   const payload = { seq, state: ps.state, line: PairingScreen.stateLine(ps.state), webUrl, webKind: web.kind, webHint: PairingScreen.browserHint(web.kind) };
   const cur = ps.session.current();
-  if (!cur && ps.state.phase === 'waiting') payload.line = PairingScreen.NO_CODE_LINE;
+  if (!cur && (ps.state.phase === 'waiting' || ps.state.phase === 'found')) payload.line = PairingScreen.NO_CODE_LINE;
   if (cur && getRemoteServer()) {
     const p = _pairQrParamsFor(cur.token, {});
     const link = PairingScreen.buildPairLink(p.qrParamsObj, { web: webUrl });
@@ -91,6 +92,7 @@ function _pairScreenSetState(ev) {
 }
 
 function _pairScreenClose(why) {
+  _pairScreenAsked++;
   const ps = _pairScreen;
   if (!ps) return;
   _pairScreen = null;
@@ -105,6 +107,13 @@ function _pairScreenClose(why) {
 function register(refreshAltHosts) {
   ipcMain.handle('pairing-screen-open', async (e) => {
     _pairScreenClose('reopened');
+    const asked = _pairScreenAsked, sender = e.sender;
+    // The window going away or reloading closes the screen too, also while it is still opening: no code
+    // (and no pair=1 advert) may outlive the dialog that showed it.
+    const gone = (why) => () => { if (asked === _pairScreenAsked) _pairScreenClose(why); };
+    sender.once('destroyed', gone('window gone'));
+    sender.once('did-navigate', gone('window reloaded')); // main frame only; iframes do not fire it
+    sender.once('render-process-gone', gone('window crashed'));
     if (!getRemoteServer() || !getRemoteServer().running) {
       return { error: 'ECHOCAT is not running. Choose who can reach this computer under Settings > ECHOCAT first.' };
     }
@@ -112,8 +121,8 @@ function register(refreshAltHosts) {
     // due, and the current Tailscale / Cloud hosts.
     try { await ensureTailscaleCertReady((msg) => sendCatLog('[Pair screen] ' + msg)); } catch {}
     try { await refreshAltHosts(); } catch {}
+    if (asked !== _pairScreenAsked || sender.isDestroyed()) return { ok: false }; // closed meanwhile: nothing to say to a window opened since
     if (!getRemoteServer() || !getRemoteServer().running) return { error: 'ECHOCAT restarted. Close this window and open it again.' };
-    const sender = e.sender;
     const session = new PairingSessionLib.PairingSession({
       // Owner's own phone: a trusted device, as the 24-hour owned link was.
       // '' with ECHOCAT off: the screen shows no code and asks again within seconds.
@@ -133,11 +142,6 @@ function register(refreshAltHosts) {
       const cur = session.current();
       if (cur && !getRemoteServer().hasPairingToken(cur.token)) session.rotate('server');
     }, 5000);
-    // The window going away or reloading closes the screen too: no code
-    // (and no pair=1 advert) may outlive the dialog that showed it.
-    sender.once('destroyed', () => { if (_pairScreen === ps) _pairScreenClose('window gone'); });
-    sender.once('did-navigate', () => { if (_pairScreen === ps) _pairScreenClose('window reloaded'); }); // main frame only; iframes do not fire it
-    sender.once('render-process-gone', () => { if (_pairScreen === ps) _pairScreenClose('window crashed'); });
     try { getRemoteServer().setAdvertState(advertState()); } catch {}
     sendCatLog('[Pair screen] open; code renews every ' + Math.round(session.rotateMs / 1000) + ' s');
     return { ok: true, allowTapToPair: settings.allowPairRequests !== false };
