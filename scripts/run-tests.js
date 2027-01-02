@@ -450,6 +450,7 @@ const TESTS = [
   'test/k4rvc-preset-flip-test.js', // an Icom's DATA flag folded into the mode the preset rules see; launch applies nothing
   'test/channels-test.js', // Directory > Channels: the saved frequency chart, CHIRP CSV both ways (KL4XQ, KC8DHX lists)
   'test/memory-recall-test.js', // #308: a Channels entry recalls the radio's own memory; any later tune leaves memory mode first
+  'test/app-message-test.js', // #1590 how long a main-window message stays: the time asked for, or until it is clicked
   'test/app-theme-test.js', // design-system themes reach every window; was missing from this list, so a stale check went unseen
   'test/design-tokens-test.js', // tokens.css is generated and current, theme ids and order match the phone; was missing from this list
   'test/look-picker-test.js', // #376: Light / Dark / System, the six swatches in order, contrast 4.5:1 per theme
@@ -841,6 +842,8 @@ const TESTS = [
   'test/aprs-window-file-test.js', // the APRS window, its APRS-IS feed and its templates (main/) started with fakes
   'test/sstv-files-test.js', // SSTV: saving a picture, importing templates, style packs (main/) started with fakes
   'test/remote-audio-status-test.js', // the audio window's reports and Linux sound capture (main/) started with fakes
+  'test/log-reads-test.js', // answers read from the log (main/log-reads.js), from a log of the test's own
+  'test/voice-macro-files-test.js', // voice macro recordings and a device's VFO profiles (main/) started with fakes
   'test/window-rules-test.js',        // every window opens in the theme and remembers its place
   'test/window-layout-test.js',       // #1159: the layout comes back across monitors (display by id, missing display, mixed DPI, maximized) and which windows reopen
   'test/mac-frameless-windows-test.js', // #866: every visible frameless window keeps the macOS traffic lights; the APRS and JTCAT map title bars keep their own controls on a Mac

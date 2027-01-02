@@ -333,7 +333,8 @@ test('voice macros: the shack\'s, played into its radio', () => {
   const play = main.slice(main.indexOf("ipcMain.handle('remote-voice-macro-play'"), main.indexOf("ipcMain.handle('remote-voice-macro-play'") + 700);
   assert.ok(/type: 'voice-macro-play', idx: i/.test(play));
   const list = handlerBody(main, "ipcMain.handle('voice-macro-list', () => {");
-  assert.ok(/if \(isRemoteMode\(\)\) return remoteShackVoice\.filled/.test(list));
+  assert.ok(/const remoteShackVoice = shackVoiceMacros\(\);\n\s*if \(remoteShackVoice\) return remoteShackVoice\.filled/.test(list)
+    && /shackVoiceMacros: \(\) => \(isRemoteMode\(\) \? remoteShackVoice : null\)/.test(main));
   const app = readSrc(path.join(__dirname, '..', 'renderer', 'app.js'));
   assert.ok(/if \(remoteShack && remoteShack\.remote\) \{ window\.api\.remoteVoiceMacroPlay\(idx\); return; \}/.test(app));
   const RF = require('../lib/remote-features');
