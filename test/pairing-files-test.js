@@ -70,6 +70,21 @@ test('the screen shows one code at a time and takes every code back when it clos
     assert.strictEqual(t.sent.length, n, 'closed: shows nothing more');
   } finally { c.back(); }
 });
+test('ECHOCAT switched off with the screen open: the code goes within seconds and is not made again; on again: a new one', async () => {
+  for (const off of [(t) => { t.server = null; }, (t) => { t.server.running = false; }]) {
+    const c = clock(), t = screen();
+    try {
+      await t.open(); const server = t.server;
+      off(t); c.run(5000); await settle();
+      assert.deepStrictEqual([t.last().token, t.last().qrSvg, t.last().link], [undefined, undefined, undefined]);
+      assert.match(t.last().line, /ECHOCAT is off/);
+      c.run(5000); c.run(5000); c.run(60000); await settle();
+      assert.deepStrictEqual([t.minted.length, t.log.filter((l) => /no code until/.test(l)).length], [1, 1]);
+      t.server = server; server.running = true; c.run(5000); await settle();
+      assert.deepStrictEqual([t.last().token, t.last().line, [...c.on.values()].map((x) => x.ms).sort()], ['code2', 'Waiting for your phone.', [5000, 60000]], 'one watch and one renewal');
+    } finally { c.back(); }
+  }
+});
 test('a new certificate: the code made for the old one is replaced', async () => {
   const c = clock(), t = screen(), crypto = require('crypto'), real = crypto.X509Certificate;
   crypto.X509Certificate = /** @type {any} */ (class { constructor(pem) { this.fingerprint256 = pem; } });

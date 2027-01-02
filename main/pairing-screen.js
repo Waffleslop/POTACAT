@@ -59,6 +59,7 @@ async function _pairScreenPush() {
   const webUrl = web.url;
   const payload = { seq, state: ps.state, line: PairingScreen.stateLine(ps.state), webUrl, webKind: web.kind, webHint: PairingScreen.browserHint(web.kind) };
   const cur = ps.session.current();
+  if (!cur && ps.state.phase === 'waiting') payload.line = PairingScreen.NO_CODE_LINE;
   if (cur && getRemoteServer()) {
     const p = _pairQrParamsFor(cur.token, {});
     const link = PairingScreen.buildPairLink(p.qrParamsObj, { web: webUrl });
@@ -115,7 +116,8 @@ function register(refreshAltHosts) {
     const sender = e.sender;
     const session = new PairingSessionLib.PairingSession({
       // Owner's own phone: a trusted device, as the 24-hour owned link was.
-      mint: (ttlMs) => getRemoteServer().createPairingToken({ ttlMs, trusted: true }),
+      // '' with ECHOCAT off: the screen shows no code and asks again within seconds.
+      mint: (ttlMs) => (getRemoteServer() && getRemoteServer().running ? getRemoteServer().createPairingToken({ ttlMs, trusted: true }) : ''),
       revoke: (token) => { try { if (getRemoteServer()) getRemoteServer().revokePairingToken(token); } catch {} },
       onRotate: ({ reason }) => { if (reason !== 'renew') sendCatLog('[Pair screen] new code (' + reason + ')'); _pairScreenPush(); },
     });
@@ -125,7 +127,8 @@ function register(refreshAltHosts) {
     // A certificate change or an ECHOCAT restart makes the code on screen
     // dead; replace it within seconds, never leave it up.
     ps.watch = setInterval(() => {
-      if (_pairScreen !== ps || !getRemoteServer()) return;
+      if (_pairScreen !== ps) return;
+      if (!getRemoteServer() || !getRemoteServer().running) { if (session.current()) { sendCatLog('[Pair screen] ECHOCAT is off: no code until it is back'); session.rotate('renew'); } return; }
       if (session.noteFingerprint(_pairScreenFingerprint())) return;
       const cur = session.current();
       if (cur && !getRemoteServer().hasPairingToken(cur.token)) session.rotate('server');
