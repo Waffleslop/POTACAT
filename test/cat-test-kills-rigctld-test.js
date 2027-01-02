@@ -111,7 +111,7 @@ async function rigctlds() {
   await run('Hamlib: the live rigctld is gone before the test\'s own starts, and closing POTACAT ends the test\'s own', rigctlds, [
     ['kill live', 'kill live', 'live gone', 'live gone', 'stopped true', 'stopped false', 'start 7 4533', 'kill test', 'test gone', 'ended undefined', 'start 8 4533', 'kill test'], null]);
   await run('main.js starts all four files and registers them', async () => ['rigCommands', 'rigLists', 'radioTests', 'hamlibTest'].filter((n) => !main.includes(`\n  ${n}.register();`))
-    .concat(['getCat: () => cat, getSmartSdr: () => smartSdr,', 'findRigctld, listRigs, hamlibInstallHint, findRotctld, rotctldInstallHint,', 'errors: () => rigctldStderr }'].filter((w) => !main.includes(w))), []);
+    .concat(['getCat: () => cat, getSmartSdr: () => smartSdr,', "require('./main/rig-lists')({\n  ipcMain, sendCatLog, findRigctld, listRigs, hamlibInstallHint, findRotctld, rotctldInstallHint,\n});", 'errors: () => rigctldStderr }'].filter((w) => !main.includes(w))), []);
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })();
