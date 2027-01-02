@@ -115,8 +115,11 @@ test('the small width is the operator\'s only when they drag it, not when the ap
   t.say('vfo-set-compact', { on: true, width: 480, height: 52 });
   later(2000);
   assert.strictEqual(settings.vfoMiniWidth, undefined);
+  t.log.length = 0;
   w.setBounds({ ...w.b, width: 610 });
   assert.strictEqual(settings.vfoMiniWidth, 610);
+  later(900);
+  assert.ok(t.saves() > 0, 'and it is saved');
   t.say('vfo-set-compact', { on: true, fit: true, width: 480, height: 52 });
   assert.strictEqual(settings.vfoMiniWidth, undefined, 'fit forgets it');
 });
@@ -125,13 +128,24 @@ test('closing: the owner has no window by the time main.js is told, then it is r
   t.say('vfo-popout-open');
   const w = t.opened[0];
   assert.ok(t.main.listenerCount('focus') > 0, 'watches the main window to stay on top');
-  const said = t.say('vfo-popout-close');
-  assert.deepStrictEqual(said.slice(-3), [['closed', null], ['saved'], ['main', 'vfo-popout-status', false]]);
+  w.b = { x: 91, y: 92, width: 410, height: 710 };
+  assert.deepStrictEqual(t.say('vfo-popout-close'), [['saved'], ['closed', null], ['saved'], ['main', 'vfo-popout-status', false]]);
+  assert.deepStrictEqual(settings.vfoPopoutBounds, { x: 91, y: 92, width: 410, height: 710 }, 'the place is saved at close, not only after a move');
   assert.strictEqual(settings.vfoPopoutOpen, false);
   assert.strictEqual(t.main.listenerCount('focus'), 0, 'lets go of the main window');
   w.emit('resize');
   for (const ch of ['minimize', 'maximize', 'close', 'theme']) assert.deepStrictEqual(t.say('vfo-popout-' + ch, 'x'), [], ch + ' after it closed');
   assert.deepStrictEqual(t.say('vfo-set-compact', { on: true }), []);
+});
+test('closed small and opened large: the next window starts large', () => {
+  const settings = {}, t = start(settings);
+  t.say('vfo-popout-open');
+  t.say('vfo-set-compact', { on: true, width: 480, height: 52 });
+  t.say('vfo-popout-close');
+  t.say('vfo-popout-open');
+  t.opened[1].b = { x: 1, y: 2, width: 430, height: 730 };
+  t.say('vfo-popout-close');
+  assert.deepStrictEqual(settings.vfoPopoutBounds, { x: 1, y: 2, width: 430, height: 730 });
 });
 test('closed because POTACAT quits, it opens again next time', () => {
   const settings = {}, t = start(settings);
