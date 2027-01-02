@@ -104,6 +104,8 @@ test('closed, gone, reloaded or opened again while it is still opening: only the
     t.server.emit('pair-request', { deviceName: 'Pixel', code: '123456' }); await settle();
     t.server.running = false; c.run(5000); await settle();
     assert.match(t.last().line, /ECHOCAT is off/);
+    t.server.running = true; c.run(5000); await settle();
+    assert.ok(!/Pixel/.test(t.last().line), 'the phone that asked the server before is not shown again');
     t.asks['pairing-screen-close']();
     assert.deepStrictEqual([c.on.size, t.live.size], [0, 0]);
   } finally { c.back(); }
