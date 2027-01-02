@@ -450,6 +450,7 @@ const TESTS = [
   'test/k4rvc-preset-flip-test.js', // an Icom's DATA flag folded into the mode the preset rules see; launch applies nothing
   'test/channels-test.js', // Directory > Channels: the saved frequency chart, CHIRP CSV both ways (KL4XQ, KC8DHX lists)
   'test/memory-recall-test.js', // #308: a Channels entry recalls the radio's own memory; any later tune leaves memory mode first
+  'test/app-message-test.js', // #1590 how long a main-window message stays: the time asked for, or until it is clicked
   'test/app-theme-test.js', // design-system themes reach every window; was missing from this list, so a stale check went unseen
   'test/design-tokens-test.js', // tokens.css is generated and current, theme ids and order match the phone; was missing from this list
   'test/look-picker-test.js', // #376: Light / Dark / System, the six swatches in order, contrast 4.5:1 per theme
