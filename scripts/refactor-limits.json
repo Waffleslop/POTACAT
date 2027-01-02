@@ -16,7 +16,7 @@
       "handleRemotePtt": 417,
       "createWindow": 308,
       "tuneRadio": 454,
-      "app.whenReady().then() callback": 9458,
+      "app.whenReady().then() callback": 9457,
       "startSstv": 474,
       "applyRigControl": 786,
       "ipcMain.handle('save-settings') callback": 812,
