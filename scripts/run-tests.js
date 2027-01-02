@@ -30,6 +30,7 @@ const TESTS = [
   'test/owned-value-test.js', // lib/owned-value.js: a value with one owner, every reader told when it is replaced; a main/ file started with a real one
   'test/log-files-now-test.js', // the main/ files that read the log or send contacts on use the operator, log, windows and server of now, never the ones before
   'test/transmit-files-now-test.js', // CW macros, the SSTV sideband, the APRS internet link and Winlink use the settings, window and client of now, never the ones before
+  'test/launcher-updates-now-test.js', // the launcher and the update check use the settings, window and Cloud tunnel of now
   'test/file-size-limit-test.js', // main.js and the other big files may not grow past scripts/file-size-limits.json; a new file has 1,500 lines at most
   'test/refactor-measures-test.js', // top-level variables, every function over 300 lines by name, what each main/ file is handed and the count of text tests may only go down (scripts/refactor-limits.json); no main/ file loads another
   'test/message-names-test.js', // the window and ECHOCAT message names in the code are the committed list (scripts/message-names.json)
@@ -333,6 +334,7 @@ const TESTS = [
   'test/logbook-qrz-links-test.js', // Logbook QRZ links (Casey 2026-12-02): call -> qrz.com/db/<base call> in Logbook, Contact details and ECHOCAT Web; double-click still edits; footer says what to do; Details re-asks a call QRZ gave nothing for after 10 min
   'test/prefix-overlay-test.js',
   'test/dxpedition-dials-test.js',
+  'test/usage-totals-test.js',
   'test/renderer-global-api-test.js',
   'test/heard-grids-test.js',
   'test/jtcat-rr73-click-log-test.js', // #1060: a click on their RR73 while busy with another station or CQ logs with the reports exchanged earlier; none on record = not logged, with a notice
@@ -554,6 +556,7 @@ const TESTS = [
   'test/winlink-idle-listen-test.js', // answer calls when idle: start/stop, the finish limit, the hour's transmit, the PTT watchdog
   'test/winlink-listen-guard-test.js', // Pat's --listen is written only from the listening policy path
   'test/winlink-vara-test.js',
+  'test/winlink-vara-cables-test.js', // the cables VARA setup found stay on the saved radio when Settings are saved meanwhile; a deleted radio or a choice by hand is said
   'test/vara-dial-test.js', // the first VARA call after a start: a dial VARA refused is placed again while nothing was keyed, never read as 'did not answer'; a box set to the radio's own sound card is not a virtual cable
   'test/winlink-vara-anywhere-test.js', // #287: VARA HF and VARA FM on Linux, macOS and Windows, at a host and port; a fake VARA TNC (real Pat when its binary is present)
   'test/winlink-connect-test.js', // #128: /api/connect over http.request with no headers timeout; VARA and ARDOP send the same request
@@ -761,6 +764,7 @@ const TESTS = [
   'test/jtcat-auto-respot-test.js', // opt-in re-spot of a hunted activator after a JTCAT contact
   'test/jtty-remote-test.js',
   'test/jtty-txfreq-remote-test.js',
+  'test/jtcat-slice-click-hold-test.js', // a slice waterfall click moves the mark and the transmitter together, hold on or off
   'test/nocat-rig-test.js',
   'test/commander-codec-test.js',
   'test/logger-cat-test.js',
@@ -1113,6 +1117,7 @@ const TESTS = [
   'test/pair-confirm-test.js', // two-step pairing: a held pairing commits once, releases once, times out; old bodies never ask
   'test/pairing-session-test.js', // simpler pairing: the code renews itself, is replaced when used, dies with the screen; six-digit number; LAN rules; mDNS keys
   'test/pairing-screen-test.js', // simpler pairing: https link with the parameters after "#", one to one with potacat://pair; browser address; state line; ECHOCAT wording
+  'test/paired-device-store-test.js', // a pairing whose operator has no folder is kept with the active operator; revoke, archive, switch
   'test/pairing-server-test.js', // simpler pairing on a real server: trusted screen token, used/revoked codes, number on tap-to-pair, no pairing without the click
   'test/park-state-test.js', // a park spanning states writes a clean ADIF STATE
   'test/popout-theme-boot-test.js', // pop-outs open in the theme on the first frame; applyPopoutTheme takes a string or { theme, variant }
@@ -1133,7 +1138,7 @@ const TESTS = [
   'test/rx-level-test.js', // shack-side receive level: gain graph, live update, TX mute wins, Flex Direct stand-in capture
   'test/smartsdr-discovery-test.js', // SmartSDR: POTACAT's own previous GUI-client registration is not a foreign client
   'test/smartsdr-reconnect-test.js', // SmartSDR reconnect: fast retries, one give-up, then a background probe
-  'test/wspr-bandhop-test.js', // WSPR band-hop schedule
+  'test/wspr-bandhop-test.js', // WSPR band-hop schedule; #1566: a laptop's JTCAT window and ECHOCAT Web show the band the shack hopped to
   'test/wspr-decoder-test.js', // wsprd output parser and the WAV writer
   'test/wspr-encode-test.js', // WSPR encoder: 50-bit packing proved by an independent unpack
   'test/wspr-network-test.js', // WSPR band table and the wsprnet upload formatter (fake fetch)

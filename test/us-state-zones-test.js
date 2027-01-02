@@ -143,7 +143,7 @@ t('the live activation list shows the state that was logged: main sends it, QRZ\
     let sent = null, handler = null;
     const win = { isDestroyed: () => false, webContents: { send: (ch, m) => { sent = m; } } };
     const announce = { activationRecords: (r) => r, groupByCall: (r) => [{ callsign: r[0].callsign, records: r }] };
-    new Function('ActivationAnnounce', 'liveActivationMyRefs', 'win', 'remoteServer', mainSrc + '\nreturn announceActivationContact;')(announce, () => [], win, null)(
+    new Function('ActivationAnnounce', 'liveActivationMyRefs', 'win', 'remoteServer', 'settings', mainSrc + '\nreturn announceActivationContact;')(announce, () => [], win, null, { myCallsign: 'K3SBP' })(
       [{ callsign: call, state, frequency: '14074', timeOn: '1200', mode: 'FT8', mySigInfo: 'US-0001' }], { window: true });
     const list = [];
     // QRZ answers at once (a thenable), so the row can be read straight after.

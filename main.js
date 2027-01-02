@@ -1412,6 +1412,11 @@ function resolveLogAsForSave(qsoData) {
   if (!r || r.error) return r;
   return { call: r.call, settings: operatorSettingsFor(r.call) };
 }
+/** Whose log this copy goes into: the operator named in logAs, else the active one. */
+function bookOfCopy(q, activeCall) {
+  const as = String(q.logAs || '').trim().toUpperCase();
+  return as && as !== String(settings.activeProfile || '').toUpperCase() ? as : activeCall;
+}
 // The operator list the ECHOCAT clients draw their Log-as chooser from
 // (S2C operators; hydrated at connect, pushed after add/archive).
 function operatorsPayload() {
@@ -1521,21 +1526,22 @@ function archiveProfile(callsign) {
   if (!call) return { ok: false, error: 'No callsign specified.' };
   const src = profileDir(call);
   if (!fs.existsSync(src)) return { ok: false, error: 'Operator ' + call + ' does not exist.' };
-  if (settings && settings.activeProfile === call) {
-    return { ok: false, error: 'Cannot archive the currently-active operator. Switch first, then archive.' };
-  }
+  if (settings && settings.activeProfile === call) return { ok: false, error: 'Cannot archive the currently-active operator. Switch first, then archive.' };
+  const unpair = echocatPairing.unpairOnArchive(call, remoteServer);
   try {
     fs.mkdirSync(PROFILES_ARCHIVE_DIR, { recursive: true });
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     // Encoded name — a raw slash callsign would nest the archive copy too.
     const dest = path.join(PROFILES_ARCHIVE_DIR, profileDirName(call) + '-' + stamp);
     fs.renameSync(src, dest);
+    unpair(); // only now: an archive that fails unpairs nothing
     return { ok: true, archivedAs: dest };
   } catch (err) {
     return { ok: false, error: err.message };
   }
 }
 
+const PairedDeviceStore = require('./lib/paired-device-store');
 // Load paired devices from ALL operator profiles into one merged list.
 // Called at remoteServer startup so every phone can authenticate regardless
 // of which profile is currently active. pairedDevices remains per-profile
@@ -1543,38 +1549,8 @@ function archiveProfile(callsign) {
 // Devices that pre-date the profileCallsign field get it back-filled from
 // the profile directory they lived in, so existing pairings keep working.
 function loadAllProfilePairedDevices() {
-  const profiles = listProfiles();
-  const merged = [];
-  const seen = new Set();
-  for (const call of profiles) {
-    try {
-      const pSettings = _readJsonSafe(profileSettingsPath(call), {});
-      const devices = Array.isArray(pSettings.pairedDevices) ? pSettings.pairedDevices : [];
-      for (const dev of devices) {
-        if (!dev || !dev.id || seen.has(dev.id)) continue;
-        seen.add(dev.id);
-        // Back-fill profileCallsign for devices paired before this feature
-        merged.push(dev.profileCallsign ? dev : { ...dev, profileCallsign: call });
-      }
-    } catch { /* corrupt profile dir — skip */ }
-  }
-  // ALSO merge the ROOT settings.json rows (W7RTA "pairing revoked after
-  // updates", 2026-07-18): when the activeProfile pointer is momentarily
-  // lost (the ad65f71 drift class — restarts/updates are the window), a
-  // fresh pairing gets grouped under '' and saved to ROOT settings, which
-  // this loader never read — so the next boot silently forgot the device
-  // and the phone's auth came back "revoked". Reading root here resurrects
-  // any stranded pairings without re-pairing.
-  try {
-    const rootSettings = _readJsonSafe(SETTINGS_PATH, {});
-    const rootDevices = Array.isArray(rootSettings.pairedDevices) ? rootSettings.pairedDevices : [];
-    for (const dev of rootDevices) {
-      if (!dev || !dev.id || seen.has(dev.id)) continue;
-      seen.add(dev.id);
-      merged.push(dev);
-    }
-  } catch { /* unreadable root settings — profile rows still loaded */ }
-  return merged;
+  const rows = (p) => _readJsonSafe(p, {}).pairedDevices;
+  return PairedDeviceStore.loadAll(listProfiles(), (call) => rows(profileSettingsPath(call)), () => rows(SETTINGS_PATH), echocatPairing.revokedIds());
 }
 
 let settings = null;
@@ -1790,7 +1766,7 @@ function applyCwWpm(wpm, origin) {
 const { ownedValue, ownedValues } = require('./lib/owned-value');
 // The owner of the open windows, by name: null when it is closed. A main/ file is handed this.
 const windows = ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop', 'map', 'spots', 'actmap', 'conditions', 'logbook', 'pair', 'pairRequest']);
-const ctyOwner = ownedValue(), serverOwner = ownedValue(), patOwner = ownedValue(), patCodesOwner = ownedValue(), settingsOwner = ownedValue(); // for ctyDb, remoteServer, patClient (Winlink), _patServiceCodes and settings: null when there is none
+const ctyOwner = ownedValue(), serverOwner = ownedValue(), patOwner = ownedValue(), patCodesOwner = ownedValue(), settingsOwner = ownedValue(), tunnelOwner = ownedValue(); // for ctyDb, remoteServer, patClient (Winlink), _patServiceCodes, settings and cloudTunnel: null when there is none
 // How a window opens: theme, frame, icon and its place (main/window-look.js).
 const windowLook = require('./main/window-look')({ appRoot: __dirname, screen, nativeTheme, getSettings: () => settings, saveSettings });
 const { isOnScreen, clampToWorkArea, rememberWindowPlace, placeWindow, getIconPath, resolveTheme, windowFrame, themeQuery, getThemeWindowBg } = windowLook;
@@ -16838,7 +16814,8 @@ function computeActivityState() {
   } else if (mode === 'WSPR') {
     activity = 'wspr';
     detail = {
-      dialMHz: settings.wsprDial || null,
+      dialMHz: eng._wsprDialMHz || settings.wsprDial || null, // the decoder's: a remote band pick never reaches the setting
+      band: (wsprBands.bandForFreq(eng._wsprDialMHz || settings.wsprDial) || {}).band || '', // remote surfaces show a hop from this (#1566)
       hopping: !!jtcatWsprHopEnabled,
       sessionCount: _wsprSession && _wsprSession.active ? _wsprSession.count : 0,
     };
@@ -16847,7 +16824,6 @@ function computeActivityState() {
     detail = { submode: eng._submodeName || 'NORMAL', unread: js8Threads.totalUnread };
   } else if (mode === 'PSK31') {
     activity = 'psk31';
-    detail = {};
   } else if (mode) {
     activity = 'jtcat';
     detail = { mode };
@@ -17535,12 +17511,13 @@ function announceActivationContact(records, targets) {
         qsoDataList: list,
       });
     }
-    if (targets.session && remoteServer && remoteServer.running) {
+    const own = list.filter((r) => r.bookOf === String(settings.myCallsign || '').toUpperCase());
+    if (own.length && targets.session && remoteServer && remoteServer.running) { // the phone's list is the active operator's
       const dupe = remoteServer.getSessionContacts().some((c) =>
         c.callsign && c.callsign.toUpperCase() === String(call).toUpperCase() && c.band === (first.band || ''));
       remoteServer.addSessionContact({
         callsign: call, timeUtc: timeOn, freqKhz: String(freqKhz || ''), mode: first.mode,
-        band: first.band || '', rstSent: first.rstSent, rstRcvd: first.rstRcvd, dupe, myRefs: ContactParks.fromRecords(list),
+        band: first.band || '', rstSent: first.rstSent, rstRcvd: first.rstRcvd, dupe, myRefs: ContactParks.fromRecords(own),
       });
       remoteServer.sendSessionContacts();
     }
@@ -17705,6 +17682,7 @@ async function logContact(entry, opts) {
     const targets = LogAs.logAsTargets(rec.logAs);
     const copies = targets.length > 1 ? LogAs.splitForOperators(rec, targets) : [rec];
     for (const q of copies) {
+      const bookOf = bookOfCopy(q, activeCall); // before the save, which strips logAs
       let r;
       if (opts.replyOnWrite) {
         const w = await LogAfterWrite.untilWritten((onWritten) => saveQsoRecord(q, { ...opts, onWritten }));
@@ -17718,7 +17696,7 @@ async function logContact(entry, opts) {
       }
       if (!first) first = r;
       if (r && r.success) {
-        q.bookOf = (typeof q.logAs === 'string' && q.logAs.trim()) ? q.logAs.trim().toUpperCase() : activeCall;
+        q.bookOf = bookOf;
         written.push(q);
         if (!r.forwarded) chased.push(...sotaChaseSummits(q)); // not a guest's or another desktop's contact
       } else if (!failure) failure = r;
@@ -17727,8 +17705,7 @@ async function logContact(entry, opts) {
   const sotaNote = settings.sotaUpload ? chaseNotUploadedNotice(calls, chased) : null; // #1388
   if (sotaNote) showSotaNotice(sotaNote);
   if (written.length && mine.from === 'activation') activationNoteContact(actAt);
-  // The live activation list hears of it here, once, whichever surface saved
-  // it; the main window's own forms list it themselves (opts.listed). #508
+  // The live activation list hears of it here, once; the main window's own forms list it (opts.listed). #508
   if (written.length) {
     try { announceActivationContact(written, ActivationAnnounce.announceTargets(opts)); } catch (err) {
       console.error('[Activation] live list not told:', err.message);
@@ -18196,7 +18173,7 @@ async function saveQsoRecord(qsoData, opts) {
     // On a 124k-QSO log that held the main process ~1 s after every save with
     // the ECHOCAT server merely listening, and the FT8 engine missed the 73's
     // slot (IK4IDF 2026-10-17). A device that connects later gets the log then.
-    if (remoteServer && remoteServer.running && remoteServer.hasClient()) {
+    if (!logAs && remoteServer && remoteServer.running && remoteServer.hasLogClient()) { // not another operator's log
       const logPath = ops.adifLogPath || path.join(app.getPath('userData'), 'potacat_qso_log.adi');
       const qsos = parseAllRawQsos(logPath);
       const mapped = CallZones.withQsoZones(qsos.map((q, i) => ({ idx: i, ...q })), callZonesOf); // + derived CQ/ITU zones (display only)
@@ -20757,7 +20734,7 @@ function maybeHopBand() {
   // The purpose lets the band-change ATU tune skip a receive-only hop (#747).
   tuneRadio(mhz * 1000, 'DIGU', undefined, { purpose: 'wspr-hop' }); // kHz dial; WSPR rides USB/DIGU
   _jtcatExpectedDialHz = Math.round(mhz * 1e6); // pre-TX dial guard anchor: the hop is JTCAT's own move (#1360)
-  settings.wsprDial = mhz;
+  settings.wsprDial = mhz; pushActivityState(); // the push tells remote surfaces the band (#1566)
   sendCatLog(`[JTCAT] WSPR band hop → ${nb} (${mhz.toFixed(4)} MHz) for the next cycle`);
   if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-wspr-hop-band', { band: nb });
   if (win && !win.isDestroyed()) win.webContents.send('jtcat-wspr-hop-band', { band: nb });
@@ -28892,9 +28869,7 @@ function cancelAllCwSends() {
 // subsequent ipcMain.handle registration in the .then() block, producing
 // the "No handler registered" errors for save-settings / save-qso /
 // QRZ lookup / rig switching reported in v1.5.17.
-const launcher = require('./main/launcher')({
-  appRoot: __dirname, app, path, fs, sendCatLog, resolveCloudflaredPath,
-});
+const launcher = require('./main/launcher')({ settingsOwner, tunnelOwner, appRoot: __dirname, app, sendCatLog });
 const {
   _refreshInstalledLauncher, launcherCloudSync, _installLauncher, _uninstallLauncher, _launcherStatus,
   launcherDiagLine, _startLauncher,
@@ -31951,7 +31926,7 @@ function connectRemote() {
     // need a separate jtcat-set-wspr-dial message (the popout uses one locally).
     if (ft8Engine && ft8Engine._mode === 'WSPR' && band) {
       const mhz = wsprBands.dialForBand(band);
-      if (mhz) ft8Engine.setWsprDial(mhz);
+      if (mhz) { ft8Engine.setWsprDial(mhz); pushActivityState(); }
       // The web page sends a WSPR band with no freqKhz: the dial is the host's
       // to choose, so it is the host's to tune (it never was, on any band).
       if (mhz && !freqKhz) {
@@ -37910,7 +37885,7 @@ const {
 const echocatEvents = require('./main/echocat-events')({ onRemoteServer, fetchActiveEvents, setEventSubscription, setEventItemManual, sendCatLog });
 
 // --- Update check: main/updates.js ---
-const updates = require('./main/updates')({ app, fs, path, ipcMain, sendCatLog, txAtQuit });
+const updates = require('./main/updates')({ windows, tunnelOwner, app, ipcMain, sendCatLog, txAtQuit });
 const { checkForUpdates } = updates;
 
 // --- Pop-out windows: each file opens its own and tells the owner, `windows` ---
@@ -37936,9 +37911,7 @@ const conditionsWindow = require('./main/conditions-window')({
 /** Tells the files in main/ the new value of a variable they read. Called right
  *  after each assignment (test/main-process-names-test.js checks that). */
 function shareWithMain() {
-  windows.set('main', win); windows.set('jtcat', jtcatPopoutWin); ctyOwner.set(ctyDb); serverOwner.set(remoteServer); patOwner.set(patClient); patCodesOwner.set(_patServiceCodes); settingsOwner.set(settings);
-  launcher.share({ settings, cloudTunnel });
-  updates.share({ win, cloudTunnel });
+  windows.set('main', win); windows.set('jtcat', jtcatPopoutWin); ctyOwner.set(ctyDb); serverOwner.set(remoteServer); patOwner.set(patClient); patCodesOwner.set(_patServiceCodes); settingsOwner.set(settings); tunnelOwner.set(cloudTunnel);
 }
 
 // --- Anonymous telemetry ---
@@ -47610,7 +47583,7 @@ const CloudShacks = require('./lib/cloud-shacks');
   ipcMain.handle('profiles-list', () => {
     return {
       active: settings && settings.activeProfile ? String(settings.activeProfile).toUpperCase() : null,
-      profiles: listProfiles(),
+      profiles: listProfiles(), archiveNotes: echocatPairing.archiveNotes(remoteServer),
     };
   });
   ipcMain.handle('profiles-add', (_e, callsign) => { const r = addProfile(callsign); pushOperatorsToClients(); return r; });
@@ -50192,7 +50165,7 @@ const CloudShacks = require('./lib/cloud-shacks');
   ipcMain.on('jtcat-set-wspr-dial', (_e, bandOrMHz) => {
     if (!ft8Engine || typeof ft8Engine.setWsprDial !== 'function') return;
     const mhz = typeof bandOrMHz === 'string' ? wsprBands.dialForBand(bandOrMHz) : Number(bandOrMHz);
-    if (mhz) { ft8Engine.setWsprDial(mhz); settings.wsprDial = mhz; }
+    if (mhz) { ft8Engine.setWsprDial(mhz); settings.wsprDial = mhz; pushActivityState(); }
   });
   // WSPR beacon controls. txPct/dBm persist; `enabled` starts/stops the
   // scheduler-driven transmit loop. Attended-only (Part 97) — bounded by the
@@ -50212,7 +50185,7 @@ const CloudShacks = require('./lib/cloud-shacks');
         ? `[JTCAT] WSPR band hop ON: ${jtcatWsprHopBands.join(' → ')} (${jtcatWsprHopDwell} cycle${jtcatWsprHopDwell > 1 ? 's' : ''}/band)`
         : (opts.enabled ? '[JTCAT] WSPR band hop needs at least 2 bands selected' : '[JTCAT] WSPR band hop OFF'));
     }
-    saveSettings(settings);
+    saveSettings(settings); pushActivityState();
   });
   // FTx mode hop config from the popout gear popover (Barry 2026-09-07).
   ipcMain.on('jtcat-mode-hop', (_e, opts) => {

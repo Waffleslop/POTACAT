@@ -22,11 +22,16 @@ wrangler deploy
 - Same user pinging 10 times = 1 key (idempotent)
 - DAU = count of `day:{date}:*` keys for a given date
 
-### Cron (05:00 UTC daily)
-- Counts yesterday's `day:` keys → DAU
-- Writes `summary:{YYYY-MM-DD}` with `{ dau, versions, platforms, totalQsos, totalRespots }` (2-year TTL)
-- On the 1st of each month, scans all `day:{YYYY-MM}-*` keys for unique users → MAU
-- Writes `summary-month:{YYYY-MM}` with `{ mau, versions, platforms }` (2-year TTL)
+### Cron (05:00 UTC daily), `usage-totals.js`
+- Counts yesterday's `day:` keys → `summary:{YYYY-MM-DD}` with `{ dau, versions, platforms, totalQsos, totalRespots }` (2-year TTL)
+- Counts each of the last three months that is over and has no count yet → `summary-month:{YYYY-MM}` with
+  `{ mau, versions, platforms }` (2-year TTL). `countedFrom` is there when the month's first markers were already gone.
+- A day that has markers and no count yet is counted too, with `dau` only. A month counted more than a month late has empty
+  `versions` and `platforms`: what an install runs now is not what it ran then. Markers last 90 days, so a fault has to be repaired within that time.
+- Writes the two cached answers the public endpoints serve, each with `updatedAt`. If `updatedAt` is more than a day old, the
+  cron is failing.
+- Cloudflare allows 1,000 KV operations a run. A `get` of up to 100 keys is one. Never read keys one by one here: that stopped
+  the totals on 2026-10-20. `test/usage-totals-test.js` runs the count against that limit.
 
 ## Endpoints
 
@@ -54,8 +59,7 @@ wrangler deploy
 
 ## Timeline After Deploy
 
-- **Immediately**: "Active Today" count works (live query of `day:{today}:*` keys)
-- **Next day (05:00 UTC)**: First DAU data point appears in chart
+- **Next 05:00 UTC**: every public number is counted again; nobody can start the count from outside
 - **1st of next month**: First MAU data point appears
 - **90 days**: Full DAU chart fills out
 

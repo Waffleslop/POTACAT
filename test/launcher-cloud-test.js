@@ -67,6 +67,14 @@ function request(port, { method = 'GET', p = '/', headers = {} } = {}) {
     const ids = L.readPairedDevices(DIR).map((d) => d.id).sort();
     assert.deepStrictEqual(ids, ['old', 'root', 'w7']);
   });
+  await check('a device revoked in POTACAT is refused, even while a settings file still has it', () => {
+    const list = path.join(DIR, 'profiles', require('../lib/revoked-pairings').FILE_NAME);
+    for (const f of [list, list + '.bak']) {
+      fs.writeFileSync(f, JSON.stringify({ ids: ['w7'] }));
+      assert.deepStrictEqual(L.readPairedDevices(DIR).map((d) => d.id).sort(), ['old', 'root']);
+      fs.unlinkSync(f);
+    }
+  });
   await check('a device token works from anywhere; the callsign only off the tunnel; an expired device never', () => {
     const devices = L.readPairedDevices(DIR);
     const now = Date.now();

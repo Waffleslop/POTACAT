@@ -41,7 +41,7 @@
     "main/events.js": 10,
     "main/expeditions.js": 4,
     "main/js8-send.js": 8,
-    "main/launcher.js": 8,
+    "main/launcher.js": 5,
     "main/log-import.js": 11,
     "main/logbook-forwarding.js": 14,
     "main/logbook-uploads.js": 15,
@@ -58,7 +58,7 @@
     "main/spot-processing.js": 9,
     "main/sstv-sideband.js": 10,
     "main/tx-at-quit.js": 6,
-    "main/updates.js": 8,
+    "main/updates.js": 6,
     "main/watchlist.js": 6,
     "main/winlink-catalog.js": 13,
     "main/winlink-diagnostics.js": 12,
@@ -104,7 +104,7 @@
     "main/events.js": 10,
     "main/expeditions.js": 4,
     "main/js8-send.js": 8,
-    "main/launcher.js": 8,
+    "main/launcher.js": 5,
     "main/log-import.js": 11,
     "main/log-window.js": 12,
     "main/logbook-forwarding.js": 14,
@@ -136,7 +136,7 @@
     "main/supply-voltage.js": 4,
     "main/tailscale-certs.js": 5,
     "main/tx-at-quit.js": 6,
-    "main/updates.js": 8,
+    "main/updates.js": 6,
     "main/watchlist.js": 6,
     "main/window-look.js": 5,
     "main/winlink-catalog.js": 13,
@@ -150,5 +150,7 @@
     "main/worked-roster.js": 12
   },
   "textTests": 819,
-  "raised": []
+  "raised": [
+    {"measure":"textTests","by":1,"why":"test/jtcat-slice-click-hold-test.js runs the slice waterfall click and the handler behind it against a real engine; both sit inside files that cannot be loaded alone (#1570)"}
+  ]
 }

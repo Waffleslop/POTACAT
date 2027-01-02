@@ -11,6 +11,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { EventEmitter } = require('events');
+const { ownedValue, ownedValues } = require('../lib/owned-value');
 const line = require('../lib/mac-update-line');
 const { problem } = require('../scripts/check-release-line');
 
@@ -87,11 +88,12 @@ async function check({ current, platform = 'darwin', release = '21.6.0', signed 
     const file = require.resolve('../main/updates.js');
     delete require.cache[file];
     const log = [];
+    const windows = ownedValues(['main']);
     const updates = require(file)({
-      app: { getVersion: () => current, getPath: () => dir }, fs, path, ipcMain: { on() {}, handle() {} },
+      windows, tunnelOwner: ownedValue(), app: { getVersion: () => current, getPath: () => dir }, ipcMain: { on() {}, handle() {} },
       sendCatLog: (l) => log.push(l), txAtQuit: { before: (fn) => fn() },
     });
-    updates.share({ win: { isDestroyed: () => false, webContents: { send: (ch, ...d) => sent.push([ch, ...d]) } }, cloudTunnel: null });
+    windows.set('main', { isDestroyed: () => false, webContents: { send: (ch, ...d) => sent.push([ch, ...d]) } });
     updates.checkForUpdates({ manual });
     const settled = () => sent.some(([ch, d]) => ['update-up-to-date', 'update-error', 'update-available'].includes(ch) || (ch === 'update-check-status' && d.outcome !== 'checking'));
     for (let i = 0; i < 300 && !settled(); i++) await new Promise((r) => setTimeout(r, 5));

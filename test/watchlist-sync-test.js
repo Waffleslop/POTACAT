@@ -43,7 +43,7 @@ test('wired: blob, demux (guest refused), handler, window, desktop Settings echo
   const main = R('main.js');
   const rs = R('lib/remote-server.js');
   assert.ok(/    watchlist: settings\.watchlist \|\| '',/.test(main), 'the blob carries the raw list');
-  assert.ok(/const \{ sstvTemplates, sstvTextElements, watchlist, \.\.\.rest \} = s;/.test(rs), 'a Guest Pass gets no watchlist');
+  assert.ok(/const \{ sstvTemplates, sstvTextElements, watchlist, contestHistory, \.\.\.rest \} = s;/.test(rs), 'a Guest Pass gets no watchlist');
   const demux = rs.slice(rs.indexOf("case 'watchlist-edit':"), rs.indexOf("case 'set-cluster-node':"));
   assert.ok(/if \(ws\._passSession\)/.test(demux) && /'Guest Pass cannot change the watchlist\.'/.test(demux));
   const h = main.slice(main.indexOf("remoteServer.on('watchlist-edit'"), main.indexOf("remoteServer.on('set-cluster-node'"));
