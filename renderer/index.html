@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="landmarks.css">
   <link rel="stylesheet" href="channels.css">
+  <link rel="stylesheet" href="cw-achievements.css">
 </head>
 <body>
   <div class="titlebar">
@@ -1587,6 +1588,8 @@
               </div>
               <div class="summary-card-actions">
                 <button type="button" id="summary-op-add">+ Add operator</button>
+                <button type="button" id="cw-awards-open" hidden>Achievements</button>
+                <button type="button" id="cw-awards-show" hidden>Show achievements</button>
               </div>
               <div class="summary-help">Each operator has their own callsign, grid, watchlist, logbook, macros, and Cloud account. Switching restarts POTACAT.</div>
             </div>
@@ -5917,6 +5920,23 @@
   <script src="sounds.js"></script>
   <script src="app/great-circle.js"></script>
   <script src="../lib/menu-close-click.js"></script>
+  <div id="cw-awards-notice" role="status" hidden></div>
+  <dialog id="cw-awards" aria-labelledby="cw-awards-title">
+    <div class="award-title"><h2 id="cw-awards-title">Achievements</h2>
+      <button type="button" id="cw-awards-close">Close</button>
+    </div>
+    <nav aria-label="Achievements">
+      <button type="button" data-view="goals">My Goals</button>
+      <button type="button" data-view="explore">Explore</button>
+      <button type="button" data-view="history">History</button>
+    </nav>
+    <div id="cw-awards-content"></div>
+    <footer>
+      <label><input type="checkbox" id="cw-awards-alerts"> Silent milestone notices</label>
+      <button type="button" id="cw-awards-hide">Hide achievements</button>
+    </footer>
+  </dialog>
+  <script src="cw-achievements.js"></script>
   <script src="log-backups.js"></script>
   <script src="app/settings-open.js"></script>
   <script src="app/settings-save.js"></script>

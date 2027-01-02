@@ -856,6 +856,8 @@ const TESTS = [
   'test/meter-box-test.js', // NJ2DX 2026-11-21: the S-meter box is clamped on screen as it appears, and draws with the theme's colours
   'test/yaesu-fa-digits-test.js',
   'test/yaesu-audit-ft891-test.js', // Yaesu CAT audit: FT-891 preamp, AGC, PROC, CW text, RTTY
+  'test/cw-achievements-test.js',
+  'test/cw-achievements-layout-test.js',
   'test/log-as-test.js',
   'test/save-qso-stall-test.js',
   'test/pota-sync-login-test.js',

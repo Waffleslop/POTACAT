@@ -37545,9 +37545,8 @@ const spotWindows = require('./main/spot-windows')({
 });
 const activationMapWindow = require('./main/activation-map-window')({ appRoot: __dirname, ipcMain, BrowserWindow, nativeImage, windows, windowLook });
 const { renderActivationShareImage } = activationMapWindow;
-const logbookWindow = require('./main/logbook-window')({
-  appRoot: __dirname, ipcMain, BrowserWindow, windows, windowLook, getFreqHz: () => _currentFreqHz, sendCatLog,
-});
+const cwAchievements = require('./main/cw-achievements')({ ipcMain, getSettings: () => settings, profileDir, getLogPath: qsoLogPath, getWin: () => win, listProfiles });
+const logbookWindow = require('./main/logbook-window')({ appRoot: __dirname, ipcMain, BrowserWindow, windows, windowLook, getFreqHz: () => _currentFreqHz, sendCatLog });
 const logWindow = require('./main/log-window')({
   appRoot: __dirname, ipcMain, BrowserWindow, windows, windowLook, clusterClients, isQuiet: () => _logPopoutQuiet, onClosed: logWindowClosed,
 });
@@ -41016,11 +41015,11 @@ app.whenReady().then(() => {
       win: () => win,
       getSettings: () => settings,
       saveSettings: (s) => { Object.assign(settings, s); saveSettings(settings); },
-      getLogPath: () => settings.adifLogPath || path.join(app.getPath('userData'), 'potacat_qso_log.adi'),
-      loadWorkedQsos: () => loadWorkedQsos(),
+      getLogPath: qsoLogPath, loadWorkedQsos: () => loadWorkedQsos(),
       // #1311: QSOs another device logged reach the open Logbook window and
       // the worked-park marks as the N3FJP pull's do, not only after a restart.
       onLogMerged: () => {
+        cwAchievements.refresh(true);
         loadWorkedParks();
         scheduleEventBoardRescan(null); // an edit or delete made on another device (#1370)
         if (qsoPopoutWin && !qsoPopoutWin.isDestroyed()) qsoPopoutWin.webContents.send('qso-popout-refresh');
@@ -46896,9 +46895,9 @@ const TunnelClaim = require('./lib/tunnel-claim');
       sendDxccData();
     }
 
-    // Reload worked callsigns if log path changed
     if (adifLogPathChanged) {
       loadWorkedQsos();
+      cwAchievements.refresh(true);
     }
 
     // Reload worked parks if CSV path changed
