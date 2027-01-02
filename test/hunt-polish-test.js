@@ -42,17 +42,17 @@ test('#1320: the window TX button shows what main says TX is, and no QSO or Run 
   // main.js: every push reads the state then; null while this window drives another shack.
   const sent = [];
   const m = {
-    setImmediate: (fn) => fn(), remote: false, on: false, isRemoteMode: () => m.remote, jtcatTxHold: { txShown: () => m.on },
+    setImmediate: (fn) => fn(), remote: false, on: false, isRemoteMode: () => m.remote, jtcatTxHold: { txShown: () => m.on, txNews: () => false }, _remoteBridgeState: { txOn: null },
     jtcatPopoutWin: { isDestroyed: () => false, webContents: { send: (ch, d) => sent.push([ch, d.on]) } },
   };
   vm.createContext(m);
   vm.runInContext(main.slice(main.indexOf('function jtcatTxStatePush() {'), main.indexOf('function jtcatRunCallersWindowMs()')) + '\nthis.push = jtcatTxStatePush;', m);
-  m.push(); m.on = true; m.push(); m.remote = true; m.push();
-  assert.deepStrictEqual(sent, [['jtcat-tx-on', false], ['jtcat-tx-on', true], ['jtcat-tx-on', null]]);
+  m.push(); m.on = true; m.push(); m.remote = true; m.push(); m._remoteBridgeState.txOn = true; m.push();
+  assert.deepStrictEqual(sent, [['jtcat-tx-on', false], ['jtcat-tx-on', true], ['jtcat-tx-on', null], ['jtcat-tx-on', true]]);
   assert.strictEqual(main.split("jtcatManager.on('tx-enabled', jtcatTxStatePush);").length, 3, 'one engine and several');
 
   // The window's own button code, told by main.
-  const btn = { active: false, textContent: '', classList: { toggle: (c, on) => { btn.active = on; } } };
+  const btn = { active: false, textContent: '', classList: { toggle: (c, on) => { btn.active = on; } }, setAttribute() {} };
   let tell = null;
   const w = { document: { getElementById: () => btn }, JtcatTxState: require('../lib/jtcat-tx-state'), window: { api: { onJtcatTxOn: (cb) => { tell = cb; } } }, txEnabled: false };
   vm.createContext(w);

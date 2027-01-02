@@ -12,22 +12,27 @@ const pending = [];
 let pass = 0, fail = 0;
 const test = (name, fn) => pending.push([name, fn]);
 
+const settle = () => new Promise((r) => setImmediate(r));
 const MIN = 60000, ME = 'W5XY';
+// The JS8 worker says so when its addon is not built here; nothing below needs it.
+require('../lib/js8-engine').Js8Engine.prototype._onWorkerMessage = () => {};
 function fakeEngine() {
   return { _txEnabled: false, _txActive: false, msg: '', setTxMessage(m) { this.msg = m; } };
 }
 // A shack: two QSO slots, Run and Hunt, and what the hold asks it to do.
 function shack(engines) {
-  const s = { t: 1e6, qsos: { popout: null, remote: null }, hunt: false, run: '', did: [], logs: [], notices: [], line: [] };
+  const s = { t: 1e6, qsos: { popout: null, remote: null }, hunt: false, run: '', will: false, did: [], logs: [], notices: [], spot: [], line: [], pushed: 0 };
   s.engines = engines || [fakeEngine()];
   s.hold = createTxHold({
     engines: () => s.engines, engineOf: (q) => q.engine || s.engines[0],
     qso: (surface) => s.qsos[surface], put: (surface, q) => { s.qsos[surface] = q; },
     hunting: () => s.hunt, runOwner: () => s.run, windowMs: () => MIN,
     resumeRun: (o) => s.did.push('run ' + o),
-    freshCq: async (m) => { s.did.push('cq ' + m); return { phase: 'cq', fresh: true }; },
+    freshCq: async (m, wanted) => { s.did.push('cq ' + m); s.wanted = wanted; if (s.during) { await null; s.during(); } return wanted() ? { phase: 'cq', fresh: true } : null; },
+    standDown: () => { s.did.push('stand down'); s.run = ''; s.hunt = false; }, willSend: () => s.will,
+    spotNotice: (m) => s.spot.push(m), txPush: () => { s.pushed++; s.hold.txTold(); },
     lifted: () => s.did.push('lifted'), changed: () => s.did.push('changed'),
-    huntStatus: { txOff: () => s.line.push('off'), txOn: () => s.line.push('on') },
+    huntStatus: { txOff: (hunting) => s.line.push(hunting ? 'off, Hunt' : 'off'), txOn: () => s.line.push('on') },
     notice: (m) => s.notices.push(m), log: (m) => s.logs.push(m),
   }, () => s.t);
   for (const e of s.engines) s.hold.guard(e);
@@ -137,9 +142,9 @@ test('Hunt: its own line says it, off and on', () => {
   s.hunt = true; s.run = 'popout'; // its fallback Run
   s.hold.txSwitch(false);
   s.hold.waits('popout');
-  assert.deepStrictEqual([s.line, s.notices], [['off'], []]);
+  assert.deepStrictEqual([s.line, s.notices], [['off, Hunt'], []]);
   s.hold.operatorStarts();
-  assert.deepStrictEqual(s.line, ['off', 'on']);
+  assert.deepStrictEqual(s.line, ['off, Hunt', 'on']);
 });
 
 test('TX on: a contact is gone on with only if they called us, or TX went off, within a minute', () => {
@@ -199,7 +204,7 @@ test('the operator\'s own CQ, minutes later: built again with its modifier, neve
   s.t += 10 * MIN;
   s.hold.txSwitch(true);
   assert.strictEqual(s.engines[0].msg, '');
-  await null; await null;
+  await settle();
   assert.deepStrictEqual(did(s), ['cq POTA']);
   assert.strictEqual(s.qsos.remote.fresh, true);
   assert.strictEqual(cqModifier({ myCall: ME, txMsg: 'CQ W5XY EM12' }), '');
@@ -238,7 +243,7 @@ test('TX never turned off: a press or TX on changes nothing but the main engine\
   s.t += 10 * MIN;
   s.hold.operatorStarts(); s.hold.operatorStarts(true); s.hold.tick([]); s.hold.txSwitch(true);
   assert.ok(s.qsos.popout);
-  assert.deepStrictEqual([s.did, s.line, s.notices, s.logs], [[], [], [], []]);
+  assert.deepStrictEqual([did(s), s.line, s.notices, s.logs], [[], [], [], []]);
   assert.deepStrictEqual(s.engines.map((e) => e._txEnabled), [true, false]);
   assert.strictEqual(s.hold.holdsBack('x'), false);
   assert.strictEqual(s.hold.spotWaits('K1ABC'), false);
@@ -248,10 +253,10 @@ test('what is held is said once for each thing, and again after the next TX off'
   const s = shack();
   s.hold.txSwitch(false);
   for (let i = 0; i < 3; i++) { assert.ok(s.hold.spotWaits('K1ABC')); assert.ok(s.hold.holdsBack('JS8 mail')); }
-  assert.deepStrictEqual(s.notices, ['TX is off: K1ABC is not called until you turn TX on.', 'TX is off: JS8 mail waits until you turn TX on or send something.']);
+  assert.deepStrictEqual([s.spot, s.notices], [['TX is off: K1ABC is not called until you turn TX on.'], ['TX is off: JS8 mail waits until you turn TX on or send something.']]);
   s.hold.txSwitch(true); s.hold.txSwitch(false);
   s.hold.spotWaits('K1ABC');
-  assert.strictEqual(s.notices.length, 3);
+  assert.strictEqual(s.spot.length, 2);
 });
 
 test('the TX button: on while Run or Hunt will send by itself, off while they wait', () => {
@@ -266,6 +271,142 @@ test('the TX button: on while Run or Hunt will send by itself, off while they wa
   }
   s.hunt = false;
   assert.strictEqual(s.hold.txShown(), true, 'the engine is on');
+});
+
+test('the TX button reads on for what else will send by itself (an armed spot, a beacon); the devices hear each change', () => {
+  const s = shack();
+  s.hold.txTold();
+  s.will = true;
+  assert.deepStrictEqual([s.hold.txShown(), s.hold.txNews()], [true, true]);
+  s.hold.tick([]);
+  assert.deepStrictEqual([s.pushed, s.hold.txNews()], [1, false], 'found within a cycle');
+  s.hold.tick([]);
+  assert.strictEqual(s.pushed, 1, 'only a change');
+  s.hold.txSwitch(false);
+  assert.strictEqual(s.hold.txShown(), false);
+});
+
+test('TX off pressed again a minute later does not make an old contact current', () => {
+  const s = shack();
+  s.qsos.popout = contact('K1ABC');
+  s.hold.txSwitch(false);
+  s.t += MIN - 1; s.hold.txSwitch(false); s.t += 2;
+  s.hold.txSwitch(true);
+  assert.strictEqual(s.qsos.popout, null);
+});
+
+test('while it is held the line is said again each cycle, for a device that joined since', () => {
+  const s = shack();
+  s.hold.txSwitch(false);
+  s.hold.tick([]); s.hold.tick([]);
+  assert.deepStrictEqual(s.line, ['off', 'off', 'off']);
+  const sent = [], logs = [];
+  const line = require('../lib/jtcat-hunt-status').createHuntStatus({ send: (x) => sent.push(x), log: (m) => logs.push(m) });
+  line.txOff(false); line.txOff(false); line.txOff(true); line.txOn();
+  assert.strictEqual(logs.length, 1, 'logged once');
+  assert.deepStrictEqual(sent.map((x) => x.text || x), [sent[0].text, sent[0].text, 'Hunt: waiting, TX is off. Turn TX on to go on.', { off: true }]);
+  assert.match(sent[0].text, /^TX is off: /);
+});
+
+test('Run on, TX off, the operator calls a station: Run goes on when that contact is over', () => {
+  for (const surface of ['popout', 'remote']) {
+    const s = shack();
+    s.run = 'popout';
+    s.qsos.popout = { phase: 'cq', call: null, txMsg: 'CQ' };
+    s.hold.txSwitch(false);
+    s.hold.tick([]);
+    s.hold.operatorStarts(true);
+    const q = s.qsos[surface] = contact('N8PFK');
+    s.hold.tick([]); q.phase = 'done'; s.hold.tick([]);
+    assert.deepStrictEqual(did(s), [], 'not during it');
+    s.qsos[surface] = null;
+    s.hold.tick([]);
+    assert.deepStrictEqual(did(s), ['run popout'], surface);
+    s.hold.tick([]);
+    assert.strictEqual(did(s).length, 1, 'once');
+  }
+});
+
+test('Run that has its CQ, was stopped, or is held again is owed nothing', () => {
+  for (const then of [(s) => { s.qsos.popout = { phase: 'cq', call: null }; }, (s) => { s.run = ''; }, (s) => s.hold.txSwitch(false)]) {
+    const s = shack();
+    s.run = 'popout';
+    s.hold.txSwitch(false); s.hold.operatorStarts(true);
+    then(s);
+    s.hold.tick([]);
+    s.qsos.popout = null; s.run = 'popout';
+    s.hold.tick([]);
+    assert.deepStrictEqual(did(s), []);
+  }
+});
+
+test('the CQ is being built again: a station picked, a cancel or TX off meanwhile wins', async () => {
+  const picked = contact('N8PFK');
+  const cases = {
+    'picked here': [(s) => { s.qsos.popout = picked; }, picked, null],
+    'picked on a device': [(s) => { s.qsos.remote = picked; }, null, picked],
+    cancelled: [(s) => { s.qsos.popout = null; }, null, null],
+  };
+  for (const [name, [during, popout, remote]] of Object.entries(cases)) {
+    const s = shack();
+    s.qsos.popout = { mode: 'cq', phase: 'cq', call: null, myCall: ME, txMsg: 'CQ W5XY EM12' };
+    s.hold.txSwitch(false); s.t += 10 * MIN;
+    s.during = () => during(s);
+    s.hold.txSwitch(true);
+    await settle();
+    assert.deepStrictEqual([s.qsos.popout, s.qsos.remote], [popout, remote], name);
+  }
+  const s = shack();
+  const old = s.qsos.popout = { mode: 'cq', phase: 'cq', call: null, myCall: ME, txMsg: 'CQ W5XY EM12' };
+  s.hold.txSwitch(false); s.t += 10 * MIN;
+  s.during = () => s.hold.txSwitch(false);
+  s.hold.txSwitch(true);
+  await settle();
+  assert.strictEqual(s.qsos.popout, old, 'TX off: it waits again');
+  s.during = null; s.t += 10 * MIN; s.hold.txSwitch(true); await settle();
+  assert.strictEqual(s.qsos.popout.fresh, true);
+});
+
+test('Run\'s next CQ is not wanted after a station was picked or Run stopped; Run is owed it', () => {
+  const s = shack();
+  s.run = 'popout';
+  const wanted = s.hold.runWanted('popout');
+  assert.strictEqual(wanted(), true);
+  s.qsos.remote = contact('N8PFK');
+  assert.strictEqual(wanted(), false);
+  s.hold.tick([]); s.qsos.remote = null; s.hold.tick([]);
+  assert.deepStrictEqual(did(s), ['run popout']);
+  const stopped = s.hold.runWanted('popout');
+  s.run = '';
+  assert.strictEqual(stopped(), false);
+});
+
+test('the owner\'s choice comes back after a pass', () => {
+  const s = shack();
+  const e = s.engines[0];
+  s.run = 'popout'; s.qsos.popout = contact('K1ABC'); e.msg = s.qsos.popout.txMsg;
+  s.hold.txSwitch(false);
+  s.hold.lend();
+  assert.deepStrictEqual([s.qsos.popout, e.msg, did(s)], [null, '', ['stand down']], 'nothing of the owner\'s is left waiting');
+  s.hold.txSwitch(true);
+  s.hold.giveBack();
+  assert.deepStrictEqual([s.hold.txHeld(), e._txEnabled, s.line.at(-1)], [true, false, 'off']);
+  s.hold.txSwitch(true);
+  s.hold.lend();
+  s.hold.txSwitch(false);
+  s.hold.giveBack();
+  e._txEnabled = true;
+  assert.deepStrictEqual([s.hold.txHeld(), e._txEnabled, did(s).length], [false, true, 1], 'the owner had TX on');
+  s.hold.giveBack();
+  assert.strictEqual(s.hold.txHeld(), false, 'once');
+});
+
+test('a pass with TX never turned off touches nothing', () => {
+  const s = shack();
+  s.qsos.popout = contact('K1ABC');
+  s.hold.lend(); s.hold.giveBack();
+  assert.ok(s.qsos.popout);
+  assert.deepStrictEqual([s.did, s.line], [[], []]);
 });
 
 test('no engine running: TX off is still remembered, and nothing breaks', () => {

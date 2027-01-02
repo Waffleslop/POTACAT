@@ -164,6 +164,14 @@ test('inbound: stopped is normalized, the replay unpacks, Full Auto reads as thi
   assert.deepStrictEqual(u[0], ['jtcat-full-auto-cq-state', { active: true, owner: 'popout', reason: '', code: '' }]);
   // #1085: the shack's ULTRACAT unlock is not this window's (it is per computer).
   assert.strictEqual(u.length, 1);
+  // #2220: a shack that says whether its TX is on moves the TX button, and its QSO does not.
+  const says = { type: 'jtcat-ultracat-state', fullAutoCq: false, txOn: true, txOff: false }, t = {};
+  assert.deepStrictEqual(B.IN['jtcat-qso-state']({ phase: 'reply' }, t)[0], ['jtcat-tx-on', { on: null }]);
+  B.trackState(t, says);
+  assert.deepStrictEqual(B.IN['jtcat-ultracat-state'](says)[1], ['jtcat-tx-on', { on: true }]);
+  assert.strictEqual(B.IN['jtcat-qso-state']({ phase: 'done' }, t).length, 1);
+  B.trackState(t, { type: 'jtcat-ultracat-state' });
+  assert.strictEqual(t.txOn, null, 'an older shack');
   const st = {};
   B.trackState(st, { type: 'jtcat-hold-tx-state', enabled: true });
   B.trackState(st, { type: 'jtcat-tune-state', active: true });

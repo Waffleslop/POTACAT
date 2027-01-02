@@ -147,7 +147,7 @@ function harness(settings, opts) {
     startFullAutoCq: async (owner, mod, so) => { calls.push(['startRun', owner, !!(so && so.auto)]); ctx.jtcatFullAutoCq = true; return true; },
     broadcastAutoCqState: () => {}, _jtcatSpottedHuntLogged: new Set(), jtcatAutoCqWorkedSession: new Set(),
     jtcatModeHopEnabled: () => false,
-    jtcatTxHold: { waits: () => false, operatorStarts() {} }, // TX is on: test/jtcat-run-callers-test.js
+    jtcatTxHold: { waits: () => false, runWanted: () => () => true, operatorStarts() {} }, // TX is on: test/jtcat-run-callers-test.js
     jtcatRunAnswerWaiting: () => false, // #1067: no caller waiting in these tests
   };
   const names = ['jtcatSessionLimitStart', 'jtcatSessionLimitPush', 'jtcatSessionLimitTick', 'jtcatSessionLimitStop',

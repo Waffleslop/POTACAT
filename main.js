@@ -7929,7 +7929,7 @@ function pushActivationToRemoteShack() {
 
 // The JTCAT bridge (lib/remote-bridge.js): pop-out IPC → the shack's wire,
 // and the shack's JTCAT frames → the pop-out channels.
-const _remoteBridgeState = { holdTx: false, fullAuto: false, tune: false, running: false, aprs: false, aprsListenOn: false, aprsRfSeen: new Map() };
+const _remoteBridgeState = { holdTx: false, fullAuto: false, tune: false, running: false, aprs: false, aprsListenOn: false, aprsRfSeen: new Map(), txOn: null };
 // APRS on the shack (#868): the APRS window's listening card shows the shack's
 // own state (its aprs-state, mapped by lib/remote-bridge.js IN), and this
 // desktop watches the shack's APRS while the window is open, so the stations
@@ -18760,7 +18760,7 @@ function broadcastSpotTarget(extra) {
   // Mirror to the ECHOCAT client (docs/mobile-handoff-spot-target.md) — the
   // method caches non-cleared state for connect hydration, so a phone that
   // reconnects mid-arm sees the banner immediately.
-  if (remoteServer) remoteServer.broadcastJtcatSpotTarget(payload);
+  if (remoteServer) remoteServer.broadcastJtcatSpotTarget(payload); jtcatTxStatePush(); // an armed spot will be called: TX reads on
 }
 
 function clearSpotTarget(reason, logLine) {
@@ -19691,9 +19691,8 @@ function broadcastFullAutoCqState(reason, opts) {
   // o.here: a Run start this computer's own JTCAT window asked for was refused
   // (#1085). Only that window hears why; nothing changed for the phone.
   if (o.here) { state.code = o.code || ''; state.reason = o.here; }
-  if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) {
-    jtcatPopoutWin.webContents.send('jtcat-full-auto-cq-state', state); jtcatTxStatePush();
-  }
+  jtcatTxStatePush();
+  if (!o.devices && jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-full-auto-cq-state', state);
   if (o.here) return;
   // Mirror to ECHOCAT clients (phone) so they can show the run indicator.
   // `reason` (display-ready string) rides along on stop/refusal pushes so
@@ -19705,7 +19704,7 @@ function broadcastFullAutoCqState(reason, opts) {
   if (remoteServer) {
     remoteServer.broadcastJtcatUltracatState({
       ultracat: !!settings.ultracat,
-      fullAutoCq: jtcatFullAutoCq, txOff: jtcatTxHold.txHeld(),
+      fullAutoCq: jtcatFullAutoCq, txOff: jtcatTxHold.txHeld(), txOn: jtcatTxHold.txTold(),
       owner: jtcatFullAutoCqOwner,
       maxQsoAttempts: jtcatMaxQsoRetries(),
       reason: reason || null,
@@ -19820,7 +19819,7 @@ function jtcatBroadcastTxSlotLock() {
 // Build a fresh CQ QSO object and start transmitting. Returns the QSO or null
 // if callsign/grid/engine aren't ready. Shared by re-arm; mirrors the manual
 // CQ button's message build.
-async function jtcatBuildCqQso(modifier) {
+async function jtcatBuildCqQso(modifier, stillWanted) {
   const myCall = onAirCall();
   const myGrid = (settings.grid || '').toUpperCase().substring(0, 4);
   if (!myCall || !myGrid || !ft8Engine) return null;
@@ -19841,6 +19840,7 @@ async function jtcatBuildCqQso(modifier) {
   // meant tryImmediateTx always failed its samples-ready check, silently
   // deferring the first CQ to the boundary poller.
   await ft8Engine.setTxMessage(txMsg);
+  if (stillWanted && !stillWanted()) return null; // the operator chose something else meanwhile
   const fired = ft8Engine.tryImmediateTx();
   sendCatLog(`[JTCAT] Run CQ ${fired ? `immediate TX (${msIntoCycle}ms into slot)` : `queued for next ${ft8Engine._txSlot} slot`}: ${txMsg}`);
   return qso;
@@ -19862,8 +19862,8 @@ async function rearmCq(owner) {
     jtcatFullAutoCqLastActivity = Date.now();
     return true;
   }
-  const qso = await jtcatBuildCqQso(jtcatFullAutoCqModifier);
-  if (!qso) { stopFullAutoCq('callsign/grid not set'); return false; }
+  const wanted = jtcatTxHold.runWanted(owner), qso = await jtcatBuildCqQso(jtcatFullAutoCqModifier, wanted);
+  if (!qso) { if (wanted()) stopFullAutoCq('callsign/grid not set'); return false; }
   // A re-arm follows real activity (a QSO finished, stalled, or the band came
   // back), so the drained-band counters start over.
   jtcatFullAutoCqUnanswered = 0;
@@ -19925,22 +19925,23 @@ const jtcatTxHold = require('./lib/jtcat-tx-hold').createTxHold({
   engines: () => [ft8Engine, ...(jtcatManager ? jtcatManager.sliceIds.map((id) => jtcatManager.getEngine(id)) : [])],
   engineOf: (q) => jtcatQsoEngine(q), qso: (surface) => (surface === 'remote' ? remoteJtcatQso : popoutJtcatQso),
   put: (surface, q) => { if (surface === 'remote') { remoteJtcatQso = q; remoteJtcatBroadcastQso(); } else { popoutJtcatQso = q; popoutBroadcastQso(); } },
-  hunting: () => jtcatAutoCqMode !== 'off' || !!jtcatHuntFallbackMode, runOwner: () => (jtcatFullAutoCq && jtcatFullAutoCqOwner) || '',
-  windowMs: () => jtcatRunCallersWindowMs(), resumeRun: (owner) => rearmCq(owner),
-  freshCq: (modifier) => jtcatBuildCqQso(modifier),
-  lifted: () => wsprRunOwedAtuTune(), huntStatus: jtcatHuntStatus, log: (m) => sendCatLog(m), changed: () => broadcastFullAutoCqState(),
+  hunting: () => jtcatAutoCqMode !== 'off' || !!jtcatHuntFallbackMode, runOwner: () => (jtcatFullAutoCq && jtcatFullAutoCqOwner) || '', windowMs: () => jtcatRunCallersWindowMs(),
+  resumeRun: (owner) => rearmCq(owner), freshCq: (modifier, wanted) => jtcatBuildCqQso(modifier, wanted),
+  standDown: () => { if (jtcatFullAutoCq) stopFullAutoCq('the station was lent'); setJtcatHuntMode('off'); },
+  willSend: () => !!(jtcatSpotTarget || js8HbEnabled || wsprBeaconArmed() || _jtcatRr73Watch.popout || _jtcatRr73Watch.remote), txPush: () => jtcatTxStatePush(),
+  lifted: () => wsprRunOwedAtuTune(), huntStatus: jtcatHuntStatus, log: (m) => sendCatLog(m), changed: () => broadcastFullAutoCqState(), spotNotice: (notice) => broadcastSpotTarget({ notice }),
   notice: (message) => {
     if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-qso-notice', { message });
     if (js8PopoutWin && !js8PopoutWin.isDestroyed()) js8PopoutWin.webContents.send('js8call-send-result', { ok: false, error: message });
+    if (/JS8/.test(message) && remoteServer && remoteServer.hasClient()) remoteServer.sendToClient({ type: 'js8-send-result', ok: false, error: message });
   },
 });
 
-// The JTCAT window's TX button follows the engine, not the QSO (lib/jtcat-tx-state.js). Sent after the
-// change in hand is complete; null while this window drives another shack, whose TX this PC cannot see.
+// The TX buttons (lib/jtcat-tx-state.js), after the change in hand: devices get txOn in the Run state; the window, the shack's it drives (null: not known).
 function jtcatTxStatePush() {
   setImmediate(() => {
-    if (!jtcatPopoutWin || jtcatPopoutWin.isDestroyed()) return;
-    jtcatPopoutWin.webContents.send('jtcat-tx-on', { on: isRemoteMode() ? null : jtcatTxHold.txShown() });
+    if (jtcatTxHold.txNews()) broadcastFullAutoCqState(undefined, { devices: true });
+    if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-tx-on', { on: isRemoteMode() ? _remoteBridgeState.txOn : jtcatTxHold.txShown() });
   });
 }
 
@@ -27198,7 +27199,7 @@ let passLease = null;
 function passLeaseBegin() {
   const who = passEnforcement.identity(settings.myCallsign || '');
   const host = String(settings.myCallsign || '').toUpperCase();
-  passLease = { call: who.call, js8Threads, hbWasOn: js8HbEnabled };
+  passLease = { call: who.call, js8Threads, hbWasOn: js8HbEnabled }; jtcatTxHold.lend(); clearSpotTarget('Guest Pass');
   sendCatLog(who.call
     ? `[pass] Station lent: on the air as ${who.call} (${who.source === 'guest' ? "the guest's account callsign" : 'the callsign written on the pass'}) until the pass ends`
     : `[pass] Station lent to a guest with no verified callsign: listen and log only, no transmit`);
@@ -27230,7 +27231,7 @@ function passLeaseBegin() {
 }
 function passLeaseEnd() {
   const host = String(settings.myCallsign || '').toUpperCase();
-  const was = passLease; passLease = null;
+  const was = passLease; passLease = null; clearSpotTarget('Guest Pass'); jtcatTxHold.giveBack();
   if (remoteServer && remoteServer.setLeaseCall) remoteServer.setLeaseCall(null);
   js8DropTx('the Guest Pass ended', { phone: false });
   if (was && was.js8Threads) js8Threads = was.js8Threads;
@@ -42853,7 +42854,7 @@ const CloudShacks = require('./lib/cloud-shacks');
   function spotTargetCallNow(source) {
     const tgt = jtcatSpotTarget;
     if (!tgt || !tgt.lastHeard) return; // button is disabled until heard, but guard anyway
-    if (popoutJtcatQso || remoteJtcatQso || jtcatFullAutoCq) {
+    if (!jtcatTxHold.txHeld() && (popoutJtcatQso || remoteJtcatQso || jtcatFullAutoCq)) { // with TX off they only wait
       broadcastSpotTarget({ notice: 'QSO in progress — target will fire when idle' });
       return;
     }

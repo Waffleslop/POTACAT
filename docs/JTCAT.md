@@ -87,9 +87,22 @@ Rule: a setting that is operating policy is per profile; a setting about this ma
   calling now or calls a fresh CQ; the operator's own CQ is built again. Run's listening CQ is dropped at the next decode
   cycle after TX off, so it takes no caller meanwhile; who calls is still remembered for the window.
 - A message already on the air goes out to its end, as before. Halt is not TX off: it ends Run and Hunt and sets no hold.
-- Shown: the TX button (lib/jtcat-tx-state.js, `jtcat-tx-on`: the engine's state, never guessed from a QSO except while
-  the window drives another shack), "Run: TX off" on the Run button, the Hunt line, and one notice for each thing held.
-  `jtcat-ultracat-state` carries `txOff` for devices.
+- Run that was on while the operator, with TX off, called a station or sent a CQ is owed its CQ: it goes on when that
+  contact is over (createRunOwed). A CQ being built (freshCq, runWanted) is dropped if a station is picked, the contact
+  cancelled or TX turned off meanwhile.
+- Call now on an armed spot with TX off replaces a contact or a Run that only waits.
+- A Guest Pass: the owner's choice is kept when it starts and comes back when it ends (lend, giveBack), so the guest's
+  own TX on or off lasts as long as the pass. With TX off, the owner's Run, Hunt and contact are put down at the start;
+  they are not restarted after. An armed spot is cleared at both ends.
+- The TX switch is beside HALT in the JTCAT window's controls bar (FT8, FT4, MSK144). PSK31, JTTY and WSPR have their
+  own bar and none there: PSK31 and JTTY send only what is typed, and WSPR has Beacon TX.
+- Shown: the TX button (lib/jtcat-tx-state.js) is on when an engine's TX is on, or when something will turn it on by
+  itself: Run, Hunt, an armed spot, the JS8 heartbeat, the WSPR beacon, a watched RR73. It is never guessed from a QSO,
+  except while the window drives an older shack that does not say. While held: "TX is off" in the Hunt line (also on
+  devices, each cycle), "Run: TX off" on the Run button, and one notice for each thing held.
+- On the wire: `jtcat-ultracat-state` carries `txOff` (held) and `txOn` (what the TX button shows), sent when either
+  changes and replayed at connect. ECHOCAT Web's TX button shows and toggles `txOn`. An armed spot that waits is said in
+  the `notice` of `jtcat-spot-target`, JS8 in `js8-send-result`.
 
 ### Chimes (jtcatChimeCall, jtcatChimeStop; machine-wide; Casey 2026-11-24)
 - Options > Sounds: "Chime when a station calls me" and "Chime when transmitting stops by itself". Each is a
