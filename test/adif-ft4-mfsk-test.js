@@ -47,6 +47,8 @@ test('adifModeSubmode: FT4 and FT2 -> MFSK + SUBMODE, any case, a stray submode 
   assert.deepStrictEqual(adifModeSubmode('FT4', 'NORMAL'), { mode: 'MFSK', submode: 'FT4' });
   assert.deepStrictEqual(adifModeSubmode('MFSK', 'FT4'), { mode: 'MFSK', submode: 'FT4' });
 });
+test('main.js starts the log answers (main/log-reads.js)', () => assert.ok(main.includes('\n  logReads.register();')));
+
 test('FT8 and voice/CW modes are not touched', () => {
   assert.deepStrictEqual(adifModeSubmode('FT8', ''), { mode: 'FT8', submode: '' });
   assert.deepStrictEqual(adifModeSubmode('SSB', ''), { mode: 'SSB', submode: '' });
@@ -157,7 +159,7 @@ test('Logbook ADIF export writes each record through adifExportRecord', () => {
   assert.ok(i > 0);
   const body = main.slice(i, main.indexOf('\n  });', i));
   assert.ok(/Object\.entries\(adifExportRecord\(q\)\)/.test(body), 'export-adif');
-  assert.ok(/const \{ adifAppMode, adifModeSubmode, adifExportRecord \} = require\('\.\/lib\/adif-mode'\);/.test(main));
+  assert.ok(/const \{ adifModeSubmode, adifExportRecord \} = require\('\.\/lib\/adif-mode'\);/.test(main));
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
