@@ -232,7 +232,7 @@ test('bridge wiring: gated worklet, edges from onTxState, main logs the line', (
   assert.ok(/new AudioWorkletNode\(_daxTxCtx, 'dax-tx-processor', \{ processorOptions: \{ gated: true, open: !!kiwiTxMuted \} \}\)/.test(html));
   assert.ok(/if \(wasMuted !== kiwiTxMuted\) _tapTxEdge\(kiwiTxMuted\);/.test(html));
   const main = read('main.js');
-  assert.ok(/require\('\.\/lib\/voice-tap-stats'\)/.test(main));
+  assert.ok(/require\('\.\.?\/lib\/voice-tap-stats'\)/.test(main));
   assert.ok(/if \(status\.txTap && typeof status\.txTap === 'object'\) \{\n\s+sendCatLog\(`\[Echo CAT Audio\] \$\{voiceTapOverSummary\(status\.txTap\)\.line\}`\);/.test(main));
 });
 

@@ -48,7 +48,7 @@ test('main.js: the clean-up really runs at quit, once, and PTT is released once,
     sstvQuietCancel: () => calls.push('wait dropped'),
     sstvManager: { stopAll: () => calls.push('slices') },
     stopSstvAtQuit, _sstvHeartbeatTimer: null, spotTimer: null, solarTimer: null, cat: null,
-    clusterClients: new Map(), cwSpotsClients: new Map(), rbn: null, alsaSessions: null, _cleanExitMarkerPath: '', fs: {},
+    clusterClients: new Map(), cwSpotsClients: new Map(), rbn: null, linuxSoundCapture: { stopAll: () => calls.push('captures') }, _cleanExitMarkerPath: '', fs: {},
   };
   const anything = () => new Proxy(function () {}, { get: () => anything(), apply: () => undefined });
   const missing = [];
@@ -64,5 +64,5 @@ test('main.js: the clean-up really runs at quit, once, and PTT is released once,
   });
   vm.runInNewContext(`(function (scope) { with (scope) { ${quit}\n gracefulCleanup(); gracefulCleanup(); } })`)(scope);
   assert.deepStrictEqual(missing, []);
-  assert.deepStrictEqual(calls, ['ptt false', 'power back', 'engine', 'link closed', 'wait dropped', 'slices']);
+  assert.deepStrictEqual(calls, ['ptt false', 'power back', 'engine', 'link closed', 'wait dropped', 'slices', 'captures']);
 });
