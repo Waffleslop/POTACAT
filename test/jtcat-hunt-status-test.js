@@ -30,9 +30,14 @@ test('every CQ is counted under the first reason it was not workable', () => {
 
 test('the status goes out each period Hunt picks, and is cleared when Hunt stops', () => {
   assert.ok(/if \(!answeredCaller\) jtcatHuntStatusPush\(candidates, best(, huntPriority)?\);/.test(main));
-  const push = main.slice(main.indexOf('function jtcatHuntStatusPush('), main.indexOf('function jtcatHuntStatusClear('));
-  assert.ok(/status\.text = HuntFilters\.quietReasonText\(status\);/.test(push));
-  assert.ok(/'jtcat-hunt-status'/.test(push) && /type: 'jtcat-hunt-status'/.test(push), 'window and ECHOCAT');
+  const glue = main.slice(main.indexOf('const jtcatHuntStatus = require('), main.indexOf('// Settings that change what Hunt answers'));
+  assert.ok(/send\('jtcat-hunt-status', status\)/.test(glue) && /type: 'jtcat-hunt-status'/.test(glue), 'window and ECHOCAT');
+  const sent = [];
+  const line = require('../lib/jtcat-hunt-status').createHuntStatus({ send: (s) => sent.push(s), log() {} });
+  line.push({ reasons: { heard: 3, below: 3 }, floor: -15 }, null, 'strongest');
+  assert.ok(sent[0].text && sent[0].heard === 3 && sent[0].floor === -15);
+  line.clear(); line.clear();
+  assert.deepStrictEqual(sent.slice(1), [{ off: true }], 'cleared once');
   assert.ok(/function broadcastAutoCqState\(\) \{\n  if \(jtcatAutoCqMode === 'off' && !jtcatHuntFallbackMode\) jtcatHuntStatusClear\(\);/.test(main));
   assert.ok(/'jtcat-hunt-status': \{ dir: Dir\.S2C, feature: 'jtcat' \}/.test(read('lib/echocat-protocol.js')));
   assert.ok(/'jtcat-hunt-status': same\('jtcat-hunt-status'\)/.test(read('lib/remote-bridge.js')), 'a laptop driving a shack sees it too');

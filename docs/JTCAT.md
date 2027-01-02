@@ -69,6 +69,42 @@ Rule: a setting that is operating policy is per profile; a setting about this ma
   the QSO). A repeat heard in the same cycle as a CQ Hunt would answer goes first; once Hunt has started a new QSO
   the watch ends. Run's fresh CQ is interrupted by a resend; an operator's own CQ ends the watch.
 
+### TX off holds everything until the operator turns TX on (#2220; lib/jtcat-tx-hold.js)
+- After TX off on any surface (the JTCAT window, the main window, ECHOCAT Web) nothing in JTCAT transmits by itself: Run
+  (its CQ, its answers, going on after a contact or a pause), Hunt and its fallback Run, an armed spot target, the RR73
+  resend, a contact's next message, the WSPR beacon, JS8 heartbeats, heartbeat replies, mail and waiting messages.
+  What is switched on stays on and waits. Session only: never saved, off at each start of POTACAT.
+- One gate: `guard(engine)`, set on every engine in JtcatManager.startSlice, refuses `_txEnabled = true` while the hold is
+  on. The WSPR beacon does not use `_txEnabled`, so wsprBeaconTransmit asks `holdsBack` itself. A new automatic path
+  also asks first (`txHeld`, `waits`, `holdsBack`), or it composes a message that goes out later.
+- Lifted only by the operator: TX on, or a press that asks to transmit now: Run, CQ, a reply, Hunt (a mode other than the
+  one already on), Call now, Send 73, PSK31 / JTTY / JS8 Send, HB, auto-heartbeat or heartbeat reply switched on, Beacon
+  TX switched on. A new one calls `jtcatTxHold.operatorStarts(...)` BEFORE its first await, or TX off pressed meanwhile
+  is undone. Not lifted by arming a spot target, a mode or band change, a new engine, a reconnect, or a device that sends
+  the same Hunt again. fireSpotTarget from the watcher marks its reply `auto`: that reply is not the operator's.
+- Nothing old goes out when it is lifted. A contact goes on only if that station called us, or TX went off, within the
+  callers' window (60 s FT8); otherwise it is left, not logged, and the operator is told. Run then answers somebody
+  calling now or calls a fresh CQ; the operator's own CQ is built again. Run's listening CQ is dropped at the next decode
+  cycle after TX off, so it takes no caller meanwhile; who calls is still remembered for the window.
+- A message already on the air goes out to its end, as before. Halt is not TX off: it ends Run and Hunt and sets no hold.
+- Run that was on while the operator, with TX off, called a station or sent a CQ is owed its CQ: it goes on when that
+  contact is over (createRunOwed). A CQ being built (freshCq, runWanted) is dropped if a station is picked, the contact
+  cancelled or TX turned off meanwhile. A Cancel, or a Skip that gives up, ends what Run was owed (`cancelled`).
+- Call now on an armed spot with TX off replaces a contact or a Run that only waits.
+- A Guest Pass: the owner's choice is kept when it starts and comes back when it ends (lend, giveBack), so the guest's
+  own TX on or off lasts as long as the pass. With TX off, the owner's Run, Hunt and contact are put down at the start;
+  they are not restarted after. An armed spot is cleared at both ends.
+- The TX switch is beside HALT in the JTCAT window's controls bar (FT8, FT4, MSK144). PSK31, JTTY and WSPR have their
+  own bar and none there: PSK31 and JTTY send only what is typed, and WSPR has Beacon TX.
+- Shown: the TX button (lib/jtcat-tx-state.js) is on when an engine's TX is on, or when something will turn it on by
+  itself: Run, Hunt, an armed spot, the JS8 heartbeat, the WSPR beacon, a watched RR73. It is never guessed from a QSO,
+  except while the window drives an older shack that does not say. While held: "TX is off" in the Hunt line (also on
+  devices, each cycle), "Run: TX off" on the Run button, and one notice for each thing held.
+- On the wire: `jtcat-ultracat-state` carries `txOff` (held) and `txOn` (what the TX button shows), sent when either
+  changes, when a device connects, and replayed. jtcatTxStatePush sends it with `devices`, which never pushes again, and
+  txNews counts as told once asked: a push cannot cause itself, with ECHOCAT off too. ECHOCAT Web's TX button shows and toggles `txOn`. An armed spot that waits is said in
+  the `notice` of `jtcat-spot-target`, JS8 in `js8-send-result`.
+
 ### Chimes (jtcatChimeCall, jtcatChimeStop; machine-wide; Casey 2026-11-24)
 - Options > Sounds: "Chime when a station calls me" and "Chime when transmitting stops by itself". Each is a
   select of sounds with Off first and a Test button. Both are off by default; a missing key reads off.
@@ -105,8 +141,8 @@ Rule: a setting that is operating policy is per profile; a setting about this ma
 - A check that ends Run (a session deadline) goes at the top of rearmCq, above the answer: past it, Run neither
   answers a waiting caller nor calls CQ.
 - Part of "Answer stations that call me" (jtcatAnswerCallers, default on); off, Run behaves as before. Not in Field
-  Day, Hound mode or with auto-sequence off. With TX Off while the CQ listens, the queue does not answer (it would
-  turn TX on); the state machine takes the caller as before. CAT log: "[JTCAT] Run: answering N8PFK (-12 dB), who called during the
+  Day, Hound mode or with auto-sequence off. After TX off by the operator Run
+  answers nobody and calls no CQ until TX is on ("TX off holds everything"). CAT log: "[JTCAT] Run: answering N8PFK (-12 dB), who called during the
   last QSO"; a skipped caller is named once per Run.
 
 ### MSK144 auto-sequence (#685 phase 3; spec docs/specs/MSK144_JTCAT_SPEC_2026-12-09.md in the workspace)

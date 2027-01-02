@@ -624,6 +624,15 @@
     .jp-btn.jp-stop:hover { background: rgba(233, 69, 96, 0.15); }
     .jp-btn.jp-stop.armed { background: var(--accent-red, #e94560); color: var(--on-accent-red); }
     .jp-ctl-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    /* The TX switch beside HALT, on one line down to the smallest window. */
+    .jp-btn.jp-tx-switch { min-width: 84px; }
+    @media (max-width: 900px) {
+      .jp-ctl-main { gap: 6px; }
+      .jp-ctl-main .jp-btn.jp-big, .jp-ctl-main .jp-hunt-box .jp-btn { padding: 0 9px; }
+      .jp-ctl-main .jp-btn.jp-mid { padding: 0 8px; }
+      .jp-ctl-main .jp-hunt-box .jp-select { max-width: 132px; }
+      .jp-btn.jp-tx-switch { min-width: 70px; }
+    }
     .jp-ctl-label { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text-primary); }
     .jp-ctl-row .jp-select { height: 36px; font-size: 14px; font-weight: 600; padding: 0 8px; border-radius: 8px; }
     .jp-ctl-sends { font-size: 14px; color: var(--text-dim, #888); }
@@ -747,7 +756,7 @@
     .jp-msk-note .jp-msk-note-text { color: var(--text-primary); }
     /* In MSK144 these do not run (Hunt, Run/ULTRACAT, mode hop, Hound, multi-slice). */
     body.jp-msk144 .jp-hunt-box, body.jp-msk144 #jp-full-auto-cq, body.jp-msk144 #jp-hound-chip,
-    body.jp-msk144 #jp-multi-btn, body.jp-msk144 #jp-hunt-status, body.jp-msk144 #jp-mode-hop,
+    body.jp-msk144 #jp-multi-btn, body.jp-msk144 #jp-hunt-status:not(.jp-tx-off), body.jp-msk144 #jp-mode-hop,
     body.jp-msk144 #jp-hunt-spotted, body.jp-msk144 #jp-hunt-cq-fallback,
     body.jp-msk144 .jp-opt-row:has(#jp-mode-hop-idle), body.jp-msk144 .jp-opt-row:has(#jp-mode-hop-modes),
     body.jp-msk144 .jp-opt-row:has(#jp-run-pause-after) { display: none !important; }
@@ -1309,9 +1318,6 @@
              Auto CQ name collision (hidden until the π unlock) -->
         <button id="jp-full-auto-cq" class="jp-btn jp-big jp-ultracat ultracat-gated hidden" title="ULTRACAT run mode: call CQ, work each answerer, then call CQ again. Turns Hunt off while running. Attended operation only.">Run</button>
       </div>
-      <!-- TX state, kept for every path that arms/disarms through setTxOnState
-           (HALT shows the state now; this stays hidden). -->
-      <button id="jp-enable-tx" class="jp-btn" hidden>TX Off</button>
       <!-- Chase target: what you call CQ to (CQ <tag> …) AND the entity whose
            decodes get highlighted. Populated from CqTarget.QUICK_PICKS; the last
            option reveals the input for a US state (FL) or DXCC prefix (JA). -->
@@ -1344,6 +1350,8 @@
         <select id="jp-hunt-target" class="jp-select" title="What Hunt answers"></select>
         <button type="button" id="jp-hunt-filters-btn" class="jp-btn jp-hunt-filters-btn" aria-expanded="false" aria-controls="jp-hunt-filters-pop" title="Hunt filters: which decodes you see, and which stations Hunt answers">Filters <span id="jp-hunt-filters-dot" class="jp-dot" hidden></span></button>
       </div>
+      <!-- TX on / off (#2220): off holds everything that would transmit by itself until it is on again. -->
+      <button id="jp-enable-tx" class="jp-btn jp-big jp-tx-switch" aria-pressed="false">TX Off</button>
       <!-- HALT: the one halt in main (tones, every PTT route, Run,
            Hunt, the WSPR beacon). Solid red while TX is on, outlined while it is not. -->
       <button id="jp-halt-tx" class="jp-btn jp-big jp-halt jp-stop" title="Halt TX: stop transmitting now, everywhere">HALT</button>
@@ -1616,6 +1624,7 @@
   <script src="../lib/jtcat-snr-floor.js"></script>
   <script src="../lib/jtcat-calling-time.js"></script>
   <script src="../lib/jtcat-session-limit.js"></script>
+  <script src="../lib/jtcat-tx-state.js"></script>
   <script src="../lib/watchlist-groups.js"></script>
   <script src="../lib/chime-sounds.js"></script>
   <script src="../lib/map-arc.js"></script>

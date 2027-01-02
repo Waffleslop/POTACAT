@@ -250,12 +250,13 @@ test('telling the window fails: the drop, Halt and the end of a Guest Pass still
     passLease: { js8Threads: owner, txDrive: 40, ownerPower: 90, txEq: null }, _currentTxPower: 5, currentTxDrive: () => 10, ipcMain: { emit: note('drive') },
     setRadioTxPowerRaw: note('power'), remoteServer: { setLeaseCall: note('phone') }, js8PushThreads: note('threads'), connectAprsGate: note('aprs'),
     passLeaseReconnectReporters: note('reporters'), passLeaseTellWindows: note('windows'), sendCatLog: note('log'), console,
+    clearSpotTarget() {}, jtcatTxHold: { giveBack: note('tx') }, // #2220
   };
   vm.runInContext('(' + MAIN.slice(at, MAIN.indexOf('\n}\n', at) + 2) + ')', vm.createContext(ctx))();
   assert.strictEqual(ctx.js8Threads, owner, "the owner's conversations are back");
   assert.strictEqual(ctx.js8Station.call, 'N0CALL');
   assert.strictEqual(p.eng._myCall, 'N0CALL');
-  for (const n of ['phone', 'drive', 'power', 'threads', 'aprs', 'reporters', 'windows']) assert.ok(did.includes(n), n);
+  for (const n of ['phone', 'drive', 'power', 'threads', 'aprs', 'reporters', 'windows', 'tx']) assert.ok(did.includes(n), n);
 });
 
 test('transmit switched off drops what waits; switched on again, nothing old goes out', () => {

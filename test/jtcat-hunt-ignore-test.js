@@ -56,7 +56,9 @@ test('Hunt counts ignored and skipped CQs, and the status line says so', () => {
   const f = main.slice(main.indexOf('function jtcatWorkableCallers('), main.indexOf('let _jtcatFloorNoteAt'));
   assert.ok(/if \(HuntFilters\.isIgnored\(d\.call, ignore\)\) \{ reasons\.ignored\+\+; return false; \}/.test(f));
   assert.ok(/if \(jtcatAutoSkip\.has\(d\.call, dupeBandMode\.band, dupeBandMode\.mode, skipMin\)\) \{ reasons\.skipped\+\+; return false; \}/.test(f));
-  assert.ok(/ignored: r\.ignored \|\| 0, skipped: r\.skipped \|\| 0,/.test(main));
+  let sent;
+  require('../lib/jtcat-hunt-status').createHuntStatus({ send: (s) => { sent = s; }, log() {} }).push({ reasons: { heard: 3, ignored: 1, skipped: 2 } }, null);
+  assert.deepStrictEqual([sent.ignored, sent.skipped], [1, 2]);
   assert.strictEqual(HuntFilters.quietReasonText({ heard: 3, ignored: 1, skipped: 2 }),
     'Hunt: 3 CQs heard, 1 ignored, 2 skipped after a failed QSO · nobody to answer this period');
 });

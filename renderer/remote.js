@@ -3308,6 +3308,7 @@
         }
         break;
 
+      case 'jtcat-ultracat-state': ft8ShowTx(msg.txOn === true); break; // the shack's TX, also replayed at connect
       case 'jtcat-hunt-status': {
         const hs = document.getElementById('ft8-hunt-status');
         if (hs) {
@@ -3316,7 +3317,7 @@
         }
         break;
       }
-
+      case 'jtcat-spot-target': if (msg.notice && msg.status !== 'cleared') showToast(msg.notice, 6000); break; // why an armed spot waits
       case 'jtcat-chase-target':
         // Desktop (or another client) changed the shared chase target.
         if (typeof window.__ft8ReflectChase === 'function') window.__ft8ReflectChase(msg.tag || '');
@@ -9636,13 +9637,15 @@
 
   // --- Control bar event handlers ---
 
-  // TX toggle
+  // TX toggle: shows the shack's own state (jtcat-ultracat-state txOn), never a guess.
+  function ft8ShowTx(on) {
+    ft8TxEnabled = on;
+    ft8TxBtn.classList.toggle('active', on); ft8TxBtn.setAttribute('aria-pressed', String(on));
+  }
   ft8TxBtn.addEventListener('click', () => {
-    ft8TxEnabled = !ft8TxEnabled;
-    ft8TxBtn.classList.toggle('active', ft8TxEnabled);
-    if (!ft8TxEnabled) {
+    if (ft8TxEnabled) { // what the shack said last; its answer redraws the button
       // Halt TX — also cancel any active QSO
-      ft8Send({ type: 'jtcat-cancel-qso' });
+      ft8Send({ type: 'jtcat-cancel-qso' }); ft8Send({ type: 'jtcat-enable-tx', enabled: false }); // and TX off: Hunt waits (#1320)
     } else {
       ft8Send({ type: 'jtcat-enable-tx', enabled: true });
     }
@@ -9736,8 +9739,6 @@
       ft8Send({ type: 'jtcat-cancel-qso' });
     } else {
       // Call CQ directed at the current chase target (CQ <tag> <call> <grid>).
-      ft8TxEnabled = true;
-      ft8TxBtn.classList.add('active');
       ft8Send({ type: 'jtcat-call-cq', modifier: ft8ChaseTarget });
     }
   });
@@ -9747,8 +9748,6 @@
   ft8AutoCqSelect.addEventListener('change', () => {
     ft8Send({ type: 'jtcat-auto-cq-mode', mode: ft8AutoCqSelect.value });
     if (ft8AutoCqSelect.value !== 'off') {
-      ft8TxEnabled = true;
-      ft8TxBtn.classList.add('active');
       ft8Send({ type: 'jtcat-enable-tx', enabled: true });
     }
   });
