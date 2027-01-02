@@ -70,6 +70,27 @@ test('20 minutes open: the code on screen is never expired, at most two codes va
   assert.ok(h.rotations.length >= 20, 'renewed about once a minute');
 });
 
+test('ECHOCAT switched off while the screen is open: no code, no crash, and a new code when it is back', () => {
+  let on = true, n = 0;
+  const h = harness({ mint: () => { if (!on) throw new TypeError('no server'); return 'new' + (++n); } });
+  h.s.start('AA:BB');
+  on = false;
+  h.advance(60000); // the renewal finds nobody to make a code
+  assert.strictEqual(h.s.current(), null, 'a dead code is not left up');
+  assert.strictEqual(h.rotations.pop().token, '', 'the screen is told');
+  h.advance(60000);
+  assert.strictEqual(h.s.current(), null);
+  on = true;
+  h.advance(5000);
+  assert.strictEqual(h.s.current().token, 'new2', 'back within seconds');
+  on = false;
+  h.advance(60000);
+  h.s.stop();
+  on = true;
+  h.advance(600000);
+  assert.strictEqual(n, 2, 'closed: it stops asking');
+});
+
 test('a code scanned just before renewal still pairs', () => {
   const h = harness();
   const first = h.s.start('AA:BB').token;
