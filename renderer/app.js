@@ -33997,7 +33997,7 @@ if (window.api.onTxAudioInputAsk) {
 // toast used for logging feedback.
 if (window.api.onAppNotice) {
   window.api.onAppNotice(function show(data) {
-    if (!data || !data.message) return; // wait: after the "Logged" message, not over it (#1388)
+    data = AppMessage.notice(data); if (!data) return; // wait: after the "Logged" message, not over it (#1388)
     if (data.wait) setTimeout(() => show({ ...data, wait: !!document.querySelector('.log-toast:not(.sticky)') }), 1000); else showLogToast(data.message, AppMessage.noticeOptions(data));
   });
 }
