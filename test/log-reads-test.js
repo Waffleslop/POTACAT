@@ -44,8 +44,11 @@ test('a log that cannot be read: nothing, and no error', () => {
 });
 test('counts per mode: the submode decides; the log in use now is the one read', () => {
   t.file = log('modes.adi', [qso('A1A', 'CW'), qso('A1B', 'USB'), qso('A1C', 'SSB'), qso('A1D', 'MFSK', { SUBMODE: 'FT4' }), qso('A1E', 'FT8'), qso('A1F', 'SSTV'), qso('A1G', 'ODD'),
+    qso('A2A', 'DATA', { SUBMODE: 'CW' }), qso('A2B', 'am'), qso('A2C', 'FM'), qso('A2D', 'JT65'),
     { CALL: 'A1H', QSO_DATE: '20260704', TIME_ON: '120000' }]);
-  assert.deepStrictEqual(ask('get-qso-counts'), { total: 8, ssb: 2, cw: 1, digital: 2, sstv: 1, other: 2, logPath: t.file });
+  const before = fs.readFileSync(t.file, 'utf8');
+  assert.deepStrictEqual(ask('get-qso-counts'), { total: 12, ssb: 4, cw: 2, digital: 3, sstv: 1, other: 2, logPath: t.file });
+  assert.strictEqual(fs.readFileSync(t.file, 'utf8'), before, 'reading changes nothing');
 });
 test('the last ten, newest first, whatever their order in the file', () => {
   t.file = log('recent.adi', Array.from({ length: 12 }, (_, i) => qso('A' + i, 'CW', { TIME_ON: String(100000 + ((i * 5) % 12) * 100), RST_SENT: '599', COMMENT: 'n' + i })));
@@ -53,6 +56,9 @@ test('the last ten, newest first, whatever their order in the file', () => {
   assert.strictEqual(r.length, 10);
   assert.deepStrictEqual(r.map((q) => q.timeOn), r.map((q) => q.timeOn).sort().reverse());
   assert.strictEqual(r[0].timeOn, '101100');
+  assert.deepStrictEqual([r[0].band, r[0].mode, r[0].freq, r[0].rstSent], ['20m', 'CW', '14.074', '599']);
+  t.file = log('days.adi', [qso('OLDLATE', 'CW', { QSO_DATE: '20260703', TIME_ON: '235900' }), qso('NEWEARLY', 'CW', { QSO_DATE: '20260704', TIME_ON: '000100' })]);
+  assert.deepStrictEqual(ask('get-recent-qsos').map((q) => q.call), ['NEWEARLY', 'OLDLATE'], 'the day counts before the time');
   assert.deepStrictEqual(Object.keys(r[0]), ['call', 'qsoDate', 'timeOn', 'band', 'mode', 'freq', 'rstSent', 'rstRcvd', 'comment']);
 });
 test('all contacts carry their place in the file and their zones; the file is not touched', () => {
