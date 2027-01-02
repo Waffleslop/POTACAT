@@ -18,7 +18,7 @@ function start(settings = {}) {
   t.use = (s) => { t.settings = s; t.settingsOwner.set(s); };
   t.use(settings);
   require('../main/echocat-cloud-account')({
-    onRemoteServer: (fn) => fn(t.server), settingsOwner: t.settingsOwner, tunnelOwner: t.tunnelOwner, saveSettings: (s) => t.did.push(['saved', s === t.settings, { ...s }]),
+    onRemoteServer: (fn) => { fn(t.server); t.attach = fn; }, settingsOwner: t.settingsOwner, tunnelOwner: t.tunnelOwner, saveSettings: (s) => t.did.push(['saved', s === t.settings, { ...s }]),
     sendCatLog() {}, getCloudIpc: () => t.ipc, teardownCloudDeviceHeartbeat: does('heartbeat off'), localQsoCount: () => 12,
   });
   t.ask = (event, ...a) => { t.did.length = 0; return new Promise((done) => { assert.strictEqual(t.server.listenerCount(event), 1, event); t.server.emit(event, ...a, done); }); };
@@ -37,6 +37,22 @@ test('sign in: this computer keeps its id, the session is saved before the accou
   assert.deepStrictEqual(t.did[1], ['saved', true, { cloudDeviceId: 'pc', cloudAccessToken: 'a', cloudRefreshToken: 'r', cloudUser: session.user }]);
   assert.deepStrictEqual(t.did[2], ['session', 'signin']);
   assert.ok(!('cloudSyncEnabled' in t.settings), 'signing in does not turn sync on');
+});
+test('sign in on a computer without an id: it gets one, and keeps it', async () => {
+  const t = start();
+  t.answer.post = session;
+  await t.ask('cloud-login', { email: 'e', password: 'w' });
+  const id = t.settings.cloudDeviceId;
+  assert.deepStrictEqual([t.names(), t.did[1][2].deviceId], [['saved', 'post', 'saved', 'session'], id]);
+  assert.match(id, /^[0-9a-f-]{36}$/);
+  await t.ask('cloud-login', { email: 'e', password: 'w' });
+  assert.strictEqual(t.settings.cloudDeviceId, id);
+});
+test('ECHOCAT off and on again: the new server answers, each message once', async () => {
+  const t = start({ cloudAccessToken: 'a' });
+  t.server = new EventEmitter(); t.attach(t.server);
+  assert.deepStrictEqual(t.server.eventNames().sort(), EVENTS.slice().sort());
+  assert.strictEqual((await t.ask('cloud-get-status')).loggedIn, true);
 });
 test('sign in refused: the reason goes back, nothing is changed', async () => {
   const t = start({ cloudDeviceId: 'pc' });
@@ -62,7 +78,7 @@ test('sign out: the session goes here even when the server cannot be told', asyn
   assert.deepStrictEqual([t.did[1].slice(1), t.did[3][1]], [['/v1/auth/logout', { refreshToken: 'r' }, true], 'signout']);
   assert.deepStrictEqual(t.settings, { cloudAccessToken: null, cloudRefreshToken: null, cloudUser: null, cloudLastSyncTimestamp: null, cloudLastSyncAt: null, cloudDeviceId: 'pc' });
   t.ipc = null;
-  assert.deepStrictEqual(await t.ask('cloud-logout'), { success: true });
+  assert.deepStrictEqual([await t.ask('cloud-logout'), t.names()], [{ success: true }, ['heartbeat off', 'saved']], 'no session: nothing to tell the server');
 });
 test('status: signed out says only that; signed in, the live subscription or the kept one', async () => {
   const t = start();

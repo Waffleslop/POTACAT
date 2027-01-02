@@ -18,13 +18,14 @@ const dirs = [], tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), '
 const read = (f) => fs.readFileSync(f, 'utf8');
 
 function exportsWith(settings = {}) {
-  const t = { asked: [], saves: 0, dir: tmp(), settings, h: {}, own: 'the window that asked', answer: null };
-  const settingsOwner = owned(settings), dialog = (kind) => async (win, o) => { t.asked.push({ kind, win, o }); return t.answer || { canceled: true, filePaths: [] }; };
+  const t = { asked: [], saves: 0, dir: tmp(), settings, h: {}, mainWin: null, own: 'the window that asked', answer: null };
+  const settingsOwner = owned({}), dialog = (kind) => async (win, o) => { t.asked.push({ kind, win, o }); return t.answer || { canceled: true, filePaths: [] }; };
   require('../main/adif-exports')({
     ipcMain: { handle: (n, fn) => { t.h[n] = fn; } }, app: { getPath: (n) => path.join(t.dir, n) }, BrowserWindow: { fromWebContents: () => t.own },
-    dialog: { showSaveDialog: dialog('save'), showOpenDialog: dialog('folder') }, windows: { get: (n) => 'the ' + n + ' window' }, settingsOwner,
+    dialog: { showSaveDialog: dialog('save'), showOpenDialog: dialog('folder') }, windows: { get: (n) => (n === 'main' ? t.mainWin : null) }, settingsOwner,
     saveSettings: (s) => { assert.strictEqual(s, settings); t.saves++; }, fillActivationExport: (list) => list.map((q) => ({ ...q, stationCallsign: 'N0CALL' })),
   }).register();
+  settingsOwner.set(settings); t.mainWin = 'the main window'; // both only after the start
   t.ask = (name, ...a) => t.h[name]({ sender: {} }, ...a);
   return t;
 }
@@ -36,6 +37,7 @@ test('the chosen contacts: every field but the row number, and the folder is kep
   const rows = [{ idx: 7, CALL: 'K1AAA', MODE: 'FT4', COMMENT: '', NAME: null }, { idx: 8, CALL: 'K2BBB', MODE: 'CW' }];
   assert.deepStrictEqual(await t.ask('export-adif', rows, { fileName: 'potacat_selected.adi' }), { success: true, filePath: file, count: 2 });
   const text = read(file);
+  assert.ok(text.startsWith(require('../lib/adif-writer').ADIF_HEADER));
   assert.ok(text.includes('<CALL:5>K1AAA <MODE:4>MFSK <SUBMODE:3>FT4 <EOR>\n') && text.includes('<CALL:5>K2BBB <MODE:2>CW <EOR>\n'), text);
   assert.ok(!/idx|COMMENT|NAME/.test(text.slice(text.indexOf('<CALL'))));
   assert.deepStrictEqual([t.asked[0].win, t.asked[0].o.defaultPath], [t.own, path.join(t.dir, 'documents', 'potacat_selected.adi')]);
@@ -46,6 +48,17 @@ test('the chosen contacts: every field but the row number, and the folder is kep
   assert.strictEqual(path.dirname(t.asked[1].o.defaultPath), t.dir, 'the folder of last time, and no name that leaves it');
   assert.strictEqual(t.saves, 1, 'the same folder is not saved again');
 });
+test('each dialog opens over the window that asked, else the main one; the file is named even without call and park', async () => {
+  const t = exportsWith();
+  for (const own of [t.own, null]) {
+    t.own = own; t.asked.length = 0;
+    await t.ask('export-activation-adif', { qsos: [qso('K1AAA')] });
+    await t.ask('export-activation-adif-perpark', { qsosByPark: { 'US-1': [qso('K1AAA')] } });
+    assert.deepStrictEqual(t.asked.map((a) => a.win), [own || t.mainWin, own || t.mainWin]);
+  }
+  assert.strictEqual(path.basename(t.asked[0].o.defaultPath), 'POTACAT@PARK-20270102.adi');
+  assert.ok(t.asked[1].o.properties.includes('openDirectory'));
+});
 test('closing the dialog writes nothing; a file that cannot be written is said; a folder that is gone is not offered', async () => {
   const t = exportsWith({ lastAdifExportDir: path.join(os.tmpdir(), 'potacat-no-such-folder') });
   assert.strictEqual(await t.ask('export-adif', [{ CALL: 'K1AAA' }]), null);
@@ -55,6 +68,7 @@ test('closing the dialog writes nothing; a file that cannot be written is said; 
   assert.deepStrictEqual([fs.readdirSync(t.dir), t.saves], [[], 0]);
   t.answer = { filePath: path.join(t.dir, 'missing', 'x.adi') };
   for (const r of [await t.ask('export-adif', []), await t.ask('export-activation-adif', { qsos: [qso('K1AAA')] })]) assert.ok(r.success === false && /ENOENT/.test(r.error));
+  assert.strictEqual(t.saves, 0, 'a folder that could not be written to is not remembered');
 });
 test('an activation: named for call, park and day, with the station filled in', async () => {
   const t = exportsWith(), file = path.join(t.dir, 'a.adi');
@@ -96,10 +110,12 @@ function sendWith(settings) {
   const send = (name) => async (q, ...a) => { t.sent.push([name, q.callsign, ...a]); if (q.callsign === t.refuse) throw new Error('no answer'); };
   fs.writeFileSync(t.log, 'x <EOH>\n' + [['K1AAA', 'Y'], ['K2BBB', 'N'], ['K3CCC', 'N']].map(([c, s]) => `<CALL:5>${c} <QSO_DATE:8>20270102 <TIME_ON:6>010203 <BAND:3>20m <MODE:2>CW <LOTW_QSL_SENT:1>${s} <EOR>\n`).join(''));
   t.before = read(t.log);
+  const settingsOwner = owned({});
   require('../main/logbook-send')({
-    ipcMain: { handle: (n, fn) => { t.h[n] = fn; } }, settingsOwner: owned(settings), sendCatLog: (l) => t.lines.push(l), qsoLogPath: () => t.log,
+    ipcMain: { handle: (n, fn) => { t.h[n] = fn; } }, settingsOwner, sendCatLog: (l) => t.lines.push(l), qsoLogPath: () => t.log,
     rawQsoToQsoData: (q) => ({ callsign: q.CALL }), forwardToLogbook: send('logger'), sendToQrzLogbook: send('qrz'),
   }).register({ lotwUpload: did('lotw', { ok: true, message: 'up' }), lotwDownloadConfirmations: did('confirmations', { ok: true, message: 'down' }), clublogUpload: did('clublog', { ok: true, message: 'club' }) });
+  settingsOwner.set(settings);
   t.send = (service, ...calls) => t.h['logbook-send'](null, { service, identities: calls.map((CALL) => QsoIdentity.of({ CALL, QSO_DATE: '20270102', TIME_ON: '010203', BAND: '20m', MODE: 'CW' })) });
   return t;
 }
@@ -116,6 +132,8 @@ test('a service that is not set up, and no contacts chosen: said, and nothing is
   }
   const u = sendWith(ready);
   assert.deepStrictEqual(await u.send('resend', 'K9ZZZ'), { ok: false, message: 'No QSOs to send.' });
+  u.log = path.join(path.dirname(u.log), 'other.adi'); fs.mkdirSync(u.log);
+  assert.match((await u.send('resend', 'K1AAA')).message, /^Could not read the QSO log|^No QSOs/, 'the log of now');
   assert.deepStrictEqual([t.sent, u.sent], [[], []]);
 });
 test('to the logger again: only the chosen ones, in log order; one that fails does not stop the rest', async () => {
@@ -143,6 +161,7 @@ test('Club Log gets the chosen records; LoTW picks them again and leaves out the
   assert.deepStrictEqual(t.sent[0][1].records.map((q) => q.CALL), ['K2BBB']);
   assert.strictEqual((await t.send('lotw-download')).message, 'down');
   assert.strictEqual((await t.send('lotw-upload', 'K1AAA', 'K2BBB')).message, 'up');
+  assert.match(t.sent[2][1].nothingMessage, /already marked as sent to LoTW/);
   const all = require('../lib/adif').parseAllRawQsos(t.log);
   assert.deepStrictEqual(t.sent[2][1].pick(all).map((q) => q.CALL), ['K2BBB']);
 });
