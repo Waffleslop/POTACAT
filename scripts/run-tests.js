@@ -984,6 +984,7 @@ const TESTS = [
   'test/worked-other-test.js',
   'test/decode-contract-test.js',
   'test/ft8-wasm-bracket-test.js',
+  'test/electron-needs-screen-test.js', // no Electron on Linux without a screen: the disk filled up
   'test/layout-alignment-test.js',
   'test/menu-close-click-test.js', // the click that closes a menu or the spot history pop-up does nothing else (rendered; skips without Electron)
   'test/header-wrap-layout-test.js', // the main header on a narrow or vertical screen: nothing off the edge, breaks between whole groups (rendered; skips without Electron)

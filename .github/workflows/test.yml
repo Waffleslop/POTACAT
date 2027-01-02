@@ -43,6 +43,10 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Run the whole npm test suite in parallel (scripts/run-tests.js)
         run: node scripts/run-tests.js --jobs 4
+      # The disk filled up here on several runs on 2027-01-02; see test/_electron.js.
+      - name: Room left on the disk
+        if: always()
+        run: df -h / /tmp
       - name: Validate SSTV style packs in data/sstv-packs
         run: node scripts/validate-sstv-packs.js
       - name: Compile the FT-710 scope helper and round-trip one synthetic frame through the parser
