@@ -61,8 +61,8 @@ function fakePat({ call = '', obeysDisconnect = false, restartWorks = true, clea
 // (lib/owned-value.js) and the real files.
 const { ownedValue } = require('../lib/owned-value');
 const kill = /^function killPat\(\) \{\n[\s\S]*?\n\}/m.exec(main);
-const made = main.match(/patClient = new WinlinkClient\(\{ port: _patHttpPort \}\);\n *shareWithMain\(\);/g) || [];
-const told = /^function shareWithMain\(\) \{\n[^\n]*(patOwner\.set\(patClient\); patCodesOwner\.set\(_patServiceCodes\);)/m.exec(main);
+const made = main.match(/patClient = new WinlinkClient\(\{ port: _patHttpPort \}\);\n *patOwner\.set\(patClient\);/g) || [];
+const codes = /^let _patServiceCodes = .*;\n(?:patCodesOwner\.set\(_patServiceCodes\);)?/m.exec(main);
 
 /** The two files, started with real owners, and main.js's lines that stop and start Pat. */
 function setup() {
@@ -82,10 +82,10 @@ function setup() {
     this.rmslist = call('rmslist', []);
   }
   // eslint-disable-next-line no-new-func
-  const pat = new Function('WinlinkClient', 'patOwner', 'patCodesOwner', `let patClient = null, patProc = null, _patListening = false, _patHttpPort = 1, _patServiceCodes = ['PUBLIC'];
-    function shareWithMain() { ${told[1]} }
+  const pat = new Function('WinlinkClient', 'patOwner', 'patCodesOwner', `let patClient = null, patProc = null, _patListening = false, _patHttpPort = 1;
+    ${codes[0]}
     ${kill[0]}
-    return { killPat, start() { ${made[0]} }, restart() { ${made[1]} }, codes(c) { _patServiceCodes = c; shareWithMain(); } };`)(WinlinkClient, patOwner, patCodesOwner);
+    return { killPat, start() { ${made[0]} }, restart() { ${made[1]} }, codes(c) { _patServiceCodes = c; patCodesOwner.set(_patServiceCodes); } };`)(WinlinkClient, patOwner, patCodesOwner);
   const winlinkState = { remove() {}, setGateways() {}, applyMailbox() {}, snapshot: () => ({}), list: () => [] };
   const nothing = () => {};
   const settings = { myCallsign: 'W1AW', winlinkPrediction: false, winlinkListCodes: 'PUBLIC', winlinkListFetchedAt: Date.now() };
@@ -276,7 +276,7 @@ const all = (tag) => ({ calls: `${tag} move, ${tag} attachment, ${tag} rmslist`,
   });
 
   await test('main.js: one killPat, two places that make a client, and both owners are told', () => {
-    assert.ok(kill && told, 'not found');
+    assert.ok(kill && codes, 'not found');
     assert.strictEqual(made.length, 2);
     assert.strictEqual((main.match(/new WinlinkClient\(/g) || []).length, 2);
   });

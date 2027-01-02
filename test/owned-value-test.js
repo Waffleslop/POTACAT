@@ -48,7 +48,7 @@ test('watchers are told in the order they came, and the owner already has the ne
   o.set(5);
   assert.deepStrictEqual(seen, ['first 5', 'second 5']);
 });
-test('a watcher that sets the same value again (main.js, through shareWithMain) does not go round', () => {
+test('a watcher that sets the same value again does not go round', () => {
   const o = ownedValue();
   let n = 0;
   o.watch((v) => { n++; o.set(v); });

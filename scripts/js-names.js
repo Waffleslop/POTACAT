@@ -43,7 +43,7 @@ const FN = /^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/;
  *  the declaring scope or null (undeclared: a global, or a mistake). */
 const uses = once((ast) => {
   const found = [];
-  const mk = (parent, fn) => ({ parent, fn, names: new Set() });
+  const mk = (parent, fn) => ({ parent, fn, names: new Set(), declared: new Map() });
   // Declarations first (hoisting), then references.
   function hoistVars(node, scope) { // var and nested statements, not inner functions
     if (!node || typeof node.type !== 'string') return;
@@ -54,7 +54,7 @@ const uses = once((ast) => {
   function lexical(body, scope) {
     for (const s of body) {
       if (s.type === 'FunctionDeclaration' || s.type === 'ClassDeclaration') scope.names.add(s.id.name);
-      else if (s.type === 'VariableDeclaration' && s.kind !== 'var') for (const d of s.declarations) patternNames(d.id).forEach((n) => scope.names.add(n));
+      else if (s.type === 'VariableDeclaration' && s.kind !== 'var') for (const d of s.declarations) { patternNames(d.id).forEach((n) => scope.names.add(n)); if (d.id.type === 'Identifier') scope.declared.set(d.id.name, d); }
     }
   }
   function each(node, f) {
@@ -222,15 +222,13 @@ function staleReturns(src) {
   return out;
 }
 
-/** Variables with an owner that are assigned without telling it at once: a reader
- *  would keep the old value, with no error. Two ways to tell:
- *  - a variable shareWithMain() sends, by x.share({ v }) or by owner.set('name', v):
- *    the next statement is shareWithMain();
- *  - a variable set anywhere else by owner.set(v) or owner.set('name', v): the next
- *    statement is that same set. */
+/** Variables with an owner (a variable given to one by owner.set(v) or owner.set('name', v))
+ *  that are assigned without telling it at once: a reader would keep the old value, with no
+ *  error. The next statement must be that same set. It counts for the value the variable
+ *  starts with too, unless that is null, which is what an owner starts with. A set of
+ *  anything but a variable, or of another variable than its other sets give, is a fault too. */
 function unshared(src) {
   const ast = parse(src), { found } = uses(ast);
-  const fn = ast.body.find((s) => s.type === 'FunctionDeclaration' && s.id.name === 'shareWithMain');
   const useOf = new Map(found.map((u) => [u.node, u]));
   const called = (s) => (s && s.type === 'ExpressionStatement' && s.expression.type === 'CallExpression' ? s.expression : null);
   // The variable in owner.set(v) or owner.set('name', v), and the words of the call.
@@ -244,29 +242,35 @@ function unshared(src) {
   const owners = new Set(['windows']);
   for (const s of ast.body) if (s.type === 'VariableDeclaration') for (const d of s.declarations) if (d.init && d.id.type === 'Identifier' && /^(require\('\.\/lib\/owned-value'\)\.)?ownedValues?\(/.test(src.slice(d.init.start, d.init.end))) owners.add(d.id.name);
 
+  const loose = []; // a set of anything but a variable of the file: the file's own copy stays behind
   const want = []; // { scope, name, next: what the statement after an assignment must be }
-  for (const s of fn ? fn.body.body : []) {
-    const c = called(s), o = ownerSet(c);
-    if (o) { want.push({ scope: o.u.scope, name: o.u.name, next: 'shareWithMain()' }); continue; }
-    if (!c || c.callee.type !== 'MemberExpression' || c.callee.property.name !== 'share' || c.arguments.length !== 1 || c.arguments[0].type !== 'ObjectExpression') throw new Error(`shareWithMain() line ${s.loc.start.line}: only x.share({ ... }) or owner.set(...)`);
-    for (const p of c.arguments[0].properties) { const u = useOf.get(p.value); want.push({ scope: u && u.scope, name: p.value.name, next: 'shareWithMain()' }); }
-  }
-  const after = new Map(); // the target of `x = ...;` -> the text of the call right after it
+  const after = new Map(); // the target of `x = ...;`, or a `let x = ...`, -> the text of the call right after it
   (function each(n) {
-    if (!n || typeof n !== 'object' || n === fn) return;
+    if (!n || typeof n !== 'object') return;
     if (!Array.isArray(n)) {
       const o = ownerSet(n);
-      if (o) want.push({ scope: o.u.scope, name: o.u.name, next: o.text });
+      if (o && o.u.scope.declared.has(o.u.name)) {
+        const key = o.text.slice(0, o.text.lastIndexOf(o.u.name)), first = want.find((w) => w.key === key);
+        if (first && (first.scope !== o.u.scope || first.name !== o.u.name)) loose.push(`${o.text} gives another variable than line ${first.line} (line ${n.loc.start.line})`);
+        want.push({ scope: o.u.scope, name: o.u.name, next: o.text, key, line: n.loc.start.line });
+      }
+      else if (n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && n.callee.property.name === 'set' && owners.has(n.callee.object.name)) loose.push(`${src.slice(n.start, n.end)} gives no variable (line ${n.loc.start.line})`);
       for (const k of Object.keys(n)) if (k !== 'loc') each(n[k]);
       return;
     }
     n.forEach((s, i) => {
       const next = called(n[i + 1]);
       if (next && s && s.type === 'ExpressionStatement' && s.expression.type === 'AssignmentExpression') after.set(s.expression.left, src.slice(next.start, next.end));
+      if (next && s && s.type === 'VariableDeclaration') for (const d of s.declarations) after.set(d, src.slice(next.start, next.end));
       each(s);
     });
   })(ast);
-  return found.filter((u) => u.write && u.scope && want.some((w) => w.scope === u.scope && w.name === u.name && after.get(u.node) !== w.next)).map((u) => `${u.name} (line ${u.node.loc.start.line})`);
+  const written = found.filter((u) => u.write && u.scope);
+  for (const w of want) { // the value it starts with
+    const d = w.scope.declared.get(w.name);
+    if (d && d.init && d.init.value !== null && !written.some((u) => u.node === d)) written.push({ scope: w.scope, name: w.name, node: d });
+  }
+  return loose.concat(written.filter((u) => want.some((w) => w.scope === u.scope && w.name === u.name && after.get(u.node) !== w.next)).map((u) => `${u.name} (line ${u.node.loc.start.line})`));
 }
 
 /** Owned values that do not reach their readers, over main.js and main/ together
@@ -366,28 +370,6 @@ const shareCalls = once((ast) => {
   return out;
 });
 
-/** What a main/ file's share() reads, against what main.js shares with it: a name
- *  left out becomes undefined in the file, with no error. */
-function shareGaps(mainSrc, file, modSrc) {
-  const main = parse(mainSrc), call = starts(main).calls.find((c) => c.file === file), out = [];
-  const find = (root, hit) => { let r = null; (function each(n) {
-    if (r || !n || typeof n !== 'object') return;
-    if (Array.isArray(n)) { n.forEach(each); return; }
-    if (hit(n)) { r = n; return; }
-    for (const k of Object.keys(n)) if (k !== 'loc') each(n[k]);
-  })(root); return r; };
-  const names = (o) => new Set(o.properties.map((p) => p.key.name || p.key.value));
-  const share = find(parse(modSrc), (n) => n.type === 'FunctionDeclaration' && n.id.name === 'share');
-  if (!share || !call) return out;
-  const own = main.body.flatMap((s) => (s.type === 'VariableDeclaration' && s.declarations) || []).find((d) => d.init === call.call);
-  const sent = shareCalls(main).get(own.id.name);
-  if (!sent) return [`main.js never shares with ${file}`];
-  const reads = names(find(share.body, (n) => n.type === 'ObjectPattern')), gives = names(sent.arguments[0]);
-  for (const n of reads) if (!gives.has(n)) out.push(`${file} reads ${n} in share(), main.js does not share it`);
-  for (const n of gives) if (!reads.has(n)) out.push(`main.js shares ${n} with ${file}, which does not read it`);
-  return out;
-}
-
 /** Names used by value where main.js starts a main/ file, but declared (const, let,
  *  class) further down: main.js stops there with an error at every start. */
 function earlyHandovers(src) {
@@ -425,7 +407,7 @@ function handedModules(src) {
   return out;
 }
 
-module.exports = { parse, uses, undeclared, edges, staleHandovers, staleReturns, starts, unshared, ownerFaults, busyWatchers, interfaceGaps, shareGaps, earlyHandovers, handedModules, shareCalls };
+module.exports = { parse, uses, undeclared, edges, staleHandovers, staleReturns, starts, unshared, ownerFaults, busyWatchers, interfaceGaps, earlyHandovers, handedModules, shareCalls };
 
 if (require.main === module) {
   const [file, ...rest] = process.argv.slice(2);
