@@ -250,8 +250,9 @@ test('every main/ file that watches the settings is in the list below', () => {
   // The VFO window has its own, test/vfo-window-test.js; the APRS window and its templates, test/aprs-window-file-test.js;
   // the SSTV files, test/sstv-files-test.js; voice macros and a device's VFO profiles, test/voice-macro-files-test.js;
   // the "Pair my device" screen and pairing through the Cloud, test/pairing-files-test.js;
-  // the Cloud account from a device, test/echocat-cloud-account-test.js.
-  assert.deepStrictEqual(watching.filter((f) => !['launcher', 'vfo-window', 'aprs-window', 'aprs-templates', 'sstv-pictures', 'sstv-template-import', 'sstv-style-packs', 'voice-macro-files', 'echocat-vfo-profiles', 'pairing-screen', 'cloud-shacks', 'echocat-cloud-account'].includes(f)).sort(), settingsReaders.map(([f]) => String(f)).sort());
+  // the Cloud account from a device, test/echocat-cloud-account-test.js;
+  // the ADIF files and the Logbook's Send menu, test/adif-exports-send-test.js.
+  assert.deepStrictEqual(watching.filter((f) => !['launcher', 'vfo-window', 'aprs-window', 'aprs-templates', 'sstv-pictures', 'sstv-template-import', 'sstv-style-packs', 'voice-macro-files', 'echocat-vfo-profiles', 'pairing-screen', 'cloud-shacks', 'echocat-cloud-account', 'adif-exports', 'logbook-send'].includes(f)).sort(), settingsReaders.map(([f]) => String(f)).sort());
 });
 for (const [file, given, look] of settingsReaders) test(`main/${file}.js reads the settings that hold now`, () => {
   const settingsOwner = ownedValue(), read = [];

@@ -354,8 +354,6 @@ const SpotAge = require('./lib/spot-age'); // Max Spot Age, shared with the tabl
 const SpotHides = require('./lib/spot-hides'); // hidden spots, one list for every surface (K8IKO)
 const LogAs = require('./lib/log-as'); // log a QSO for another operator on this machine (KD9WI)
 const LoggerForward = require('./lib/logger-forward'); // external-logger fan-out: live saves + Cloud-pulled phone QSOs (#267)
-const LogbookResendLog = require('./lib/logbook-resend-log'); // session-log lines for Resend to Logbook (#1232)
-const LogbookSend = require('./lib/logbook-send'); // the Logbook's Send menu (#155)
 const LotwAuto = require('./lib/lotw-auto-upload'); // automatic LoTW upload after logging, unsent only (#155)
 const JtcatLatencyLog = require('./lib/jtcat-latency-log'); // session-log lines for JTCAT audio latency (#1232)
 const { normalizeSerialPath, normalizeSettingsSerialPaths } = require('./lib/serial-path'); // "COM Port 10" -> COM10 (KF0TDB)
@@ -564,8 +562,7 @@ const WinlinkTxLevel = require('./lib/winlink-tx-level'); // #300: Winlink's own
 const ModemAudioServerMod = require('./lib/modem-audio-server');
 const { ModemAudioLane } = require('./lib/modem-audio-lane-client'); // the modem's audio, off the main process (#187)
 const { buildAdifFields, ADIF_HEADER, adifField } = require('./lib/adif-writer');
-const LogExportChoice = require('./lib/log-export-choice');
-const { adifModeSubmode, adifExportRecord } = require('./lib/adif-mode');
+const { adifModeSubmode } = require('./lib/adif-mode');
 const { PassQsoOutbox } = require('./lib/pass-qso-outbox');
 const { ClublogOutbox } = require('./lib/clublog-outbox');
 const QsoLog = require('./lib/qso-log');
@@ -40931,6 +40928,12 @@ const shackList = require('./main/shack-list')({
 const echocatCloudAccount = require('./main/echocat-cloud-account')({
   onRemoteServer, settingsOwner, tunnelOwner, saveSettings, sendCatLog, getCloudIpc: () => cloudIpc, teardownCloudDeviceHeartbeat, localQsoCount,
 });
+const adifExports = require('./main/adif-exports')({
+  ipcMain, app, BrowserWindow, dialog, windows, settingsOwner, saveSettings, fillActivationExport,
+});
+const logbookSend = require('./main/logbook-send')({
+  ipcMain, settingsOwner, sendCatLog, qsoLogPath, rawQsoToQsoData, forwardToLogbook, sendToQrzLogbook,
+});
 const pairingScreen = require('./main/pairing-screen')({
   ipcMain, onRemoteServer, getRemoteServer: () => remoteServer, settingsOwner, tunnelOwner, sendCatLog, _pairQrParamsFor, ensureTailscaleCertReady,
 });
@@ -47770,138 +47773,8 @@ const TunnelClaim = require('./lib/tunnel-claim');
     return result.filePath;
   });
 
-  // --- Sticky ADIF export directory --------------------------------------
-  // Remembers the folder the user picked last time they exported an ADIF so
-  // the next Save dialog defaults there instead of forcing them back to
-  // Documents. Falls back to Documents if we haven't seen a save yet or the
-  // saved path no longer exists. (SP5GB request, 2026-04-17.)
-  function adifExportDefaultDir() {
-    const saved = settings.lastAdifExportDir;
-    if (saved) {
-      try { if (fs.existsSync(saved) && fs.statSync(saved).isDirectory()) return saved; } catch {}
-    }
-    return app.getPath('documents');
-  }
-  function rememberAdifExportDir(filePath) {
-    if (!filePath) return;
-    const dir = path.dirname(filePath);
-    if (dir && dir !== settings.lastAdifExportDir) {
-      settings.lastAdifExportDir = dir;
-      saveSettings(settings);
-    }
-  }
-
-  // opts.fileName: the Logbook's suggested name (a time range, the selected
-  // rows: #698). Only a name lib/log-export-choice.js could have made is used.
-  ipcMain.handle('export-adif', async (event, qsos, opts) => {
-    try {
-      const parentWin = BrowserWindow.fromWebContents(event.sender) || win;
-      const result = await dialog.showSaveDialog(parentWin, {
-        title: 'Export ADIF',
-        defaultPath: path.join(adifExportDefaultDir(), LogExportChoice.safeFileName(opts && opts.fileName)),
-        filters: [
-          { name: 'ADIF Files', extensions: ['adi', 'adif'] },
-          { name: 'All Files', extensions: ['*'] },
-        ],
-      });
-      if (result.canceled) return null;
-      let content = ADIF_HEADER;
-      for (const q of qsos) {
-        const parts = [];
-        // The writer's MODE/SUBMODE: an old MODE=FT4 goes out as MFSK/FT4 (#381).
-        for (const [key, value] of Object.entries(adifExportRecord(q))) {
-          if (key === 'idx') continue;
-          if (value != null && value !== '') parts.push(adifField(key, value));
-        }
-        content += '\n' + parts.join(' ') + ' <EOR>\n';
-      }
-      fs.writeFileSync(result.filePath, content, 'utf-8');
-      rememberAdifExportDir(result.filePath);
-      return { success: true, filePath: result.filePath, count: qsos.length };
-    } catch (err) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  // The Logbook's Send > Resend to your logger (#155; before it, the
-  // Resend to Logbook button).
-  async function resendQsosToLogbook(rawQsos) {
-    if (!settings.logbookType) return { success: false, error: 'No logbook configured' };
-    if (!Array.isArray(rawQsos)) rawQsos = [];
-    let sent = 0;
-    const type = settings.logbookType;
-    const total = rawQsos.length;
-    sendCatLog(LogbookResendLog.resendStartLine({ type, total }));
-    let index = 0;
-    for (const raw of rawQsos) {
-      index++;
-      const call = raw && (raw.CALL || raw.call);
-      try {
-        const qsoData = rawQsoToQsoData(raw);
-        await forwardToLogbook(qsoData);
-        sent++;
-        sendCatLog(LogbookResendLog.resendQsoLine({ type, index, total, call }));
-        // Small delay between sends to avoid flooding
-        if (rawQsos.length > 1) await new Promise(r => setTimeout(r, 150));
-      } catch (err) {
-        console.error('Resend QSO failed:', err.message);
-        sendCatLog(LogbookResendLog.resendQsoLine({ type, index, total, call, error: err.message }));
-      }
-    }
-    sendCatLog(LogbookResendLog.resendDoneLine({ type, sent, total }));
-    return { success: true, sent, total: rawQsos.length };
-  }
-
-  // ── The Logbook's Send menu (#155, lib/logbook-send.js) ──────────────
-  // What is offered, greyed with a reason when not set up. Computed here so
-  // no key or password goes to the Logbook window.
-  ipcMain.handle('logbook-send-menu', () => {
-    let tqslFound = false;
-    try { tqslFound = !!require('./lib/tqsl').findTqsl(settings.tqslPath); } catch { /* not found */ }
-    return LogbookSend.menuItems(settings, { tqslFound });
-  });
-  // req: { service, identities } — identities: QsoIdentity.of(row) for the
-  // selected rows, or the filtered rows when none are selected.
-  ipcMain.handle('logbook-send', async (_e, req) => {
-    const service = req && req.service;
-    const reason = LogbookSend.notReadyReason(service, settings);
-    if (reason) return { ok: false, message: reason };
-    const identities = Array.isArray(req && req.identities) ? req.identities : [];
-    if (service === 'lotw-download') return lotwDownloadConfirmations({});
-    const logPath = settings.adifLogPath || path.join(app.getPath('userData'), 'potacat_qso_log.adi');
-    let records;
-    try { records = LogbookSend.pickRecords(parseAllRawQsos(logPath), identities); }
-    catch (e) { return { ok: false, message: 'Could not read the QSO log: ' + e.message }; }
-    if (!records.length) return { ok: false, message: 'No QSOs to send.' };
-    if (service === 'lotw-upload') {
-      return lotwUpload({
-        // The same rows, picked again from the log the upload reads, and of
-        // those only the ones not yet marked sent to LoTW.
-        pick: (all) => LotwAuto.unsentOnly(LogbookSend.pickRecords(all, identities)),
-        nothingMessage: 'Nothing to upload: these QSOs are already marked as sent to LoTW.',
-      });
-    }
-    if (service === 'clublog') return clublogUpload({ records });
-    if (service === 'resend') {
-      const r = await resendQsosToLogbook(records);
-      return r.success
-        ? { ok: true, message: `Sent ${r.sent} of ${r.total} QSOs to your logger.` }
-        : { ok: false, message: r.error || 'Resend failed.' };
-    }
-    const target = service === 'qrz' ? 'QRZ Logbook' : 'Wavelog';
-    const tag = service === 'qrz' ? '[QRZ]' : '[Wavelog]';
-    sendCatLog(`${tag} Logbook Send: ${records.length} QSO${records.length === 1 ? '' : 's'} to ${target}`);
-    const sendOne = service === 'qrz'
-      ? (q) => sendToQrzLogbook(rawQsoToQsoData(q))
-      // Through forwardToLogbook, as a live QSO goes to Wavelog (home grid included).
-      : (q) => forwardToLogbook(rawQsoToQsoData(q), { ...settings, logbookType: 'wavelog' });
-    const res = await LogbookSend.sendEach(records, sendOne, {
-      onEach: ({ index, total, call, error }) => sendCatLog(`${tag} Logbook Send ${index}/${total}: ${call} ${error ? 'FAILED: ' + error : 'sent'}`),
-    });
-    const message = LogbookSend.sendEachMessage(target, res);
-    sendCatLog(`${tag} Logbook Send done: ${message}`);
-    return { ok: !res.failed.length, message };
-  });
+  adifExports.register(); // ADIF files and the POTA upload: main/adif-exports.js
+  logbookSend.register({ lotwUpload, lotwDownloadConfirmations, clublogUpload }); // the Logbook's Send menu: main/logbook-send.js
 
   // A passing test while WSJT-X Mode holds the radio says that POTACAT will
   // not keep the link (#407); the rig editor shows result.wsjtxNote.
@@ -49544,98 +49417,6 @@ const TunnelClaim = require('./lib/tunnel-claim');
   ipcMain.handle('heard-grid', (_e, call) => jtcatHeardGrids.get(String(call || '')));
 
   parkLists.registerStatus();
-
-  ipcMain.handle('export-activation-adif', async (event, data) => {
-    const { writeActivationAdifRaw, activationFileDate } = require('./lib/adif-writer');
-    const { qsos, parkRef, myCallsign: activatorCall } = data;
-    if (!qsos || !qsos.length) return { success: false, error: 'No contacts to export' };
-    try {
-      const parentWin = BrowserWindow.fromWebContents(event.sender) || win;
-      const dateStr = activationFileDate(qsos);
-      const defaultName = `${activatorCall || 'POTACAT'}@${parkRef || 'PARK'}-${dateStr}.adi`;
-      const result = await dialog.showSaveDialog(parentWin, {
-        title: 'Export Activation ADIF',
-        defaultPath: path.join(adifExportDefaultDir(), defaultName),
-        filters: [
-          { name: 'ADIF Files', extensions: ['adi', 'adif'] },
-          { name: 'All Files', extensions: ['*'] },
-        ],
-      });
-      if (result.canceled) return { success: false };
-      writeActivationAdifRaw(result.filePath, fillActivationExport(qsos));
-      rememberAdifExportDir(result.filePath);
-      return { success: true, path: result.filePath };
-    } catch (err) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  // One-click "Upload to POTA.app": writes the activation ADIF to a known
-  // userData path, reveals the file in the OS file manager, and opens
-  // pota.app's upload page in the user's browser. The user drags the file
-  // from the file manager onto the upload page. We deliberately don't try
-  // to POST the ADIF to pota.app's API — that endpoint is IAM-authorized
-  // (SigV4) on a deliberately-private API (per WD4DAN, who's on the POTA
-  // dev team), and v3 will ship real API keys "next year-ish". Until then
-  // this manual-but-streamlined flow is the only sanctioned path.
-  ipcMain.handle('upload-activation-to-pota', async (_e, data) => {
-    const { writeActivationAdifRaw, activationFileDate } = require('./lib/adif-writer');
-    const { qsos, parkRef, myCallsign: activatorCall } = data || {};
-    if (!qsos || !qsos.length) return { success: false, error: 'No contacts to upload' };
-    try {
-      const dir = path.join(app.getPath('userData'), 'pota-uploads');
-      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-      const dateStr = activationFileDate(qsos);
-      const safeCall = (activatorCall || 'POTACAT').replace(/[^A-Za-z0-9_-]/g, '_');
-      const safeRef = (parkRef || 'PARK').replace(/[^A-Za-z0-9_-]/g, '_');
-      const fileName = `${safeCall}@${safeRef}-${dateStr}.adi`;
-      const filePath = path.join(dir, fileName);
-      writeActivationAdifRaw(filePath, fillActivationExport(qsos));
-      // Reveal the file in Explorer/Finder so the user can drag-drop it
-      // onto the upload page. Then open the upload page itself.
-      const { shell } = require('electron');
-      try { shell.showItemInFolder(filePath); } catch {}
-      try { shell.openExternal('https://pota.app/adifupload'); } catch {}
-      return { success: true, path: filePath, fileName, qsoCount: qsos.length };
-    } catch (err) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  ipcMain.handle('export-activation-adif-perpark', async (event, data) => {
-    const { writeActivationAdifRaw, activationFileDate } = require('./lib/adif-writer');
-    const { qsosByPark, myCallsign: activatorCall } = data;
-    if (!qsosByPark || !Object.keys(qsosByPark).length) return { success: false, error: 'No contacts to export' };
-    try {
-      const parentWin = BrowserWindow.fromWebContents(event.sender) || win;
-      const result = await dialog.showOpenDialog(parentWin, {
-        title: 'Choose folder for per-park ADIF files',
-        defaultPath: adifExportDefaultDir(),
-        properties: ['openDirectory', 'createDirectory'],
-      });
-      if (result.canceled || !result.filePaths.length) return { success: false };
-      const folder = result.filePaths[0];
-      // The folder itself is what the user picked — remember it as-is.
-      if (folder && folder !== settings.lastAdifExportDir) {
-        settings.lastAdifExportDir = folder;
-        saveSettings(settings);
-      }
-      let fileCount = 0;
-      let totalQsos = 0;
-      for (const [ref, qsos] of Object.entries(qsosByPark)) {
-        const safeRef = ref.replace(/[^A-Za-z0-9_-]/g, '_');
-        const dateStr = activationFileDate(qsos);
-        const fileName = `${activatorCall || 'POTACAT'}@${safeRef}-${dateStr}.adi`;
-        const filePath = path.join(folder, fileName);
-        writeActivationAdifRaw(filePath, fillActivationExport(qsos));
-        fileCount++;
-        totalQsos += qsos.length;
-      }
-      return { success: true, folder, fileCount, totalQsos };
-    } catch (err) {
-      return { success: false, error: err.message };
-    }
-  });
 
   loadActivatedParks(); // main/past-activations.js
   ipcMain.handle('choose-pota-activations-file', async () => {

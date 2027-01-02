@@ -35,6 +35,8 @@
 | SSTV | `sstv-pictures.js`, `sstv-template-import.js`, `sstv-style-packs.js` | Save a received picture and its record; import templates from a file; the style packs and their claims. Decoding and sending stay in `main.js` |
 | ECHOCAT audio | `remote-audio-status.js` | Log what the hidden audio window reports, pass its state and the voice level on. Whether the voice may transmit stays in `main.js` |
 | Sound | `linux-sound-capture.js` | On Linux: list raw ALSA devices, start and stop captures, stop them all at quit |
+| Logbook | `adif-exports.js` | ADIF files: the chosen contacts, an activation, one file per park, and the file for POTA's upload page. Reads only |
+| Logbook | `logbook-send.js` | The Send menu: what is offered, and the chosen contacts to a logger or an online logbook. Each service's sending is its own file |
 | Logbook | `log-reads.js` | Read the log for the windows: counts per mode, the last ten, all contacts, today, and where calls are. Changes and deletes stay in `main.js` |
 | Voice macros | `voice-macro-files.js` | The recordings, their labels, and telling the VFO window and the devices. Playing one stays in `main.js` |
 | ECHOCAT messages | `echocat-cloud-account.js` | Sign in and out, status, sync, upload and paying, asked by a device. Which devices may ask is decided in `lib/remote-server.js` |

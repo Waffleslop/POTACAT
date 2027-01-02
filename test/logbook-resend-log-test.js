@@ -21,7 +21,7 @@ test('the resend handler logs the start, each QSO and the total', () => {
   // #155: the Logbook's Send > Resend to your logger.
   const i = src.indexOf('async function resendQsosToLogbook(');
   assert.ok(i > 0);
-  const body = src.slice(i, src.indexOf('\n  }\n', i));
+  const body = src.slice(i, src.indexOf('\n}\n', i));
   assert.match(body, /sendCatLog\(LogbookResendLog\.resendStartLine/);
   assert.match(body, /sendCatLog\(LogbookResendLog\.resendQsoLine\(\{ type, index, total, call \}\)\)/);
   assert.match(body, /error: err\.message/);
