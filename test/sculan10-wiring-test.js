@@ -130,7 +130,7 @@ test('the password is a stored secret: exports strip it and an import keeps this
 
 test('Test Connection logs in and asks ID; and FA;, through its own handler', () => {
   assert.ok(/testYaesuLan: \(config\) => ipcRenderer\.invoke\('test-yaesu-lan', config\)/.test(read('preload.js')));
-  const t = bodyOf(main, "handleCatTest('test-yaesu-lan',", "handleCatTest('test-icom-network',");
+  const t = bodyOf(main, 'async function testYaesuLan(', '\n}\n');
   assert.ok(/t\.write\('ID;FA;'\)/.test(t));
   assert.ok(/t\.disconnect\(\);/.test(t), 'the test session is always closed');
 });
