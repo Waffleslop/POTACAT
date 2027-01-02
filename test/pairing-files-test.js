@@ -85,6 +85,23 @@ test('ECHOCAT switched off with the screen open: the code goes within seconds an
     } finally { c.back(); }
   }
 });
+test('ECHOCAT started anew: a phone that asked the server before is not shown, one that asks the new server is', async () => {
+  for (const renewedFirst of [true, false]) {
+    const c = clock(), t = screen();
+    try {
+      await t.open(); const old = t.server;
+      old.emit('pair-request', { deviceName: 'Pixel', code: '123456' }); await settle();
+      assert.match(t.last().line, /Pixel/);
+      old.running = false; if (renewedFirst) { c.run(60000); await settle(); }
+      t.live.clear(); t.server = Object.assign(new EventEmitter(), old, { running: true, _events: {} });
+      for (const fn of t.hooks) fn(t.server);
+      c.run(5000); await settle();
+      assert.deepStrictEqual([t.last().token, t.last().line], ['code2', 'Waiting for your phone.'], 'renewed first: ' + renewedFirst);
+      t.server.emit('pair-request', { deviceName: 'iPad', code: '654321' }); c.run(5000); await settle();
+      assert.match(t.last().line, /iPad/);
+    } finally { c.back(); }
+  }
+});
 test('closed, gone, reloaded or opened again while it is still opening: only the last one opened makes codes', async () => {
   for (const end of ['close', 'destroyed', 'did-navigate', 'render-process-gone']) {
     const c = clock(), t = screen();

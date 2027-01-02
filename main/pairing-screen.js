@@ -150,6 +150,8 @@ function register(refreshAltHosts) {
   ipcMain.on('pairing-screen-close', () => _pairScreenClose('closed'));
 
   onRemoteServer((rs) => {
+    // A request dies with the server it was made to; the watch shows the plain line with the new server's code.
+    if (_pairScreen && _pairScreen.state.phase === 'found') _pairScreen.state = PairingScreen.initialState();
     rs.on('pairing-token-redeemed', ({ token, deviceId, name }) => {
       const ps = _pairScreen;
       if (!ps || !ps.session.owns(token)) return;
