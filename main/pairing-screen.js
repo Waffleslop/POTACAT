@@ -137,7 +137,7 @@ function register(refreshAltHosts) {
     // dead; replace it within seconds, never leave it up.
     ps.watch = setInterval(() => {
       if (_pairScreen !== ps) return;
-      if (!getRemoteServer() || !getRemoteServer().running) { if (session.current()) { sendCatLog('[Pair screen] ECHOCAT is off: no code until it is back'); session.rotate('renew'); } return; }
+      if (!getRemoteServer() || !getRemoteServer().running) { if (session.current()) { sendCatLog('[Pair screen] ECHOCAT is off: no code until it is back'); if (ps.state.phase === 'found') ps.state = PairingScreen.initialState(); session.rotate('renew'); } return; }
       if (session.noteFingerprint(_pairScreenFingerprint())) return;
       const cur = session.current();
       if (cur && !getRemoteServer().hasPairingToken(cur.token)) session.rotate('server');
