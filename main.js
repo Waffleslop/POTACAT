@@ -1755,7 +1755,7 @@ function applyCwWpm(wpm, origin) {
 const { ownedValue, ownedValues } = require('./lib/owned-value');
 // The owner of the open windows, by name: null when it is closed. A main/ file is handed this.
 const windows = ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop', 'map', 'spots', 'actmap', 'conditions', 'logbook', 'pair', 'pairRequest', 'bandspread', 'vfo', 'scope', 'tunerMemories', 'winlink', 'aprs']);
-const ctyOwner = ownedValue(), serverOwner = ownedValue(), patOwner = ownedValue(), patCodesOwner = ownedValue(), settingsOwner = ownedValue(), tunnelOwner = ownedValue(); // for ctyDb, remoteServer, patClient (Winlink), _patServiceCodes, settings and cloudTunnel: null when there is none
+const ctyOwner = ownedValue(), serverOwner = ownedValue(), patOwner = ownedValue(), patCodesOwner = ownedValue(), settingsOwner = ownedValue(), tunnelOwner = ownedValue(), sdrClientOwner = ownedValue(); // for ctyDb, remoteServer, patClient (Winlink), _patServiceCodes, settings, cloudTunnel and the SDR you listen through (main/sdr-connect.js): null when there is none
 // How a window opens: theme, frame, icon and its place (main/window-look.js).
 const windowLook = require('./main/window-look')({ appRoot: __dirname, screen, nativeTheme, getSettings: () => settings, saveSettings });
 const { rememberWindowPlace, getIconPath, resolveTheme, windowFrame, themeQuery, getThemeWindowBg } = windowLook;
@@ -4606,7 +4606,7 @@ function sendCatStatus(s) {
       stationSetupNotify();
       sendVfoState(); // the VFO window stops (or starts) showing the radio's dial
       // #1100: "Radio off: SDR only" on or off for every surface (the phone too).
-      if (kiwiClient && kiwiClient.connected) broadcastKiwiStatus(listenSdr.live, listenSdr.live ? undefined : { available: true });
+      if (sdrClientOwner.get() && sdrClientOwner.get().connected) sdrListen.broadcastKiwiStatus(listenSdr.live, listenSdr.live ? undefined : { available: true });
       if (!linkUp) {
         supplyVoltage.clear(); rxDsp.clear();
         // A Flex Direct station has no USB to drop: "lost" there means the
@@ -4671,7 +4671,7 @@ function sendCatStatus(s) {
         // "RADIO LINK LOST" — the port had reopened, the radio was not there).
         // Only a RigController knows; the Flex/CatClient paths keep the line.
         const answered = !(cat && typeof cat.radioPowerEvidence === 'function') || cat.radioPowerEvidence() === true;
-        listenSdrRadioBack(); // #1100: SDR-only ends; the radio is not tuned to the SDR's frequency
+        sdrListen.listenSdrRadioBack(); // #1100: SDR-only ends; the radio is not tuned to the SDR's frequency
         if (answered) sendCatLog('[CAT] Radio link restored.');
         else sendCatLog('[CAT] Port reopened — waiting for the radio to answer (the link counts as restored at its first reply).');
         try { yaesuScopeNoteRadioBack('radio link restored'); } catch { /* no scope */ }
@@ -4905,7 +4905,7 @@ function sendCatFrequency(hz) {
   }
   // A held potacat://tune link waits for the radio's own readback: never our
   // tune echo, never a listen SDR's frequency.
-  if (hz > 0 && !_jtcatTuneEcho && !(sdrHoldsDial() && hz === listenSdr.hz)) tuneLinkPendingNoteFrequency(hz);
+  if (hz > 0 && !_jtcatTuneEcho && !(sdrListen.sdrHoldsDial() && hz === listenSdr.hz)) tuneLinkPendingNoteFrequency(hz);
   // #37: a phone-started scan ends when the radio is tuned by hand.
   if (hz > 0 && _phoneScanRun && _phoneScanRun.scanning) _phoneScanRun.noteDial(hz / 1000);
   // SWR-guard latch: leaving the band it tripped on plausibly changes the
@@ -4919,7 +4919,7 @@ function sendCatFrequency(hz) {
   try { rigPresetOnBand(); } catch { /* presets are best-effort */ }
   // A radio that cannot report its power gets POTACAT's level again on a new
   // band (lib/band-power-reapply.js, #184).
-  if (!(sdrHoldsDial() && hz === listenSdr.hz)) bandPowerFollowDial(hz);
+  if (!(sdrListen.sdrHoldsDial() && hz === listenSdr.hz)) bandPowerFollowDial(hz);
   // A tune result still in flight was for the band we just left.
   if (_atuTuneEpisode && _atuTuneEpisode.band && hz > 0) {
     const b = freqToBand(hz / 1e6);
@@ -4934,7 +4934,7 @@ function sendCatFrequency(hz) {
   // And the worked-states / countries map tints follow the dial's band.
   workedOverlayFollowDial();
   // The SDR is what you hear: the radio's own dial is tracked, not shown.
-  if (sdrHoldsDial() && hz !== listenSdr.hz) { _currentFreqHz = hz; return; }
+  if (sdrListen.sdrHoldsDial() && hz !== listenSdr.hz) { _currentFreqHz = hz; return; }
   if (win && !win.isDestroyed()) win.webContents.send('cat-frequency', hz);
   if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('cat-frequency', hz);
   if (sstvPopoutWin && !sstvPopoutWin.isDestroyed()) sstvPopoutWin.webContents.send('cat-frequency', hz);
@@ -4963,13 +4963,13 @@ function sendCatFrequency(hz) {
   if (bandspreadPopoutWin && !bandspreadPopoutWin.isDestroyed()) {
     bandspreadPopoutWin.webContents.send('bandspread-popout-freq', hz / 1000);
   }
-  if (!(sdrHoldsDial() && hz === listenSdr.hz)) _currentFreqHz = hz;   // a listen-frequency fan-out never becomes the radio's dial
+  if (!(sdrListen.sdrHoldsDial() && hz === listenSdr.hz)) _currentFreqHz = hz;   // a listen-frequency fan-out never becomes the radio's dial
   sendVfoState();
   broadcastRemoteRadioStatus();
   sendN1mmRadioInfo();
   aprsRadioReturnOnDial(hz); // a return a crash or a quit left unfinished (APRS listening)
   aprsListenOnDial(); // listening pauses when the radio moves off the APRS frequency
-  if (!(sdrHoldsDial() && hz === listenSdr.hz)) idleRxOnDial(hz); // #1051: outside tuning is activity; an idle return left unfinished
+  if (!(sdrListen.sdrHoldsDial() && hz === listenSdr.hz)) idleRxOnDial(hz); // #1051: outside tuning is activity; an idle return left unfinished
 }
 
 // Tokens that are never a mode, whatever codec produced them. See the same
@@ -26797,7 +26797,7 @@ function tciRigAudio(pcm) {
   if (vfoPopoutWin && !vfoPopoutWin.isDestroyed() && vfoMonitorTakesRadioAudio()) audioSafeSend(vfoPopoutWin.webContents, 'smartsdr-audio-frame', frame); // not while FreeDV runs (#1274)
   if (remoteAudioWin && !remoteAudioWin.isDestroyed()) audioSafeSend(remoteAudioWin.webContents, 'smartsdr-audio-frame', frame);
   if (_mobileWantsSpectrum) rxSpecRing.push(pcm, TciRig.AUDIO_RATE); // the phone's VFO waterfall
-  if (jtcatRxFromWebSdr()) return;
+  if (jtcatSdr.jtcatRxFromWebSdr()) return;
   if (isJtcatIpAudioReady(jtcatPopoutWin)) audioSafeSend(jtcatPopoutWin.webContents, 'jtcat-vita49-audio', frame);
   else if (isJtcatIpAudioReady(win)) audioSafeSend(win.webContents, 'jtcat-vita49-audio', frame);
   if (jtcatManager && jtcatManager.running) jtcatManager.feedAudio('default', pcm);
@@ -29235,10 +29235,10 @@ function connectRemote() {
       // off or no CAT at all, listens through the SDR instead of a refusal.
       const hz = Math.round(parseFloat(freqKhz) * 1000);
       if (hz > 0) {
-        const route = ListenSource.routeWithoutRig(hz, rigReachNow(), listenSdrState(), !!sdrCandidateFor(hz));
+        const route = ListenSource.routeWithoutRig(hz, rigReachNow(), sdrListen.listenSdrState(), !!sdrListen.sdrCandidateFor(hz));
         const why = (settings.catTarget && settings.catTarget.type === 'none') ? 'from ECHOCAT (no CAT control)' : 'from ECHOCAT (the radio is not connected)';
-        if (route === 'sdr') { listenSdrTakeWithoutRig(hz, mode, why); return; }
-        if (route === 'connect' && listenSdrConnectFor(hz, mode, why)) return;
+        if (route === 'sdr') { sdrListen.listenSdrTakeWithoutRig(hz, mode, why); return; }
+        if (route === 'connect' && sdrListen.listenSdrConnectFor(hz, mode, why)) return;
       }
       if (settings.catTarget && settings.catTarget.type === 'none') {
         const mhz = (parseFloat(freqKhz) / 1000).toFixed(3);
@@ -29282,10 +29282,10 @@ function connectRemote() {
       if (hz > 0) _jtcatExpectedDialHz = hz;
     }
     // Auto-tune KiwiSDR
-    if (kiwiActive && kiwiClient && kiwiClient.connected && freqKhz > 100) {
+    if (sdrConnect.tunable() && freqKhz > 100) {
       const m = (mode || _currentMode || 'USB').toLowerCase().replace('digu', 'usb').replace('digl', 'lsb').replace('pktusb', 'usb').replace('pktlsb', 'lsb').replace('ft8', 'usb').replace('ft4', 'usb').replace('ssb', SsbSideband.ssbSideband(freqKhz * 1000).toLowerCase());
       sendCatLog(`[WebSDR] Auto-tune: ${freqKhz} kHz mode=${m}`);
-      kiwiClient.tune(freqKhz, m);
+      sdrConnect.tunable().tune(freqKhz, m);
     }
     // Force TX to the tuned slice (Flex multi-slice: user may have TX on a different slice)
     if (smartSdr && smartSdr.connected && settings.catTarget && settings.catTarget.type === 'tcp') {
@@ -31560,7 +31560,7 @@ function connectRemote() {
     if (freqKhz) {
       tuneRadio(freqKhz, 'DIGU');
       _jtcatExpectedDialHz = Math.round(freqKhz * 1000); // phone-owned session anchor (see pre-TX dial guard)
-      jtcatWebSdrFollowDial(freqKhz, 'ECHOCAT band pick'); // #243
+      jtcatSdr.jtcatWebSdrFollowDial(freqKhz, 'ECHOCAT band pick'); // #243
     }
     // WSPR: derive the decoder dial from the band host-side, so mobile doesn't
     // need a separate jtcat-set-wspr-dial message (the popout uses one locally).
@@ -31717,9 +31717,7 @@ function connectRemote() {
 
   // KiwiSDR bridge — must be inside connectRemote() so listeners survive reconnect
   remoteServer.on('kiwi-disconnect', () => {
-    kiwiAttempt = null; // closed by choice, not a failure
-    if (kiwiClient) { kiwiClient.disconnect(); kiwiClient = null; }
-    kiwiActive = false;
+    sdrConnect.close();
   });
   remoteServer.on('save-settings', (partial) => {
     // SDR list sync (desktop-ask sdr-list-full-sync): sanitize + reconcile
@@ -32818,7 +32816,7 @@ function freedvDisplayCodec() { return freedvEngine ? (freedvEngine.mode || Free
 function sendVfoState() {
   if (!vfoPopoutWin || vfoPopoutWin.isDestroyed()) return;
   vfoPopoutWin.webContents.send('vfo-radio-state', {
-    freq: displayFreqHz() || 0,
+    freq: sdrListen.displayFreqHz() || 0,
     // RADE, not the DIGU/PKTUSB the radio sits in, while FreeDV runs (#716).
     mode: FreedvDisplayMode.freedvDisplayMode(_currentMode || '', freedvDisplayCodec()),
     filterWidth: _currentFilterWidth || 0, rxDsp: rxDsp.fields(), contour: !!rxDsp.fields().contour, notch: !!rxDsp.fields().notch,
@@ -32946,7 +32944,7 @@ function sendVfoWindowItsState() {
   });
 }
 function vfoRadioLinkUp() {
-  if (isRemoteMode() || sdrHoldsDial()) return true; // the dial shown is the shack's or the SDR's
+  if (isRemoteMode() || sdrListen.sdrHoldsDial()) return true; // the dial shown is the shack's or the SDR's
   return !_catLinkUpKnown || _catLinkUpLast;
 }
 
@@ -33130,14 +33128,14 @@ function broadcastRemoteRadioStatus() {
   const txPowerKnown = _currentTxPower > 0 || !!(_lastPowerReadback && _lastPowerReadback.at);
   const txp = ((typeof _txPowerSuppressBroadcast !== 'undefined' && now < _txPowerSuppressBroadcast) || !txPowerKnown) ? undefined : _currentTxPower;
   // Suppress stale mode during tune transition — phone has optimistic update, don't overwrite with old mode
-  let modeVal = (now < _modeSuppressUntil) ? undefined : (displayMode() || '');
+  let modeVal = (now < _modeSuppressUntil) ? undefined : (sdrListen.displayMode() || '');
   // When FreeDV engine is active, show the FreeDV codec mode instead of the
   // carrier (USB/LSB and the DATA sidebands, lib/freedv-display-mode.js, #716)
   if (modeVal) modeVal = FreedvDisplayMode.freedvDisplayMode(modeVal, freedvDisplayCodec());
   // Suppress stale freq during a phone tune transition — same rationale as mode
   // above. Omitting it (undefined → dropped from JSON) tells the phone "no change"
   // so its optimistic VFO holds instead of snapping back to the pre-poll freq.
-  const freqVal = (now < _freqSuppressUntil) ? undefined : (displayFreqHz() || 0);
+  const freqVal = (now < _freqSuppressUntil) ? undefined : (sdrListen.displayFreqHz() || 0);
   const status = {
     freq: freqVal,
     mode: modeVal,
@@ -33935,7 +33933,7 @@ function prewarmRemoteAudioWindow() {
     if (_freedvAudioMuted) applyFreedvAudioMute();
     // If Kiwi is already streaming when the bridge starts, tell the window
     // to swap immediately so the phone hears SDR audio without delay.
-    if (kiwiActive) {
+    if (sdrConnect.isActive()) {
       remoteAudioWin.webContents.send('kiwi-active', true);
     }
   });
@@ -34337,7 +34335,7 @@ const echocatWatchlist = require('./main/echocat-watchlist')({ onRemoteServer, g
 const echocatSpotSources = require('./main/echocat-spot-sources')({ onRemoteServer, getSettings: () => settings, saveSettings, getWin: () => win, connectCluster, disconnectCluster, refreshSpots, applyClusterNodeChoice });
 const echocatClock = require('./main/echocat-clock')({ onRemoteServer, stationClockNtpRawLevel, stationClockApply, sendCatLog });
 const echocatDiagnostics = require('./main/echocat-diagnostics')({ onRemoteServer, gatherDesktopDiagnostic, appendDiagnosticLog });
-const echocatKiwi = require('./main/echocat-kiwi')({ onRemoteServer, getSettings: () => settings, sendCatLog, getKiwiClient: () => kiwiClient, isKiwiActive: () => kiwiActive, dialMode: () => _currentMode });
+const echocatKiwi = require('./main/echocat-kiwi')({ onRemoteServer, getSettings: () => settings, sendCatLog, getKiwiClient: () => sdrClientOwner.get(), isKiwiActive: () => sdrConnect.isActive(), dialMode: () => _currentMode });
 const echocatSstv = require('./main/echocat-sstv')({ onRemoteServer, getOpenSstvPopout: () => openSstvPopout, getSstvPopoutWin: () => sstvPopoutWin, ensureSstvGalleryDirAsync, sstvGalleryDeps, getSstvGalleryDir, sendCatLog });
 const echocatDevicePrefs = require('./main/echocat-device-prefs')({ onRemoteServer, getSettings: () => settings, saveSettings, getWin: () => win, updateRemoteSettings, sendCatLog });
 const echocatAudio = require('./main/echocat-audio')({ onRemoteServer, ipcMain, getSettings: () => settings, getWin: () => win, sendCatLog, currentRxLevel });
@@ -35103,7 +35101,7 @@ function yaesuScopeNoteFrequency(hz) {
   // The SDR is what you hear, on a frequency the radio cannot reach: only a
   // scope fed by that SDR can show it. A Flex pan, an FT-710 or an Icom
   // stays on the radio's own dial.
-  if (sdrHoldsDial() && hz === listenSdr.hz && yaesuScopeState.source !== 'sdr') { hz = _currentFreqHz; if (!(hz > 0)) return; }
+  if (sdrListen.sdrHoldsDial() && hz === listenSdr.hz && yaesuScopeState.source !== 'sdr') { hz = _currentFreqHz; if (!(hz > 0)) return; }
   // The Flex panadapter has its own centre (pan status) and the slice can sit
   // anywhere in it; only when the dial leaves the view is the pan recentred.
   if (flexScopeOn) {
@@ -36864,6 +36862,7 @@ function rtlTcpScopeShareFor(host, port) {
 
 /** The rtl_tcp listener connected to host:port, if there is one. */
 function rtlTcpListenerFor(host, port) {
+  const kiwiClient = sdrClientOwner.get();
   return kiwiClient instanceof RtlTcpAudio.RtlTcpAudioClient && kiwiClient.sameServer(host, port) ? kiwiClient : null;
 }
 
@@ -36887,6 +36886,7 @@ function stopSdrScope(why) {
   if (sdrScopeRetuneTimer) { clearTimeout(sdrScopeRetuneTimer); sdrScopeRetuneTimer = null; }
   if (client) {
     // A listener sharing this stream goes back to a connection of its own.
+    const kiwiClient = sdrClientOwner.get();
     if (kiwiClient instanceof RtlTcpAudio.RtlTcpAudioClient && kiwiClient.shared) kiwiClient.detach();
     client.stop();
     sendCatLog('[Scope] SDR source stopped' + (why ? ' — ' + why : ''));
@@ -37323,7 +37323,7 @@ function createWindow() {
 
   // Once the renderer is actually ready to listen, send current state
   win.webContents.on('did-finish-load', () => {
-    setTimeout(kiwiStatusHint, 500);   // the Landmarks tab learns what the SDR can hear
+    setTimeout(sdrListen.kiwiStatusHint, 500);   // the Landmarks tab learns what the SDR can hear
     logStartupStage('main window did-finish-load (renderer ready)');
     if (_activationLaunchNotice) { win.webContents.send('activation-auto-ended', _activationLaunchNotice); _activationLaunchNotice = null; } // #700
     // Replay the pre-load log history: everything sendCatLog'd before this
@@ -39570,19 +39570,19 @@ function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose, onModeChang
   // Who hears this frequency (lib/listen-source.js): the radio, or the SDR
   // where the radio cannot go. Then only the SDR moves and the radio stays.
   {
-    const who = listenSdrArbitrate(freqHz, mode, origin);
+    const who = sdrListen.listenSdrArbitrate(freqHz, mode, origin);
     if (who !== 'rig') return;
   }
   // A TCI rig (Zeus / Thetis) tunes over its own link.
   if (tciRigTarget()) { tciRigTune(freqHz, mode, onModeChanged); return; }
 
   // Auto-tune KiwiSDR WebSDR to follow
-  if (kiwiActive && kiwiClient && kiwiClient.connected && freqHz > 100000) {
+  if (sdrConnect.tunable() && freqHz > 100000) {
     const fKhz = freqHz / 1000;
     const m = (mode || _currentMode || 'USB').toLowerCase()
       .replace('digu', 'usb').replace('digl', 'lsb').replace('pktusb', 'usb').replace('pktlsb', 'lsb')
       .replace('ft8', 'usb').replace('ft4', 'usb').replace('ssb', SsbSideband.ssbSideband(fKhz * 1000).toLowerCase());
-    kiwiClient.tune(fKhz, m);
+    sdrConnect.tunable().tune(fKhz, m);
   }
 
   // CW XIT: use radio's XIT (TX offset only) instead of shifting tune frequency
@@ -40491,80 +40491,19 @@ app.on('open-url', (event, url) => {
   handleProtocolUrl(url);
 });
 
-// KiwiSDR state (module scope for access from connectRemote and whenReady)
-let kiwiClient = null;
-let kiwiAttempt = null; // the connect the SDR connect guard is watching (#1339); null = closed by choice
-let kiwiActive = false;
-
-// ═══ JTCAT receiving from the WebSDR (GitHub #243, lib/jtcat-rx-source.js) ═══
-// settings.jtcatRxSource: 'radio' (default) or 'websdr'. With 'websdr' the
-// SDR's audio feeds the FT8 engine and the JTCAT waterfall, the SDR follows
-// JTCAT's dial, and the tx-start handler refuses every transmission.
-function jtcatRxFromWebSdr() {
-  return JtcatRxSource.normalizeJtcatRxSource(settings && settings.jtcatRxSource) === 'websdr';
-}
-let _jtcatSdrResampler = null;
-let _jtcatSdrFrames = 0;
-function feedJtcatFromWebSdr(pcm, sampleRate) {
-  if (!pcm || !pcm.length || !(sampleRate > 0)) return;
-  const engineRunning = !!((jtcatManager && jtcatManager.running) || (ft8Engine && ft8Engine._running));
-  if (!_jtcatSdrResampler || _jtcatSdrResampler.fromRate !== sampleRate) {
-    _jtcatSdrResampler = new StreamResampler(sampleRate, 12000);
-  }
-  const out = _jtcatSdrResampler.process(pcm);
-  if (!out.length) return;
-  // The waterfall first: Electron copies the frame as it is sent.
-  const frame = { pcm: out, sampleRate: 12000 };
-  if (isJtcatIpAudioReady(jtcatPopoutWin)) audioSafeSend(jtcatPopoutWin.webContents, 'jtcat-vita49-audio', frame);
-  else if (isJtcatIpAudioReady(win)) audioSafeSend(win.webContents, 'jtcat-vita49-audio', frame);
-  if (jtcatManager && jtcatManager.running) jtcatManager.feedAudio('default', out);
-  else if (ft8Engine && ft8Engine._running) ft8Engine.feedAudio(out);
-  if (++_jtcatSdrFrames === 1 || _jtcatSdrFrames % 500 === 0) {
-    sendCatLog(`[JTCAT] Receiving from the WebSDR: frame #${_jtcatSdrFrames}, ${pcm.length} samples @ ${sampleRate} Hz -> ${out.length} @ 12000 Hz, decoder ${engineRunning ? 'running' : 'stopped'}`);
-  }
-}
-/** Retune the SDR to JTCAT's dial (USB, the FT8 passband). True when it did. */
-function jtcatWebSdrFollowDial(dialKhz, why) {
-  if (!jtcatRxFromWebSdr() || !kiwiClient || !kiwiClient.connected) return false;
-  const t = JtcatRxSource.websdrTuneForDial(dialKhz);
-  if (!t) return false;
-  kiwiClient.tune(t.freqKhz, t.mode, t.opts);
-  sendCatLog(`[WebSDR] Following JTCAT's dial: ${t.freqKhz} kHz USB${why ? ' (' + why + ')' : ''}`);
-  return true;
-}
-
-// ═══ Who you hear: the radio, or the SDR where the radio cannot go ═══════════
-// (Casey 2026-10-30, lib/listen-source.js.) `listenSdr.live` = the SDR is what
-// every surface plays (kiwi-status connected:true on the wire, the signal the
-// VFO window, ECHOCAT Web and the phone already follow to mute the radio and
-// play the SDR). `auto` = POTACAT chose it because the tuned frequency is
-// outside the radio's receive range; `kiwiManual` = the operator picked the
-// SDR to listen through (local QRM on HF), which stays wherever the dial goes.
-// While live, the radio's own dial is tracked in _currentFreqHz but not
-// shown; the displayed frequency is the SDR's, and a tune back inside the
-// radio's range hands the displays and the audio straight back.
-// `withoutRig` = the SDR took a tune because the radio could not be tuned
-// (switched off, CAT link down: #1100); it ends when the radio answers again.
-const listenSdr = { live: false, auto: false, hz: 0, mode: '', withoutRig: false };
-let kiwiManual = false;
-let kiwiLiveHost = '';
-let kiwiKind = '';
-let kiwiAutoPending = null;   // { hz, mode } waiting for an auto-connect to come up
-// Automatic connects back off, stop after repeated failures, and stop on a
-// refusal, per receiver (#1339: a Kiwi locked an operator out for 24 h).
-const SdrConnectGuard = require('./lib/sdr-connect-guard');
-const sdrConnectGuard = SdrConnectGuard.createSdrConnectGuard();
-const _sdrGuardNoticeAt = new Map(); // receiver -> when the operator was last told it is held back
-
-// The SDR holds the readouts only when it took over a frequency the radio
-// cannot reach (auto): the radio's dial is elsewhere. An SDR the operator
-// CHOSE follows the radio's dial, so the dial is what every readout shows.
-// Keyed on live alone, a chosen SDR (live, listenSdr.hz never set) froze the
-// VFO window on the frequency before the next spot click (df1vb IC-7100 +
-// WebSDR, GitHub #117).
-function sdrHoldsDial() { return !!(listenSdr.live && listenSdr.auto); }
-function displayFreqHz() { return sdrHoldsDial() ? listenSdr.hz : _currentFreqHz; }
-function displayMode() { return sdrHoldsDial() ? (listenSdr.mode || _currentMode) : _currentMode; }
+const radioDial = () => ({ hz: _currentFreqHz, mode: _currentMode });
+const jtcatSdr = require('./main/jtcat-websdr')({
+  settingsOwner, sdrClientOwner, windows, sendCatLog, isJtcatIpAudioReady, audioSafeSend,
+  engines: () => ({ jtcatManager, ft8Engine }), jtcatDialHz: () => _jtcatExpectedDialHz,
+});
+const radioForSdr = { reachNow: rigReachNow, unlistedBand: unlistedRigBand, name: getActiveRigModelName, sdrOnly: sdrOnlyNow };
+const sdrListen = require('./main/sdr-listen')({
+  settingsOwner, serverOwner, sdrClientOwner, windows, sendCatLog, sendCatFrequency, dial: radioDial, rig: radioForSdr,
+  toRemoteAudio: (channel, payload) => { if (remoteAudioWin && !remoteAudioWin.isDestroyed()) remoteAudioWin.webContents.send(channel, payload); },
+});
+const listenSdr = sdrListen.listenSdr; // live and auto: the SDR is what you hear, and the radio cannot transmit there
+const scopeForSdr = { shareFor: rtlTcpScopeShareFor, sdrConnectFor: sdrConnectSettingsFor, rtlTcpFor: rtlTcpSdrSettingsFor };
+const sdrConnect = require('./main/sdr-connect')({ ipcMain, settingsOwner, sdrClientOwner, sendCatLog, dial: radioDial, sdr: sdrListen, jtcat: jtcatSdr, scope: scopeForSdr });
 
 /** The active radio's receive ranges, or null with no radio to hear through. */
 function rigReachNow() {
@@ -40613,70 +40552,6 @@ function unlistedRigBand(hz) {
   } catch { return ''; }
 }
 
-function listenSdrState() {
-  if (!kiwiClient || !kiwiClient.connected) return null;
-  return { connected: true, reach: kiwiClient.reach === undefined ? null : kiwiClient.reach, manual: kiwiManual };
-}
-
-/** The first SDR in Settings > Station > WebSDR that could hear hz, or null. */
-function sdrCandidateFor(hz) {
-  const list = Array.isArray(settings.kiwiSdrList) ? settings.kiwiSdrList : [];
-  for (const e of list) {
-    const clean = String((e && e.host) || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
-    if (!clean) continue;
-    const parts = clean.split(':');
-    const port = parseInt(parts[1], 10) || 8073;
-    const reach = port === 8073 ? ListenSource.KIWI_REACH : port === SdrConnectProto.DEFAULT_PORT ? ListenSource.SDRPLAY_REACH : ListenSource.RTL_TCP_ASSUMED;   // a WebSDR.org port is tried as rtl_tcp first
-    if (ListenSource.covers(reach, hz)) return { host: parts[0], port, label: (e && e.label) || clean };
-  }
-  return null;
-}
-
-/** kiwi-status to every surface. connected = you hear the SDR; reach rides along for the Landmarks tab. */
-function broadcastKiwiStatus(connected, extra) {
-  const reach = kiwiClient && kiwiClient.connected && kiwiClient.reach !== undefined ? kiwiClient.reach : null;
-  const msg = { connected: !!connected, host: kiwiLiveHost || undefined, kind: kiwiKind || undefined, reach: reach || undefined, rigReach: rigReachNow() || undefined, sdrOnly: sdrOnlyNow(), ...(extra || {}) };
-  for (const wc of require('electron').webContents.getAllWebContents()) wc.send('kiwi-status', msg);
-  if (remoteServer && remoteServer.hasClient && remoteServer.hasClient()) remoteServer.sendToClient({ type: 'kiwi-status', ...msg });
-}
-
-/** The SDR becomes what you hear. */
-function kiwiGoLive(auto) {
-  listenSdr.live = true;
-  listenSdr.auto = !!auto;
-  broadcastKiwiStatus(true);
-  if (remoteAudioWin && !remoteAudioWin.isDestroyed()) remoteAudioWin.webContents.send('kiwi-active', true);
-}
-
-/** Back to the radio: the SDR stays connected, idle, following the dial. */
-function kiwiGoIdle(why) {
-  if (!listenSdr.live) return;
-  listenSdr.live = false;
-  listenSdr.auto = false;
-  listenSdr.withoutRig = false;
-  sendCatLog(`[WebSDR] Back to the radio${why ? ' — ' + why : ''}`);
-  broadcastKiwiStatus(false, { available: !!(kiwiClient && kiwiClient.connected) });
-  if (remoteAudioWin && !remoteAudioWin.isDestroyed()) remoteAudioWin.webContents.send('kiwi-active', false);
-  if (_currentFreqHz > 0) sendCatFrequency(_currentFreqHz);   // every readout snaps back to the radio
-}
-
-function sdrListenMode(mode, hz) {
-  const m = String(mode || listenSdr.mode || (hz > 30e6 ? 'FM' : (_currentMode || 'USB'))).toUpperCase();
-  return m === 'DIGU' || m === 'PKTUSB' || m === 'FT8' || m === 'FT4' || m === 'FT2' || m === 'MSK144' || m === 'WSPR' ? 'USB' : m === 'DIGL' || m === 'PKTLSB' ? 'LSB' : m === 'SSB' ? SsbSideband.ssbSideband(hz) : m;
-}
-
-/** The connected SDR becomes what you hear at hz; the radio (if any) stays where it is. */
-function listenSdrTake(hz, mode, why) {
-  const m = sdrListenMode(mode, hz);
-  listenSdr.hz = hz; listenSdr.mode = m;
-  kiwiClient.tune(hz / 1000, m.toLowerCase());
-  if (!listenSdr.live) {
-    sendCatLog(`[WebSDR] ${ListenSource.fmtMhz(hz)} ${m} ${why}: listening through ${kiwiLiveHost || 'the SDR'}` + (_currentFreqHz > 0 ? `; the radio stays on ${ListenSource.fmtMhz(_currentFreqHz)}` : ''));
-    kiwiGoLive(true);
-  }
-  sendCatFrequency(hz);   // the displays show what you hear (the radio's dial is kept, not shown)
-}
-
 /** The radio can be moved: a CAT link, the Flex API or TCI (the tune IPC's own test). */
 function rigTuneLinked() {
   return !!((smartSdr && smartSdr.canTune) || (cat && cat.connected) || tciRigLinked());
@@ -40688,111 +40563,8 @@ function sdrOnlyNow() {
     remote: isRemoteMode(),
     rigLinked: rigTuneLinked(),
     noCat: !!(settings && settings.catTarget && settings.catTarget.type === 'none'),
-    sdrConnected: !!(kiwiClient && kiwiClient.connected),
+    sdrConnected: !!(sdrClientOwner.get() && sdrClientOwner.get().connected),
   });
-}
-
-/**
- * A tune POTACAT cannot give the radio (switched off, CAT link down, no CAT
- * control) goes to the connected SDR (#329 phone, #1100 desktop). Nothing is
- * sent to the radio. The SDR holds every readout meanwhile, a chosen SDR too:
- * with the radio away there is no radio dial to show.
- */
-function listenSdrTakeWithoutRig(hz, mode, why) {
-  listenSdr.withoutRig = true;
-  if (listenSdr.live) listenSdr.auto = true;
-  listenSdrTake(hz, mode, why);
-  broadcastKiwiStatus(true);   // the windows learn "Radio off: SDR only" with the first SDR-only tune
-}
-
-/**
- * The radio answers again (#1100). The radio is NOT tuned to the SDR's last
- * frequency: a reconnect has never tuned the radio, and the radio keeps the
- * dial it has. The SDR-only spell ends: an SDR the operator chose follows the
- * radio's dial again (and is retuned to it, so what you hear matches the
- * readout); one that took over only because the radio was off goes idle.
- * The next tune moves the radio as it always has.
- */
-function listenSdrRadioBack() {
-  if (!listenSdr.withoutRig) return;
-  listenSdr.withoutRig = false;
-  if (!listenSdr.live) return;
-  if (kiwiManual && kiwiClient && kiwiClient.connected) {
-    listenSdr.auto = false;
-    sendCatLog('[WebSDR] The radio is back: the SDR follows its dial again');
-    if (_currentFreqHz > 0) kiwiClient.tune(_currentFreqHz / 1000, sdrListenMode(_currentMode, _currentFreqHz).toLowerCase());
-    broadcastKiwiStatus(true);
-    if (_currentFreqHz > 0) sendCatFrequency(_currentFreqHz);   // every readout returns to the radio
-    return;
-  }
-  kiwiGoIdle('the radio is back');
-}
-
-/** Bring up the first listed SDR that covers hz and finish the tune when it answers (listenSdrResume). False when none covers it. */
-function listenSdrConnectFor(hz, mode, why) {
-  const cand = sdrCandidateFor(hz);
-  if (!cand) return false;
-  const gate = sdrConnectGuard.allowAuto(cand.host + ':' + cand.port, cand.label);
-  if (!gate.ok) {
-    sendCatLog(`[WebSDR] Not connecting by itself: ${gate.why}`);
-    const key = cand.host + ':' + cand.port;
-    const last = _sdrGuardNoticeAt.get(key) || 0;
-    if (Date.now() - last > 60000 && win && !win.isDestroyed()) {   // once a minute, not on every spot click
-      _sdrGuardNoticeAt.set(key, Date.now());
-      win.webContents.send('app-notice', { text: gate.why, kind: 'warn' });
-    }
-    return false;
-  }
-  kiwiAutoPending = { hz, mode: sdrListenMode(mode, hz) };
-  sendCatLog(`[WebSDR] ${ListenSource.fmtMhz(hz)} ${why}: connecting ${cand.label} to listen through`);
-  require('electron').ipcMain.emit('kiwi-connect', { sender: { send: () => {} } }, { host: cand.host, port: cand.port, auto: true });
-  return true;
-}
-
-/**
- * Called by tuneRadio before anything moves. Returns 'rig' (carry on), 'sdr'
- * (the SDR took it, the radio stays) or 'none' (nothing can hear it, refused).
- */
-function listenSdrArbitrate(hz, mode, origin) {
-  const rigReach = rigReachNow();
-  const sdr = listenSdrState();
-  const d = ListenSource.decide(hz, rigReach, sdr);
-  if (d.source === 'rig') {
-    if (listenSdr.live && listenSdr.auto) kiwiGoIdle(`${ListenSource.fmtMhz(hz)} is within the radio's range`);
-    return 'rig';
-  }
-  if (d.source === 'sdr') {
-    // The operator's own choice: the SDR follows the dial as it always has,
-    // and the radio tunes too (tuneRadio's own auto-tune moves the SDR).
-    if (d.reason === 'chosen') return 'rig';
-    listenSdrTake(hz, mode, 'is outside the radio\'s range');
-    return 'sdr';
-  }
-  // Nothing connected can hear it. An SDR in the list that could: bring it up and come back here.
-  if (!(kiwiClient && kiwiClient.connected) && listenSdrConnectFor(hz, mode, 'is outside the radio\'s range')) return 'sdr';
-  const rigName = getActiveRigModelName() || 'the radio';
-  const why = ListenSource.refusal(hz, d, rigName, kiwiLiveHost, { unlistedBand: unlistedRigBand(hz) });
-  sendCatLog(`[tune] refused: ${why}`);
-  if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) vfoPopoutWin.webContents.send('tune-blocked', why);
-  if (win && !win.isDestroyed()) win.webContents.send('app-notice', { text: why, kind: 'warn' });
-  if (remoteServer && remoteServer.hasClient && remoteServer.hasClient()) remoteServer.sendToClient({ type: 'tune-blocked', reason: why });
-  return 'none';
-}
-
-/** An auto-connected SDR came up: finish the tune that asked for it. */
-function listenSdrResume() {
-  const p = kiwiAutoPending;
-  kiwiAutoPending = null;
-  if (p && p.hz > 0) listenSdrArbitrate(p.hz, p.mode);
-}
-
-/** What the main window needs to know about the SDR at load: present, and its reach. */
-function kiwiStatusHint() {
-  if (!win || win.isDestroyed()) return;
-  const connected = !!(kiwiClient && kiwiClient.connected);
-  let reach = connected && kiwiClient.reach !== undefined ? kiwiClient.reach : null;
-  if (!reach) { const c = sdrCandidateFor(144e6) || sdrCandidateFor(14e6); if (c) reach = c.port === 8073 ? ListenSource.KIWI_REACH : c.port === SdrConnectProto.DEFAULT_PORT ? ListenSource.SDRPLAY_REACH : ListenSource.RTL_TCP_ASSUMED; }
-  win.webContents.send('kiwi-status', { connected: listenSdr.live, host: kiwiLiveHost || undefined, kind: kiwiKind || undefined, available: !!reach, reach: reach || undefined, rigReach: rigReachNow() || undefined });
 }
 
 const logbookUploads = require('./main/logbook-uploads')({
@@ -44795,236 +44567,7 @@ const TunnelClaim = require('./lib/tunnel-claim');
 
   sstvStylePacks.register(); // SSTV style packs: main/sstv-style-packs.js
 
-  // --- KiwiSDR / WebSDR.org integration ---
-  const { KiwiSdrClient } = require('./lib/kiwisdr');
-  const { WebSdrClient } = require('./lib/websdr');
-  // kiwiClient and kiwiActive declared near top of whenReady for global access
-
-  let kiwiConnectSeq = 0; // a newer kiwi-connect during the rtl_tcp probe wins
-  ipcMain.on('kiwi-connect', async (_e, { host: rawHost, port: rawPort, password, auto, tls: tlsAsked }) => {
-    // Inline station password: "password@host:port" in the SDR field.
-    // KiwiSDR sysops hand out passwords for full-length sessions on
-    // preview-limited receivers (work item kiwi-preview-bump-too-busy);
-    // parsed HERE because every surface funnels through this one intake —
-    // desktop field, web client, and phone — so no UI needed a new field.
-    // The password lives in the plain station string; lib/settings-secrets.js
-    // declares it, so Settings > Export leaves it out and a Guest Pass never
-    // receives it.
-    let hostIn = rawHost || '';
-    let stationPassword = password;
-    const atIdx = hostIn.lastIndexOf('@');
-    if (atIdx > 0) {
-      stationPassword = hostIn.slice(0, atIdx);
-      hostIn = hostIn.slice(atIdx + 1);
-      sendCatLog('[WebSDR] Using inline station password for ' + hostIn);
-    }
-    // Sanitize host — strip http://, https://, trailing slashes. An https://
-    // entry is a KiwiSDR whose owner turned on HTTPS: its audio is wss://
-    // (the VFO window strips the scheme and says so in `tls`). Every other
-    // caller is covered by the client's own wss:// retry (lib/kiwisdr.js).
-    const tls = tlsAsked === true || /^https:\/\//i.test(hostIn.trim());
-    const host = hostIn.replace(/^https?:\/\//, '').replace(/\/+$/, '');
-    const port = rawPort || 8073;
-    if (!host) { sendCatLog('[WebSDR] No host specified'); return; }
-    kiwiAttempt = null; // the receiver being left is not a failed attempt
-    if (kiwiClient) kiwiClient.disconnect();
-    // Protocol selection: 8073 = KiwiSDR. Any other port is asked first
-    // whether it is an rtl_tcp server (an RTL-SDR, or rsp_tcp for an SDRplay):
-    // rtl_tcp greets with "RTL0" the instant the socket opens, a WebSDR.org
-    // (an HTTP server) says nothing until asked, so a second of silence =
-    // WebSDR.org as before. A server that is already the band scope is not
-    // probed (rtl_tcp takes one client): the listener shares the scope's IQ.
-    // WebSDR.org has its own byte-tagged binary protocol over a WebSocket at
-    // /~~stream — see lib/websdr.js. All three clients share the same
-    // EventEmitter shape so the wiring below works for any of them.
-    const seq = ++kiwiConnectSeq;
-    const isKiwi = port === 8073;
-    // SDRconnect (an SDRplay nRSP-ST, or any SDRplay): its WebSocket API port
-    // 5454, or the address the rig's band scope reads through SDRconnect.
-    // Known before the rtl_tcp probe, which would only cost it a second.
-    const isSdrConnect = !isKiwi && (Number(port) === SdrConnectProto.DEFAULT_PORT || sdrConnectSettingsFor(host, port) !== null);
-    const scopeShare = isKiwi || isSdrConnect ? null : rtlTcpScopeShareFor(host, port);
-    const rtlHeader = isKiwi || scopeShare || isSdrConnect ? null : await RtlTcpAudio.probeRtlTcp(host, port, 1000);
-    if (seq !== kiwiConnectSeq) return; // the operator picked another receiver meanwhile
-    const isRtlTcp = !!(scopeShare || rtlHeader);
-    const isWebSdr = !isKiwi && !isRtlTcp && !isSdrConnect;
-    const sdrKind = isSdrConnect ? 'sdrconnect' : isRtlTcp ? 'rtl_tcp' : isWebSdr ? 'websdr' : 'kiwisdr';
-    if (isSdrConnect) {
-      kiwiClient = new SdrConnectAudio.SdrConnectAudioClient({ sdr: sdrConnectSettingsFor(host, port) || {} });
-      sendCatLog(`[WebSDR] ${host}:${port} is SDRconnect: it does the receiving, POTACAT tunes it and plays its audio`);
-    } else if (isRtlTcp) {
-      kiwiClient = new RtlTcpAudio.RtlTcpAudioClient({ sdr: rtlTcpSdrSettingsFor(host, port) });
-      sendCatLog(`[WebSDR] ${host}:${port} is an rtl_tcp server (${rtlHeader ? rtlHeader.tunerName : 'shared with the band scope'}): POTACAT demodulates its IQ`);
-    } else if (isWebSdr) {
-      kiwiClient = new WebSdrClient();
-      sendCatLog(`[WebSDR] Using WebSDR.org protocol for ${host}:${port}`);
-    } else {
-      kiwiClient = new KiwiSdrClient();
-    }
-    const kiwiFullHost = host + ':' + port;
-    // One attempt, for the connect guard (#1339): audio = it works; an error
-    // or a close before any audio = a failure; a refusal is one even after
-    // audio (a Kiwi plays a short preview, then says no). Counted once.
-    if (!auto) sdrConnectGuard.noteManual(kiwiFullHost);
-    const attempt = { key: kiwiFullHost, gotAudio: false, counted: false };
-    kiwiAttempt = attempt;
-    const attemptFailed = (refusal) => {
-      if (kiwiAttempt !== attempt || attempt.counted) return;
-      if (refusal == null && attempt.gotAudio) return;
-      attempt.counted = true;
-      if (refusal != null) sdrConnectGuard.noteRefusal(attempt.key, refusal);
-      else sdrConnectGuard.noteFailure(attempt.key);
-    };
-    kiwiClient.on('refused', (why) => attemptFailed(why));
-    kiwiClient.on('log', (msg) => sendCatLog(`[WebSDR] ${msg}`));
-    kiwiClient.on('connected', () => {
-      kiwiActive = true;
-      kiwiManual = !auto;
-      kiwiLiveHost = kiwiFullHost;
-      kiwiKind = sdrKind;
-      sendCatLog(`[WebSDR] Connected to ${kiwiFullHost}${auto ? ' (for a frequency the radio cannot reach)' : ''}`);
-      _jtcatSdrResampler = null; // a new stream
-      // Auto-tune to current rig frequency on connect, or to JTCAT's dial
-      // when JTCAT is receiving from this SDR (#243).
-      if (jtcatRxFromWebSdr() && _jtcatExpectedDialHz > 0 && jtcatWebSdrFollowDial(_jtcatExpectedDialHz / 1000, 'connected')) {
-        // tuned to JTCAT's dial
-      } else if (_currentFreqHz > 0 && _currentMode) {
-        const mode = _currentMode.toLowerCase().replace('digu', 'usb').replace('digl', 'lsb').replace('pktusb', 'usb').replace('pktlsb', 'lsb');
-        kiwiClient.tune(_currentFreqHz / 1000, mode);
-      }
-      if (kiwiClient.setAgc) kiwiClient.setAgc(true);
-      // `kind` tells a phone not to open a station web page for rtl_tcp
-      // (there is none): its audio comes over the WebRTC voice path. The
-      // bridge swaps the peer's track to the SDR while it is live (Gap 20a).
-      // Chosen by the operator: live now. Brought up by a tune the radio
-      // cannot reach: the arbiter decides (listenSdrResume).
-      if (kiwiManual) kiwiGoLive(false);
-      else { broadcastKiwiStatus(false, { available: true }); listenSdrResume(); }
-    });
-    let _kiwiAudioCount = 0;
-    kiwiClient.once('audio', () => { attempt.gotAudio = true; sdrConnectGuard.noteSuccess(attempt.key); }); // it works (#1339)
-    kiwiClient.on('audio', (pcmFloat, sampleRate) => {
-      // JTCAT hears the SDR whether or not it is what the speakers play (#243).
-      if (jtcatRxFromWebSdr()) feedJtcatFromWebSdr(pcmFloat, sampleRate);
-      if (!listenSdr.live) return;   // idle: connected and following the dial, but not what you hear
-      if (++_kiwiAudioCount === 1) sendCatLog(`[WebSDR] First audio packet: ${pcmFloat.length} samples @ ${sampleRate}Hz`);
-      // Send the Float32Array directly to each recipient — Electron's
-      // structured clone preserves TypedArrays. The previous
-      // Array.from(pcmFloat) boxed every sample as a 24-byte HeapNumber
-      // (vs 4 raw bytes), creating ~6x more garbage per frame and
-      // contributing to the main-process OOM that crashed K3SBP
-      // twice at the 1.7 GB heap ceiling.
-      // Forward audio to VFO popout and main window
-      if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) {
-        vfoPopoutWin.webContents.send('kiwi-audio', { pcm: pcmFloat, sampleRate });
-      }
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('kiwi-audio', { pcm: pcmFloat, sampleRate });
-      }
-      // Forward to the WebRTC bridge so mobile clients hear SDR audio over
-      // the WebRTC peer (no Web Audio on RN). The browser ECHOCAT mutes
-      // remoteAudio while Kiwi is active and decodes raw PCM directly, so
-      // double-playback isn't an issue. (Gap 20a.)
-      if (remoteAudioWin && !remoteAudioWin.isDestroyed()) {
-        remoteAudioWin.webContents.send('kiwi-audio-frame', { pcm: pcmFloat, sampleRate });
-      }
-      // Forward to ECHOCAT phone via WebSocket — kept for the browser ECHOCAT
-      // path (Web Audio decoder); mobile ignores this and uses the WebRTC
-      // track that the bridge above feeds.
-      //
-      // The WS path JSON.stringify's the message, which silently mangles
-      // a Float32Array into {"0":x,"1":y,…}. The Electron IPC paths above
-      // preserve TypedArrays via structured clone — only this branch needs
-      // an explicit Array.from. The HeapNumber pressure noted in the
-      // comment above only applies when ECHOCAT WS is connected AND a
-      // Kiwi/WebSDR is streaming, which is rare enough to accept the cost.
-      if (remoteServer && remoteServer.hasClient && remoteServer.hasClient()) {
-        const pcmArr = Array.from(pcmFloat);
-        if (_kiwiAudioCount === 10) sendCatLog(`[WebSDR] Streaming audio to ECHOCAT (${pcmArr.length} samples/packet)`);
-        remoteServer.sendToClient({ type: 'kiwi-audio', pcm: pcmArr, sampleRate });
-      }
-    });
-    kiwiClient.on('smeter', (dbm) => {
-      if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) {
-        vfoPopoutWin.webContents.send('kiwi-smeter', dbm);
-      }
-    });
-    kiwiClient.on('disconnected', () => {
-      attemptFailed();
-      kiwiActive = false;
-      const wasLive = listenSdr.live;
-      listenSdr.live = false; listenSdr.auto = false; listenSdr.withoutRig = false; kiwiLiveHost = '';
-      if (wasLive && _currentFreqHz > 0) sendCatFrequency(_currentFreqHz);   // the readouts return to the radio
-      sendCatLog('[WebSDR] Disconnected');
-      for (const wc of require('electron').webContents.getAllWebContents()) {
-        wc.send('kiwi-status', { connected: false });
-      }
-      // Restore rig audio on the WebRTC peer.
-      if (remoteAudioWin && !remoteAudioWin.isDestroyed()) {
-        remoteAudioWin.webContents.send('kiwi-active', false);
-      }
-      if (remoteServer && remoteServer.hasClient && remoteServer.hasClient()) {
-        remoteServer.sendToClient({ type: 'kiwi-status', connected: false });
-      }
-    });
-    kiwiClient.on('error', (msg) => {
-      attemptFailed();
-      sendCatLog(`[WebSDR] Error: ${msg}`);
-      listenSdr.live = false; listenSdr.auto = false; listenSdr.withoutRig = false;
-      for (const wc of require('electron').webContents.getAllWebContents()) {
-        wc.send('kiwi-status', { connected: false, error: msg, host: kiwiFullHost }); // host: the VFO window names it (#390)
-      }
-      if (remoteServer && remoteServer.hasClient && remoteServer.hasClient()) {
-        remoteServer.sendToClient({ type: 'kiwi-status', connected: false, error: msg });
-      }
-    });
-    if (isSdrConnect) {
-      // SDRconnect: the target first, so the receiver goes straight to the dial.
-      if (_currentFreqHz > 0) kiwiClient.tune(_currentFreqHz / 1000, sdrListenMode(_currentMode || 'USB', _currentFreqHz));
-      kiwiClient.connect(host, port);
-    } else if (isRtlTcp) {
-      // rtl_tcp: the target first, so the SDR goes straight to the dial.
-      if (_currentFreqHz > 0) kiwiClient.tune(_currentFreqHz / 1000, _currentMode || 'USB'); // normalizeMode reads DIGU/PKTLSB/…
-      if (scopeShare) {
-        kiwiClient.host = host;
-        kiwiClient.port = port;
-        kiwiClient.attach(scopeShare.client, scopeShare);
-      } else {
-        kiwiClient.connect(host, port);
-      }
-    } else if (isWebSdr) {
-      // WebSDR.org: connect signature is (host, port, freqKhz, mode, options).
-      // We send an initial tune at connect time so the receiver has a valid
-      // frequency before any audio flows. Subsequent QSYs use kiwiClient.tune().
-      const freqKhz = _currentFreqHz > 0 ? _currentFreqHz / 1000 : 7200;
-      const mode = (_currentMode || 'USB').toLowerCase()
-        .replace('digu', 'usb').replace('digl', 'lsb')
-        .replace('pktusb', 'usb').replace('pktlsb', 'lsb');
-      kiwiClient.connect(host, port, freqKhz, mode, { callsign: settings.myCallsign || '' });
-    } else {
-      // KiwiSDR connect: pass myCallsign through so the client can both
-      // identify (SET ident_user) and authenticate as a real ham (SET auth p=)
-      // for extended listener time on tlimit-restricted kiwis.
-      kiwiClient.connect(host, port, stationPassword, settings.myCallsign || '', { tls });
-    }
-  });
-
-  ipcMain.on('kiwi-disconnect', () => {
-    kiwiAttempt = null; // closed by choice, not a failure
-    if (kiwiClient) { kiwiClient.disconnect(); kiwiClient = null; }
-    kiwiActive = false;
-    kiwiManual = false;
-    const wasLive = listenSdr.live;
-    listenSdr.live = false; listenSdr.auto = false; listenSdr.withoutRig = false; kiwiLiveHost = '';
-    if (wasLive && _currentFreqHz > 0) sendCatFrequency(_currentFreqHz);
-  });
-
-  ipcMain.on('kiwi-tune', (_e, { freqKhz, mode }) => {
-    if (kiwiClient && kiwiClient.connected) {
-      const m = (mode || 'usb').toLowerCase().replace('digu', 'usb').replace('digl', 'lsb').replace('pktusb', 'usb').replace('pktlsb', 'lsb');
-      kiwiClient.tune(freqKhz, m);
-    }
-  });
+  sdrConnect.register();
 
   // KiwiSDR bridge listeners are now inside connectRemote()
 
@@ -45098,7 +44641,7 @@ const TunnelClaim = require('./lib/tunnel-claim');
     }
     // JTCAT on the WebSDR (#243): a band pick in either JTCAT window moves the
     // WebSDR to that dial, with or without a radio on the CAT link.
-    const sdrFollowed = JtcatRxSource.isJtcatDialMode(mode) && jtcatWebSdrFollowDial(parseFloat(frequency), 'band pick');
+    const sdrFollowed = JtcatRxSource.isJtcatDialMode(mode) && jtcatSdr.jtcatWebSdrFollowDial(parseFloat(frequency), 'band pick');
     if (sdrFollowed) {
       const _sdrKhz = parseFloat(frequency);
       if (isFinite(_sdrKhz) && _sdrKhz > 0) _jtcatExpectedDialHz = Math.round(_sdrKhz * 1000);
@@ -45114,9 +44657,9 @@ const TunnelClaim = require('./lib/tunnel-claim');
       // alone (nothing goes to the radio) and the VFO window says
       // "Radio off: SDR only". No SDR connected: the refusal below, as before.
       const sdrHz = Math.round(parseFloat(frequency) * 1000);
-      if (sdrHz > 0 && ListenSource.desktopTune(sdrHz, false, rigReachNow(), listenSdrState()) === 'sdr') {
+      if (sdrHz > 0 && ListenSource.desktopTune(sdrHz, false, rigReachNow(), sdrListen.listenSdrState()) === 'sdr') {
         const noCatRig = !!(settings.catTarget && settings.catTarget.type === 'none');
-        listenSdrTakeWithoutRig(sdrHz, mode, noCatRig ? '(no CAT control)' : 'with the radio off');
+        sdrListen.listenSdrTakeWithoutRig(sdrHz, mode, noCatRig ? '(no CAT control)' : 'with the radio off');
         return;
       }
       if (settings.catTarget && settings.catTarget.type === 'none') {
@@ -45155,12 +44698,12 @@ const TunnelClaim = require('./lib/tunnel-claim');
       if (_tuned && _tuned.refused) _e.sender.send('tune-blocked', _tuned.refused);
     }
     // Auto-tune KiwiSDR to match (already done above when JTCAT follows it)
-    if (!sdrFollowed && kiwiActive && kiwiClient && kiwiClient.connected) {
+    if (!sdrFollowed && sdrConnect.tunable()) {
       const freqKhz = parseFloat(frequency);
       if (freqKhz > 100) {
         const m = (mode || _currentMode || 'USB').toLowerCase().replace('digu', 'usb').replace('digl', 'lsb').replace('pktusb', 'usb').replace('pktlsb', 'lsb').replace('ft8', 'usb').replace('ft4', 'usb').replace('ssb', SsbSideband.ssbSideband(freqKhz * 1000).toLowerCase());
         sendCatLog(`[WebSDR] Auto-tune: ${freqKhz} kHz mode=${m}`);
-        kiwiClient.tune(freqKhz, m);
+        sdrConnect.tunable().tune(freqKhz, m);
       }
     }
   });
@@ -47828,11 +47371,12 @@ const TunnelClaim = require('./lib/tunnel-claim');
     if (next === JtcatRxSource.normalizeJtcatRxSource(settings.jtcatRxSource)) return;
     settings.jtcatRxSource = next;
     saveSettings(settings);
-    _jtcatSdrResampler = null;
+    jtcatSdr.newStream();
+    const kiwiClient = sdrClientOwner.get();
     const sdrNote = next !== 'websdr' ? ''
       : (kiwiClient && kiwiClient.connected ? '' : ' (no WebSDR connected yet)') + '. JTCAT will not transmit while it is the source.';
     sendCatLog(`[JTCAT] Receive audio: ${JtcatRxSource.SOURCE_LABELS[next]}${sdrNote}`);
-    if (next === 'websdr' && _jtcatExpectedDialHz > 0) jtcatWebSdrFollowDial(_jtcatExpectedDialHz / 1000, 'receive source');
+    if (next === 'websdr' && _jtcatExpectedDialHz > 0) jtcatSdr.jtcatWebSdrFollowDial(_jtcatExpectedDialHz / 1000, 'receive source');
     if (win && !win.isDestroyed()) {
       win.webContents.send('jtcat-rx-source', next);
       win.webContents.send('restart-jtcat-audio', 'rx-source');
@@ -48320,7 +47864,7 @@ const TunnelClaim = require('./lib/tunnel-claim');
     if (settings.audioSource === 'tci' && tciRigTarget()) return;
     // JTCAT receiving from the WebSDR (#243): feedJtcatFromWebSdr feeds the
     // engine; the window's capture is that same audio coming back.
-    if (jtcatRxFromWebSdr()) return;
+    if (jtcatSdr.jtcatRxFromWebSdr()) return;
     // Same story for K4 network: handleK4AudioFrame feeds jtcatManager
     // directly from the Opus-decoded stream, so the renderer's Windows-
     // DAX capture (which on a K4-network setup would just be silence or

@@ -38,7 +38,7 @@ test('shown from the model caps, never from the CAT link', () => {
 });
 test('a radio that does not answer shows dashes, not its last dial', () => {
   assert.ok(/radioLinkUp: vfoRadioLinkUp\(\),/.test(main), 'vfo-radio-state carries the link');
-  assert.ok(/function vfoRadioLinkUp\(\) \{\s*if \(isRemoteMode\(\) \|\| sdrHoldsDial\(\)\) return true;[^\n]*\n\s*return !_catLinkUpKnown \|\| _catLinkUpLast;/.test(main));
+  assert.ok(/function vfoRadioLinkUp\(\) \{\s*if \(isRemoteMode\(\) \|\| sdrListen\.sdrHoldsDial\(\)\) return true;[^\n]*\n\s*return !_catLinkUpKnown \|\| _catLinkUpLast;/.test(main));
   assert.ok(/_catLinkUpLast = linkUp;\s*stationSetupNotify\(\);\s*sendVfoState\(\);/.test(main), 'a link change reaches the window at once');
   // #1100: except while only the SDR is tuned ("Radio off: SDR only"): then the SDR's dial shows.
   assert.ok(/renderFreqDisplay\(radioLinkUp \|\| sdrOnly \? currentFreqHz : 0\);/.test(html));

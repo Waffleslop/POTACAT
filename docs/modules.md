@@ -39,6 +39,9 @@
 | Radio | `rig-lists.js` | Serial ports, and the radios and rotors Hamlib knows |
 | Radio | `radio-tests.js` | Test Connection for every kind of radio but Hamlib. `main.js` lets go of the live radio and connects it again |
 | Radio | `hamlib-test.js` | Test Connection for a Hamlib radio. `main.js` owns both rigctld processes |
+| SDR | `sdr-listen.js` | Who you hear: the radio, or the SDR where the radio cannot go. Tells every window and the phone. `main.js` asks it before it tunes the radio |
+| SDR | `sdr-connect.js` | The receiver itself: KiwiSDR, WebSDR.org, rtl_tcp or SDRconnect. Connects, tunes and hands its audio on |
+| SDR | `jtcat-websdr.js` | JTCAT receiving from that SDR: its audio to the decoder and waterfall, and the SDR on JTCAT's dial |
 | Logbook | `adif-exports.js` | ADIF files: the chosen contacts, an activation, one file per park, and the file for POTA's upload page. Reads only |
 | Logbook | `logbook-send.js` | The Send menu: what is offered, and the chosen contacts to a logger or an online logbook. Each service's sending is its own file |
 | Logbook | `log-reads.js` | Read the log for the windows: counts per mode, the last ten, all contacts, today, and where calls are. Changes and deletes stay in `main.js` |

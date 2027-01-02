@@ -1,6 +1,6 @@
 {
   "topLevelVars": {
-    "main.js": 842,
+    "main.js": 833,
     "renderer/app.js": 493
   },
   "longFunctions": {
@@ -12,11 +12,11 @@
       "ft8Engine.on('decode') callback": 318,
       "ft8Engine.on('tx-start') callback": 329,
       "connectSmartSdr": 507,
-      "connectRemote": 2667,
+      "connectRemote": 2665,
       "handleRemotePtt": 417,
       "createWindow": 308,
       "tuneRadio": 454,
-      "app.whenReady().then() callback": 8246,
+      "app.whenReady().then() callback": 8018,
       "startSstv": 474,
       "applyRigControl": 786,
       "ipcMain.handle('save-settings') callback": 812,
@@ -317,6 +317,24 @@
       "measure": "textTests",
       "by": 1,
       "why": "test/jtcat-slice-click-hold-test.js runs the slice waterfall click and the handler behind it against a real engine; both sit inside files that cannot be loaded alone (#1570)"
+    },
+    {
+      "measure": "handed",
+      "file": "main/sdr-listen.js",
+      "by": 1,
+      "why": "it tells five places at once what is heard (the main window, the VFO window, every other window, the phone and the hidden audio window), and it has to know the dial and the radio's reach to decide"
+    },
+    {
+      "measure": "reach",
+      "file": "main/sdr-listen.js",
+      "by": 1,
+      "why": "it tells five places at once what is heard (the main window, the VFO window, every other window, the phone and the hidden audio window), and it has to know the dial and the radio's reach to decide"
+    },
+    {
+      "measure": "reach",
+      "file": "main/sdr-connect.js",
+      "by": 10,
+      "why": "the receiver's connection tells sdr-listen.js each thing that happens to it (up, heard, meter, lost, failed, closed) and asks it one thing, the mode; main.js would only be a relay between the two"
     }
   ]
 }

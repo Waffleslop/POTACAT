@@ -252,8 +252,9 @@ test('every main/ file that watches the settings is in the list below', () => {
   // the "Pair my device" screen and pairing through the Cloud, test/pairing-files-test.js;
   // the Cloud account from a device, test/echocat-cloud-account-test.js;
   // the ADIF files and the Logbook's Send menu, test/adif-exports-send-test.js;
-  // the radio's commands and the connection tests, test/radio-tests-test.js.
-  assert.deepStrictEqual(watching.filter((f) => !['launcher', 'vfo-window', 'aprs-window', 'aprs-templates', 'sstv-pictures', 'sstv-template-import', 'sstv-style-packs', 'voice-macro-files', 'echocat-vfo-profiles', 'pairing-screen', 'cloud-shacks', 'echocat-cloud-account', 'adif-exports', 'logbook-send', 'rig-commands', 'radio-tests', 'hamlib-test'].includes(f)).sort(), settingsReaders.map(([f]) => String(f)).sort());
+  // the radio's commands and the connection tests, test/radio-tests-test.js;
+  // the SDR you listen through, and JTCAT receiving from it, test/sdr-listening-test.js.
+  assert.deepStrictEqual(watching.filter((f) => !['launcher', 'vfo-window', 'aprs-window', 'aprs-templates', 'sstv-pictures', 'sstv-template-import', 'sstv-style-packs', 'voice-macro-files', 'echocat-vfo-profiles', 'pairing-screen', 'cloud-shacks', 'echocat-cloud-account', 'adif-exports', 'logbook-send', 'rig-commands', 'radio-tests', 'hamlib-test', 'sdr-listen', 'sdr-connect', 'jtcat-websdr'].includes(f)).sort(), settingsReaders.map(([f]) => String(f)).sort());
 });
 for (const [file, given, look] of settingsReaders) test(`main/${file}.js reads the settings that hold now`, () => {
   const settingsOwner = ownedValue(), read = [];

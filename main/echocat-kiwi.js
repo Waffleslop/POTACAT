@@ -1,5 +1,5 @@
 // ECHOCAT messages that connect and tune the SDR receiver (KiwiSDR and the others) from a device.
-// kiwi-disconnect stays in connectRemote() in main.js: it replaces the client that main.js holds.
+// kiwi-disconnect is attached in connectRemote() in main.js and goes to sdr-connect.js, which holds the receiver.
 // Each handler is attached to every new server through onRemoteServer (main.js).
 const { stripSdrUserinfo, sdrUserinfo } = require('../lib/settings-secrets');
 

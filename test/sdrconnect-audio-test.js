@@ -200,7 +200,7 @@ test('main.js: the scope picks SDRconnect from the rig setting', () => {
 });
 
 test('main.js: kiwi-connect takes port 5454 (or the scope\'s SDRconnect) as SDRconnect, before the rtl_tcp probe', () => {
-  const at = MAIN.indexOf("ipcMain.on('kiwi-connect', async");
+  const at = MAIN.indexOf('async function sdrKindOf(');
   const h = MAIN.slice(at, at + 12000);
   const sc = h.indexOf('isSdrConnect');
   const probe = h.indexOf('RtlTcpAudio.probeRtlTcp');

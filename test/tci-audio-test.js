@@ -102,7 +102,7 @@ test('a TCI rig offers TCI audio first, and only TCI rigs do', () => {
 test('main.js routes TCI audio to JTCAT, the VFO monitor and ECHOCAT', () => {
   const at = MAIN.indexOf('function tciRigAudio(pcm) {');
   const body = MAIN.slice(at, MAIN.indexOf('\n}\n', at));
-  for (const want of ["'smartsdr-audio-frame'", "'jtcat-vita49-audio'", "jtcatManager.feedAudio('default', pcm)", 'rxSpecRing.push(pcm', 'if (jtcatRxFromWebSdr()) return;']) {
+  for (const want of ["'smartsdr-audio-frame'", "'jtcat-vita49-audio'", "jtcatManager.feedAudio('default', pcm)", 'rxSpecRing.push(pcm', 'if (jtcatSdr.jtcatRxFromWebSdr()) return;']) {
     assert.ok(body.includes(want), want);
   }
   assert.match(MAIN, /audio: settings\.audioSource === 'tci', \/\/ the rig's audio source/);

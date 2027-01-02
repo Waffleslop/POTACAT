@@ -101,17 +101,25 @@ check('#277: a ham band the rig is not set up for says where to tick it, not "ad
 });
 check('#277: main names an unlisted ham band in the refusal', () => {
   const m = readSrc(path.join(ROOT, 'main.js'));
-  assert.ok(m.includes('ListenSource.refusal(hz, d, rigName, kiwiLiveHost, { unlistedBand: unlistedRigBand(hz) })'));
+  assert.ok(m.includes('ListenSource.refusal(hz, d, rigName, kiwiLiveHost, { unlistedBand: rig.unlistedBand(hz) })') && /unlistedBand: unlistedRigBand\b/.test(m));
   assert.ok(/function unlistedRigBand\(hz\) \{[\s\S]{0,400}model\.rxHz[\s\S]{0,400}RigBands\.allowed\(bands, band\)/.test(m));
 });
 
 console.log('Wiring');
 const main = readSrc(path.join(ROOT, 'main.js'));
+check('the SDR files are given the real radio, dial, decoder and scope, and their messages are registered', () => {
+  for (const want of ['const radioDial = () => ({ hz: _currentFreqHz, mode: _currentMode });',
+    'engines: () => ({ jtcatManager, ft8Engine }), jtcatDialHz: () => _jtcatExpectedDialHz,',
+    '{ reachNow: rigReachNow, unlistedBand: unlistedRigBand, name: getActiveRigModelName, sdrOnly: sdrOnlyNow }',
+    'if (remoteAudioWin && !remoteAudioWin.isDestroyed()) remoteAudioWin.webContents.send(channel, payload);',
+    'const listenSdr = sdrListen.listenSdr;', 'sdr: sdrListen, jtcat: jtcatSdr, scope: scopeForSdr }',
+    '{ shareFor: rtlTcpScopeShareFor, sdrConnectFor: sdrConnectSettingsFor, rtlTcpFor: rtlTcpSdrSettingsFor }', '\n  sdrConnect.register();\n']) assert.ok(main.includes(want), want);
+});
 const app = readSrc(path.join(ROOT, 'renderer/app.js'));
 const vfo = readSrc(path.join(ROOT, 'renderer/vfo-popout.html'));
 const preload = readSrc(path.join(ROOT, 'preload.js'));
 check('tuneRadio asks the arbiter before anything moves; only the radio case carries on', () => {
-  const i = main.indexOf("const who = listenSdrArbitrate(freqHz, mode, origin);");
+  const i = main.indexOf("const who = sdrListen.listenSdrArbitrate(freqHz, mode, origin);");
   const j = main.indexOf('// Auto-tune KiwiSDR WebSDR to follow');
   const k = main.indexOf('cat.tune(tuneFreqHz, mode,');
   assert.ok(i > 0 && i < j && j < k);
@@ -120,29 +128,29 @@ check('tuneRadio asks the arbiter before anything moves; only the radio case car
 check('the SDR speaks only while live; its idle connection is kept', () => {
   // #243: JTCAT's WebSDR feed may come first (it decodes whether or not the SDR is heard);
   // nothing that plays the SDR runs before the live gate.
-  assert.ok(/kiwiClient\.on\('audio', \(pcmFloat, sampleRate\) => \{\s+(\/\/[^\n]*\n\s+if \(jtcatRxFromWebSdr\(\)\) feedJtcatFromWebSdr\(pcmFloat, sampleRate\);\s+)?if \(!listenSdr\.live\) return;/.test(main));
+  assert.ok(/kiwiClient\.on\('audio', [^\n]*=> \{\s+jtcat\.sdrAudio\(pcmFloat, sampleRate\);\s+if \(!sdr\.listenSdr\.live\) return;/.test(main));
   const idle = /function kiwiGoIdle\(why\) \{[\s\S]*?\n\}/.exec(main)[0];
   assert.ok(!/disconnect\(\)/.test(idle), 'idle never disconnects');
-  assert.ok(/sendCatFrequency\(_currentFreqHz\)/.test(idle), 'the readouts return to the radio');
+  assert.ok(/sendCatFrequency\(dial\(\)\.hz\)/.test(idle), 'the readouts return to the radio');
 });
 check('while the SDR holds a frequency the radio cannot reach, the radio\'s dial is tracked, not shown, and the status says what you hear', () => {
   assert.ok(/function sdrHoldsDial\(\) \{ return !!\(listenSdr\.live && listenSdr\.auto\); \}/.test(main));
-  assert.ok(/if \(sdrHoldsDial\(\) && hz !== listenSdr\.hz\) \{ _currentFreqHz = hz; return; \}/.test(main));
-  assert.ok(/if \(!\(sdrHoldsDial\(\) && hz === listenSdr\.hz\)\) _currentFreqHz = hz;/.test(main));
-  assert.ok(/freq: displayFreqHz\(\) \|\| 0,/.test(main));
-  assert.ok(/undefined : \(displayFreqHz\(\) \|\| 0\);/.test(main));
-  assert.ok(/undefined : \(displayMode\(\) \|\| ''\);/.test(main));
+  assert.ok(/if \(sdrListen\.sdrHoldsDial\(\) && hz !== listenSdr\.hz\) \{ _currentFreqHz = hz; return; \}/.test(main));
+  assert.ok(/if \(!\(sdrListen\.sdrHoldsDial\(\) && hz === listenSdr\.hz\)\) _currentFreqHz = hz;/.test(main));
+  assert.ok(/freq: sdrListen\.displayFreqHz\(\) \|\| 0,/.test(main));
+  assert.ok(/undefined : \(sdrListen\.displayFreqHz\(\) \|\| 0\);/.test(main));
+  assert.ok(/undefined : \(sdrListen\.displayMode\(\) \|\| ''\);/.test(main));
 });
 check('a Flex pan is never asked to centre on the SDR\'s frequency', () => {
-  assert.ok(/if \(sdrHoldsDial\(\) && hz === listenSdr\.hz && yaesuScopeState\.source !== 'sdr'\) \{ hz = _currentFreqHz;/.test(main), 'the gate lives in yaesuScopeNoteFrequency');
+  assert.ok(/if \(sdrListen\.sdrHoldsDial\(\) && hz === listenSdr\.hz && yaesuScopeState\.source !== 'sdr'\) \{ hz = _currentFreqHz;/.test(main), 'the gate lives in yaesuScopeNoteFrequency');
 });
 // GitHub #117 (df1vb IC-7100 + WebSDR): a CHOSEN SDR is live with
 // listenSdr.hz never set; keyed on live alone, every readout froze.
 check('an SDR the operator chose follows the dial: the readouts show the radio', () => {
   const src = main.slice(main.indexOf('function sdrHoldsDial()'), main.indexOf('function displayMode()'));
   const fns = src + main.slice(main.indexOf('function displayMode()'), main.indexOf('\n', main.indexOf('function displayMode()')));
-  const run = (live, auto, hz) => new Function('listenSdr', '_currentFreqHz', '_currentMode',
-    fns + '\nreturn [displayFreqHz(), displayMode()];')({ live, auto, hz, mode: 'FM' }, 14285000, 'USB');
+  const run = (live, auto, hz) => new Function('listenSdr', 'dial',
+    fns + '\nreturn [displayFreqHz(), displayMode()];')({ live, auto, hz, mode: 'FM' }, () => ({ hz: 14285000, mode: 'USB' }));
   assert.deepStrictEqual(run(true, false, 0), [14285000, 'USB'], 'chosen SDR: the dial');
   assert.deepStrictEqual(run(true, true, 162550000), [162550000, 'FM'], 'SDR took over: what you hear');
   assert.deepStrictEqual(run(false, false, 0), [14285000, 'USB'], 'no SDR: the dial');
@@ -152,11 +160,11 @@ check('PTT is refused while the SDR is live for a frequency the radio cannot rea
 });
 check('an operator\'s own SDR pick goes live at once; an automatic one waits for the arbiter', () => {
   assert.ok(/if \(kiwiManual\) kiwiGoLive\(false\);\s+else \{ broadcastKiwiStatus\(false, \{ available: true \}\); listenSdrResume\(\); \}/.test(main));
-  assert.ok(/\{ host: rawHost, port: rawPort, password, auto(, tls: tlsAsked)? \}/.test(main));
+  assert.ok(/\{ host: rawHost, port: rawPort, password, tls: tlsAsked \}/.test(main));
 });
 check('the main window learns the SDR\'s reach, and Landmarks shows what it can hear', () => {
   assert.ok(/onKiwiStatus: \(cb\) => ipcRenderer\.on\('kiwi-status'/.test(preload));
-  assert.ok(/setTimeout\(kiwiStatusHint, 500\)/.test(main));
+  assert.ok(/setTimeout\(sdrListen\.kiwiStatusHint, 500\)/.test(main));
   assert.ok(/function lmkViaSdr\(lm\)/.test(app) && /ok: L\.receivable\(lm, rigBandsList\) \|\| viaSdr, viaSdr/.test(app));
   assert.ok(/class="lmk-sdr"/.test(app));
   assert.ok(/<script src="\.\.\/lib\/listen-source\.js"><\/script>/.test(readSrc(path.join(ROOT, 'renderer/index.html'))));
@@ -242,11 +250,11 @@ check('#329: the ECHOCAT tune handler asks routeWithoutRig before refusing', () 
   const main = readSrc(path.join(ROOT, 'main.js'));
   const at = main.indexOf("remoteServer.on('tune', ({ freqKhz, mode, bearing, channelId");
   const h = main.slice(at, at + 4000);
-  const route = h.indexOf('ListenSource.routeWithoutRig(hz, rigReachNow(), listenSdrState(), !!sdrCandidateFor(hz))');
+  const route = h.indexOf('ListenSource.routeWithoutRig(hz, rigReachNow(), sdrListen.listenSdrState(), !!sdrListen.sdrCandidateFor(hz))');
   assert.ok(route > 0, 'routeWithoutRig in the handler');
   assert.ok(route < h.indexOf("type: 'tune-blocked'"), 'before any refusal');
-  assert.ok(/if \(route === 'sdr'\) \{ listenSdrTakeWithoutRig\(hz, mode, why\); return; \}/.test(h)); // #1100: the take shared with the desktop
-  assert.ok(/if \(route === 'connect' && listenSdrConnectFor\(hz, mode, why\)\) return;/.test(h));
+  assert.ok(/if \(route === 'sdr'\) \{ sdrListen\.listenSdrTakeWithoutRig\(hz, mode, why\); return; \}/.test(h)); // #1100: the take shared with the desktop
+  assert.ok(/if \(route === 'connect' && sdrListen\.listenSdrConnectFor\(hz, mode, why\)\) return;/.test(h));
   const arb = main.slice(main.indexOf('function listenSdrArbitrate('), main.indexOf('function listenSdrResume('));
   assert.ok(/listenSdrTake\(hz, mode, 'is outside the radio\\'s range'\)/.test(arb), 'the desktop path uses the same helper');
   assert.ok(/'sdr-tune-without-rig'/.test(readSrc(path.join(ROOT, 'lib', 'remote-server.js'))), 'hello capability');
