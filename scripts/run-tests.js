@@ -839,6 +839,7 @@ const TESTS = [
   'test/scope-tuner-windows-test.js', // the Band Scope and Tuner Memories windows (main/) started with fakes; saved tuner runs
   'test/winlink-window-test.js', // the Winlink mail window and the messages its main/ files answer, with fakes
   'test/aprs-window-file-test.js', // the APRS window, its APRS-IS feed and its templates (main/) started with fakes
+  'test/sstv-files-test.js', // SSTV: saving a picture, importing templates, style packs (main/) started with fakes
   'test/window-rules-test.js',        // every window opens in the theme and remembers its place
   'test/window-layout-test.js',       // #1159: the layout comes back across monitors (display by id, missing display, mixed DPI, maximized) and which windows reopen
   'test/mac-frameless-windows-test.js', // #866: every visible frameless window keeps the macOS traffic lights; the APRS and JTCAT map title bars keep their own controls on a Mac

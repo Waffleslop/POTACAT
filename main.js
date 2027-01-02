@@ -484,7 +484,6 @@ const WindowReopen = require('./lib/window-reopen');
 const { stripSecrets, restoreSecrets, settingsForWindow, dropMachineCredentials, stripSdrUserinfo, sdrUserinfo } = require('./lib/settings-secrets');
 const contestsDb = require('./lib/contests-db');
 const { ContestsFeed } = require('./lib/contests-feed');
-const { SstvPackStore } = require('./lib/sstv-packs');
 const { eventDecodeMatch, eventHuntAvailability } = require('./lib/event-decode-match');
 const mercuryProcess = require('./lib/mercury-process');
 const { MercuryClient } = require('./lib/mercury-client');
@@ -1799,7 +1798,6 @@ function sendJtcatWorkArea() {
   } catch { /* a display going away mid-call */ }
 }
 let sstvPopoutWin = null;    // pop-out SSTV window
-let sstvPackStore = null;    // SSTV style packs (lib/sstv-packs.js)
 // Who opened the SSTV window: 'app' (ECHOCAT sstv-open) or 'desktop'. An
 // explicit Stop RX from the app closes only a window the app opened.
 let sstvPopoutOpenedBy = null;
@@ -37960,6 +37958,18 @@ function aprsWindowClosed() {
   aprsBeaconStop(); // phase 5: the beacon timer runs only while the window is open
   aprsRfTimerStop(); // and the 2 m radio timer
 }
+const sstvPictures = require('./main/sstv-pictures')({
+  ipcMain, settingsOwner, dialView, onAirCall, ensureSstvGalleryDirAsync, sstvGalleryRecordFromFile, sendCatLog,
+  onSaved: (jsonPath) => { _sstvLastSaved = { jsonPath, at: Date.now() }; },
+});
+const { saveSstvImage } = sstvPictures;
+const sstvTemplateImport = require('./main/sstv-template-import')({
+  ipcMain, windows, settingsOwner, saveSettings, getSstvPopoutWin: () => sstvPopoutWin, stampSstvTemplatesPatch, afterSstvSettingsSaved, sendCatLog,
+});
+const sstvStylePacks = require('./main/sstv-style-packs')({
+  appRoot: __dirname, app, ipcMain, settingsOwner, saveSettings, sendCatLog, getSstvPopoutWin: () => sstvPopoutWin, onRemoteServer,
+  currentRemoteServer: () => remoteServer,
+});
 const aprsWindow = require('./main/aprs-window')({
   appRoot: __dirname, ipcMain, BrowserWindow, windows, windowLook, settingsOwner, saveSettings,
   onOpened: () => {
@@ -43876,64 +43886,7 @@ const CloudShacks = require('./lib/cloud-shacks');
     }
   }
 
-  function sanitizeSstvFilenamePart(value, fallback) {
-    const s = String(value || fallback || '').trim().replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
-    return s || fallback || 'sstv';
-  }
-
-  saveSstvImageRef = (d) => saveSstvImage(d);
-  async function saveSstvImage(data) {
-    try {
-      const galleryDir = await ensureSstvGalleryDirAsync();
-      if (!galleryDir) return null; // logged: the folder did not answer (#123)
-      const ts = new Date().toISOString().replace(/[:.]/g, '-').replace('T', '_').slice(0, 19);
-      const modePart = sanitizeSstvFilenamePart(data.mode, 'unknown');
-      const heardHz = data.freqHz !== undefined ? data.freqHz : (_currentFreqHz || null);
-      const freqPart = heardHz ? `${Math.round(heardHz / 1000)}kHz` : '';
-      const callPart = sanitizeSstvFilenamePart(onAirCall(), '');
-      const pieces = ['sstv', modePart, freqPart, callPart, ts, data.weak ? 'partial' : ''].filter(Boolean);
-      const filename = `${pieces.join('_')}.png`;
-      const { nativeImage } = require('electron');
-      // ImageData is RGBA, nativeImage expects BGRA — convert
-      const rgba = new Uint8ClampedArray(data.imageData);
-      const bgra = Buffer.alloc(rgba.length);
-      for (let i = 0; i < rgba.length; i += 4) {
-        bgra[i]     = rgba[i + 2]; // B
-        bgra[i + 1] = rgba[i + 1]; // G
-        bgra[i + 2] = rgba[i];     // R
-        bgra[i + 3] = rgba[i + 3]; // A
-      }
-      const img = nativeImage.createFromBitmap(bgra, { width: data.width, height: data.height });
-      const filePath = path.join(galleryDir, filename);
-      await fs.promises.writeFile(filePath, img.toPNG());
-      const meta = {
-        filename,
-        filePath,
-        mode: data.mode,
-        width: data.width,
-        height: data.height,
-        timestamp: Date.now(),
-        isoTime: new Date().toISOString(),
-        // Where it was HEARD (the dial when the picture began); rigMode is
-        // the radio's mode then (USB/LSB/…), so a reply can go back there.
-        freqHz: heardHz || null,
-        freqKhz: heardHz ? Math.round(heardHz / 1000) : null,
-        rigMode: data.rigMode !== undefined ? (data.rigMode || '') : (_currentMode || ''),
-        callsign: onAirCall(),
-        postProcessed: settings.sstvPostProcess !== false,
-        // A weak-tier decode kept by "Save every picture" — the sidecar says
-        // so, and the filename carries "partial" so a folder sort shows it.
-        partial: !!data.weak,
-      };
-      await fs.promises.writeFile(filePath.replace(/\.png$/i, '.json'), JSON.stringify(meta, null, 2), 'utf-8');
-      _sstvLastSaved = { jsonPath: filePath.replace(/\.png$/i, '.json'), at: Date.now() };
-      console.log('[SSTV] Saved decoded image:', filePath);
-      return await sstvGalleryRecordFromFile(filePath);
-    } catch (err) {
-      console.error('[SSTV] Save image error:', err.message);
-      return null;
-    }
-  }
+  saveSstvImageRef = (d) => saveSstvImage(d); // main/sstv-pictures.js
 
   // SSTV IPC handlers
   //
@@ -44090,52 +44043,11 @@ const CloudShacks = require('./lib/cloud-shacks');
   ipcMain.handle('sstv-templates-sync-now', () => (sstvTemplateSync ? sstvTemplateSync.sync('button') : { status: 'signed-out' }));
 
   sstvGallery.registerExport(); // main/sstv-gallery.js
-  ipcMain.handle('sstv-templates-import', async () => {
-    const { dialog } = require('electron');
-    const res = await dialog.showOpenDialog(sstvPopoutWin || win, {
-      title: 'Import SSTV templates', properties: ['openFile'],
-      filters: [{ name: 'POTACAT SSTV templates', extensions: ['json'] }],
-    });
-    if (res.canceled || !res.filePaths || !res.filePaths.length) return { ok: false, canceled: true };
-    try {
-      const raw = await fs.promises.readFile(res.filePaths[0], 'utf-8');
-      if (raw.length > 8 * 1024 * 1024) return { ok: false, error: 'That file is too large to be a template export.' };
-      const data = JSON.parse(raw);
-      if (!data || data.potacatSstvTemplates !== 1 || !Array.isArray(data.templates)) {
-        return { ok: false, error: 'That file is not a POTACAT SSTV template export.' };
-      }
-      // Merge: imported templates after the ones already here, up to 24.
-      const existing = settings.sstvTemplates || [];
-      // An export from this account on another machine carries the same ids:
-      // those are already here (or deliberately deleted here), not new ones.
-      const have = new Set(existing.map((t) => t && t.id).filter(Boolean));
-      const incoming = data.templates.filter((t) => t && typeof t === 'object' && Array.isArray(t.texts) && !(t.id && have.has(t.id)));
-      const merged = existing.concat(incoming).slice(0, 24);
-      const added = merged.length - existing.length;
-      const patch = { sstvTemplates: merged };
-      if (Number.isFinite(data.lookShuffle) && !settings.sstvLookShuffle) patch.sstvLookShuffle = data.lookShuffle | 0;
-      if (Array.isArray(data.claimedPacks)) patch.sstvPacksClaimed = Array.from(new Set((settings.sstvPacksClaimed || []).concat(data.claimedPacks.filter((x) => typeof x === 'string'))));
-      stampSstvTemplatesPatch(patch);
-      Object.assign(settings, patch);
-      saveSettings(settings);
-      afterSstvSettingsSaved(patch);
-      sendCatLog(`[SSTV] Imported ${added} template(s) from ${path.basename(res.filePaths[0])}`);
-      return { ok: true, added, skipped: incoming.length - added };
-    } catch (err) {
-      return { ok: false, error: 'Could not read that file: ' + (err.message || err) };
-    }
-  });
+  sstvTemplateImport.register(); // main/sstv-template-import.js
 
   sstvGallery.registerGallery(); // read, delete, pick a picture: main/sstv-gallery.js
+  sstvPictures.register(); // keep a weak decode: main/sstv-pictures.js
 
-  // Keep: the operator saves a weak decode that looks right to them. It is
-  // their judgement, so it is saved as a normal picture, not "partial".
-  ipcMain.handle('sstv-keep-image', async (_e, d = {}) => {
-    if (!d || !Array.isArray(d.imageData) || !(d.width > 0) || !(d.height > 0) || d.imageData.length !== d.width * d.height * 4) return null;
-    const saved = await saveSstvImage({ imageData: d.imageData, width: d.width, height: d.height, mode: String(d.mode || 'unknown'), freqHz: d.freqHz || undefined, rigMode: d.rigMode, weak: false });
-    if (saved) sendCatLog(`[SSTV] Kept a weak decode at the operator's request: ${saved.filename || ''}`);
-    return saved;
-  });
   sstvGallery.registerOpenFolder(); // main/sstv-gallery.js
 
   // SSTV pop-out window
@@ -45250,52 +45162,7 @@ const CloudShacks = require('./lib/cloud-shacks');
     if (typeof rs.setVfoLocked === 'function') rs.setVfoLocked(_vfoLocked);
   });
 
-  // --- SSTV style packs (lib/sstv-packs.js, data/sstv-packs/, worker/sstv-packs) ---
-  // Seasonal and event scenery for SSTV templates. Bundled packs ship in the
-  // app; more arrive from packs.potacat.com (a signed index, like the
-  // DXpedition list) and are downloaded when the operator claims one. Claims
-  // sync with a paired ECHOCAT app as a union. The SSTV window reads packs
-  // only through these handlers.
-  sstvPackStore = new SstvPackStore({
-    bundledDir: path.join(__dirname, 'data', 'sstv-packs'),
-    userDir: path.join(app.getPath('userData'), 'sstv-packs'),
-    getSettings: () => settings,
-    saveSettings: (s) => saveSettings(s),
-    appVersion: app.getVersion(),
-    log: (m) => { try { sendCatLog(m); } catch { console.log(m); } },
-  });
-  sstvPackStore.on('changed', () => {
-    try {
-      if (sstvPopoutWin && !sstvPopoutWin.isDestroyed()) sstvPopoutWin.webContents.send('sstv-packs-changed', sstvPackStore.list());
-    } catch { /* window closing */ }
-    try { if (remoteServer && remoteServer.running) remoteServer.sendSstvPackClaims(sstvPackStore.claimsPayload()); } catch { /* */ }
-  });
-  sstvPackStore.start();
-  ipcMain.handle('sstv-packs-list', () => sstvPackStore.list());
-  ipcMain.handle('sstv-pack-get', (_e, id) => sstvPackStore.get(String(id || '')));
-  ipcMain.handle('sstv-pack-claim', (_e, id) => sstvPackStore.claim(String(id || '')));
-  ipcMain.handle('sstv-pack-unclaim', (_e, id) => sstvPackStore.unclaim(String(id || '')));
-  ipcMain.handle('sstv-pack-set-active', (_e, id) => sstvPackStore.setActive(id ? String(id) : null));
-  onRemoteServer((rs) => {
-    // The app learns the desktop's claims at connect and sends its own.
-    rs.on('client-connected', () => {
-      try { rs.sendSstvPackClaims(sstvPackStore.claimsPayload()); } catch { /* */ }
-    });
-    rs.on('sstv-pack-claims', async ({ claimed, active, lookShuffle } = {}) => {
-      try {
-        await sstvPackStore.mergeClaims(claimed);
-        if (Number.isFinite(lookShuffle) && lookShuffle !== settings.sstvLookShuffle) {
-          settings.sstvLookShuffle = lookShuffle;
-          saveSettings(settings);
-        }
-        if (typeof active === 'string' && active !== (settings.sstvActivePack || '')) {
-          sstvPackStore.setActive(active || null);
-        }
-        // Answer with the merged state, so both sides end up identical.
-        rs.sendSstvPackClaims(sstvPackStore.claimsPayload());
-      } catch (e) { sendCatLog('[SSTV packs] claim sync failed: ' + (e.message || e)); }
-    });
-  });
+  sstvStylePacks.register(); // SSTV style packs: main/sstv-style-packs.js
 
   // --- KiwiSDR / WebSDR.org integration ---
   const { KiwiSdrClient } = require('./lib/kiwisdr');

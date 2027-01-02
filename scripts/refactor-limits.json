@@ -1,6 +1,6 @@
 {
   "topLevelVars": {
-    "main.js": 845,
+    "main.js": 844,
     "renderer/app.js": 493
   },
   "longFunctions": {
@@ -16,7 +16,7 @@
       "handleRemotePtt": 417,
       "createWindow": 308,
       "tuneRadio": 454,
-      "app.whenReady().then() callback": 9879,
+      "app.whenReady().then() callback": 9736,
       "startSstv": 474,
       "applyRigControl": 786,
       "ipcMain.handle('save-settings') callback": 812,
@@ -151,6 +151,18 @@
   },
   "textTests": 819,
   "raised": [
+    {
+      "measure": "handed",
+      "file": "main/sstv-style-packs.js",
+      "by": 1,
+      "why": "the packs serve the SSTV window and the ECHOCAT devices at once: the store needs the app's folders, the settings and their saving, and each side's way to be told"
+    },
+    {
+      "measure": "reach",
+      "file": "main/sstv-style-packs.js",
+      "by": 1,
+      "why": "the packs serve the SSTV window and the ECHOCAT devices at once: the store needs the app's folders, the settings and their saving, and each side's way to be told"
+    },
     {
       "measure": "handed",
       "file": "main/aprs-feed.js",
