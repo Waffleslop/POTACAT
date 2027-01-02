@@ -110,6 +110,25 @@ test('the feed: every line goes to main.js, a packet to the window too; radio pa
     assert.deepStrictEqual([t.feed.running(), t.feed.push({})], [false, false]);
   } finally { t.end(); }
 });
+test('range, calls and area reach the feed that runs, from the window and from a device; the range within its limits', async () => {
+  const Feed = require('../lib/aprs-is-feed'), proto = Feed.AprsIsFeed.prototype, told = [], real = {};
+  for (const k of ['setRange', 'setFollow', 'setWatch', 'setArea']) { real[k] = proto[k]; proto[k] = function (...a) { told.push([k, ...a]); }; }
+  const t = await startFeed({ myCallsign: 'W1AW' });
+  try {
+    t.hooks.setRange(50); t.hooks.setFollow(['A']); t.hooks.setWatch(['B']); t.hooks.setArea('C');
+    assert.deepStrictEqual(told, [], 'no feed, nothing to tell');
+    t.hooks.start();
+    await wait('status', () => t.log.some((x) => x[0] === 'aprs-status' && x[1].state !== 'stopped'));
+    told.length = 0;
+    t.hooks.setRange(1e9); t.hooks.setFollow(['A']); t.hooks.setWatch(['B']); t.hooks.setArea('C');
+    const most = Feed.clampRangeKm(1e9);
+    assert.ok(most < 1e9);
+    assert.deepStrictEqual(told, [['setRange', null, null, most], ['setFollow', ['A']], ['setWatch', ['B']], ['setArea', 'C']]);
+    told.length = 0;
+    t.say('aprs-set-range', 1e9);
+    assert.deepStrictEqual([t.settings.aprsRangeKm, told], [most, [['setRange', null, null, most]]]);
+  } finally { Object.assign(proto, real); t.end(); }
+});
 test('the switch: Off is remembered and stops the feed, unless a device watches it; no position, no feed', async () => {
   const t = await startFeed({ myCallsign: 'W1AW' });
   try {
@@ -143,7 +162,8 @@ test('templates: save, list and delete my own; a refusal says why and saves noth
   const bad = save('nothing');
   assert.ok(!bad.ok && bad.sentence);
   assert.deepStrictEqual(t.log, []);
-  t.say('aprs-templates-delete', mine().mine[0].id);
+  const id = mine().mine[0].id;
+  assert.deepStrictEqual(t.say('aprs-templates-delete', id).map((x) => x[0]), ['saved', 'aprs-templates']);
   assert.strictEqual(mine().mine.length, 0);
   const now = {};
   t.settingsOwner.set(now);
