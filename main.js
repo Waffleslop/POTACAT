@@ -28888,7 +28888,7 @@ function onEchocatServerState(state) {
     // until the operator reads it or the port binds.
     win.webContents.send('app-notice', { message: 'ECHOCAT is not reachable: ' + (state.lastError || 'the local server did not start'), warn: true, sticky: true, duration: 0 });
   } else if (!failedNow && failedBefore && state && state.listening && win && !win.isDestroyed()) {
-    win.webContents.send('app-notice', { message: `ECHOCAT server is up on port ${state.port}`, duration: 5000 });
+    win.webContents.send('app-notice', { message: `ECHOCAT server is up on port ${state.port}`, duration: 5000, clears: true });
   }
   // Let the tunnel card flip now rather than at the next 5-minute tick.
   if (cloudTunnel && typeof cloudTunnel.recheckOrigin === 'function') {
@@ -32004,14 +32004,14 @@ function disconnectRemote() {
 // disconnect grace that would release it never runs and the radio's input
 // stayed busy until POTACAT quit. Not called on a restart of the server.
 function releasePhoneDrivenJtcat() {
-  const d = JtcatCaptureGate.remoteOffRelease({
+  if (_echocatServerState && _echocatServerState.lastError && win && !win.isDestroyed()) win.webContents.send('app-notice', { message: 'ECHOCAT is off', duration: 5000, clears: true }); // "not reachable" goes (#1590)
+  _echocatServerState = null; const d = JtcatCaptureGate.remoteOffRelease({
     engineRunning: !!ft8Engine,
     desktopWindowOpen: !!((jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) || (js8PopoutWin && !js8PopoutWin.isDestroyed())),
   });
   if (d.stopEngine) {
     try { if (js8Engine()) js8SetHeartbeat(false); } catch { /* no JS8 */ }
-    stopJtcat();
-    remoteJtcatQso = null;
+    stopJtcat(); remoteJtcatQso = null;
     sendCatLog('[JTCAT] ECHOCAT turned off: stopped the engine the phone started and released the radio audio input');
   }
   if (d.releaseCapture && win && !win.isDestroyed()) win.webContents.send('jtcat-stop-for-remote');
