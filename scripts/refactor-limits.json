@@ -16,7 +16,7 @@
       "handleRemotePtt": 417,
       "createWindow": 308,
       "tuneRadio": 454,
-      "app.whenReady().then() callback": 10093,
+      "app.whenReady().then() callback": 9996,
       "startSstv": 474,
       "applyRigControl": 786,
       "ipcMain.handle('save-settings') callback": 812,
@@ -151,6 +151,66 @@
   },
   "textTests": 819,
   "raised": [
+    {
+      "measure": "handed",
+      "file": "main/winlink-catalog.js",
+      "by": 1,
+      "why": "the file now answers the mail window's messages about its own rules, so it is handed ipcMain; before, main.js stood in between"
+    },
+    {
+      "measure": "reach",
+      "file": "main/winlink-catalog.js",
+      "by": 1,
+      "why": "the file now answers the mail window's messages about its own rules, so it is handed ipcMain; before, main.js stood in between"
+    },
+    {
+      "measure": "handed",
+      "file": "main/winlink-folders.js",
+      "by": 1,
+      "why": "the file now answers the mail window's messages about its own rules, so it is handed ipcMain; before, main.js stood in between"
+    },
+    {
+      "measure": "reach",
+      "file": "main/winlink-folders.js",
+      "by": 1,
+      "why": "the file now answers the mail window's messages about its own rules, so it is handed ipcMain; before, main.js stood in between"
+    },
+    {
+      "measure": "handed",
+      "file": "main/winlink-gateways.js",
+      "by": 1,
+      "why": "the file now answers the mail window's messages about its own rules, so it is handed ipcMain; before, main.js stood in between"
+    },
+    {
+      "measure": "reach",
+      "file": "main/winlink-gateways.js",
+      "by": 1,
+      "why": "the file now answers the mail window's messages about its own rules, so it is handed ipcMain; before, main.js stood in between"
+    },
+    {
+      "measure": "handed",
+      "file": "main/winlink-vara.js",
+      "by": 1,
+      "why": "the file now answers the mail window's messages about its own rules, so it is handed ipcMain; before, main.js stood in between"
+    },
+    {
+      "measure": "reach",
+      "file": "main/winlink-vara.js",
+      "by": 1,
+      "why": "the file now answers the mail window's messages about its own rules, so it is handed ipcMain; before, main.js stood in between"
+    },
+    {
+      "measure": "handed",
+      "file": "main/winlink-window.js",
+      "by": 2,
+      "why": "a window file needs the five names of window-look.js and the five things every window file is handed; this one also needs the two file dialogs, the downloads folder and the attachment itself"
+    },
+    {
+      "measure": "reach",
+      "file": "main/winlink-window.js",
+      "by": 6,
+      "why": "a window file needs the five names of window-look.js and the five things every window file is handed; this one also needs the two file dialogs, the downloads folder and the attachment itself"
+    },
     {
       "measure": "reach",
       "file": "main/scope-window.js",

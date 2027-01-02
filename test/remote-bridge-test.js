@@ -238,7 +238,7 @@ test('Winlink (#299): the window shows the shack\'s Winlink; this PC\'s Pat stay
   assert.ok(/if \(remoteWinlinkInbound\(msg\)\) return true;/.test(main), 'replies wake the request by reqId');
   assert.ok(/if \(ch\.startsWith\('winlink-'\)\) \{ remoteWinlinkToWindow\(ch, payload\); continue; \}/.test(main), 'shack frames reach the Winlink window');
   assert.ok(/if \(isRemoteMode\(\) && WinlinkRemoteShack\.SHACK_CHANNELS\.includes\(channel\)\) return;/.test(main), 'this PC\'s pushes are held back');
-  assert.ok(/openWinlinkPopout\(\); if \(isRemoteMode\(\)\) remoteWinlinkView\(true\); else winlinkEnsureStarted\(\);/.test(main), 'opening starts no local Pat');
+  assert.ok(/winlinkWindow\.open\(\); if \(isRemoteMode\(\)\) remoteWinlinkView\(true\); else winlinkEnsureStarted\(\);/.test(main), 'opening starts no local Pat');
   assert.ok(/if \(r\.local\) return false;/.test(main), 'a local preference still runs here');
   const conn = main.slice(main.indexOf("ipcMain.handle('winlink-cmd-connect'"), main.indexOf("ipcMain.handle('winlink-cmd-connect'") + 300);
   assert.ok(!/isRemoteMode()/.test(conn), 'Connect no longer refuses a radio mode in remote mode');

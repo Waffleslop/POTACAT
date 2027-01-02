@@ -174,7 +174,7 @@ test('the five handlers are thin', () => {
   assert.ok(/ipcMain\.handle\('winlink-catalog-get', \(\) => winlinkCatalogGet\(\)\);/.test(main));
   assert.ok(/ipcMain\.handle\('winlink-catalog-request', \(_e, ids\) => winlinkCatalogRequest\(ids\)\);/.test(main));
   assert.ok(/ipcMain\.handle\('winlink-catalog-request-list', \(_e, again\) => winlinkCatalogRequestList\(again === true\)\);/.test(main));
-  assert.ok(/ipcMain\.handle\('winlink-catalog-star', \(_e, o = \{\}\) => winlinkCatalogStar\(o\.id, o\.on\)\);/.test(main));
+  assert.ok(/ipcMain\.handle\('winlink-catalog-star', \(_e, \/\*\* @type \{any\} \*\/ o = \{\}\) => winlinkCatalogStar\(o\.id, o\.on\)\);/.test(main));
   assert.ok(/ipcMain\.handle\('winlink-catalog-offer', \(_e, use\) => winlinkCatalogOfferAnswer\(use === true\)\);/.test(main));
 });
 test('no decision lives in the glue: it asks the rules and applies the answer', () => {

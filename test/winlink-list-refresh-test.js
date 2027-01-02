@@ -115,7 +115,7 @@ test('main: one list request at a time, forced by the rule, the time recorded pe
   assert.ok(!/winlinkLog\([^)]*winlinkListCodes/.test(gw) && !/winlinkLog\([^)]*_patServiceCodes\.join/.test(gw), 'the codes are never written to the log');
 });
 test('main: Refresh reaches winlinkGateways from the mail window and from ECHOCAT', () => {
-  assert.ok(main.includes("ipcMain.handle('winlink-cmd-gateways', (_e, { mode, band, refresh } = {}) => winlinkGateways(String(mode || 'ardop'), band ? String(band) : '', { refresh: refresh === true }));"), 'IPC passes refresh');
+  assert.ok(main.includes("ipcMain.handle('winlink-cmd-gateways', (_e, /** @type {any} */ { mode, band, refresh } = {}) => winlinkGateways(String(mode || 'ardop'), band ? String(band) : '', { refresh: refresh === true }));"), 'IPC passes refresh');
   const at = main.indexOf("case 'winlink-gateways-get': {");
   assert.ok(main.slice(at, at + 300).includes('refresh: req.refresh === true'), 'remote message passes refresh');
 });

@@ -2,7 +2,7 @@ const path = require('path');
 const WinlinkCatalog = require('../lib/winlink-catalog');
 
 module.exports = function startWinlinkCatalog({
-  settingsOwner, patOwner, app, winlinkMailboxDir, fs, _writeJsonAtomic, _settingsWriteStatus, saveSettings,
+  ipcMain, settingsOwner, patOwner, app, winlinkMailboxDir, fs, _writeJsonAtomic, _settingsWriteStatus, saveSettings,
   winlinkState, winlinkPopoutSend, winlinkPush, winlinkSend, winlinkLog,
 }) {
 let settings = null;
@@ -261,7 +261,18 @@ async function winlinkCatalogScan(why) {
   }
 }
 
+// The mail window's own messages, answered here. Called by main.js at start.
+// Driving a remote shack, the bridge sends these to the shack (docs/winlink-catalog.md).
+function register() {
+  ipcMain.handle('winlink-catalog-get', () => winlinkCatalogGet());
+  ipcMain.handle('winlink-catalog-request', (_e, ids) => winlinkCatalogRequest(ids));
+  ipcMain.handle('winlink-catalog-request-list', (_e, again) => winlinkCatalogRequestList(again === true));
+  ipcMain.handle('winlink-catalog-offer', (_e, use) => winlinkCatalogOfferAnswer(use === true));
+  ipcMain.handle('winlink-catalog-star', (_e, /** @type {any} */ o = {}) => winlinkCatalogStar(o.id, o.on));
+}
+
 return {
+  register,
   winlinkCatalogSettle, scanning: () => _winlinkCatalogScanning,
   winlinkCatalogStamp, winlinkCatalogListed, winlinkCatalogScan, winlinkCatalogGet,
   winlinkCatalogRequest, winlinkCatalogRequestList, winlinkCatalogOfferAnswer, winlinkCatalogStar,

@@ -29,6 +29,7 @@
 | Windows | `logbook-window.js`, `log-window.js` | Open the Logbook and Log QSO windows. Reading, writing and reviewing contacts stays in `main.js` |
 | Windows | `vfo-window.js` | Open and close the VFO window, switch it between large and small, keep each size's place, and keep it on top. Its commands to the radio stay in `main.js` |
 | Windows | `scope-window.js`, `tuner-memories-window.js` | Open and close the Band Scope and Tuner Memories windows; list, read, compare and export the saved tuner runs. Running the scope, and starting and ending a tuner run, stay in `main.js` |
+| Windows | `winlink-window.js` | Open and close the Winlink mail window, its buttons, save an attachment, choose files to attach. `winlink-folders.js`, `winlink-catalog.js`, `winlink-gateways.js` and `winlink-vara.js` answer their own messages (`register()`). Sessions, sending and the audio bridge stay in `main.js` |
 | Windows | `window-look.js` | Open every window in the theme, with its frame and icon, where it was the last time |
 | ECHOCAT audio | `remote-audio-health.js` | Take the audio window's report that the radio's audio is silent or back, tell the phone, and answer the status push. Audio set-up, the TX meter and everything that keys stay in `main.js` |
 | Application | `launcher.js`, `updates.js`, `tx-at-quit.js` | Manage the remote launcher, check for updates and coordinate transmitter release at shutdown |

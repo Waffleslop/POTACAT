@@ -7,7 +7,7 @@ const WinlinkFav = require('../lib/winlink-favourites');
 const WinlinkHistory = require('../lib/winlink-history');
 
 module.exports = function startWinlinkGateways({
-  patOwner, patCodesOwner, settingsOwner, winlinkLog, saveSettings, winlinkReachOpts, winlinkState, _voacapService, winlinkPaths,
+  ipcMain, patOwner, patCodesOwner, settingsOwner, winlinkLog, saveSettings, winlinkReachOpts, winlinkState, _voacapService, winlinkPaths,
 }) {
 let settings = null;
 let patClient = null;
@@ -153,7 +153,14 @@ async function winlinkHistoryGet() {
   return { ok: true, gateways };
 }
 
+// The mail window's own messages, answered here. Called by main.js at start.
+function register() {
+  ipcMain.handle('winlink-cmd-gateways', (_e, /** @type {any} */ { mode, band, refresh } = {}) => winlinkGateways(String(mode || 'ardop'), band ? String(band) : '', { refresh: refresh === true }));
+  ipcMain.handle('winlink-cmd-history', () => winlinkHistoryGet());
+}
+
 return {
+  register,
   winlinkGateways, winlinkHistoryGet,
 };
 };

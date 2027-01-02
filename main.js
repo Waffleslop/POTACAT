@@ -1764,7 +1764,7 @@ function applyCwWpm(wpm, origin) {
 }
 const { ownedValue, ownedValues } = require('./lib/owned-value');
 // The owner of the open windows, by name: null when it is closed. A main/ file is handed this.
-const windows = ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop', 'map', 'spots', 'actmap', 'conditions', 'logbook', 'pair', 'pairRequest', 'bandspread', 'vfo', 'scope', 'tunerMemories']);
+const windows = ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop', 'map', 'spots', 'actmap', 'conditions', 'logbook', 'pair', 'pairRequest', 'bandspread', 'vfo', 'scope', 'tunerMemories', 'winlink']);
 const ctyOwner = ownedValue(), serverOwner = ownedValue(), patOwner = ownedValue(), patCodesOwner = ownedValue(), settingsOwner = ownedValue(), tunnelOwner = ownedValue(); // for ctyDb, remoteServer, patClient (Winlink), _patServiceCodes, settings and cloudTunnel: null when there is none
 // How a window opens: theme, frame, icon and its place (main/window-look.js).
 const windowLook = require('./main/window-look')({ appRoot: __dirname, screen, nativeTheme, getSettings: () => settings, saveSettings });
@@ -10668,12 +10668,12 @@ function winlinkModes() {
 
 // --- VARA's settings: main/winlink-vara.js ---
 const winlinkVara = require('./main/winlink-vara')({
-  settingsOwner, saveSettings, winlinkActiveRig, _findBinary, findArdop, winlinkAutoAudio, listArdopDevices, winlinkLog,
+  ipcMain, settingsOwner, saveSettings, winlinkActiveRig, _findBinary, findArdop, winlinkAutoAudio, listArdopDevices, winlinkLog,
   winlinkVaraReady, winlinkPush,
 });
 const {
   _winlinkVaraPort, _winlinkVaraHost, _winlinkVaraHostBad, _winlinkVaraLaunches, _winlinkVaraFmPort, winlinkPotacatComPorts,
-  _winlinkVaraEnabled, findVara, winlinkVaraConfigure, winlinkVaraSetup,
+  _winlinkVaraEnabled, findVara, winlinkVaraConfigure,
 } = winlinkVara;
 
 /**
@@ -15923,7 +15923,7 @@ async function openWinlinkFormWindow({ url, origin, id, title, submit, fixAction
 }
 
 const winlinkFolders = require('./main/winlink-folders')({
-  patOwner, settingsOwner, winlinkPaths, winlinkLog, winlinkState, winlinkPushMailbox, winlinkRefreshMailboxes, winlinkPush,
+  ipcMain, patOwner, settingsOwner, winlinkPaths, winlinkLog, winlinkState, winlinkPushMailbox, winlinkRefreshMailboxes, winlinkPush,
 });
 const {
   winlinkRefreshDeleted, winlinkArmDeletedPurge, winlinkMailboxDir, winlinkAttachment, winlinkDelete,
@@ -15931,7 +15931,7 @@ const {
 } = winlinkFolders;
 
 const gatewayLists = require('./main/winlink-gateways')({
-  patOwner, patCodesOwner, settingsOwner, winlinkLog, saveSettings, winlinkReachOpts, winlinkState, _voacapService, winlinkPaths,
+  ipcMain, patOwner, patCodesOwner, settingsOwner, winlinkLog, saveSettings, winlinkReachOpts, winlinkState, _voacapService, winlinkPaths,
 });
 const {
   winlinkGateways, winlinkHistoryGet,
@@ -15953,7 +15953,7 @@ function winlinkTemplate(op, t) {
 }
 
 const winlinkCatalog = require('./main/winlink-catalog')({
-  settingsOwner, patOwner, app, winlinkMailboxDir, fs, _writeJsonAtomic, _settingsWriteStatus, saveSettings,
+  ipcMain, settingsOwner, patOwner, app, winlinkMailboxDir, fs, _writeJsonAtomic, _settingsWriteStatus, saveSettings,
   winlinkState, winlinkPopoutSend, winlinkPush, winlinkSend, winlinkLog,
 });
 const {
@@ -37921,6 +37921,28 @@ const scopeWindow = require('./main/scope-window')({
   appRoot: __dirname, ipcMain, BrowserWindow, windows, windowLook, onLoaded: scopeWindowLoaded,
   onClosed: () => { if (!yaesuScopeWanted()) stopYaesuScope('scope window closed'); },
 });
+// The Winlink mail window has loaded: its state, its folders, and anything that waited for it.
+function winlinkWindowLoaded() {
+  winlinkPopoutSend('winlink-state', winlinkPayload());
+  if (_winlinkPendingCompose) { winlinkPopoutSend('winlink-compose-prefill', _winlinkPendingCompose); _winlinkPendingCompose = null; }
+  if (_winlinkPendingFormResult) { winlinkPopoutSend('winlink-form-result', _winlinkPendingFormResult); _winlinkPendingFormResult = null; }
+  for (const box of WinlinkStateLib.FOLDERS) winlinkPopoutSend('winlink-mailbox', { box, messages: winlinkState.list(box) });
+  winlinkPopoutSend('winlink-session', winlinkSessionView());
+  winlinkPopoutSend('winlink-popout-theme', themeQuery());
+  if (_currentFreqHz > 0) winlinkPopoutSend('cat-frequency', _currentFreqHz);
+  pushWinlinkRigPower(true);
+  winlinkPopoutSend('winlink-remote-watch', _winlinkRemoteWatchers > 0);
+  winlinkSyncModemBridge();
+  if (isRemoteMode()) remoteWinlinkHydrateWindow(); // #299: the shack's state, folders and session
+}
+function winlinkWindowClosed() {
+  _winlinkWatchAudio = false; winlinkMailViewClosed('window closed'); winlinkSyncModemBridge();
+  if (_remoteWinlink.wanted) remoteWinlinkView(false); // #299: the shack's dial goes back, as when a phone leaves its Mail tab
+}
+const winlinkWindow = require('./main/winlink-window')({
+  appRoot: __dirname, app, ipcMain, dialog, BrowserWindow, windows, windowLook, winlinkAttachment,
+  onLoaded: winlinkWindowLoaded, onClosed: winlinkWindowClosed,
+});
 const tunerMemoriesWindow = require('./main/tuner-memories-window')({
   appRoot: __dirname, app, ipcMain, dialog, BrowserWindow, windows, windowLook,
   getActiveRig: atuWizardActiveRig, lastRunState: () => _atuWizardLastState,
@@ -41175,6 +41197,7 @@ windows.watch('bandspread', (w) => { bandspreadPopoutWin = w; });
 windows.watch('vfo', (w) => { vfoPopoutWin = w; });
 windows.watch('scope', (w) => { scopePopoutWin = w; });
 windows.watch('tunerMemories', (w) => { atuWizardWin = w; });
+windows.watch('winlink', (w) => { winlinkPopoutWin = w; });
 
 app.whenReady().then(() => {
   logStartupStage('app.whenReady fired');
@@ -42641,46 +42664,6 @@ const CloudShacks = require('./lib/cloud-shacks');
       if (input.key === 'F12' && input.type === 'keyDown') mercuryPopoutWin.webContents.toggleDevTools();
     });
   }
-  // ─── Winlink mail window ───────────────────────────────────────────────────
-  function openWinlinkPopout() {
-    if (winlinkPopoutWin && !winlinkPopoutWin.isDestroyed()) { winlinkPopoutWin.focus(); return; }
-    const isMac = process.platform === 'darwin';
-    winlinkPopoutWin = new BrowserWindow({
-      minWidth: 600, minHeight: 420, // never smaller than its own controls (N0KAH 2026-10-24)
-      width: 900, height: 640, title: 'POTACAT — Winlink Mail',
-      backgroundColor: getThemeWindowBg(), show: false,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-winlink-popout.js'),
-        contextIsolation: true, nodeIntegration: false,
-      },
-    });
-    rememberWindowPlace(winlinkPopoutWin, 'winlinkPopoutBounds', { minWidth: 600, minHeight: 420 });
-    winlinkPopoutWin.show();
-    winlinkPopoutWin.setMenuBarVisibility(false);
-    winlinkPopoutWin.loadFile(path.join(__dirname, 'renderer', 'winlink-popout.html'), { query: themeQuery() });
-    winlinkPopoutWin.on('closed', () => {
-      winlinkPopoutWin = null; _winlinkWatchAudio = false; winlinkMailViewClosed('window closed'); winlinkSyncModemBridge();
-      if (_remoteWinlink.wanted) remoteWinlinkView(false); // #299: the shack's dial goes back, as when a phone leaves its Mail tab
-    });
-    winlinkPopoutWin.webContents.on('did-finish-load', () => {
-      winlinkPopoutSend('winlink-state', winlinkPayload());
-      if (_winlinkPendingCompose) { winlinkPopoutSend('winlink-compose-prefill', _winlinkPendingCompose); _winlinkPendingCompose = null; }
-      if (_winlinkPendingFormResult) { winlinkPopoutSend('winlink-form-result', _winlinkPendingFormResult); _winlinkPendingFormResult = null; }
-      for (const box of WinlinkStateLib.FOLDERS) winlinkPopoutSend('winlink-mailbox', { box, messages: winlinkState.list(box) });
-      winlinkPopoutSend('winlink-session', winlinkSessionView());
-      winlinkPopoutSend('winlink-popout-theme', themeQuery());
-      if (_currentFreqHz > 0) winlinkPopoutSend('cat-frequency', _currentFreqHz);
-      pushWinlinkRigPower(true);
-      winlinkPopoutSend('winlink-remote-watch', _winlinkRemoteWatchers > 0);
-      winlinkSyncModemBridge();
-      if (isRemoteMode()) remoteWinlinkHydrateWindow(); // #299: the shack's state, folders and session
-    });
-    winlinkPopoutWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') winlinkPopoutWin.webContents.toggleDevTools();
-    });
-  }
   // ─── JS8Call message view ──────────────────────────────────────────────────
   function openJs8Popout() {
     if (js8PopoutWin && !js8PopoutWin.isDestroyed()) { js8PopoutWin.focus(); return; }
@@ -43220,7 +43203,7 @@ const CloudShacks = require('./lib/cloud-shacks');
   // ─── Winlink IPC (the mail window + Settings). Every surface goes through
   // the same winlink* functions; a radio session starts only from Connect.
   // Driving a remote shack (#299): the window is the shack's; this PC's Pat is not started.
-  ipcMain.on('winlink-popout-open', () => { openWinlinkPopout(); if (isRemoteMode()) remoteWinlinkView(true); else winlinkEnsureStarted(); });
+  ipcMain.on('winlink-popout-open', () => { winlinkWindow.open(); if (isRemoteMode()) remoteWinlinkView(true); else winlinkEnsureStarted(); });
   // Answering Winlink calls when idle: the status-bar chip's one-click off (it ends now; the setting stays on for the next idle).
   ipcMain.on('winlink-listen-off', () => { if (_wlListen) winlinkListenOperator('off'); });
   ipcMain.handle('winlink-listen-state', () => (_wlListen ? { active: true, state: _wlListen.state, tx: !!winlinkTxActive, caller: _wlListen.caller || '', dialKhz: _wlListenCfg ? _wlListenCfg.dialKhz : 0 } : { active: false }));
@@ -43230,7 +43213,7 @@ const CloudShacks = require('./lib/cloud-shacks');
   ipcMain.on('winlink-pota-spot-open', (_e, o = {}) => {
     _winlinkPendingCompose = winlinkPotaSpotTemplate(o);
     const wasOpen = !!(winlinkPopoutWin && !winlinkPopoutWin.isDestroyed());
-    openWinlinkPopout(); if (isRemoteMode()) remoteWinlinkView(true); else winlinkEnsureStarted();
+    winlinkWindow.open(); if (isRemoteMode()) remoteWinlinkView(true); else winlinkEnsureStarted();
     if (wasOpen && !winlinkPopoutWin.webContents.isLoading()) { winlinkPopoutSend('winlink-compose-prefill', _winlinkPendingCompose); _winlinkPendingCompose = null; }
   });
   // The renderer's answer to a sound-card PTT edge (cm108-ptt): one log line.
@@ -43239,39 +43222,11 @@ const CloudShacks = require('./lib/cloud-shacks');
     if (r.ok) sendCatLog(`[PTT] ${r.state ? 'TX' : 'RX'} — sound-card PTT, GPIO${r.gpio} on ${r.device || 'the USB sound card'}`);
     else sendCatLog(`[PTT] FAILED: sound-card PTT — ${r.error || 'unknown error'}`);
   });
-  ipcMain.on('winlink-popout-minimize', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w) w.minimize(); });
-  ipcMain.on('winlink-popout-maximize', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w) { if (w.isMaximized()) w.unmaximize(); else w.maximize(); } });
-  ipcMain.on('winlink-popout-close', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w) w.close(); });
+  // The window itself, its folders, catalog, gateways, and VARA/ARDOP set-up answer their own messages (main/winlink-*.js).
+  for (const part of [winlinkWindow, winlinkFolders, winlinkCatalog, gatewayLists, winlinkVara]) part.register();
   ipcMain.handle('winlink-diag', () => winlinkDiagLine());
   ipcMain.handle('winlink-cmd-state', () => winlinkPayload());
-  ipcMain.handle('winlink-cmd-list', async (_e, box) => {
-    const b = WinlinkStateLib.FOLDERS.includes(box) ? box : 'in';
-    await winlinkRefreshMailboxes([b]);
-    return { ok: true, box: b, messages: winlinkState.list(b) };
-  });
   ipcMain.handle('winlink-cmd-read', (_e, { box, mid } = {}) => winlinkRead(String(box), String(mid)));
-  ipcMain.handle('winlink-cmd-delete', (_e, { box, mid } = {}) => winlinkDelete(String(box), String(mid)));
-  ipcMain.handle('winlink-cmd-move', (_e, { box, mid, to } = {}) => winlinkMove(String(box || ''), String(mid || ''), String(to || '')));
-  ipcMain.handle('winlink-cmd-save-attachment', async (_e, { box, mid, name } = {}) => {
-    const r = await winlinkAttachment(String(box), String(mid), String(name));
-    if (!r.ok) return r;
-    const safe = path.basename(String(name)).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') || 'attachment';
-    const pick = await dialog.showSaveDialog(winlinkPopoutWin || win, { title: 'Save attachment', defaultPath: path.join(app.getPath('downloads'), safe) });
-    if (pick.canceled || !pick.filePath) return { ok: false, canceled: true };
-    fs.writeFileSync(pick.filePath, r.data);
-    return { ok: true, path: pick.filePath };
-  });
-  ipcMain.handle('winlink-pick-attachments', async () => {
-    const r = await dialog.showOpenDialog(winlinkPopoutWin || win, { properties: ['openFile', 'multiSelections'], title: 'Attach files (keep them small for radio)' });
-    if (r.canceled || !r.filePaths) return { ok: false, canceled: true };
-    const files = [];
-    for (const f of r.filePaths) {
-      const st = fs.statSync(f);
-      if (st.size > 2 * 1024 * 1024) return { ok: false, error: `${path.basename(f)} is ${(st.size / 1048576).toFixed(1)} MB — too large for Winlink` };
-      files.push({ name: path.basename(f), size: st.size, dataBase64: fs.readFileSync(f).toString('base64') });
-    }
-    return { ok: true, files };
-  });
   ipcMain.handle('winlink-cmd-send', (_e, m = {}) => winlinkSend({
     ...m, attachments: (m.attachments || []).map((a) => ({ name: a.name, data: a.dataBase64 })),
   }));
@@ -43281,12 +43236,6 @@ const CloudShacks = require('./lib/cloud-shacks');
   ipcMain.handle('winlink-forms-update', () => winlinkFormsUpdate());
   ipcMain.handle('winlink-form-open', (_e, o = {}) => winlinkFormOpen({ kind: String(o.kind || ''), path: String(o.path || ''), box: String(o.box || ''), mid: String(o.mid || ''), file: String(o.file || '') }));
   ipcMain.handle('winlink-form-info', (_e, o = {}) => winlinkFormInfo({ box: String(o.box || ''), mid: String(o.mid || ''), file: String(o.file || '') }));
-  // Winlink catalog requests (docs/winlink-catalog.md). Driving a remote shack, the bridge sends these to the shack.
-  ipcMain.handle('winlink-catalog-get', () => winlinkCatalogGet());
-  ipcMain.handle('winlink-catalog-request', (_e, ids) => winlinkCatalogRequest(ids));
-  ipcMain.handle('winlink-catalog-request-list', (_e, again) => winlinkCatalogRequestList(again === true));
-  ipcMain.handle('winlink-catalog-offer', (_e, use) => winlinkCatalogOfferAnswer(use === true));
-  ipcMain.handle('winlink-catalog-star', (_e, o = {}) => winlinkCatalogStar(o.id, o.on));
   // Driving a remote shack, the bridge sends this to the shack (#299) and this handler never runs.
   ipcMain.handle('winlink-cmd-connect', (_e, o = {}) => {
     winlinkRetryCancel('connect');
@@ -43385,8 +43334,6 @@ const CloudShacks = require('./lib/cloud-shacks');
     saveSettings(settings);
   });
   ipcMain.on('winlink-cmd-prompt', (_e, { id, value } = {}) => { winlinkAnswerPrompt(String(id), String(value)); });
-  ipcMain.handle('winlink-cmd-gateways', (_e, { mode, band, refresh } = {}) => winlinkGateways(String(mode || 'ardop'), band ? String(band) : '', { refresh: refresh === true }));
-  ipcMain.handle('winlink-cmd-history', () => winlinkHistoryGet());
   ipcMain.handle('winlink-cmd-contact', (_e, { op, c } = {}) => winlinkContact(String(op || ''), c && typeof c === 'object' ? c : {}));
   ipcMain.handle('winlink-cmd-contact-group', (_e, { op, g } = {}) => winlinkContactGroup(String(op || ''), g && typeof g === 'object' ? g : {}));
   ipcMain.handle('winlink-cmd-template', (_e, { op, t } = {}) => winlinkTemplate(String(op || ''), t && typeof t === 'object' ? t : {}));
@@ -43403,32 +43350,11 @@ const CloudShacks = require('./lib/cloud-shacks');
     return rig ? { ok: true, inputId: rig.remoteAudioInput || '', outputId: rig.remoteAudioOutput || '', rigName: rig.name || '' } : { ok: false };
   });
   ipcMain.handle('winlink-audio-auto', (_e, o = {}) => winlinkAutoAudio(o));
-  // The operator's own VARA: where it is, and whether it answers (Settings "Find" / "Test").
-  ipcMain.handle('winlink-vara-find', async (_e, o = {}) => {
-    const kind = o.kind === 'fm' ? 'fm' : 'hf';
-    // The fields as typed (Settings "Test" before Save), else the saved ones.
-    const typedPort = parseInt(o.port, 10);
-    const port = typedPort > 0 && typedPort < 65536 ? typedPort : (kind === 'fm' ? _winlinkVaraFmPort() : _winlinkVaraPort());
-    const host = o.host != null ? VaraProcess.normalizeVaraHost(o.host) : _winlinkVaraHost(kind);
-    if (!host) return { kind, ok: false, text: VaraProcess.varaHostProblem(o.host) };
-    const launches = VaraProcess.canLaunchVara({ platform: process.platform, host });
-    const bin = launches ? findVara(kind) : { found: false, path: '' };
-    const probe = await VaraProcess.probeVaraPort(port, { host, timeoutMs: 1500 });
-    const text = launches
-      ? VaraProcess.describeVara(kind, { enabled: true, found: bin.found, path: bin.found ? bin.path : '', probe, host, port, launches })
-      : VaraProcess.varaTestText(kind, { probe, host, port });
-    return { kind, found: bin.found, path: bin.found ? bin.path : '', host, port, launches, running: probe.ok, version: probe.version || '', text };
-  });
-  ipcMain.handle('winlink-vara-setup', (_e, o = {}) => winlinkVaraSetup({ kind: o.kind, devices: Array.isArray(o.devices) ? o.devices.slice(0, 200) : [], inputLabel: String(o.inputLabel || ''), outputLabel: String(o.outputLabel || '') }));
   ipcMain.handle('winlink-audio-save', (_e, o = {}) => {
     if (!o.captureLabel || !o.playbackLabel) return { ok: false, error: 'Choose both' };
     const ok = winlinkSaveRigAudio(o);
     winlinkPush();
     return { ok };
-  });
-  ipcMain.handle('winlink-list-ardop-devices', async () => {
-    if (!ArdopProcess.ardopSupported(process.platform)) return { ok: false, error: 'ARDOP (ardopcf) is not available on this system' };
-    return listArdopDevices();
   });
   ipcMain.handle('winlink-account-check', (_e, call) => winlinkAccountCheck(call));
   ipcMain.handle('winlink-register', (_e, o = {}) => winlinkRegister(o, (o && o.origin) || 'Settings'));

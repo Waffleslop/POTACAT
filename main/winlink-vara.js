@@ -1,12 +1,13 @@
 // VARA's settings: its ports, the PC it runs on, where the program is, and writing its sound devices. Starting VARA for a session stays in main.js.
 const fs = require('fs');
 const path = require('path');
+const ArdopProcess = require('../lib/ardop-process');
 const VaraProcess = require('../lib/vara-process');
 const VaraSetup = require('../lib/vara-setup');
 const WinlinkPat = require('../lib/winlink-pat');
 
 module.exports = function startWinlinkVara({
-  settingsOwner, saveSettings, winlinkActiveRig, _findBinary, findArdop, winlinkAutoAudio, listArdopDevices, winlinkLog,
+  ipcMain, settingsOwner, saveSettings, winlinkActiveRig, _findBinary, findArdop, winlinkAutoAudio, listArdopDevices, winlinkLog,
   winlinkVaraReady, winlinkPush,
 }) {
 let settings = null;
@@ -247,7 +248,33 @@ async function winlinkVaraSetup({ kind: k, devices, inputLabel, outputLabel } = 
   return { ok: true, route: c.route, text, ...saved(), version };
 }
 
+// The mail window's own messages, answered here. Called by main.js at start.
+function register() {
+  // The operator's own VARA: where it is, and whether it answers (Settings "Find" / "Test").
+  ipcMain.handle('winlink-vara-find', async (_e, /** @type {any} */ o = {}) => {
+    const kind = o.kind === 'fm' ? 'fm' : 'hf';
+    // The fields as typed (Settings "Test" before Save), else the saved ones.
+    const typedPort = parseInt(o.port, 10);
+    const port = typedPort > 0 && typedPort < 65536 ? typedPort : (kind === 'fm' ? _winlinkVaraFmPort() : _winlinkVaraPort());
+    const host = o.host != null ? VaraProcess.normalizeVaraHost(o.host) : _winlinkVaraHost(kind);
+    if (!host) return { kind, ok: false, text: VaraProcess.varaHostProblem(o.host) };
+    const launches = VaraProcess.canLaunchVara({ platform: process.platform, host });
+    const bin = launches ? findVara(kind) : { found: false, path: '' };
+    const probe = await VaraProcess.probeVaraPort(port, { host, timeoutMs: 1500 });
+    const text = launches
+      ? VaraProcess.describeVara(kind, /** @type {any} */ ({ enabled: true, found: bin.found, path: bin.found ? bin.path : '', probe, host, port, launches }))
+      : VaraProcess.varaTestText(kind, { probe, host, port });
+    return { kind, found: bin.found, path: bin.found ? bin.path : '', host, port, launches, running: probe.ok, version: probe.version || '', text };
+  });
+  ipcMain.handle('winlink-vara-setup', (_e, /** @type {any} */ o = {}) => winlinkVaraSetup({ kind: o.kind, devices: Array.isArray(o.devices) ? o.devices.slice(0, 200) : [], inputLabel: String(o.inputLabel || ''), outputLabel: String(o.outputLabel || '') }));
+  ipcMain.handle('winlink-list-ardop-devices', async () => {
+    if (!ArdopProcess.ardopSupported(process.platform)) return { ok: false, error: 'ARDOP (ardopcf) is not available on this system' };
+    return listArdopDevices();
+  });
+}
+
 return {
+  register,
   _winlinkVaraPort, _winlinkVaraHost, _winlinkVaraHostBad, _winlinkVaraLaunches, _winlinkVaraFmPort, winlinkPotacatComPorts,
   _winlinkVaraEnabled, findVara, winlinkVaraConfigure, winlinkVaraSetup,
 };
