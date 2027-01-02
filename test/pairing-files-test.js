@@ -61,12 +61,28 @@ test('the screen shows one code at a time and takes every code back when it clos
     assert.strictEqual(t.last().token, 'code2', 'the server forgot it: replaced');
     c.run(60000); await settle();
     assert.strictEqual(t.last().token, 'code3', 'renewed');
+    t.settings.set({ cloudDeviceId: 'pc' });
+    assert.deepStrictEqual(t.mod.advertState(), { pairingOpen: true, cloudDeviceId: '' }, 'signed out: no Cloud id in the advert');
     t.asks['pairing-screen-close']();
     assert.deepStrictEqual([t.live.size, t.adverts, c.on.size], [0, [true, false], 0]);
     const n = t.sent.length;
     t.server.emit('pair-request', { deviceName: 'x', code: '123456' }); await settle();
     assert.strictEqual(t.sent.length, n, 'closed: shows nothing more');
   } finally { c.back(); }
+});
+test('a new certificate: the code made for the old one is replaced', async () => {
+  const c = clock(), t = screen(), crypto = require('crypto'), real = crypto.X509Certificate;
+  crypto.X509Certificate = /** @type {any} */ (class { constructor(pem) { this.fingerprint256 = pem; } });
+  try {
+    t.server._tlsCertPem = 'AA';
+    await t.open();
+    c.run(5000); await settle();
+    assert.strictEqual(t.last().token, 'code1', 'the same certificate: kept');
+    t.server._tlsCertPem = 'BB'; c.run(5000); await settle();
+    assert.deepStrictEqual([t.last().token, t.live.has('code1')], ['code2', false]);
+    c.run(5000); await settle();
+    assert.strictEqual(t.last().token, 'code2', 'replaced once');
+  } finally { c.back(); crypto.X509Certificate = real; }
 });
 test('the phone that used this code: paired, connected, and the screen asked to close', async () => {
   const c = clock(), t = screen();
@@ -92,6 +108,9 @@ test('a phone that asks: shown with its number; refused goes back to waiting, ap
     assert.match(await ask(), /^Pixel wants to pair\. Check that it shows 123 456/);
     t.server.emit('pair-request-resolved', { approved: false, deviceId: '9' }); await settle();
     assert.strictEqual(t.last().state.phase, 'waiting');
+    for (const deviceId of ['9', '5']) t.server.emit('paired-device-connected', { deviceId, name: 'Pixel' });
+    await settle();
+    assert.strictEqual(t.last().state.phase, 'waiting', 'refused here, or never asked here: not this screen\'s device');
     await ask();
     t.server.emit('pair-request-resolved', { approved: true, deviceId: 9 });
     t.server.emit('paired-device-connected', { deviceId: '9', name: 'Pixel' }); await settle();
@@ -159,7 +178,7 @@ function cloud(settings) {
     ipcMain: t, settingsOwner: owned(settings), saveSettings: () => t.did.push('save'), sendCatLog() {}, sendShackList: () => t.did.push('list sent'), getCloudIpc: () => t.ipc,
     ensureCloudDeviceRegistered: async (why) => { t.did.push('register ' + why); return t.reg; },
     doPairAccountRedeem: async (url, pin, token, id) => { t.dials.push([url, pin, token, id]); return t.answer(url); },
-    tearDownRemoteClient: () => t.did.push('hang up'), ensureRemoteClient: () => t.did.push('dial ' + settings.activeTargetId),
+    tearDownRemoteClient: () => t.did.push('hang up ' + settings.activeTargetId), ensureRemoteClient: () => t.did.push('dial ' + settings.activeTargetId),
   }).register();
   t.ask = (ch, ...a) => { t.did.length = t.dials.length = 0; return t.asks[ch]({}, ...a); };
   return t;
@@ -214,12 +233,17 @@ test('pairing again: the same shack by its certificate; the old row goes; a shac
   assert.strictEqual((await t.ask('connection-targets-repair', 'l')).needsLink, true);
   assert.deepStrictEqual(t.did, []);
   assert.deepStrictEqual(await t.ask('connection-targets-repair', 'old'), { ok: true, targetId: 'new' });
-  assert.deepStrictEqual(t.did, ['register undefined', 'list shack', 'register pair', 'authorize s1 pc', 'save', 'list sent', 'hang up', 'save', 'dial new', 'list sent']);
+  assert.deepStrictEqual(t.did, ['register undefined', 'list shack', 'register pair', 'authorize s1 pc', 'save', 'list sent', 'hang up old', 'save', 'dial new', 'list sent']);
   assert.deepStrictEqual([t.settings.activeTargetId, t.settings.connectionTargets.map((x) => x.id)], ['new', ['p', 'l', 'new']]);
   t.settings.connectionTargets.push({ id: 'idle', accountLinked: true, cloudHost: 'b.example' });
   t.settings.activeTargetId = null; t.sync.devices = [{ device_id: 's2', cloud_host: 'b.example' }];
   await t.ask('connection-targets-repair', 'idle');
-  assert.ok(t.did.includes('authorize s2 pc') && !t.did.includes('hang up') && t.settings.activeTargetId === null);
+  assert.ok(t.did.includes('authorize s2 pc') && !t.did.some((d) => /hang up/.test(d)) && t.settings.activeTargetId === null);
+  // A pairing that fails keeps the row, and the shack in use.
+  t.settings.connectionTargets.push({ id: 'kept', accountLinked: true, cloudHost: 'b.example' });
+  t.settings.activeTargetId = 'kept'; t.answer = () => { throw new Error('refused'); };
+  assert.deepStrictEqual(await t.ask('connection-targets-repair', 'kept'), { ok: false, error: 'refused' });
+  assert.ok(t.settings.activeTargetId === 'kept' && t.settings.connectionTargets.some((x) => x.id === 'kept') && !t.did.some((d) => /hang up|dial|save/.test(d)));
   t.settings.connectionTargets.push({ id: 'lost', accountLinked: true, name: 'Lost' });
   assert.match((await t.ask('connection-targets-repair', 'lost')).error, /not in your Cloud account/);
 });
@@ -239,6 +263,9 @@ test('the launcher buttons: the choice to restart through the Cloud is saved in 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'potacat-launcher-buttons-')), t = ipc(), settingsOwner = owned({}), saved = [], home = os.homedir, appData = process.env.APPDATA;
   // Both are needed: the launcher's own settings are under APPDATA on Windows, under the home folder elsewhere.
   os.homedir = () => dir; process.env.APPDATA = dir;
+  // The launcher is asked for its status over HTTP: nobody answers here, and a real one is never asked.
+  const nets = [require('http'), require('https')], realRequests = nets.map((n) => n.request), noAnswer = () => { const q = /** @type {any} */ (new EventEmitter()); q.end = q.write = q.destroy = q.setTimeout = () => q; setImmediate(() => q.emit('error', new Error('nobody there'))); return q; };
+  for (const n of nets) n.request = noAnswer;
   try {
     require('../main/launcher')({ ipcMain: t, settingsOwner, tunnelOwner: ownedValue(null), saveSettings: (s) => saved.push(s), appRoot: dir, app: { isPackaged: false, getPath: () => dir }, sendCatLog() {} }).register();
     assert.deepStrictEqual(Object.keys(t.asks).sort(), ['launcher-diag', 'launcher-install', 'launcher-set-via-cloud', 'launcher-start', 'launcher-status', 'launcher-uninstall']);
@@ -248,7 +275,7 @@ test('the launcher buttons: the choice to restart through the Cloud is saved in 
     assert.deepStrictEqual([saved.length, saved[0] === now, now.launcherViaCloud], [1, true, true]);
     await t.asks['launcher-set-via-cloud']({}, 0);
     assert.strictEqual(now.launcherViaCloud, false);
-  } finally { os.homedir = home; if (appData === undefined) delete process.env.APPDATA; else process.env.APPDATA = appData; fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { nets.forEach((n, i) => { n.request = realRequests[i]; }); os.homedir = home; if (appData === undefined) delete process.env.APPDATA; else process.env.APPDATA = appData; fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 (async () => {

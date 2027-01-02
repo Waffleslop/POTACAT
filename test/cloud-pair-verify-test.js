@@ -169,6 +169,10 @@ t('main.js and remote-server.js pass the refusal through', () => {
 t('main.js starts the pairing screen, the device list, the Cloud shacks and the launcher buttons', () => {
   const main = read('main.js');
   for (const call of ['pairingScreen.register(_refreshAltHosts);', 'pairingScreen.registerDevices();', 'cloudShacks.register();', 'launcher.register();']) assert.ok(main.includes('\n  ' + call), call);
+  const given = (name) => main.slice(main.indexOf(`const ${name} = require('./main/`), main.indexOf('\n});', main.indexOf(`const ${name} = require('./main/`)));
+  assert.ok(/getRemoteServer: \(\) => remoteServer,/.test(given('pairingScreen')));
+  assert.ok(/getCloudIpc: \(\) => cloudIpc,/.test(given('cloudShacks')) && / tearDownRemoteClient, ensureRemoteClient,/.test(given('cloudShacks')));
+  assert.ok(main.includes('remoteServer.setAdvertState(pairingScreen.advertState());'));
 });
 
 t('main.js lists only shacks that hold their Cloud address', () => {
