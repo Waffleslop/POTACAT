@@ -29824,60 +29824,6 @@ function connectRemote() {
     cwMacroVars.sendDeviceCwText(text, live, tell);
   });
 
-  // Sanitize a VFO-profile list arriving from a remote client before it
-  // becomes the persisted source of truth. Nothing on the wire is trusted
-  // here: a buggy or hostile client could otherwise land malformed entries in
-  // settings.vfoProfiles and corrupt the popout render / disk state. Rules
-  // mirror the data model (docs/mobile-handoff-vfo-profiles-sync.md): drop
-  // non-objects and any entry without a usable frequency; coerce name (≤64) +
-  // mode to strings; keep filterWidth only when finite and > 0 (never 0).
-  // Unknown fields are PRESERVED (forward-compat: a future id/updatedAt must
-  // survive the round trip). Capped so a runaway push can't bloat settings.json.
-  function sanitizeVfoProfiles(list) {
-    if (!Array.isArray(list)) return [];
-    const out = [];
-    for (const p of list) {
-      if (!p || typeof p !== 'object' || Array.isArray(p)) continue;
-      const freqKhz = Number(p.freqKhz);
-      if (!Number.isFinite(freqKhz) || freqKhz <= 0) continue;
-      const clean = { ...p };                 // keep unknown fields (forward-compat)
-      clean.freqKhz = freqKhz;
-      clean.name = String(p.name == null ? '' : p.name).slice(0, 64);
-      clean.mode = p.mode == null ? '' : String(p.mode);
-      const fw = Number(p.filterWidth);
-      if (Number.isFinite(fw) && fw > 0) clean.filterWidth = fw;
-      else delete clean.filterWidth;
-      // TX power (watts) — optional; validate/clamp so a bad value can't ride
-      // the profile onto the rig. Absent on legacy profiles (apply skips it).
-      const tp = Number(p.txPower);
-      if (Number.isFinite(tp) && tp >= 0 && tp <= 2000) clean.txPower = tp;
-      else delete clean.txPower;
-      out.push(clean);
-      if (out.length >= 500) break;
-    }
-    return out;
-  }
-
-  // Phone updated the VFO profile list — single source of truth is
-  // `settings.vfoProfiles`. Sanitize the untrusted list, save, then echo back
-  // to BOTH the phone (so its local list is the canonical persisted version,
-  // reconciled to the cleaned form) and the desktop VFO popout (live refresh of
-  // its inline list + Profiles tab).
-  remoteServer.on('vfo-profiles-update', ({ profiles }) => {
-    settings.vfoProfiles = sanitizeVfoProfiles(profiles);
-    saveSettings(settings);
-    remoteServer.sendVfoProfiles(settings.vfoProfiles);
-    if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) {
-      vfoPopoutWin.webContents.send('vfo-profiles-changed', settings.vfoProfiles);
-    }
-    // Also nudge the main window's renderer in case it's holding a stale
-    // copy in memory (Settings panel etc.).
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('vfo-profiles-changed', settings.vfoProfiles);
-    }
-    console.log(`[VFO Profiles] Phone updated list — ${settings.vfoProfiles.length} profile(s)`);
-  });
-
   // Phone tapped a profile — apply freq + mode + filter through the same
   // code path the desktop popout uses (existing `tune` handler + filter
   // setter), but bundled so the phone doesn't have to ship three messages.
@@ -31690,40 +31636,6 @@ function connectRemote() {
     }
     console.log('[SSTV] ECHOCAT requested TX halt');
     sstvHaltTxNow();
-  });
-
-  // Voice macro sync from ECHOCAT phone
-  remoteServer.on('voice-macro-sync', ({ idx, label, audio }) => {
-    ensureVoiceMacroDir();
-    if (audio) fs.writeFileSync(voiceMacroPath(idx), Buffer.from(audio, 'base64'));
-    if (label != null) {
-      if (!settings.voiceMacroLabels) settings.voiceMacroLabels = new Array(VOICE_MACRO_MAX).fill('');
-      settings.voiceMacroLabels[idx] = label;
-      saveSettings(settings);
-    }
-    // Notify desktop renderer to refresh
-    if (win && !win.isDestroyed()) win.webContents.send('voice-macros-updated');
-    notifyVfoVoiceMacros();
-    console.log(`[Voice] Received macro ${idx} from phone`);
-    voiceMacroStoreSync();
-    // Echo the saved slot to every client, the uploader included: the phone
-    // waits for this as its confirmation, and a second phone or the web
-    // client learns of the recording now instead of at its next connect
-    // (Casey 2026-10-25: "the desktop didn't confirm it"). Same shape the
-    // desktop's own save pushes.
-    if (remoteServer && remoteServer.hasClient() && fs.existsSync(voiceMacroPath(idx))) {
-      const l = (settings.voiceMacroLabels || [])[idx] || '';
-      remoteServer.sendToClient({ type: 'voice-macro-sync', idx, label: l, audio: fs.readFileSync(voiceMacroPath(idx)).toString('base64'), hash: voiceMacroHash(idx) });
-    }
-  });
-
-  remoteServer.on('voice-macro-delete', ({ idx }) => {
-    const p = voiceMacroPath(idx);
-    if (fs.existsSync(p)) fs.unlinkSync(p);
-    if (win && !win.isDestroyed()) win.webContents.send('voice-macros-updated');
-    notifyVfoVoiceMacros();
-    voiceMacroStoreSync();
-    if (remoteServer && remoteServer.hasClient()) remoteServer.sendToClient({ type: 'voice-macro-delete', idx });
   });
 
   // Phone-tapped a voice macro slot. Audio playback owns the rig's USB CODEC
@@ -34894,56 +34806,13 @@ function buildRosterSets() {
   }
 }
 
-// Voice macro file storage (shared between desktop and ECHOCAT)
-// Up to VOICE_MACRO_MAX slots (0..MAX-1); most users use the first ~8.
-const VOICE_MACRO_MAX = 25;
-const VOICE_MACRO_DIR = path.join(app.getPath('userData'), 'voice-macros');
-function ensureVoiceMacroDir() { if (!fs.existsSync(VOICE_MACRO_DIR)) fs.mkdirSync(VOICE_MACRO_DIR, { recursive: true }); }
-function voiceMacroPath(idx) { return path.join(VOICE_MACRO_DIR, `macro-${idx}.webm`); }
-// The macro store the ECHOCAT server hydrates clients from: labels and a
-// content hash per recorded slot, the audio read only when a client asks
-// for a slot whose hash it does not hold. Hashes are cached by mtime/size.
-const _voiceMacroHashCache = new Map();
-function voiceMacroHash(idx) {
-  try {
-    const p = voiceMacroPath(idx);
-    const st = fs.statSync(p);
-    const c = _voiceMacroHashCache.get(idx);
-    if (c && c.mtimeMs === st.mtimeMs && c.size === st.size) return c.hash;
-    const hash = require('crypto').createHash('sha1').update(fs.readFileSync(p)).digest('hex').slice(0, 16);
-    _voiceMacroHashCache.set(idx, { mtimeMs: st.mtimeMs, size: st.size, hash });
-    return hash;
-  } catch { return ''; }
-}
-function voiceMacroManifest() {
-  const labels = settings.voiceMacroLabels || [];
-  const out = [];
-  for (let i = 0; i < VOICE_MACRO_MAX; i++) {
-    const p = voiceMacroPath(i);
-    let st = null;
-    try { st = fs.statSync(p); } catch { st = null; }
-    if (!st) continue;
-    out.push({ idx: i, label: labels[i] || '', hash: voiceMacroHash(i), bytes: st.size });
-  }
-  return out;
-}
-function voiceMacroStoreSync() {
-  if (!remoteServer || typeof remoteServer.setVoiceMacros !== 'function') return;
-  try { ensureVoiceMacroDir(); } catch {}
-  remoteServer.setVoiceMacros({
-    manifest: voiceMacroManifest(),
-    labels: settings.voiceMacroLabels || [],
-    audioOf: (idx) => { try { return fs.readFileSync(voiceMacroPath(idx)).toString('base64'); } catch { return null; } },
-  });
-}
-onRemoteServer(() => voiceMacroStoreSync());
-
-// The VFO window draws the voice macro bar from the labels and recordings, so
-// every change to either reaches it now, not at its next open (N0KAH
-// 2026-10-28: a renamed macro kept its old name until the window was reopened).
-function notifyVfoVoiceMacros() {
-  if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) vfoPopoutWin.webContents.send('voice-macros-changed');
-}
+// --- Voice macro recordings: main/voice-macro-files.js ---
+const voiceMacroFiles = require('./main/voice-macro-files')({
+  app, ipcMain, windows, settingsOwner, saveSettings, onRemoteServer, currentRemoteServer: () => remoteServer,
+  shackVoiceMacros: () => (isRemoteMode() ? remoteShackVoice : null),
+});
+const { voiceMacroStoreSync, VOICE_MACRO_MAX } = voiceMacroFiles;
+const echocatVfoProfiles = require('./main/echocat-vfo-profiles')({ onRemoteServer, windows, settingsOwner, saveSettings });
 
 // --- Worked parks: main/worked-parks.js ---
 const parksWorked = require('./main/worked-parks')({
@@ -50681,57 +50550,7 @@ const CloudShacks = require('./lib/cloud-shacks');
     if (r && typeof r === 'object') sendCatLog(require('./lib/vfo-ptt-mic').assess(r).line);
   });
 
-  // Voice macro file storage (shared between desktop and ECHOCAT)
-  // Voice macro helpers hoisted to module scope (see below)
-
-  ipcMain.handle('voice-macro-save', (_e, idx, base64) => {
-    ensureVoiceMacroDir();
-    fs.writeFileSync(voiceMacroPath(idx), Buffer.from(base64, 'base64'));
-    // Sync to connected ECHOCAT phone
-    if (remoteServer && remoteServer.hasClient()) {
-      const label = (settings.voiceMacroLabels || [])[idx] || '';
-      remoteServer.sendToClient({ type: 'voice-macro-sync', idx, label, audio: base64, hash: voiceMacroHash(idx) });
-    }
-    voiceMacroStoreSync();
-    notifyVfoVoiceMacros();
-    return true;
-  });
-
-  ipcMain.handle('voice-macro-load', (_e, idx) => {
-    const p = voiceMacroPath(idx);
-    if (!fs.existsSync(p)) return null;
-    return fs.readFileSync(p).toString('base64');
-  });
-
-  ipcMain.handle('voice-macro-delete', (_e, idx) => {
-    const p = voiceMacroPath(idx);
-    if (fs.existsSync(p)) fs.unlinkSync(p);
-    if (remoteServer && remoteServer.hasClient()) {
-      remoteServer.sendToClient({ type: 'voice-macro-delete', idx });
-    }
-    voiceMacroStoreSync();
-    notifyVfoVoiceMacros();
-    return true;
-  });
-
-  ipcMain.handle('voice-macro-list', () => {
-    // Remote shack: the macros on offer are the shack's (synced at connect).
-    if (isRemoteMode()) return remoteShackVoice.filled.slice().sort((a, b) => a - b);
-    ensureVoiceMacroDir();
-    const filled = [];
-    for (let i = 0; i < VOICE_MACRO_MAX; i++) { if (fs.existsSync(voiceMacroPath(i))) filled.push(i); }
-    return filled;
-  });
-
-  ipcMain.handle('voice-macro-labels-save', (_e, labels) => {
-    settings.voiceMacroLabels = labels;
-    saveSettings(settings);
-    if (remoteServer && remoteServer.hasClient()) {
-      remoteServer.sendToClient({ type: 'voice-macro-labels', labels });
-    }
-    notifyVfoVoiceMacros();
-    return true;
-  });
+  voiceMacroFiles.register(); // save, load, delete, list, labels: main/voice-macro-files.js
   cwMacroVars.register(ipcMain);
   // Desktop CW text sending (macros)
   ipcMain.on('send-cw-text', (_e, text, opts) => {
