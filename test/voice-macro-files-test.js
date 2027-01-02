@@ -83,6 +83,38 @@ test('a device\'s recording is kept, confirmed to it and shown here; its label g
   assert.deepStrictEqual(t.hear('voice-macro-delete', { idx: 2 }).map((x) => x[0]), ['main', 'vfo', 'store', 'device']);
   assert.deepStrictEqual(t.ask('list'), []);
 });
+test('a server that starts gets the store at once; a closed window and an absent device get nothing', (dir) => {
+  fs.mkdirSync(path.join(dir, 'voice-macros'));
+  fs.writeFileSync(path.join(dir, 'voice-macros', 'macro-1.webm'), 'old');
+  const t = start(dir, { voiceMacroLabels: ['', 'QRZ'] });
+  t.connect();
+  assert.deepStrictEqual(t.store.manifest.map((m) => [m.idx, m.label]), [[1, 'QRZ']]);
+  const first = t.store.manifest[0].hash;
+  fs.writeFileSync(path.join(dir, 'voice-macros', 'macro-1.webm'), 'new');
+  fs.utimesSync(path.join(dir, 'voice-macros', 'macro-1.webm'), 1, 1);
+  t.mod.voiceMacroStoreSync();
+  assert.notStrictEqual(t.store.manifest[0].hash, first, 'other audio of the same length');
+  for (const name of ['main', 'vfo']) t.windows.set(name, { isDestroyed: () => true, webContents: { send: () => assert.fail('gone') } });
+  t.server.client = false;
+  const kinds = (log) => log.map((x) => x[0]);
+  t.ask('save', 2, b64('s')); assert.deepStrictEqual(kinds(t.log), ['store']);
+  t.ask('labels-save', ['a']); assert.deepStrictEqual(kinds(t.log), ['saved']);
+  assert.deepStrictEqual(kinds(t.hear('voice-macro-sync', { idx: 3, audio: b64('p') })), ['store'], 'no label sent: none saved');
+  assert.deepStrictEqual(kinds(t.hear('voice-macro-delete', { idx: 3 })), ['store']);
+  assert.deepStrictEqual(kinds(t.hear('voice-macro-delete', { idx: 3 })), ['store'], 'an empty slot');
+  assert.deepStrictEqual(kinds(t.hear('vfo-profiles-update', { profiles: [] })), ['saved', 'profiles']);
+});
+test('a device clears a label; the folder is made by whichever comes first', (dir) => {
+  const t = start(dir, { voiceMacroLabels: ['CQ'] }), folder = path.join(dir, 'voice-macros');
+  t.connect();
+  t.hear('voice-macro-sync', { idx: 0, label: '' });
+  assert.strictEqual(t.settings.voiceMacroLabels[0], '');
+  for (const go of [() => t.ask('list'), () => t.ask('save', 0, b64('x')), () => t.hear('voice-macro-sync', { idx: 0, audio: b64('x') }), () => t.mod.voiceMacroStoreSync()]) {
+    fs.rmSync(folder, { recursive: true, force: true });
+    go();
+    assert.ok(fs.existsSync(folder));
+  }
+});
 test('driving another shack, the list is that shack\'s', (dir) => {
   const t = start(dir);
   t.shack = { labels: [], filled: [4, 1] };
@@ -99,6 +131,9 @@ test('VFO profiles from a device: cleaned, saved, sent back and shown in both wi
   ] });
   const clean = [{ name: 'n'.repeat(64), freqKhz: 14250, mode: '', id: 7 }, { name: '', freqKhz: 7074, mode: 'DIGU', filterWidth: 3000, txPower: 50 }];
   assert.deepStrictEqual(got, [['saved', now], ['profiles', clean], ['vfo', 'vfo-profiles-changed', clean], ['main', 'vfo-profiles-changed', clean]]);
+  const odd = Object.assign([1], { freqKhz: 7000 });
+  t.hear('vfo-profiles-update', { profiles: [odd, { freqKhz: -7000 }, { freqKhz: 7000, filterWidth: Infinity, txPower: -1 }, { freqKhz: 7001, txPower: 0 }] });
+  assert.deepStrictEqual(now.vfoProfiles, [{ freqKhz: 7000, name: '', mode: '' }, { freqKhz: 7001, name: '', mode: '', txPower: 0 }]);
   t.hear('vfo-profiles-update', { profiles: Array.from({ length: 600 }, () => ({ freqKhz: 1 })) });
   assert.strictEqual(now.vfoProfiles.length, 500);
   t.hear('vfo-profiles-update', { profiles: 'no list' });
