@@ -18,11 +18,10 @@ function test(name, fn) {
   catch (e) { failed++; console.log('  FAIL ' + name + '\n       ' + e.message); }
 }
 
-let electronPath = null;
-try { electronPath = require('electron'); } catch { electronPath = null; }
+const electronPath = require('./_electron').electronPath();
 let data = null, skip = '';
 if (!electronPath || typeof electronPath !== 'string' || !fs.existsSync(electronPath)) {
-  skip = 'Electron binary not installed';
+  skip = 'Electron not installed, or no screen';
 } else {
   const res = spawnSync(electronPath, [path.join(__dirname, 'layout', 'menu-close-harness.js'), '--no-sandbox'], {
     cwd: path.join(__dirname, '..'), encoding: 'utf8', timeout: 120000, env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: '1' },

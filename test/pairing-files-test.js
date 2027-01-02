@@ -70,6 +70,63 @@ test('the screen shows one code at a time and takes every code back when it clos
     assert.strictEqual(t.sent.length, n, 'closed: shows nothing more');
   } finally { c.back(); }
 });
+test('ECHOCAT switched off with the screen open: the code goes within seconds and is not made again; on again: a new one', async () => {
+  for (const off of [(t) => { t.server = null; }, (t) => { t.server.running = false; }]) {
+    const c = clock(), t = screen();
+    try {
+      await t.open(); const server = t.server;
+      off(t); c.run(5000); await settle();
+      assert.deepStrictEqual([t.last().token, t.last().qrSvg, t.last().link], [undefined, undefined, undefined]);
+      assert.match(t.last().line, /ECHOCAT is off/);
+      c.run(5000); c.run(5000); c.run(60000); await settle();
+      assert.deepStrictEqual([t.minted.length, t.log.filter((l) => /no code until/.test(l)).length], [1, 1]);
+      t.server = server; server.running = true; c.run(5000); await settle();
+      assert.deepStrictEqual([t.last().token, t.last().line, [...c.on.values()].map((x) => x.ms).sort()], ['code2', 'Waiting for your phone.', [5000, 60000]], 'one watch and one renewal');
+    } finally { c.back(); }
+  }
+});
+test('ECHOCAT started anew: a phone that asked the server before is not shown, one that asks the new server is', async () => {
+  for (const renewedFirst of [true, false]) {
+    const c = clock(), t = screen();
+    try {
+      await t.open(); const old = t.server;
+      old.emit('pair-request', { deviceName: 'Pixel', code: '123456' }); await settle();
+      assert.match(t.last().line, /Pixel/);
+      old.running = false; if (renewedFirst) { c.run(60000); await settle(); }
+      t.live.clear(); t.server = Object.assign(new EventEmitter(), old, { running: true, _events: {} });
+      for (const fn of t.hooks) fn(t.server);
+      c.run(5000); await settle();
+      assert.deepStrictEqual([t.last().token, t.last().line], ['code2', 'Waiting for your phone.'], 'renewed first: ' + renewedFirst);
+      t.server.emit('pair-request', { deviceName: 'iPad', code: '654321' }); c.run(5000); await settle();
+      assert.match(t.last().line, /iPad/);
+    } finally { c.back(); }
+  }
+});
+test('closed, gone, reloaded or opened again while it is still opening: only the last one opened makes codes', async () => {
+  for (const end of ['close', 'destroyed', 'did-navigate', 'render-process-gone']) {
+    const c = clock(), t = screen();
+    try {
+      const at = t.asks['pairing-screen-open']({ sender: t.sender });
+      if (end === 'close') t.asks['pairing-screen-close'](); else t.sender.emit(end);
+      assert.deepStrictEqual(await at, { ok: false }); await settle();
+      assert.deepStrictEqual([t.minted.length, c.on.size, t.mod.advertState().pairingOpen], [0, 0, false], end);
+      assert.ok((await t.open()).ok && t.last().token === 'code1', 'and it opens again');
+    } finally { c.back(); }
+  }
+  const c = clock(), t = screen();
+  try {
+    const first = t.asks['pairing-screen-open']({ sender: t.sender });
+    assert.deepStrictEqual([await t.open(), await first], [{ ok: true, allowTapToPair: true }, { ok: false }]);
+    assert.deepStrictEqual([t.minted.length, c.on.size], [1, 2]);
+    t.server.emit('pair-request', { deviceName: 'Pixel', code: '123456' }); await settle();
+    t.server.running = false; c.run(5000); await settle();
+    assert.match(t.last().line, /ECHOCAT is off/);
+    t.server.running = true; c.run(5000); await settle();
+    assert.ok(!/Pixel/.test(t.last().line), 'the phone that asked the server before is not shown again');
+    t.asks['pairing-screen-close']();
+    assert.deepStrictEqual([c.on.size, t.live.size], [0, 0]);
+  } finally { c.back(); }
+});
 test('a new certificate: the code made for the old one is replaced', async () => {
   const c = clock(), t = screen(), crypto = require('crypto'), real = crypto.X509Certificate;
   crypto.X509Certificate = /** @type {any} */ (class { constructor(pem) { this.fingerprint256 = pem; } });

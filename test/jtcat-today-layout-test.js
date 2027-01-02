@@ -43,10 +43,9 @@ test('main sends JTCAT the count wherever the main window gets the worked list, 
   assert.ok(load.slice(0, 600).includes('sendJtcatToday();'), 'a window just opened gets it');
 });
 
-let electronPath = null;
-try { electronPath = require('electron'); } catch { electronPath = null; }
+const electronPath = require('./_electron').electronPath();
 let d = null, skip = '';
-if (!electronPath || typeof electronPath !== 'string' || !fs.existsSync(electronPath)) skip = 'Electron binary not installed';
+if (!electronPath || typeof electronPath !== 'string' || !fs.existsSync(electronPath)) skip = 'Electron not installed, or no screen';
 else {
   const env = { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: '1' };
   delete env.ELECTRON_RUN_AS_NODE;
