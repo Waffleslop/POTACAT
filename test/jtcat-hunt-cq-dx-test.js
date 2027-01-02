@@ -68,7 +68,9 @@ test('a plain CQ, or an unknown continent, is answered as before', () => {
 });
 
 test('the status line names the CQs that were not calling us', () => {
-  assert.ok(/notForUs: r\.notForUs \|\| 0,/.test(main));
+  let sent;
+  require('../lib/jtcat-hunt-status').createHuntStatus({ send: (s) => { sent = s; }, log() {} }).push({ reasons: { heard: 1, notForUs: 1 } }, null);
+  assert.strictEqual(sent.notForUs, 1);
   assert.ok(/1 not calling us \(CQ DX or another continent\)/.test(HuntFilters.quietReasonText({ heard: 1, notForUs: 1 })));
 });
 

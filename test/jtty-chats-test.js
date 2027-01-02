@@ -224,7 +224,7 @@ test('a CQ goes out on the clearest spot: the decision is pure, and never with H
 test('the move runs on the SHACK\'s send path, so a CQ from any surface gets it', () => {
   const main = R('main.js');
   const send = main.slice(main.indexOf("ipcMain.on('jtcat-jtty-send', (_e, payload) => {"), main.indexOf("ipcMain.on('jtcat-jtty-set-profile'"));
-  assert.ok(/jttyCqToClearSpot\(ft8Engine, t\);[^\n]*\n\s+ft8Engine\._txEnabled = true;/.test(send), 'before the waveform is built');
+  assert.ok(/jttyCqToClearSpot\(ft8Engine, t\);[^\n]*\n\s+jtcatTxHold\.operatorStarts\(true\); ft8Engine\._txEnabled = true;/.test(send), 'before the waveform is built');
   assert.ok(/remoteServer\.on\('jtcat-jtty-send', \(\{ text, profile \} = \{\}\) => \{\n\s+ipcMain\.emit\('jtcat-jtty-send'/.test(main), 'a phone\'s CQ takes the same path');
   const fn = main.slice(main.indexOf('function jttyCqToClearSpot(eng, text) {'), main.indexOf('function jttyCqToClearSpot(eng, text) {') + 1200);
   assert.ok(/hold: !!settings\.jtcatHoldTxFreq, measuredMs: _jttyLevelsMs, current: eng\._txFreq/.test(fn));

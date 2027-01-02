@@ -40,7 +40,7 @@ function shack({ encoder = { encode: () => Buffer.from([1]) }, settings = {} } =
   });
   const s = main.scope;
   Object.assign(s, { handleRemotePtt: main.handleRemotePtt, ft8Engine: otherSlice, k4JtcatPrepare: main.k4JtcatPrepare, ownTxPrivilegeRefused: () => false,
-    jtcatRendererTxPayload: () => ({}), jtcatManager: { txSliceId: 'a', setSlotLock() {}, startSlice: () => engine, setDialFreq() {}, on() {}, engine: otherSlice } });
+    jtcatRendererTxPayload: () => ({}), jtcatManager: { txSliceId: 'a', setSlotLock() {}, setTxHold() {}, startSlice: () => engine, setDialFreq() {}, on() {}, engine: otherSlice } });
   s.remoteServer.hasClient = () => false;
   // What the handler calls that has nothing to do with the over does nothing here.
   const quiet = new Proxy(s, { has: (t, k) => typeof k === 'string' && k !== '__s',
