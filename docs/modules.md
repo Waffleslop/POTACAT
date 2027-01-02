@@ -25,7 +25,7 @@
 | Pairing | `pair-windows.js`, `pairing-codes.js` | The pairing and Approve / Deny windows, the QR code and the links. The "Pair my device" screen and the Cloud's pairing stay in `main.js` |
 | Tailscale | `tailscale-certs.js` | Tailscale's state and the certificate it issues; restarts ECHOCAT with a new one |
 | SSTV | `sstv-gallery.js` | Hold the SSTV picture folder, read the gallery from it, and open and save the SSTV window's files. Sending a picture, template import and sync, and style packs stay in `main.js` |
-| Windows | `map-windows.js`, `spot-windows.js`, `activation-map-window.js`, `conditions-window.js` | Open the map, propagation, Spots, DX Cluster, Activation Map and Conditions windows, and pass on what the main window sends them |
+| Windows | `map-windows.js`, `spot-windows.js`, `activation-map-window.js`, `conditions-window.js`, `bandspread-window.js` | Open the map, propagation, Spots, DX Cluster, Activation Map, Conditions and Bandspread windows, and pass on what the main window sends them |
 | Windows | `logbook-window.js`, `log-window.js` | Open the Logbook and Log QSO windows. Reading, writing and reviewing contacts stays in `main.js` |
 | Windows | `window-look.js` | Open every window in the theme, with its frame and icon, where it was the last time |
 | ECHOCAT audio | `remote-audio-health.js` | Take the audio window's report that the radio's audio is silent or back, tell the phone, and answer the status push. Audio set-up, the TX meter and everything that keys stay in `main.js` |

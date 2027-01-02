@@ -130,6 +130,16 @@ test('main.js hands no lib/ or Node module to a main/ file, but for the older on
   assert.strictEqual(handed('', "f: require('./lib/f')"), 'f');
   assert.strictEqual(handed("const { app } = require('electron'), g = new (require('./lib/g').G)(); function h() {}", 'app, g, h, i: () => g'), '');
 });
+test('main.js gives main/ files a dial that can only be read', () => {
+  const line = readFileOnly(path.join(ROOT, 'main.js')).match(/^const dialView = .*$/m);
+  assert.ok(line, 'dialView is made in main.js');
+  const [view, tune] = new Function(`let _currentFreqHz = 7074000, _currentMode = 'FT8'; ${line[0].replace(/\/\/.*$/, '')} return [dialView, (f, m) => { _currentFreqHz = f; _currentMode = m; }];`)();
+  assert.deepStrictEqual(Object.keys(view), ['hz', 'mode']);
+  assert.deepStrictEqual([view.hz(1), view.mode('USB'), view.hz()], [7074000, 'FT8', 7074000]);
+  assert.throws(() => { view.hz = () => 1; }, TypeError);
+  tune(14200000, 'USB');
+  assert.deepStrictEqual([view.hz(), view.mode()], [14200000, 'USB']);
+});
 test('every file the main process requires by path is there', () => {
   for (const f of files) {
     const from = path.dirname(path.join(ROOT, f));

@@ -419,7 +419,7 @@ test('Bandspread wiring: a scope watcher like the JTCAT strip, frames + state fa
   assert.ok(/ipcMain\.on\('bandspread-scope-watch'/.test(m), 'watch IPC');
   assert.strictEqual((m.match(/yaesuScopeBandspreadWants && bandspreadPopoutWin && !bandspreadPopoutWin\.isDestroyed\(\)\) \{?\s*bandspreadPopoutWin\.webContents\.send\('scope-frame'/g) || []).length, 2, 'local + remote-shack frames');
   assert.ok((m.match(/bandspreadPopoutWin\.webContents\.send\('scope-state'/g) || []).length >= 3, 'state: broadcast, remote shack, on load');
-  assert.ok(/bandspreadPopoutWin = null;\s*if \(yaesuScopeBandspreadWants\) \{\s*yaesuScopeBandspreadWants = false;/.test(m), 'closing the window stops watching');
+  assert.ok(/function bandspreadWindowClosed\(\) \{\s*if \(yaesuScopeBandspreadWants\) \{\s*yaesuScopeBandspreadWants = false;/.test(m) && /onClosed: bandspreadWindowClosed,/.test(m), 'closing the window stops watching');
   const pre = read('preload-bandspread-popout.js');
   assert.ok(/scopeWatch: \(on\) => ipcRenderer\.send\('bandspread-scope-watch'/.test(pre) && /onScopeFrame/.test(pre) && /onScopeState/.test(pre), 'preload');
   const js = read('renderer/bandspread-popout.js');

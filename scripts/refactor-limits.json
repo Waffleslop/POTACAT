@@ -16,7 +16,7 @@
       "handleRemotePtt": 417,
       "createWindow": 308,
       "tuneRadio": 454,
-      "app.whenReady().then() callback": 10486,
+      "app.whenReady().then() callback": 10379,
       "startSstv": 474,
       "applyRigControl": 786,
       "ipcMain.handle('save-settings') callback": 812,
@@ -151,6 +151,22 @@
   },
   "textTests": 819,
   "raised": [
-    {"measure":"textTests","by":1,"why":"test/jtcat-slice-click-hold-test.js runs the slice waterfall click and the handler behind it against a real engine; both sit inside files that cannot be loaded alone (#1570)"}
+    {
+      "measure": "handed",
+      "file": "main/bandspread-window.js",
+      "by": 1,
+      "why": "five things every window file is handed, and four of its own: the dial, the scope state, the panadapter's own spots, and the word that it closed"
+    },
+    {
+      "measure": "reach",
+      "file": "main/bandspread-window.js",
+      "by": 5,
+      "why": "a window file needs the five names of window-look.js, so it cannot stay at 8; the Bandspread window also reads the dial, the scope state and the panadapter's own spots, and says when it closed"
+    },
+    {
+      "measure": "textTests",
+      "by": 1,
+      "why": "test/jtcat-slice-click-hold-test.js runs the slice waterfall click and the handler behind it against a real engine; both sit inside files that cannot be loaded alone (#1570)"
+    }
   ]
 }
