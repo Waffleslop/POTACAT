@@ -167,6 +167,7 @@ t('main.js and remote-server.js pass the refusal through', () => {
 });
 
 t('main.js starts the pairing screen, the device list, the Cloud shacks and the launcher buttons', () => {
+  const main = read('main.js');
   for (const call of ['pairingScreen.register(_refreshAltHosts);', 'pairingScreen.registerDevices();', 'cloudShacks.register();', 'launcher.register();']) assert.ok(main.includes('\n  ' + call), call);
 });
 
