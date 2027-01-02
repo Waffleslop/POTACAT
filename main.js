@@ -50177,7 +50177,6 @@ const CloudShacks = require('./lib/cloud-shacks');
     }
   });
 
-  // --- Resolve callsigns to lat/lon via cty.dat (for activation map) ---
   ipcMain.handle('update-qso', async (event, { idx, fields: edit, identity }) => {
     try {
       // Only the record the operator chose: a stale idx never edits another
