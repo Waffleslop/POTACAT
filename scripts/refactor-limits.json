@@ -16,7 +16,7 @@
       "handleRemotePtt": 417,
       "createWindow": 308,
       "tuneRadio": 454,
-      "app.whenReady().then() callback": 10195,
+      "app.whenReady().then() callback": 10093,
       "startSstv": 474,
       "applyRigControl": 786,
       "ipcMain.handle('save-settings') callback": 812,
@@ -151,6 +151,24 @@
   },
   "textTests": 819,
   "raised": [
+    {
+      "measure": "reach",
+      "file": "main/scope-window.js",
+      "by": 3,
+      "why": "a window file needs the five names of window-look.js, so it cannot stay at 8"
+    },
+    {
+      "measure": "handed",
+      "file": "main/tuner-memories-window.js",
+      "by": 2,
+      "why": "five things every window file is handed, and five of its own: where the saved runs are, the save dialog, the radio in use, the last run's state, and its closing"
+    },
+    {
+      "measure": "reach",
+      "file": "main/tuner-memories-window.js",
+      "by": 6,
+      "why": "five things every window file is handed, and five of its own: where the saved runs are, the save dialog, the radio in use, the last run's state, and its closing; a window file needs the five names of window-look.js, so it cannot stay at 8"
+    },
     {
       "measure": "handed",
       "file": "main/vfo-window.js",

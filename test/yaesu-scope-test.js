@@ -477,7 +477,7 @@ check('a start while the stopped helper still holds the FT4222 waits for its exi
 });
 
 check('the pop-out opener defines isMac locally (a ReferenceError here is a modal crash dialog)', () => {
-  const i = mainSrc.indexOf('let openScopePopout = () => {');
+  const i = mainSrc.indexOf('const open = () => {\n    if (scopePopoutWin &&'); // main/scope-window.js
   assert.ok(i > 0);
   assert.ok(mainSrc.slice(i, i + 300).includes("const isMac = process.platform === 'darwin';"));
 });

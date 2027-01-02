@@ -1764,7 +1764,7 @@ function applyCwWpm(wpm, origin) {
 }
 const { ownedValue, ownedValues } = require('./lib/owned-value');
 // The owner of the open windows, by name: null when it is closed. A main/ file is handed this.
-const windows = ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop', 'map', 'spots', 'actmap', 'conditions', 'logbook', 'pair', 'pairRequest', 'bandspread', 'vfo']);
+const windows = ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop', 'map', 'spots', 'actmap', 'conditions', 'logbook', 'pair', 'pairRequest', 'bandspread', 'vfo', 'scope', 'tunerMemories']);
 const ctyOwner = ownedValue(), serverOwner = ownedValue(), patOwner = ownedValue(), patCodesOwner = ownedValue(), settingsOwner = ownedValue(), tunnelOwner = ownedValue(); // for ctyDb, remoteServer, patClient (Winlink), _patServiceCodes, settings and cloudTunnel: null when there is none
 // How a window opens: theme, frame, icon and its place (main/window-look.js).
 const windowLook = require('./main/window-look')({ appRoot: __dirname, screen, nativeTheme, getSettings: () => settings, saveSettings });
@@ -2915,32 +2915,7 @@ function atuWizardAvailability() {
   return { ok: true };
 }
 
-function atuWizardRunsDir(rigId) { return path.join(app.getPath('userData'), 'atu-runs', String(rigId || 'rig').replace(/[^\w.-]/g, '_')); }
 function atuWizardRecoveryFile() { return path.join(app.getPath('userData'), 'atu-wizard-recovery.json'); }
-
-function atuWizardListRuns(rigId) {
-  try {
-    const dir = atuWizardRunsDir(rigId);
-    if (!fs.existsSync(dir)) return [];
-    return fs.readdirSync(dir).filter(f => f.endsWith('.json')).sort().reverse().map(f => {
-      try {
-        const run = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
-        const s = AtuWizard.summarize(run.points || []);
-        return { file: f, at: run.runAt, verify: !!run.verify, phase: run.phase, total: s.total, green: s.green, problems: s.problems, counts: s.counts, antennaPort: run.antennaPort || '' };
-      } catch { return null; }
-    }).filter(Boolean);
-  } catch { return []; }
-}
-function atuWizardReadRun(rigId, file) {
-  if (!/^[\w.-]+\.json$/.test(String(file || ''))) return null;
-  try { return JSON.parse(fs.readFileSync(path.join(atuWizardRunsDir(rigId), file), 'utf8')); } catch { return null; }
-}
-/** Bypass-SWR rises since the previous calibration (antenna or coax trouble, early). */
-function atuWizardTrend(rigId) {
-  const runs = atuWizardListRuns(rigId).filter(r => !r.verify);
-  if (runs.length < 2) return [];
-  return AtuWizard.trendFlags(atuWizardReadRun(rigId, runs[0].file), atuWizardReadRun(rigId, runs[1].file));
-}
 
 /** The Station Setup step's live record for a rig (null = not a Flex with an ATU). */
 function atuWizardSetupLive(rig) {
@@ -35252,6 +35227,15 @@ function bandspreadWindowClosed() {
   }
 }
 
+// The Band Scope window has loaded: its spots and dial, and the scope starts.
+function scopeWindowLoaded() {
+  try { scopePopoutWin.webContents.send('spots', spotsForScope(lastMergedSpots || [])); } catch { /* no spots yet */ }
+  if (yaesuScopeState.centerHz) scopePopoutWin.webContents.send('cat-frequency', yaesuScopeState.centerHz);
+  yaesuScopeRestarts = 0;
+  startYaesuScope();
+  yaesuScopeBroadcastState();
+}
+
 function findYaesuScopeHelper() {
   const cands = YaesuScope.helperPathCandidates({
     settings, isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appDir: __dirname, platform: process.platform,
@@ -37933,6 +37917,16 @@ const vfoWindow = require('./main/vfo-window')({
   onClosed: () => _loggerCatLan.stop('the VFO window closed'), // #770: its PTT was the program's way to the radio
   isAppClosing: () => _appWindowsClosing,
 });
+const scopeWindow = require('./main/scope-window')({
+  appRoot: __dirname, ipcMain, BrowserWindow, windows, windowLook, onLoaded: scopeWindowLoaded,
+  onClosed: () => { if (!yaesuScopeWanted()) stopYaesuScope('scope window closed'); },
+});
+const tunerMemoriesWindow = require('./main/tuner-memories-window')({
+  appRoot: __dirname, app, ipcMain, dialog, BrowserWindow, windows, windowLook,
+  getActiveRig: atuWizardActiveRig, lastRunState: () => _atuWizardLastState,
+  onClosed: () => atuWizardAbort('the Tuner Memories window was closed'),
+});
+const { atuWizardRunsDir, atuWizardListRuns, atuWizardTrend } = tunerMemoriesWindow;
 
 // --- Anonymous telemetry ---
 // On by default for NEW installs only (Casey 2026-10-01): the fresh-install
@@ -41179,6 +41173,8 @@ windows.watch('actmap', (w) => { actmapPopoutWin = w; });
 windows.watch('conditions', (w) => { conditionsPopoutWin = w; });
 windows.watch('bandspread', (w) => { bandspreadPopoutWin = w; });
 windows.watch('vfo', (w) => { vfoPopoutWin = w; });
+windows.watch('scope', (w) => { scopePopoutWin = w; });
+windows.watch('tunerMemories', (w) => { atuWizardWin = w; });
 
 app.whenReady().then(() => {
   logStartupStage('app.whenReady fired');
@@ -44391,89 +44387,8 @@ const CloudShacks = require('./lib/cloud-shacks');
     });
   };
 
-  // --- Band Scope pop-out (the FT-710's own spectrum over USB) ---
-  let openScopePopout = () => {
-    if (scopePopoutWin && !scopePopoutWin.isDestroyed()) { scopePopoutWin.focus(); return; }
-    const isMac = process.platform === 'darwin';
-    scopePopoutWin = new BrowserWindow({
-      minWidth: 480, minHeight: 300, // never smaller than its own controls (N0KAH 2026-10-24)
-      width: 1000,
-      height: 640,
-      title: 'POTACAT — Band Scope',
-      backgroundColor: getThemeWindowBg(),
-      show: false,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-scope-popout.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-    // #252: opens where it was, on the monitor it was on, and saves on move and
-    // resize. Its own code saved only at close and never while maximized, so a
-    // scope kept maximized on a second or third monitor came back on the first.
-    rememberWindowPlace(scopePopoutWin, 'scopePopoutBounds', { minWidth: 480, minHeight: 300 });
-    scopePopoutWin.show();
-    scopePopoutWin.setMenuBarVisibility(false);
-    scopePopoutWin.loadFile(path.join(__dirname, 'renderer', 'scope-popout.html'), { query: themeQuery() });
-    scopePopoutWin.on('closed', () => {
-      scopePopoutWin = null;
-      if (!yaesuScopeWanted()) stopYaesuScope('scope window closed');
-    });
-    scopePopoutWin.webContents.on('did-finish-load', () => {
-      if (!scopePopoutWin || scopePopoutWin.isDestroyed()) return;
-      scopePopoutWin.webContents.send('scope-popout-theme', themeQuery());
-      try { scopePopoutWin.webContents.send('spots', spotsForScope(lastMergedSpots || [])); } catch { /* no spots yet */ }
-      if (yaesuScopeState.centerHz) scopePopoutWin.webContents.send('cat-frequency', yaesuScopeState.centerHz);
-      yaesuScopeRestarts = 0;
-      startYaesuScope();
-      yaesuScopeBroadcastState();
-    });
-    scopePopoutWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') scopePopoutWin.webContents.toggleDevTools();
-    });
-  };
-
-  ipcMain.on('scope-popout-open', () => openScopePopout());
-
-  // --- Tuner Memories pop-out: the ATU Calibration Wizard (lib/atu-wizard.js) ---
-  let openAtuWizardPopout = () => {
-    if (atuWizardWin && !atuWizardWin.isDestroyed()) { atuWizardWin.focus(); return; }
-    const isMac = process.platform === 'darwin';
-    atuWizardWin = new BrowserWindow({
-      minWidth: 560, minHeight: 420,
-      width: 920, height: 700,
-      title: 'POTACAT — Tuner Memories',
-      backgroundColor: getThemeWindowBg(),
-      show: false,
-      ...windowFrame(),
-      icon: getIconPath(),
-      webPreferences: {
-        preload: path.join(__dirname, 'preload-atu-wizard-popout.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-    rememberWindowPlace(atuWizardWin, 'atuWizardPopoutBounds', { minWidth: 560, minHeight: 420 });
-    atuWizardWin.show();
-    atuWizardWin.setMenuBarVisibility(false);
-    atuWizardWin.loadFile(path.join(__dirname, 'renderer', 'atu-wizard-popout.html'), { query: themeQuery() });
-    // Closing the window ends a run: a carrier nobody is watching is not a thing to leave keyed.
-    atuWizardWin.on('closed', () => { atuWizardWin = null; atuWizardAbort('the Tuner Memories window was closed'); });
-    atuWizardWin.webContents.on('did-finish-load', () => {
-      if (!atuWizardWin || atuWizardWin.isDestroyed()) return;
-      atuWizardWin.webContents.send('atu-wizard-popout-theme', themeQuery());
-      if (_atuWizardLastState) atuWizardWin.webContents.send('atu-wizard-state', _atuWizardLastState);
-    });
-    atuWizardWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') atuWizardWin.webContents.toggleDevTools();
-    });
-  };
-  ipcMain.on('atu-wizard-popout-open', () => openAtuWizardPopout());
-  ipcMain.on('atu-wizard-popout-minimize', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w) w.minimize(); });
-  ipcMain.on('atu-wizard-popout-maximize', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w) { if (w.isMaximized()) w.unmaximize(); else w.maximize(); } });
-  ipcMain.on('atu-wizard-popout-close', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w) w.close(); });
+  const openScopePopout = scopeWindow.register(); // the Band Scope window: main/scope-window.js
+  const openAtuWizardPopout = tunerMemoriesWindow.register(); // the Tuner Memories window: main/tuner-memories-window.js
   ipcMain.handle('atu-wizard-get', () => {
     const rig = atuWizardActiveRig();
     const avail = atuWizardAvailability();
@@ -44503,21 +44418,6 @@ const CloudShacks = require('./lib/cloud-shacks');
   ipcMain.on('atu-wizard-resume', () => { if (atuWizardRun) atuWizardRun.resume(); });
   ipcMain.on('atu-wizard-skip', () => { if (atuWizardRun) atuWizardRun.skip(); });
   ipcMain.on('atu-wizard-busy', (_e, answer) => { if (atuWizardRun) atuWizardRun.answerBusy(answer); });
-  ipcMain.handle('atu-wizard-run-get', (_e, file) => { const rig = atuWizardActiveRig(); return rig ? atuWizardReadRun(rig.id, file) : null; });
-  ipcMain.handle('atu-wizard-export-csv', async (_e, file) => {
-    const rig = atuWizardActiveRig();
-    const run = rig && file ? atuWizardReadRun(rig.id, file) : (_atuWizardLastState ? { points: _atuWizardLastState.points } : null);
-    if (!run) return { ok: false, reason: 'No run to export.' };
-    const pick = await dialog.showSaveDialog(atuWizardWin || win, {
-      title: 'Save the tuner memory results',
-      defaultPath: `tuner-memories-${((rig && rig.name) || 'rig').replace(/[^\w.-]/g, '_')}-${new Date().toISOString().slice(0, 10)}.csv`,
-      filters: [{ name: 'CSV', extensions: ['csv'] }],
-    });
-    if (pick.canceled || !pick.filePath) return { ok: false, reason: 'cancelled' };
-    try { fs.writeFileSync(pick.filePath, AtuWizard.csvFor(run)); return { ok: true, path: pick.filePath }; }
-    catch (err) { return { ok: false, reason: err.message }; }
-  });
-
   // --- Station Setup checklist (lib/station-setup.js; state gathering above
   // stationSetupPayload). Registered here so 'open-scope' can reach
   // openScopePopout.
@@ -44699,12 +44599,6 @@ const CloudShacks = require('./lib/cloud-shacks');
     }
     return { ...stationSetupPayload(rigId), message };
   });
-  ipcMain.on('scope-popout-theme', (_e, theme) => {
-    if (scopePopoutWin && !scopePopoutWin.isDestroyed()) scopePopoutWin.webContents.send('scope-popout-theme', theme);
-  });
-  ipcMain.on('scope-popout-close', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w) w.close(); });
-  ipcMain.on('scope-popout-minimize', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w) w.minimize(); });
-  ipcMain.on('scope-popout-maximize', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w) { if (w.isMaximized()) w.unmaximize(); else w.maximize(); } });
   ipcMain.handle('icom-scope-capture', () => icomScopeCapture(30));
   // Settings > Radio, Band scope from an SDR, SDRconnect: is it there, which receivers. Read-only.
   ipcMain.handle('sdrconnect-probe', async (_e, { host, port } = {}) => {
