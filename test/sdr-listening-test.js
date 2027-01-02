@@ -178,7 +178,7 @@ test('nothing can hear it: refused on every screen, and no connection is tried',
   assert.strictEqual(t.sdr.listenSdrArbitrate(450000000, 'FM'), 'none');
   const why = t.to('vfo', 'tune-blocked')[0];
   assert.ok(/450\.000/.test(why) && /IC-7300/.test(why) && !made.length);
-  assert.deepStrictEqual([t.to('main', 'app-notice'), t.to('phone', 'tune-blocked')], [[{ text: why, kind: 'warn' }], [{ type: 'tune-blocked', reason: why }]]);
+  assert.deepStrictEqual([t.to('main', 'app-notice'), t.to('phone', 'tune-blocked')], [[{ text: why, kind: 'warn', duration: 12000 }], [{ type: 'tune-blocked', reason: why }]]);
 });
 test('a receiver that refuses is not asked again by itself, and the operator is told once a minute; by hand it is', async () => {
   const t = start(), ask = () => t.sdr.listenSdrConnectFor(70e6, 'USB', 'x');
@@ -187,6 +187,10 @@ test('a receiver that refuses is not asked again by itself, and the operator is 
   assert.strictEqual(ask(), true); await soon();
   made[0].emit('refused', 'ip_limit=1440,203.0.113.7'); made[0].emit('error', 'closed');
   assert.deepStrictEqual([ask(), ask(), made.length, t.to('main', 'app-notice').length], [false, false, 1, 1]);
+  // A tune then says on every screen why that SDR is not used, and does not ask for another (#1591).
+  assert.strictEqual(t.sdr.listenSdrArbitrate(70e6, 'USB'), 'none');
+  assert.match(t.to('phone', 'tune-blocked').at(-1).reason, /outside IC-7300's range\. .*will not connect to it again by itself/);
+  assert.strictEqual(made.length, 1);
   await t.open({ host: 'pi.local', port: 1234 });
   assert.strictEqual(made.length, 2);
   const g = [], u = start(); for (const n of ['noteManual', 'noteFailure', 'noteRefusal', 'noteSuccess']) u.sdr.sdrConnectGuard[n] = () => g.push(n);

@@ -17528,7 +17528,7 @@ logSaveBtn.addEventListener('click', async () => {
 if (window.api.onMacMicNotice) {
   window.api.onMacMicNotice((d) => {
     const mine = document.querySelector('.log-toast.mac-mic');
-    if (!d || !d.show) { if (mine) mine.remove(); return; }
+    if (!d || !d.show) { if (mine) mine.end(); return; }
     showLogToast(d.message, { warn: true, sticky: true });
     const t = document.querySelector('.log-toast');
     if (t) t.classList.add('mac-mic');
@@ -17539,9 +17539,10 @@ function showLogToast(message, opts) {
   const existing = document.querySelector('.log-toast');
   if (existing) existing.remove();
   const toast = document.createElement('div');
-  toast.className = 'log-toast' + (opts && opts.warn ? ' warn' : '') + (opts && opts.sticky ? ' sticky' : '') +
-    (opts && opts.long && !(opts.warn || opts.sticky) ? ' long' : '');
-  toast.textContent = message;
+  const look = AppMessage.look(opts); // how long it stays, and its fade (#1590)
+  toast.className = look.className; toast.style.animationDuration = look.fade;
+  toast.textContent = message; toast.keep = !!(opts && opts.keep); toast.under = AppMessage.comesBack(existing, opts);
+  const end = toast.end = () => { if (!toast.parentNode) return; toast.remove(); if (toast.under) document.body.appendChild(toast.under); };
   if (opts && opts.sticky) {
     const dismiss = document.createElement('span');
     dismiss.className = 'log-toast-dismiss';
@@ -17550,14 +17551,11 @@ function showLogToast(message, opts) {
     toast.addEventListener('click', (ev) => {
       // opts.onClick acts on a click on the text; the x only dismisses.
       if (opts.onClick && ev.target !== dismiss) opts.onClick();
-      toast.remove();
+      end();
     });
   }
   document.body.appendChild(toast);
-  if (!(opts && opts.sticky)) {
-    const duration = (opts && opts.duration) || 2200;
-    setTimeout(() => { if (toast.parentNode) toast.remove(); }, duration);
-  }
+  if (look.ms) setTimeout(end, look.ms);
 }
 
 // --- External ATU tune progress modal ---
@@ -33999,8 +33997,8 @@ if (window.api.onTxAudioInputAsk) {
 // toast used for logging feedback.
 if (window.api.onAppNotice) {
   window.api.onAppNotice(function show(data) {
-    if (!data || !data.message) return; // wait: after the "Logged" message, not over it (#1388)
-    if (data.wait) setTimeout(() => show({ ...data, wait: !!document.querySelector('.log-toast:not(.sticky)') }), 1000); else showLogToast(data.message, { warn: !!data.warn, duration: data.duration || 5000 });
+    data = AppMessage.notice(data); if (!data) return; // wait: after the "Logged" message, not over it (#1388)
+    if (data.wait) setTimeout(() => show({ ...data, wait: !!document.querySelector('.log-toast:not(.sticky)') }), 1000); else showLogToast(data.message, AppMessage.noticeOptions(data));
   });
 }
 

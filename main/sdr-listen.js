@@ -160,18 +160,18 @@ function listenSdrRadioBack() {
 }
 
 /** Bring up the first listed SDR that covers hz and finish the tune when it answers (listenSdrResume). False when none covers it. */
-function listenSdrConnectFor(hz, mode, why) {
+function listenSdrConnectFor(hz, mode, why, held = []) {
   const cand = sdrCandidateFor(hz);
   if (!cand) return false;
   const gate = sdrConnectGuard.allowAuto(cand.host + ':' + cand.port, cand.label);
   if (!gate.ok) {
-    sendCatLog(`[WebSDR] Not connecting by itself: ${gate.why}`);
+    sendCatLog(`[WebSDR] Not connecting by itself: ${gate.why}`); held.push(gate.why); // for the refusal that follows it (#1591)
     const win = windows.get('main');
     const key = cand.host + ':' + cand.port;
     const last = _sdrGuardNoticeAt.get(key) || 0;
     if (Date.now() - last > 60000 && win && !win.isDestroyed()) {   // once a minute, not on every spot click
       _sdrGuardNoticeAt.set(key, Date.now());
-      win.webContents.send('app-notice', { text: gate.why, kind: 'warn' });
+      win.webContents.send('app-notice', { text: gate.why, kind: 'warn', duration: 12000 });
     }
     return false;
   }
@@ -201,13 +201,13 @@ function listenSdrArbitrate(hz, mode, origin) {
     return 'sdr';
   }
   // Nothing connected can hear it. An SDR in the list that could: bring it up and come back here.
-  if (!(kiwiClient && kiwiClient.connected) && listenSdrConnectFor(hz, mode, 'is outside the radio\'s range')) return 'sdr';
-  const rigName = rig.name() || 'the radio';
-  const why = ListenSource.refusal(hz, d, rigName, kiwiLiveHost, { unlistedBand: rig.unlistedBand(hz) });
+  const held = [], rigName = rig.name() || 'the radio';
+  if (!(kiwiClient && kiwiClient.connected) && listenSdrConnectFor(hz, mode, 'is outside the radio\'s range', held)) return 'sdr';
+  const why = ListenSource.refusal(hz, d, rigName, kiwiLiveHost, { unlistedBand: rig.unlistedBand(hz), held: held[0] });
   sendCatLog(`[tune] refused: ${why}`);
   const win = windows.get('main'), vfoPopoutWin = windows.get('vfo');
   if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) vfoPopoutWin.webContents.send('tune-blocked', why);
-  if (win && !win.isDestroyed()) win.webContents.send('app-notice', { text: why, kind: 'warn' });
+  if (win && !win.isDestroyed()) win.webContents.send('app-notice', { text: why, kind: 'warn', duration: 12000 });
   toPhone({ type: 'tune-blocked', reason: why });
   return 'none';
 }
