@@ -92,9 +92,8 @@ function fnBody(name) {
   return '';
 }
 test('main: the window open arms it once; the first aprs-ready runs it; a reload does not', () => {
-  const open = main.slice(main.indexOf("ipcMain.on('aprs-popout-open'"), main.indexOf("ipcMain.on('aprs-ready'"));
-  assert.ok(/_aprsAutoListenPending = true;/.test(open) && /_aprsListenOffByOperator = false;/.test(open));
-  assert.ok(open.indexOf('_aprsAutoListenPending = true') > open.indexOf('aprsWin = new BrowserWindow'), 'armed only when a new window is made');
+  assert.ok(/onOpened: \(\) => \{\s*_aprsAutoListenPending = true;[^\n]*\s*_aprsListenOffByOperator = false;\s*\},\s*onClosing: aprsWindowClosing/.test(main));
+  // main/aprs-window.js calls onOpened only when a new window is made: test/aprs-window-file-test.js
   const ready = main.slice(main.indexOf("ipcMain.on('aprs-ready'"), main.indexOf("ipcMain.on('aprs-messages-get'"));
   assert.ok(/aprsAutoListenOnOpen\(\);/.test(ready));
   const b = fnBody('aprsAutoListenOnOpen');

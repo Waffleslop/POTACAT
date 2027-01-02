@@ -176,8 +176,9 @@ test('the controller is built once and fed by the window\'s own channels', () =>
   assert.ok(/AprsEchocat\.createController\(/.test(mainSrc));
   const winSend = mainSrc.slice(mainSrc.indexOf('function aprsWinSend('), mainSrc.indexOf('function aprsWinSend(') + 300);
   assert.ok(/aprsEcho\.tap\(ch, data\)/.test(winSend), 'aprsWinSend taps the controller');
-  const send = mainSrc.slice(mainSrc.indexOf('function aprsSend(ch, data)'), mainSrc.indexOf('function aprsSend(ch, data)') + 300);
-  assert.ok(/aprsEcho\.tap\(ch, data\)/.test(send), 'aprsSend (the feed batches and status) taps the controller');
+  const at = mainSrc.indexOf('function aprsStartFeed()');
+  const feed = mainSrc.slice(at, at + 1400);
+  assert.ok(at > 0 && /aprsWinSend\('aprs-packets', packets\)/.test(feed) && /aprsWinSend\('aprs-status', st\)/.test(feed), 'the feed batches and status go the same way');
 });
 test('each request goes to the function the APRS window or Settings calls', () => {
   const at = mainSrc.indexOf('AprsEchocat.createController(');
@@ -205,7 +206,7 @@ test('listening a guest started never gates under the owner\'s callsign', () => 
   assert.ok(/aprsGuestListening\(\)/.test(fn) && /aprsGuestListening: \(\) => aprsEcho\.guestListening\(\),/.test(mainSrc));
 });
 test('closing the APRS window keeps the feed and a device\'s listening for a watching device', () => {
-  const at = mainSrc.indexOf("aprsWin.on('closed'");
+  const at = mainSrc.indexOf('function aprsWindowClosing()');
   const block = mainSrc.slice(at, at + 600);
   assert.ok(/aprsEcho\.keepsListen\(\)/.test(block));
   assert.ok(/aprsEcho\.keepsFeed\(\)/.test(block));

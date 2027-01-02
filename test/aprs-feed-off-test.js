@@ -68,8 +68,8 @@ test('the default is On: only an explicit false means Off', () => {
 });
 test('the window open honours Off and shows the switch Off', () => {
   const ready = main.slice(main.indexOf("ipcMain.on('aprs-ready'"), main.indexOf("ipcMain.on('aprs-beacon-get'"));
-  assert.ok(/settings\.aprsFeedOn !== false\) aprsStartFeed\(\)/.test(ready), 'starts only when On');
-  assert.ok(/else if \(!aprsFeed\) aprsSend\('aprs-status', \{ state: 'stopped' \}\)/.test(ready), 'Off: the card shows stopped');
+  assert.ok(/settings\.aprsFeedOn !== false\) aprsInternetFeed\.start\(\)/.test(ready), 'starts only when On');
+  assert.ok(/else if \(!aprsInternetFeed\.running\(\)\) aprsWinSend\('aprs-status', \{ state: 'stopped' \}\)/.test(ready), 'Off: the card shows stopped');
 });
 test('the switch saves its position per profile (not a GLOBAL key)', () => {
   const h = main.slice(main.indexOf("ipcMain.on('aprs-feed-set'"), main.indexOf("ipcMain.handle('flex-gps-get'"));

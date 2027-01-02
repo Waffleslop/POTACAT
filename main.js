@@ -547,7 +547,6 @@ const AprsPosition = require('./lib/aprs-position');       // where both beacons
 const FlexGps = require('./lib/flex-gps');                 // a FlexRadio's GPS, read only (sub gps all)
 const AprsActivation = require('./lib/aprs-activation');   // APRS extra 1: the running activation in the beacon comment (off by default)
 const AprsMessenger = require('./lib/aprs-messenger');     // APRS A1: messages over the internet (retries, acks, duplicates, unread)
-const AprsTemplates = require('./lib/aprs-templates');     // APRS A2: message templates (fills To and Text; nothing sends until Send)
 const AprsRfGate = require('./lib/aprs-rf-gate');          // APRS phase 7: when the 'aprs' owner may key (one manual beacon over the radio)
 const AprsRfBeacon = require('./lib/aprs-rf-beacon');      // APRS phase 7: the RF beacon packet, its cap, and the one-beacon run
 const AprsRfTimer = require('./lib/aprs-rf-timer');        // APRS: the timed radio beacon, 2 m only, off by default, 10 min floor
@@ -1764,7 +1763,7 @@ function applyCwWpm(wpm, origin) {
 }
 const { ownedValue, ownedValues } = require('./lib/owned-value');
 // The owner of the open windows, by name: null when it is closed. A main/ file is handed this.
-const windows = ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop', 'map', 'spots', 'actmap', 'conditions', 'logbook', 'pair', 'pairRequest', 'bandspread', 'vfo', 'scope', 'tunerMemories', 'winlink']);
+const windows = ownedValues(['main', 'jtcat', 'log', 'cluster', 'prop', 'map', 'spots', 'actmap', 'conditions', 'logbook', 'pair', 'pairRequest', 'bandspread', 'vfo', 'scope', 'tunerMemories', 'winlink', 'aprs']);
 const ctyOwner = ownedValue(), serverOwner = ownedValue(), patOwner = ownedValue(), patCodesOwner = ownedValue(), settingsOwner = ownedValue(), tunnelOwner = ownedValue(); // for ctyDb, remoteServer, patClient (Winlink), _patServiceCodes, settings and cloudTunnel: null when there is none
 // How a window opens: theme, frame, icon and its place (main/window-look.js).
 const windowLook = require('./main/window-look')({ appRoot: __dirname, screen, nativeTheme, getSettings: () => settings, saveSettings });
@@ -2231,8 +2230,6 @@ let js8Heard = [];              // stations audible now, for the right rail
 let js8HeardBy = [];            // stations that reported hearing US (SNR replies) — the other half of the reachability map
 let js8MapWin = null;           // the Heartbeat Map window
 let aprsWin = null;             // More > APRS (phase 1: read-only APRS-IS map and list)
-let aprsFeed = null;            // lib/aprs-is-feed.js, alive only while that window is open
-let aprsBatch = null;           // parsed packets, handed to the window every 500 ms
 // Multi-frame RX reassembly (the MessageBuffer role; lib/js8-rx-assembler.js)
 let js8RxAssembler = new Js8RxAssembler({});
 // The exclusive radio TX/audio path can be held by at most one mode engine at a
@@ -12663,7 +12660,7 @@ function aprsOnMonitorFrame(f) {
   if (!p) return;
   aprsListen.heard++;
   aprsListen.lastAt = Date.now();
-  if (aprsBatch) aprsBatch.push(p); else aprsWinSend('aprs-packets', [p]);
+  if (!aprsInternetFeed.push(p)) aprsWinSend('aprs-packets', [p]);
   aprsListenPush();
 }
 
@@ -13512,17 +13509,6 @@ function aprsTemplatesContext() {
     call: String(settings.myCallsign || '').toUpperCase().trim(), running: !!act,
   };
 }
-function aprsTemplatesPush() {
-  aprsWinSend('aprs-templates', { context: aprsTemplatesContext(), mine: AprsTemplates.normalizeMine(settings.aprsMsgTemplates) });
-}
-function aprsTemplatesSave(t) {
-  const r = AprsTemplates.saveMine(settings.aprsMsgTemplates, t || {});
-  if (!r.ok) return { ok: false, sentence: r.sentence };
-  settings.aprsMsgTemplates = r.list;
-  saveSettings(settings);
-  aprsTemplatesPush();
-  return { ok: true, tpl: r.tpl };
-}
 
 // ── APRS phase 7: ONE manual beacon over the radio (2 m and 30 m) ─────────────
 // "Beacon now (radio)" in the APRS window, next to the internet beacon. One
@@ -14225,7 +14211,7 @@ function aprsIgateSetFromWindow(on) {
 const aprsEcho = AprsEchocat.createController({
   startFeed: () => { if (aprsFeedHooks) aprsFeedHooks.start(); },
   stopFeed: () => { if (aprsFeedHooks) aprsFeedHooks.stop(); },
-  feedRunning: () => !!aprsFeed,
+  feedRunning: () => aprsInternetFeed.running(),
   feedWanted: () => settings.aprsFeedOn !== false, // #1162: the APRS-IS switch; a beacon's heard-watch never turns an Off back on
   setFeedRange: (km) => { if (aprsFeedHooks) aprsFeedHooks.setRange(km); },
   setFollow: (calls) => { if (aprsFeedHooks) aprsFeedHooks.setFollow(calls); }, // aprs-find: calls passed beyond the range
@@ -14246,6 +14232,21 @@ const aprsEcho = AprsEchocat.createController({
   sendStations: (id, m) => { if (remoteServer && remoteServer.sendAprsStations) remoteServer.sendAprsStations(id, m); },
   home: () => { const p = aprsHomePosition(); return p ? { lat: p.lat, lon: p.lon } : null; },
   log: (line) => sendCatLog(line),
+});
+const aprsInternetFeed = require('./main/aprs-feed')({
+  ipcMain, app, settingsOwner, saveSettings, aprsHomePosition, aprsEcho, aprsWinSend, aprsLog, devServer: APRS_IS_DEV_SERVER,
+  onLine: (line) => { try { aprsMessagesFeedLine(line); } catch (e) { aprsLog('message: ' + e.message); } }, // A1: messages, acks and rejs for us
+  onPacket: aprsNoteOwnBeacon,
+});
+function aprsNoteOwnBeacon(p) {
+  // Phase 5: our own beacon came back from APRS-IS (it is on the map now).
+  if (aprsBeacon.lastAt) {
+    const login = AprsIgate.uplinkLogin(settings.myCallsign);
+    if (login.ok && AprsBeacon.isOwnBeacon(p, login.call)) { aprsBeacon.backAt = Date.now(); aprsBeaconPush(); }
+  }
+}
+const aprsTemplates = require('./main/aprs-templates')({
+  ipcMain, settingsOwner, saveSettings, aprsWinSend, aprsTemplatesContext,
 });
 onRemoteServer((rs) => {
   rs.on('aprs-request', ({ clientId, guest, req } = {}) => aprsEcho.handle(clientId, req, { guest: !!guest }));
@@ -37943,6 +37944,30 @@ const winlinkWindow = require('./main/winlink-window')({
   appRoot: __dirname, app, ipcMain, dialog, BrowserWindow, windows, windowLook, winlinkAttachment,
   onLoaded: winlinkWindowLoaded, onClosed: winlinkWindowClosed,
 });
+function aprsWindowClosing() {
+  // APRS-on-idle listens with no window: closing it leaves that session running.
+  aprsRfAbort('the APRS window closed'); // phase 7: a radio beacon unkeys at once, whatever owns listening
+  // Phase 6: listening a watching ECHOCAT device turned on, and the feed it watches, carry on.
+  if (!aprsEcho.keepsListen()) {
+    if (!(autoIdleAprsActive && autoIdleAprsOwnsListen)) aprsListenStop('the APRS window closed');
+  }
+  if (!aprsEcho.keepsFeed()) aprsInternetFeed.stop();
+  if (_remoteAprsWanted) remoteAprsWatch(false); // #868: the shack stops listening this desktop started, as closing its own window would
+}
+function aprsWindowClosed() {
+  aprsEcho.windowChanged(); // Map view: with the window gone, a device's map area may take the range term's place
+  _aprsMsgViewing = ''; // A1: messages still going out carry on; nothing is being read now
+  aprsBeaconStop(); // phase 5: the beacon timer runs only while the window is open
+  aprsRfTimerStop(); // and the 2 m radio timer
+}
+const aprsWindow = require('./main/aprs-window')({
+  appRoot: __dirname, ipcMain, BrowserWindow, windows, windowLook, settingsOwner, saveSettings,
+  onOpened: () => {
+    _aprsAutoListenPending = true;    // listen on open, once this window has drawn (aprsAutoListenOnOpen)
+    _aprsListenOffByOperator = false;
+  },
+  onClosing: aprsWindowClosing, onClosed: aprsWindowClosed,
+});
 const tunerMemoriesWindow = require('./main/tuner-memories-window')({
   appRoot: __dirname, app, ipcMain, dialog, BrowserWindow, windows, windowLook,
   getActiveRig: atuWizardActiveRig, lastRunState: () => _atuWizardLastState,
@@ -41198,6 +41223,7 @@ windows.watch('vfo', (w) => { vfoPopoutWin = w; });
 windows.watch('scope', (w) => { scopePopoutWin = w; });
 windows.watch('tunerMemories', (w) => { atuWizardWin = w; });
 windows.watch('winlink', (w) => { winlinkPopoutWin = w; });
+windows.watch('aprs', (w) => { aprsWin = w; });
 
 app.whenReady().then(() => {
   logStartupStage('app.whenReady fired');
@@ -42782,86 +42808,10 @@ const CloudShacks = require('./lib/cloud-shacks');
   // while the window is open; packets are parsed here (lib/aprs-parser.js) and
   // handed over in 500 ms batches. Nothing is sent to APRS-IS but the login,
   // and nothing keys the radio.
-  // Home: the best known position (aprsHomePosition: picked point, GPS fix, grid centre), never the ambiguous beacon.
-  function aprsHome() {
-    const p = aprsHomePosition();
-    return p ? { lat: p.lat, lon: p.lon, kind: p.kind, grid: String(settings.grid || '').toUpperCase(), call: settings.myCallsign || '' } : null;
-  }
-  function aprsSend(ch, data) {
-    if (aprsWin && !aprsWin.isDestroyed()) aprsWin.webContents.send(ch, data);
-    try { aprsEcho.tap(ch, data); } catch { /* phase 6: ECHOCAT devices see the feed too */ }
-  }
-  function aprsStopFeed() {
-    if (aprsBatch) { aprsBatch.stop(); aprsBatch = null; }
-    if (aprsFeed) { aprsFeed.removeAllListeners('line'); aprsFeed.stop(); aprsFeed = null; }
-  }
-  function aprsStartFeed() {
-    aprsStopFeed();
-    const home = aprsHome();
-    if (!home) { aprsSend('aprs-status', { state: 'no-grid' }); return; }
-    const Feed = require('./lib/aprs-is-feed');
-    const AprsParser = require('./lib/aprs-parser');
-    const dev = APRS_IS_DEV_SERVER || {}; // dev builds only: a local fake APRS-IS server
-    aprsFeed = new Feed.AprsIsFeed({ call: settings.myCallsign, version: app.getVersion(), lat: home.lat, lon: home.lon, km: settings.aprsRangeKm, follow: aprsEcho.followCalls(), watch: aprsEcho.watchCalls(), area: aprsEcho.feedArea(), host: dev.host, port: dev.port });
-    aprsBatch = Feed.createBatcher((packets) => aprsSend('aprs-packets', packets), 500);
-    aprsFeed.on('line', (line) => {
-      try { aprsMessagesFeedLine(line); } catch (e) { aprsLog('message: ' + e.message); } // A1: messages, acks and rejs for us
-      const p = AprsParser.parse(line);
-      if (p && aprsBatch) aprsBatch.push(p);
-      // Phase 5: our own beacon came back from APRS-IS (it is on the map now).
-      if (p && aprsBeacon.lastAt) {
-        const login = AprsIgate.uplinkLogin(settings.myCallsign);
-        if (login.ok && AprsBeacon.isOwnBeacon(p, login.call)) { aprsBeacon.backAt = Date.now(); aprsBeaconPush(); }
-      }
-    });
-    aprsFeed.on('status', (st) => aprsSend('aprs-status', st));
-    aprsFeed.on('error', () => { /* shown as the window's status mark; reconnects on its own */ });
-    aprsFeed.start();
-  }
   // Phase 6: an ECHOCAT device runs the feed with the window closed (lib/aprs-echocat.js).
-  aprsFeedHooks = {
-    start: () => aprsStartFeed(),
-    stop: () => aprsStopFeed(),
-    setRange: (km) => { if (aprsFeed) aprsFeed.setRange(null, null, require('./lib/aprs-is-feed').clampRangeKm(km)); },
-    setFollow: (calls) => { if (aprsFeed) aprsFeed.setFollow(calls); },
-    setWatch: (calls) => { if (aprsFeed) aprsFeed.setWatch(calls); },
-    setArea: (area) => { if (aprsFeed) aprsFeed.setArea(area); },
-  };
-  ipcMain.on('aprs-popout-open', () => {
-    if (aprsWin && !aprsWin.isDestroyed()) { aprsWin.focus(); return; }
-    const isMac = process.platform === 'darwin'; // #866: main.js has no file-wide isMac (each function declares its own)
-    aprsWin = new BrowserWindow({
-      minWidth: 640, minHeight: 400,
-      width: 1280, height: 860, title: 'APRS', // the approved layout's size; a saved place wins (rememberWindowPlace)
-      backgroundColor: getThemeWindowBg(),
-      ...windowFrame(), // #866: plain frame:false left a Mac with no way to close it
-      icon: getIconPath(),
-      webPreferences: { preload: path.join(__dirname, 'preload-aprs-popout.js'), contextIsolation: true, nodeIntegration: false },
-    });
-    rememberWindowPlace(aprsWin, 'aprsPopoutBounds', { minWidth: 640, minHeight: 400 });
-    _aprsAutoListenPending = true;    // listen on open, once this window has drawn (aprsAutoListenOnOpen)
-    _aprsListenOffByOperator = false;
-    aprsWin.setMenuBarVisibility(false);
-    aprsWin.loadFile(path.join(__dirname, 'renderer', 'aprs-popout.html'), { query: themeQuery() });
-    aprsWin.on('closed', () => {
-      // APRS-on-idle listens with no window: closing it leaves that session running.
-      aprsRfAbort('the APRS window closed'); // phase 7: a radio beacon unkeys at once, whatever owns listening
-      // Phase 6: listening a watching ECHOCAT device turned on, and the feed it watches, carry on.
-      if (!aprsEcho.keepsListen()) {
-        if (!(autoIdleAprsActive && autoIdleAprsOwnsListen)) aprsListenStop('the APRS window closed');
-      }
-      if (!aprsEcho.keepsFeed()) aprsStopFeed();
-      if (_remoteAprsWanted) remoteAprsWatch(false); // #868: the shack stops listening this desktop started, as closing its own window would
-      aprsWin = null;
-      aprsEcho.windowChanged(); // Map view: with the window gone, a device's map area may take the range term's place
-      _aprsMsgViewing = ''; // A1: messages still going out carry on; nothing is being read now
-      aprsBeaconStop(); // phase 5: the beacon timer runs only while the window is open
-      aprsRfTimerStop(); // and the 2 m radio timer
-    });
-    aprsWin.webContents.on('before-input-event', (_e, input) => {
-      if (input.key === 'F12' && input.type === 'keyDown') aprsWin.webContents.toggleDevTools();
-    });
-  });
+  aprsFeedHooks = aprsInternetFeed.register(); // the APRS-IS feed, its switch and range: main/aprs-feed.js
+  aprsWindow.register(); // the window, its map view and "Show the last": main/aprs-window.js
+  aprsTemplates.register(); // message templates: main/aprs-templates.js
   // The window asks once it has drawn: home, units and range, then the feed starts.
   ipcMain.on('aprs-ready', () => {
     const Feed = require('./lib/aprs-is-feed');
@@ -42873,9 +42823,9 @@ const CloudShacks = require('./lib/cloud-shacks');
       settings.aprsRangeKm = conv.km;
       saveSettings(settings);
     }
-    aprsSend('aprs-init', { home: aprsHome(), distUnit: settings.distUnit || 'mi', km: Feed.clampRangeKm(settings.aprsRangeKm), showLastMin: AprsWindowState.normShowLast(settings.aprsShowLastMin), mapView: AprsMap.cleanView(settings.aprsMapView) });
-    if (settings.aprsFeedOn !== false) aprsStartFeed(); // #1162: the switch's saved position; a missing value is On
-    else if (!aprsFeed) aprsSend('aprs-status', { state: 'stopped' }); // Off: the card shows it (a device's feed is left alone)
+    aprsWinSend('aprs-init', { home: aprsInternetFeed.home(), distUnit: settings.distUnit || 'mi', km: Feed.clampRangeKm(settings.aprsRangeKm), showLastMin: AprsWindowState.normShowLast(settings.aprsShowLastMin), mapView: AprsMap.cleanView(settings.aprsMapView) });
+    if (settings.aprsFeedOn !== false) aprsInternetFeed.start(); // #1162: the switch's saved position; a missing value is On
+    else if (!aprsInternetFeed.running()) aprsWinSend('aprs-status', { state: 'stopped' }); // Off: the card shows it (a device's feed is left alone)
     if (aprsWin && !aprsWin.isDestroyed()) aprsWin.webContents.send('aprs-heard-you', aprsEcho.heardList()); // the "heard you" marks held now
     if (isRemoteMode()) remoteAprsWatch(true); // #868: listening and the heard stations are the shack's
     aprsListenPush();
@@ -42906,14 +42856,6 @@ const CloudShacks = require('./lib/cloud-shacks');
     if (r.ok) { aprsMessagesRun(); aprsMessagesPush(); }
     return r;
   });
-  // APRS A2: templates. Save keeps the compose box as one of my templates (checked here again).
-  ipcMain.on('aprs-templates-get', () => aprsTemplatesPush());
-  ipcMain.handle('aprs-templates-save', (_e, t) => aprsTemplatesSave(t && typeof t === 'object' ? { name: t.name, to: t.to, text: t.text } : {}));
-  ipcMain.on('aprs-templates-delete', (_e, id) => {
-    settings.aprsMsgTemplates = AprsTemplates.removeMine(settings.aprsMsgTemplates, String(id || ''));
-    saveSettings(settings);
-    aprsTemplatesPush();
-  });
   ipcMain.on('aprs-messages-delete', (_e, call) => {
     if (aprsMessenger().remove(String(call || ''))) { if (String(call || '').toUpperCase() === _aprsMsgViewing) _aprsMsgViewing = ''; aprsMessagesSave(); aprsMessagesPush(); }
   });
@@ -42941,40 +42883,7 @@ const CloudShacks = require('./lib/cloud-shacks');
   ipcMain.on('aprs-listen-band', (_e, band) => { markUserActive(); aprsListenSetBand(String(band || '')); });
   // Phase 4: the iGate's marks (Settings asks when it opens).
   ipcMain.handle('aprs-igate-status', () => aprsIgateStatus());
-  // The APRS-IS card's switch: off stops the window's feed (an ECHOCAT device
-  // watching the feed keeps it running for itself); on connects again.
-  ipcMain.on('aprs-feed-set', (_e, on) => {
-    settings.aprsFeedOn = !!on; // #1162: remembered per profile
-    saveSettings(settings);
-    if (on) { aprsStartFeed(); return; }
-    aprsEcho.heardStop(); // switched off by the operator: the heard-you watch ends too
-    if (aprsEcho.keepsFeed()) { aprsLog('APRS-IS stays connected: an ECHOCAT device is watching it'); return; }
-    aprsStopFeed();
-    aprsSend('aprs-status', { state: 'stopped' });
-  });
   ipcMain.handle('flex-gps-get', () => flexGpsPayload()); // the radio's GPS for Settings and the APRS window (read only)
-  ipcMain.on('aprs-set-range', (_e, km) => {
-    const Feed = require('./lib/aprs-is-feed');
-    settings.aprsRangeKm = Feed.clampRangeKm(km);
-    saveSettings(settings);
-    if (aprsFeed) aprsFeed.setRange(null, null, settings.aprsRangeKm);
-  });
-  // "Show the last" (15 min to 6 h) for the window's list and map, per profile.
-  // The window filters its own store; APRS-IS and ECHOCAT are not touched.
-  ipcMain.on('aprs-set-show-last', (_e, min) => {
-    settings.aprsShowLastMin = AprsWindowState.normShowLast(min);
-    saveSettings(settings);
-  });
-  // The map's centre and zoom (the window sends it, debounced, after a move); restored on every open.
-  ipcMain.on('aprs-map-view', (_e, v) => {
-    const view = AprsMap.cleanView(v);
-    if (!view || AprsMap.sameView(settings.aprsMapView, view)) return;
-    settings.aprsMapView = view;
-    saveSettings(settings);
-  });
-  ipcMain.on('aprs-popout-minimize', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w) w.minimize(); });
-  ipcMain.on('aprs-popout-maximize', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w) { w.isMaximized() ? w.unmaximize() : w.maximize(); } });
-  ipcMain.on('aprs-popout-close', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w) w.close(); });
   ipcMain.on('js8call-popout-minimize', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w) w.minimize(); });
   ipcMain.on('js8call-popout-maximize', (e) => {
     const w = BrowserWindow.fromWebContents(e.sender);

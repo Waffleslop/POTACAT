@@ -130,7 +130,8 @@ test('the transmit Dire Wolf exists only for the beacon: the TX config, its conf
 });
 
 test('unkey at once when the window closes, listening stops, Winlink takes the radio, the band changes, or the stuck-TX limit trips', () => {
-  const closed = main.slice(main.indexOf("aprsWin.on('closed'"), main.indexOf("aprsWin.on('closed'") + 600);
+  const closed = fnBody(main, 'aprsWindowClosing');
+  assert.ok(/aprsWin\.on\('closed', \(\) => \{\s*onClosing\(\);/.test(main) && /onClosing: aprsWindowClosing, onClosed: aprsWindowClosed,/.test(main), 'the first thing closing the window does');
   assert.ok(closed.indexOf("aprsRfAbort('the APRS window closed')") > 0 && closed.indexOf("aprsRfAbort('the APRS window closed')") < closed.indexOf('aprsListenStop('));
   assert.ok(/aprsRfAbort\(`listening stopped: \$\{why\}`\)/.test(fnBody(main, 'aprsListenStop')));
   const stop = fnBody(main, 'aprsListenStop');

@@ -352,7 +352,7 @@ test('main.js wires the area to the feed, a restarted feed keeps it, the window 
   assert.ok(/setArea: \(area\) => \{ if \(aprsFeedHooks\) aprsFeedHooks\.setArea\(area\); \}/.test(main));
   assert.ok(/setArea: \(area\) => \{ if \(aprsFeed\) aprsFeed\.setArea\(area\); \}/.test(main));
   assert.ok(/area: aprsEcho\.feedArea\(\)/.test(main));
-  assert.ok(/aprsWin = null;\s*\n\s*aprsEcho\.windowChanged\(\);/.test(main));
+  assert.ok(/aprsWin = null;\s*windows\.set\('aprs', aprsWin\);\s*onClosed\(\);/.test(main) && /function aprsWindowClosed\(\) \{\s*aprsEcho\.windowChanged\(\);/.test(main));
 });
 test('documented in docs/echocat-protocol.md', () => {
   const doc = readSrc(path.join(__dirname, '..', 'docs', 'echocat-protocol.md'));

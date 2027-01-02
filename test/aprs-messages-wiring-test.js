@@ -75,7 +75,8 @@ const fnBody = (src, name) => {
 
   await test('main.js: every feed line goes to the messenger; the uplink is wanted only while a message or ack waits', () => {
     const start = fnBody(main, 'aprsStartFeed');
-    assert.ok(/aprsMessagesFeedLine\(line\)/.test(start));
+    assert.ok(/on\('line', \(line\) => \{\s*onLine\(line\);/.test(start));
+    assert.ok(/onLine: \(line\) => \{ try \{ aprsMessagesFeedLine\(line\); \}/.test(main));
     const run = fnBody(main, 'aprsMessagesRun');
     assert.ok(/needsLink\(\)[\s\S]*aprsUplinkWant\('messages', true\)/.test(run));
     assert.ok(/aprsUplinkWant\('messages', false\)/.test(run), 'let go when nothing waits');
