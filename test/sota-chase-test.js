@@ -141,7 +141,7 @@ test('#1388 app.js: a notice marked wait comes up after the "Logged" message, no
     window: { api: { onAppNotice: (cb) => { handler = cb; } } },
     document: { querySelector: () => (toast ? {} : null) },
     setTimeout: (fn) => { timers.push(fn); },
-    showLogToast: (m) => { shown.push(m); },
+    showLogToast: (m) => { shown.push(m); }, AppMessage: require('../lib/app-message'),
   });
   handler({ message: 'plain' });
   assert.deepStrictEqual(shown, ['plain'], 'other notices still show at once');

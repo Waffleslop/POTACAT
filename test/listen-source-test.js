@@ -71,6 +71,14 @@ check('162.475 and 147.510: the SDR, because the Flex cannot go there', () => {
 check('back to 14.250: the Flex again', () => {
   assert.strictEqual(L.decide(14.25e6, FLEX, sdr).source, 'rig');
 });
+check('an SDR that is held back: the refusal says so, and does not ask for an SDR the operator has (#1591)', () => {
+  const held = 'Shack dongle failed a moment ago. POTACAT waits 20 s before trying it again by itself.';
+  const r = L.refusal(162.55e6, { source: 'none', reason: 'rig-only' }, 'IC-7300', null, { held });
+  assert.ok(r.startsWith('162.550') && r.includes("outside IC-7300's range. " + held) && !/Add an SDR/.test(r), r);
+  assert.strictEqual(L.refusal(162.55e6, { source: 'none', reason: 'no-rig' }, 'x', null, { held }), 'No radio is connected. ' + held);
+  const band = L.refusal(144.2e6, { source: 'none', reason: 'rig-only' }, 'x', null, { held, unlistedBand: '2m' });
+  assert.ok(/tick it under/.test(band) && band.endsWith('Edit). ' + held), band);
+});
 check('450 MHz with no SDR, or an SDR that cannot hear it: refused with a reason', () => {
   assert.deepStrictEqual(L.decide(450e6, FLEX, null), { source: 'none', reason: 'rig-only' });
   assert.deepStrictEqual(L.decide(450e6, FLEX, { connected: true, reach: [[0, 30e6]], manual: false }), { source: 'none', reason: 'neither' });
@@ -101,7 +109,8 @@ check('#277: a ham band the rig is not set up for says where to tick it, not "ad
 });
 check('#277: main names an unlisted ham band in the refusal', () => {
   const m = readSrc(path.join(ROOT, 'main.js'));
-  assert.ok(m.includes('ListenSource.refusal(hz, d, rigName, kiwiLiveHost, { unlistedBand: unlistedRigBand(hz) })'));
+  assert.ok(m.includes('ListenSource.refusal(hz, d, rigName, kiwiLiveHost, { unlistedBand: unlistedRigBand(hz), held: held[0] })'));
+  assert.ok(/held\.push\(gate\.why\)/.test(m) && /listenSdrConnectFor\(hz, mode, '[^\n]*', held\)\) return 'sdr'/.test(m));
   assert.ok(/function unlistedRigBand\(hz\) \{[\s\S]{0,400}model\.rxHz[\s\S]{0,400}RigBands\.allowed\(bands, band\)/.test(m));
 });
 
