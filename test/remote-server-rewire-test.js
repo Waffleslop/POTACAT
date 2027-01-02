@@ -65,7 +65,7 @@ test('a main/echocat file only attaches listeners, each for an event nobody else
     // The Cloud account answers through one wrapper, which attaches the listener it is given and nothing else.
     const w = ls.indexOf('  const cloudBridge = (event, handler) => {');
     const wEnd = w < 0 ? -1 : ls.indexOf('  };', w);
-    if (w >= 0) assert.ok(f === 'echocat-cloud-account.js' && ls[w + 1] === '    remoteServer.on(event, async (...args) => {' && ls[wEnd - 1] === '    });', f + ': the wrapper only attaches');
+    if (w >= 0) assert.ok(f === 'echocat-cloud-account.js' && ls[w + 1] === '    remoteServer.on(event, async (...args) => {' && ls[wEnd - 1] === '    });' && ls.slice(w + 2, wEnd - 1).every((l) => /^ {6}/.test(l)), f + ': the wrapper only attaches');
     for (const [i, l] of ls.slice(a + 1, z).entries()) {
       if (a + 1 + i === w || (w >= 0 && a + 1 + i === wEnd)) continue;
       if (l === '' || /^ {3}/.test(l) || /^ {2}(\/\/|\}\);$)/.test(l)) continue; // inside a handler, its last line, or a comment
