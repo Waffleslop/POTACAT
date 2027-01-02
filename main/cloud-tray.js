@@ -104,7 +104,7 @@ async function cloudTunnelAskConflict(c) {
 function cloudShackNotice(text, kind) {
   const remoteServer = getRemoteServer();
   sendCatLog('[cloud-tunnel] ' + text);
-  if (win && !win.isDestroyed()) win.webContents.send('app-notice', { text, kind: 'warn' });
+  if (win && !win.isDestroyed()) win.webContents.send('app-notice', { text, kind: 'warn', duration: 12000 });
   if (remoteServer && remoteServer.hasClient && remoteServer.hasClient()) remoteServer.sendToClient({ type: 'cloud-shack-notice', kind, text });
 }
 

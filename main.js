@@ -28876,7 +28876,7 @@ function onEchocatServerState(state) {
     // until the operator reads it or the port binds.
     win.webContents.send('app-notice', { message: 'ECHOCAT is not reachable: ' + (state.lastError || 'the local server did not start'), warn: true, sticky: true, duration: 0 });
   } else if (!failedNow && failedBefore && state && state.listening && win && !win.isDestroyed()) {
-    win.webContents.send('app-notice', { message: `ECHOCAT server is up on port ${state.port}`, duration: 5000 });
+    win.webContents.send('app-notice', { message: `ECHOCAT server is up on port ${state.port}`, duration: 5000, clears: true });
   }
   // Let the tunnel card flip now rather than at the next 5-minute tick.
   if (cloudTunnel && typeof cloudTunnel.recheckOrigin === 'function') {
@@ -31992,14 +31992,14 @@ function disconnectRemote() {
 // disconnect grace that would release it never runs and the radio's input
 // stayed busy until POTACAT quit. Not called on a restart of the server.
 function releasePhoneDrivenJtcat() {
-  const d = JtcatCaptureGate.remoteOffRelease({
+  if (_echocatServerState && _echocatServerState.lastError && win && !win.isDestroyed()) win.webContents.send('app-notice', { message: 'ECHOCAT is off', duration: 5000, clears: true }); // "not reachable" goes (#1590)
+  _echocatServerState = null; const d = JtcatCaptureGate.remoteOffRelease({
     engineRunning: !!ft8Engine,
     desktopWindowOpen: !!((jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) || (js8PopoutWin && !js8PopoutWin.isDestroyed())),
   });
   if (d.stopEngine) {
     try { if (js8Engine()) js8SetHeartbeat(false); } catch { /* no JS8 */ }
-    stopJtcat();
-    remoteJtcatQso = null;
+    stopJtcat(); remoteJtcatQso = null;
     sendCatLog('[JTCAT] ECHOCAT turned off: stopped the engine the phone started and released the radio audio input');
   }
   if (d.releaseCapture && win && !win.isDestroyed()) win.webContents.send('jtcat-stop-for-remote');
@@ -40934,17 +40934,17 @@ function listenSdrRadioBack() {
 }
 
 /** Bring up the first listed SDR that covers hz and finish the tune when it answers (listenSdrResume). False when none covers it. */
-function listenSdrConnectFor(hz, mode, why) {
+function listenSdrConnectFor(hz, mode, why, held = []) {
   const cand = sdrCandidateFor(hz);
   if (!cand) return false;
   const gate = sdrConnectGuard.allowAuto(cand.host + ':' + cand.port, cand.label);
   if (!gate.ok) {
-    sendCatLog(`[WebSDR] Not connecting by itself: ${gate.why}`);
+    sendCatLog(`[WebSDR] Not connecting by itself: ${gate.why}`); held.push(gate.why); // for the refusal that follows it (#1591)
     const key = cand.host + ':' + cand.port;
     const last = _sdrGuardNoticeAt.get(key) || 0;
     if (Date.now() - last > 60000 && win && !win.isDestroyed()) {   // once a minute, not on every spot click
       _sdrGuardNoticeAt.set(key, Date.now());
-      win.webContents.send('app-notice', { text: gate.why, kind: 'warn' });
+      win.webContents.send('app-notice', { text: gate.why, kind: 'warn', duration: 12000 });
     }
     return false;
   }
@@ -40974,12 +40974,12 @@ function listenSdrArbitrate(hz, mode, origin) {
     return 'sdr';
   }
   // Nothing connected can hear it. An SDR in the list that could: bring it up and come back here.
-  if (!(kiwiClient && kiwiClient.connected) && listenSdrConnectFor(hz, mode, 'is outside the radio\'s range')) return 'sdr';
-  const rigName = getActiveRigModelName() || 'the radio';
-  const why = ListenSource.refusal(hz, d, rigName, kiwiLiveHost, { unlistedBand: unlistedRigBand(hz) });
+  const held = [], rigName = getActiveRigModelName() || 'the radio';
+  if (!(kiwiClient && kiwiClient.connected) && listenSdrConnectFor(hz, mode, 'is outside the radio\'s range', held)) return 'sdr';
+  const why = ListenSource.refusal(hz, d, rigName, kiwiLiveHost, { unlistedBand: unlistedRigBand(hz), held: held[0] });
   sendCatLog(`[tune] refused: ${why}`);
   if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) vfoPopoutWin.webContents.send('tune-blocked', why);
-  if (win && !win.isDestroyed()) win.webContents.send('app-notice', { text: why, kind: 'warn' });
+  if (win && !win.isDestroyed()) win.webContents.send('app-notice', { text: why, kind: 'warn', duration: 12000 });
   if (remoteServer && remoteServer.hasClient && remoteServer.hasClient()) remoteServer.sendToClient({ type: 'tune-blocked', reason: why });
   return 'none';
 }
