@@ -310,6 +310,9 @@ function harness(over) {
     jtcatRunPauseAfter: () => 8, jtcatHopModeForDrainedRun: () => false, jtcatPauseRunCq() {},
     jtcatMaxQsoRetries: () => 5, JTCAT_MAX_CQ_RETRIES: 5, jtcatAutoSkipMin: () => 0,
     stopFullAutoCq() {}, jtcatChimeTxStopped() {},
+    // the operator's TX off (#2220)
+    txPushes: 0, jtcatHuntStatus: { txOn() {}, txOff() {} }, broadcastFullAutoCqState() {}, broadcastAutoCqState() {},
+    wsprRunOwedAtuTune() {}, jtcatQsoEngine: () => engine, js8PopoutWin: null,
     // the session limit (#1068) is off here: Run may always start something new
     JtcatSessionLimit: { mayStartNew: () => true }, _jtcatSessionLimit: {}, jtcatSessionLimitStop() {},
     jtcatBuildCqQso: async () => { built.push('CQ'); engine._txEnabled = true; engine.msg = 'CQ W5XY EM12'; return { mode: 'cq', phase: 'cq', call: null, grid: null, txMsg: 'CQ W5XY EM12', report: null, sentReport: null, myCall: ME, myGrid: 'EM12', txRetries: 0 }; },
@@ -324,15 +327,19 @@ function harness(over) {
     'function jtcatRunServesCallers(', 'function jtcatRunCallerBlocked(', 'function jtcatRunCallersWindowMs(',
     'function jtcatRunCallersTick(', 'function jtcatRunAnswerWaiting(',
     // #1243: the advance wrapper passes the RR73-resend setting (off here).
-    'function jtcatResendRr73On(', 'function jtcatResendYieldsToCallers(',
-  ].map(fnSrc).join('\n');
+    'function jtcatResendRr73On(', 'function jtcatResendYieldsToCallers(', 'async function jtcatResumeRunCq(',
+  ].map(fnSrc).join('\n') + main.slice(main.indexOf('const jtcatTxHold = require('), main.indexOf("// The JTCAT window's TX button follows")).replace('./lib/', '../lib/');
+  const realNow = Date.now;
+  Date.now = () => clock.t; // the lib takes this process's clock when it is made
   vm.runInContext(`var popoutJtcatQso = null, remoteJtcatQso = null, jtcatAutoCqMode = 'off';
 var jtcatFullAutoCq = true, jtcatFullAutoCqOwner = 'popout', jtcatFullAutoCqModifier = '';
+var jtcatHuntFallbackMode = '', jtcatSpotTarget = null;
 var jtcatFullAutoCqUnanswered = 0, jtcatFullAutoCqPaused = false, jtcatFullAutoCqLastActivity = 0;
 var jtcatAutoCqWorkedSession = new Set();
 ${fns}
 this.cycle = async function (texts, periodKey) {
   const results = texts.map(([text, db]) => ({ text, db, df: 1500, slot: 'odd' }));
+  jtcatTxHold.tick(results);
   if (typeof jtcatRunCallersTick === 'function') jtcatRunCallersTick(results);
   if (popoutJtcatQso && popoutJtcatQso.phase === 'done') {
     if (popoutJtcatQso.call) jtcatSessionMark(popoutJtcatQso.call);
@@ -353,7 +360,10 @@ this.cycle = async function (texts, periodKey) {
   await new Promise((r) => setImmediate(r));
 };
 this.setQso = (q) => { popoutJtcatQso = q; };
-this.getQso = () => popoutJtcatQso;`, ctx);
+this.getQso = () => popoutJtcatQso;
+this.hold = jtcatTxHold;`, ctx);
+  Date.now = realNow;
+  ctx.hold.guard(engine);
   ctx.setImmediate = setImmediate;
   return { ctx, engine, catLog, tx, built, clock };
 }
@@ -434,6 +444,277 @@ test('vm: nobody waiting after the QSO gives CQ', async () => {
   h.ctx.setQso({ mode: 'cq', phase: 'done', call: 'K1ABC', myCall: ME, myGrid: 'EM12', txRetries: 0 });
   await h.ctx.cycle([['CQ K9XYZ EN52', -3], ['W5XY K1ABC 73', -5]], 'P1');
   assert.deepStrictEqual(h.built, ['CQ']);
+});
+
+// --- The operator's TX off holds everything until TX is turned on (#2220) ------
+// The rule itself: test/jtcat-tx-hold-test.js. Here: main.js asks it everywhere.
+const settle = () => new Promise((r) => setImmediate(r));
+const silent = (h) => assert.deepStrictEqual([h.built, h.tx, h.engine._txEnabled, h.ctx.getQso()], [[], [], false, null]);
+const DONE = { mode: 'cq', phase: 'done', call: 'K1ABC', myCall: ME, myGrid: 'EM12', txRetries: 0 };
+function spaceSrc(from, to) { const a = main.indexOf(from); assert.ok(a > 0, from); return main.slice(a, main.indexOf(to, a) + to.length); }
+
+test('TX off: the operator\'s own Run calls no CQ after a contact and answers nobody; TX on, a fresh CQ', async () => {
+  const h = harness();
+  h.ctx.setQso({ ...DONE });
+  h.ctx.hold.txSwitch(false);
+  for (let i = 0; i < 20; i++) { h.clock.t += 15000; await h.ctx.cycle([['W5XY N8PFK EM79', -2]], 'P' + i); }
+  silent(h);
+  assert.strictEqual(h.ctx.jtcatFullAutoCq, true, 'Run stays selected');
+  h.clock.t += 61000; // N8PFK has gone
+  h.ctx.hold.txSwitch(true); await settle();
+  assert.deepStrictEqual([h.built, h.ctx.getQso().phase, h.engine._txEnabled], [['CQ'], 'cq', true]);
+});
+
+test('TX on: Run answers somebody calling now, with a report from now', async () => {
+  const h = harness();
+  h.ctx.setQso({ ...DONE });
+  h.ctx.hold.txSwitch(false);
+  for (const db of [-20, -19, -3]) { h.clock.t += 15000; await h.ctx.cycle([['W5XY N8PFK EM79', db]], 'P' + db); }
+  silent(h);
+  h.ctx.hold.txSwitch(true); await settle();
+  assert.deepStrictEqual([h.built, h.tx], [[], ['N8PFK W5XY -03']]);
+});
+
+test('TX off while Run\'s CQ listens: a caller is not taken into a contact nobody can hear, and the CQ does not wait to go out', async () => {
+  for (const settings of [{}, { jtcatAnswerCallers: false }]) {
+    const h = harness(settings);
+    h.ctx.setQso(await h.ctx.jtcatBuildCqQso());
+    h.built.length = 0;
+    h.ctx.hold.txSwitch(false);
+    await h.ctx.cycle([['W5XY N8PFK EM79', -2]], 'P1');
+    silent(h);
+    assert.strictEqual(h.engine.msg, '');
+  }
+});
+
+test('TX off: a paused Run does not resume when stations appear', async () => {
+  const h = harness();
+  h.ctx.jtcatFullAutoCqPaused = true;
+  h.ctx.hold.txSwitch(false);
+  await vm.runInContext('jtcatResumeRunCq(2)', h.ctx);
+  silent(h);
+  assert.ok(!h.catLog.some((l) => /RESUMING/.test(l)));
+  h.ctx.hold.txSwitch(true); await settle();
+  assert.deepStrictEqual([h.built, h.ctx.jtcatFullAutoCqPaused], [['CQ'], false]);
+});
+
+test('TX off pressed while Run\'s next CQ is being encoded: it does not go out', async () => {
+  const h = harness();
+  h.ctx.setQso({ ...DONE });
+  const build = h.ctx.jtcatBuildCqQso;
+  h.ctx.jtcatBuildCqQso = async () => { const q = await build(); h.ctx.hold.txSwitch(false); h.engine._txEnabled = true; return q; };
+  await h.ctx.rearmCq('popout');
+  assert.strictEqual(h.engine._txEnabled, false);
+  await h.ctx.cycle([], 'P1');
+  assert.strictEqual(h.ctx.getQso(), null);
+});
+
+test('TX off: no RR73 is sent again, whether the repeat was watched for before or after', () => {
+  const load = () => {
+    const h = harness({ jtcatResendRr73: true, jtcatAnswerCallers: false });
+    Object.assign(h.ctx, { jtcatFullAutoCq: false, remoteJtcatSetTxMsg() {} });
+    vm.runInContext(spaceSrc('const JtcatRr73Resend = require(', 'function popoutJtcatOnDone(').replace('function popoutJtcatOnDone(', '').replace('./lib/', '../lib/')
+      + '\nthis.arm = jtcatRr73WatchOnDone; this.again = jtcatRr73WatchTick; this.watch = _jtcatRr73Watch;', h.ctx);
+    const q = { ...DONE, txMsg: 'K1ABC W5XY RR73', _txSentMsg: 'K1ABC W5XY RR73', _closeOn: 'R-07', _closeSlot: 'even', _logged: true };
+    return { h, q, rep: [{ text: 'W5XY K1ABC R-07', db: -5, df: 1500, slot: 'odd' }] };
+  };
+  let r = load();
+  assert.strictEqual(r.h.ctx.arm('popout', r.q, r.rep, r.h.engine), true, 'TX on: sent again');
+  r = load();
+  r.h.ctx.hold.txSwitch(false);
+  assert.strictEqual(r.h.ctx.arm('popout', r.q, r.rep, r.h.engine), false);
+  silent(r.h);
+  r = load();
+  r.h.ctx.arm('popout', r.q, null, r.h.engine);
+  r.h.ctx.hold.txSwitch(false);
+  assert.strictEqual(r.h.ctx.again('popout', r.rep, r.h.engine), false);
+  silent(r.h);
+  assert.strictEqual(r.h.ctx.watch.popout, null, 'nor kept for when TX comes on');
+});
+
+test('TX off: an armed spot stays armed and is not called; TX on, it is called at their next CQ', () => {
+  const h = harness();
+  const fired = [], notices = [];
+  Object.assign(h.ctx, {
+    jtcatFullAutoCq: false, JtcatSpotTarget: require('../lib/jtcat-spot-target'), JTCAT_SPOT_TARGET_TTL_MS: 600000, clearSpotTarget() {}, broadcastSpotTarget() {},
+    fireSpotTarget: (p) => { fired.push(p); return true; }, jtcatPopoutWin: { isDestroyed: () => false, webContents: { send: (ch, d) => notices.push(d.message) } },
+  });
+  const block = spaceSrc('    if (jtcatSpotTarget) {\n      const tgt = jtcatSpotTarget;', '    // --- Auto-CQ Response ---');
+  vm.runInContext(`this.watchSpot = function (data) {\n${block}\n};`, h.ctx);
+  const arm = () => { h.ctx.jtcatSpotTarget = { call: 'N8PFK', mode: 'FT8', band: '20m', status: 'armed', lastHeardAt: h.clock.t }; };
+  const cq = { results: [{ text: 'CQ POTA N8PFK EM79', call: 'N8PFK', db: -5, df: 900, slot: 'odd' }] };
+  h.ctx.hold.txSwitch(false);
+  arm(); // armed after TX off: that does not turn TX on
+  h.ctx.watchSpot(cq); h.ctx.watchSpot(cq);
+  assert.strictEqual(h.ctx.hold.txHeld(), true);
+  assert.deepStrictEqual([fired, h.ctx.jtcatSpotTarget.status], [[], 'armed']);
+  assert.deepStrictEqual(notices, ['TX is off: N8PFK is not called until you turn TX on.'], 'told once');
+  h.ctx.hold.txSwitch(true);
+  assert.deepStrictEqual(fired, [], 'nothing from before');
+  h.ctx.watchSpot(cq);
+  assert.deepStrictEqual([fired.length, fired[0].auto, h.ctx.jtcatSpotTarget.status], [1, true, 'engaged']);
+});
+
+test('TX off: Hunt does not fall back to calling CQ; TX on, it does', () => {
+  const h = harness({ jtcatHuntCqFallback: true });
+  let period = 0, started = 0;
+  Object.assign(h.ctx, { jtcatFullAutoCq: false, jtcatAutoCqMode: 'all', jtcatHuntQuietPeriods: 0, _jtcatHuntQuietPeriod: '', JTCAT_HUNT_FALLBACK_PERIODS: 3,
+    jtcatPeriodUtc: () => ++period, jtcatHuntFallbackStart: () => { started++; }, jtcatModeHopDefersCqFallback: () => false, jtcatWorkableCallers: () => [] });
+  vm.runInContext(fnSrc('function jtcatHuntCqFallbackTick(') + 'this.fb = jtcatHuntCqFallbackTick;', h.ctx);
+  h.ctx.hold.txSwitch(false);
+  for (let i = 0; i < 8; i++) h.ctx.fb([], 'FT8');
+  assert.strictEqual(started, 0);
+  h.ctx.hold.txSwitch(true);
+  for (let i = 0; i < 3; i++) h.ctx.fb([], 'FT8');
+  assert.strictEqual(started, 1);
+});
+
+// The buttons, in the window and on a device, run as main.js has them.
+function press(h, from, arg) {
+  let handler = null;
+  const on = { on: (ch, fn) => { handler = fn; }, handle: (ch, fn) => { handler = fn; }, hasClient: () => false };
+  const was = { ipcMain: h.ctx.ipcMain, remoteServer: h.ctx.remoteServer };
+  Object.assign(h.ctx, { ipcMain: on, remoteServer: on, jtcatNoteOperatorAtRadio() {}, jtcatRr73WatchClear() {}, markUserActive() {} });
+  vm.runInContext(spaceSrc(from, '\n  });\n'), h.ctx);
+  const r = from.startsWith('ipc') ? handler({}, arg) : handler(arg);
+  if (was.remoteServer === undefined || was.remoteServer === null) h.ctx.remoteServer = null;
+  return r;
+}
+
+test('the TX button, in the window and on a device: off holds, on goes on', async () => {
+  for (const [from, off, on] of [["ipcMain.on('jtcat-enable-tx'", false, true], ["remoteServer.on('jtcat-enable-tx'", { enabled: false }, { enabled: true }]]) {
+    const h = harness();
+    press(h, from, off);
+    assert.strictEqual(h.ctx.hold.txHeld(), true);
+    h.engine._txEnabled = true;
+    assert.strictEqual(h.engine._txEnabled, false);
+    press(h, from, on); await settle();
+    assert.deepStrictEqual([h.ctx.hold.txHeld(), h.engine._txEnabled, h.built], [false, true, ['CQ']]);
+  }
+  const web = readSrc(path.join(ROOT, 'renderer', 'remote.js'));
+  assert.ok(/ft8Send\(\{ type: 'jtcat-cancel-qso' \}\); ft8Send\(\{ type: 'jtcat-enable-tx', enabled: false \}\);/.test(web), 'ECHOCAT Web\'s TX button says off');
+});
+
+test('Call CQ with TX off, in the window and on a device: it transmits', async () => {
+  for (const from of ["ipcMain.on('jtcat-popout-call-cq'", "remoteServer.on('jtcat-call-cq'"]) {
+    const h = harness();
+    Object.assign(h.ctx, { jtcatFullAutoCq: false, buildCqTxMsg: () => 'CQ W5XY EM12', jtcatQuietPick: () => ({ hz: 1500 }), jtcatCqSlot: () => 'even', JtcatQuietFreq: { describePick: () => '' },
+      remoteJtcatMyCall: () => ME, remoteJtcatMyGrid: () => 'EM12', remoteJtcatSetTxMsg: async (m) => { h.engine.msg = m; } });
+    h.engine.setTxFreq = () => {};
+    h.ctx.setQso({ mode: 'reply', phase: 'reply', call: 'K1ABC', myCall: ME });
+    h.ctx.hold.txSwitch(false);
+    h.clock.t += 600000;
+    await press(h, from, from.startsWith('ipc') ? '' : {});
+    assert.deepStrictEqual([h.ctx.hold.txHeld(), h.engine._txEnabled, h.tx], [false, true, ['CQ W5XY EM12']], from);
+  }
+});
+
+test('Run pressed with TX off: it starts, and a refused start leaves TX off', async () => {
+  for (const grid of ['EM12', '']) {
+    const h = harness({ grid });
+    Object.assign(h.ctx, { JtcatRunRefusal: require('../lib/jtcat-run-refusal'), jtcatModeHopEnabled: () => false, clearSpotTarget() {}, jtcatQuietPick: () => ({ hz: 1500 }),
+      jtcatSessionLimitStart() {}, JtcatQuietFreq: { describePick: () => '' }, jtcatFullAutoCq: false, jtcatNoteOperatorAtRadio() {} });
+    h.engine.setTxFreq = () => {};
+    if (!grid) h.ctx.jtcatBuildCqQso = async () => null;
+    vm.runInContext(fnSrc('async function startFullAutoCq(') + fnSrc('async function jtcatRequestRunStart('), h.ctx);
+    h.ctx.hold.txSwitch(false);
+    const ok = await vm.runInContext("jtcatRequestRunStart('popout', '', true)", h.ctx);
+    assert.deepStrictEqual([ok, h.ctx.hold.txHeld(), h.engine._txEnabled, h.built.length], grid ? [true, false, true, 1] : [false, true, false, 0]);
+  }
+});
+
+test('choosing Hunt with TX off lifts it; a device sending the same Hunt again, or Hunt off, does not', () => {
+  const h = harness();
+  Object.assign(h.ctx, { jtcatFullAutoCq: false, _jtcatSpottedHuntLogged: new Set(), jtcatHuntQuietPeriods: 0, jtcatModeHopEnabled: () => false, jtcatSessionLimitStart() {} });
+  h.ctx.JtcatSessionLimit.noteStop = () => {};
+  vm.runInContext(fnSrc('function setJtcatHuntMode('), h.ctx);
+  const set = (m) => vm.runInContext(`setJtcatHuntMode('${m}', 'remote')`, h.ctx);
+  h.ctx.hold.txSwitch(false); set('pota');
+  assert.strictEqual(h.ctx.hold.txHeld(), false);
+  h.ctx.hold.txSwitch(false); set('pota'); set('off');
+  assert.strictEqual(h.ctx.hold.txHeld(), true);
+});
+
+test('Send 73 with TX off: the 73 goes out, and nothing else with it', () => {
+  const h = harness();
+  vm.runInContext(fnSrc('function jtcatSendStashed73('), h.ctx);
+  const q = { mode: 'reply', phase: 'r+report', call: 'N8PFK', myCall: ME, report: '-05', sentReport: '-10', txRetries: 9 };
+  h.ctx.setQso(q);
+  h.ctx.hold.txSwitch(false);
+  h.clock.t += 200000;
+  assert.strictEqual(h.ctx.jtcatSendStashed73({ q, slot: 'odd' }, h.engine, (m) => { h.engine.msg = m; }), true);
+  assert.strictEqual(h.ctx.getQso(), q);
+  assert.strictEqual(h.engine._txEnabled, true);
+  assert.match(h.tx[0], /^N8PFK W5XY (RR)?73$/);
+  assert.deepStrictEqual(h.built, []);
+});
+
+test('TX off: the JS8 heartbeat, its auto-reply and mail wait; a press or a switch turned on lifts it', () => {
+  const h = harness();
+  const sent = [];
+  const js8 = { _txEnabled: false, _txActive: false, txQueueLength: 0, setTxMessage() {} };
+  Object.assign(h.ctx, {
+    js8Engine: () => js8, radioOwner: 'none', js8HbEnabled: true, js8HbTimer: null, js8HbTick() {}, js8HbLastActivity: h.clock.t, _js8HbLastSent: 0, JS8_HB_WATCHDOG_MS: 1800000, js8HbIntervalMin: () => 15,
+    js8QueueHeartbeat: () => { sent.push('HB'); return { ok: true }; }, js8Transmit: (t) => { sent.push(t); return { ok: true, frames: 1 }; }, js8HbAcked: new Map(), JS8_HBACK_DUPE_MS: 1,
+    _js8Mailbox: null, js8Mailbox: () => ({ undeliveredFor: () => [] }), js8MailGovernor: () => ({ refusal: () => '', record() {} }), _js8AprsSeq: 0, js8PushStatus() {}, js8HbAck: false,
+    setInterval: () => 1, clearInterval() {},
+  });
+  vm.runInContext(['function js8HbTick(', 'function js8MaybeAckHeartbeat(', 'function js8ServeMailQuery(', 'function js8SendHeartbeatNow(', 'function js8SetHeartbeat(', 'function js8SendSmsEmail('].map(fnSrc).join('\n').replace('./lib/', '../lib/'), h.ctx);
+  const auto = ['js8HbTick()', "js8MaybeAckHeartbeat({ from: 'N8PFK', snr: -5 })", "js8ServeMailQuery({ from: 'N8PFK', text: 'QUERY MSGS' })"];
+  h.ctx.hold.txSwitch(false);
+  for (const a of auto) vm.runInContext(a, h.ctx);
+  assert.deepStrictEqual(sent, []);
+  assert.strictEqual(h.ctx.js8HbAcked.size, 0, 'not noted as answered');
+  const lifts = (what, fn) => { h.ctx.hold.txSwitch(false); fn(); assert.strictEqual(h.ctx.hold.txHeld(), false, what); };
+  lifts('HB', () => vm.runInContext('js8SendHeartbeatNow()', h.ctx));
+  lifts('Auto HB on', () => vm.runInContext('js8SetHeartbeat(true)', h.ctx));
+  lifts('SMS', () => vm.runInContext("js8SendSmsEmail('sms', '5551234567', 'hi')", h.ctx));
+  for (const [from, arg] of [["ipcMain.on('js8-set-hback'", true], ["remoteServer.on('js8-set-hback'", { enabled: true }], ["ipcMain.handle('js8call-send'", 'CQ']]) lifts(from, () => press(h, from, arg));
+  sent.length = 0; h.ctx.js8HbAcked.clear(); h.ctx._js8HbLastSent = 0;
+  for (const a of auto) vm.runInContext(a, h.ctx);
+  assert.strictEqual(sent.length, 3, 'TX on: as before');
+});
+
+test('TX off: the WSPR beacon sends no frame and owes its band\'s tune; TX on, it goes on', () => {
+  const h = harness();
+  const keyed = [];
+  Object.assign(h.ctx, { WsprDbm: { isValid: () => true, driveScale: () => 1, label: () => '' }, wsprDbmAuto: () => false, wsprRandomTxAudioHz: () => 1500, encodeWspr: () => [0], setTimeout() {},
+    wsprSetFramePower: () => ({ commanded: false }), _currentTxPower: 5, WsprBeaconPower: { fmtW: () => '5' }, _wsprFrameRf: null,
+    jtcatWsprScheduler: { enabled: true, txPct: 20 }, wsprBandhop: require('../lib/wspr/bandhop') });
+  h.engine._mode = 'WSPR'; h.engine.emit = (e) => keyed.push(e);
+  vm.runInContext(fnSrc('function wsprBeaconTransmit(') + fnSrc('function wsprBeaconArmed(') + fnSrc('function wsprBeaconWillTransmit('), h.ctx);
+  const frame = () => vm.runInContext("wsprBeaconTransmit('W5XY', 'EM12', 30)", h.ctx), will = () => vm.runInContext('wsprBeaconWillTransmit()', h.ctx);
+  h.ctx.hold.txSwitch(false);
+  frame();
+  assert.deepStrictEqual([keyed, will(), h.engine._txActive], [[], false, false]);
+  h.ctx.hold.txSwitch(true);
+  frame();
+  assert.deepStrictEqual([keyed, will()], [['tx-start'], true]);
+});
+
+test('"Unlock and call" after the slot lock refused an armed spot is the operator\'s own call', () => {
+  const h = harness();
+  const sent = [];
+  Object.assign(h.ctx, { jtcatTxSlotLock: () => 'odd', jtcatPopoutWin: { isDestroyed: () => false, webContents: { send: (ch, d) => sent.push(d) } } });
+  const asked = { call: 'N8PFK', slot: 'odd', auto: true };
+  h.ctx.asked = asked;
+  assert.strictEqual(vm.runInContext("jtcatReplySlot(ft8Engine, 'N8PFK', 'odd', { source: 'popout', retry: asked })", h.ctx), false);
+  assert.deepStrictEqual([sent[0].retry.call, sent[0].retry.auto, asked.auto], ['N8PFK', false, true]);
+});
+
+test('wiring (#2220): every engine gets the gate, every decode path the tick, and the operator\'s replies and sends lift it', () => {
+  assert.strictEqual(main.split('jtcatManager.setTxHold(jtcatTxHold);').length, main.split('new JtcatManager()').length, 'one engine and several');
+  assert.strictEqual(main.split('jtcatTxHold.tick(data.results); if (').length, 3);
+  for (const call of ["(call, 'remote')", "(data.call, 'popout')"]) {
+    assert.ok(main.includes(`if (!data.auto) jtcatTxHold.operatorStarts(true); /* not the spot watcher */ await jtcatSupersedeQsos${call};`), call);
+  }
+  for (const from of ["remoteServer.on('jtcat-psk-send'", "ipcMain.on('jtcat-psk-send'", "ipcMain.on('jtcat-jtty-send'"]) {
+    assert.ok(spaceSrc(from, '\n  });\n').includes('jtcatTxHold.operatorStarts(true); ft8Engine._txEnabled = true;'), from);
+  }
+  assert.ok(spaceSrc("remoteServer.on('js8-send',", '\n  });\n').includes('jtcatTxHold.operatorStarts(true);'));
+  assert.ok(fnSrc('function setWsprBeacon(').includes('if (!wsprBeaconArmed()) jtcatTxHold.operatorStarts(true);'));
+  assert.ok(/!jtcatSwrLatchBlocksHunt\(\) && !jtcatTxHold\.txHeld\(\)\) \{[\s\S]{0,500}jtcatTryAnswerDirectCaller\(/.test(main), 'Hunt: callers and CQs');
+  assert.ok(!/_txEnabled = enabled/.test(main), 'no button goes round it');
 });
 
 (async () => {

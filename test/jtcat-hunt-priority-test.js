@@ -31,8 +31,10 @@ test('the pick ranks by the saved priority, and the status line says why the nex
   assert.ok(!/candidates\.sort\(/.test(pick), 'the old SNR-only sort is gone');
   assert.ok(/jtcatHuntStatusPush\(candidates, best, huntPriority\)/.test(pick));
   assert.ok(/c\.distanceKm = km;/.test(pick), 'Farthest stamps each caller\'s distance, so the status can say how far');
-  const push = main.slice(main.indexOf('function jtcatHuntStatusPush('), main.indexOf('function jtcatHuntStatusClear('));
-  assert.ok(/HuntFilters\.nextWhy\(best, priority\)/.test(push));
+  const sent = [];
+  const best = { call: 'K2B', db: 3, distanceKm: 900 };
+  require('../lib/jtcat-hunt-status').createHuntStatus({ send: (s) => sent.push(s), log() {} }).push(null, best, 'farthest');
+  assert.deepStrictEqual(sent[0].next, { call: 'K2B', why: H.nextWhy(best, 'farthest') });
 });
 
 test('Strongest picks the same station the old sort did, for the same callers', () => {

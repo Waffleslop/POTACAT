@@ -583,6 +583,9 @@ function _applyPopoutTheme(payload) {
     // HALT shows the state now: solid red while TX is on.
     if (haltTxBtn) haltTxBtn.classList.toggle('armed', txEnabled);
   }
+  // The engine's own state, from the main process (lib/jtcat-tx-state.js).
+  var txButton = JtcatTxState.button(setTxOnState);
+  window.api.onJtcatTxOn(function(d) { txButton.real(d.on); });
   var haltTxBtn = document.getElementById('jp-halt-tx');
   var tuneBtn = document.getElementById('jp-tune');
   var txMsgEl = document.getElementById('jp-tx-msg');
@@ -1914,11 +1917,11 @@ function _applyPopoutTheme(payload) {
 
   // --- QSO state from main process ---
   window.api.onJtcatQsoState(function(data) {
+    txButton.guessFromQso(data);
     if (!data || data.phase === 'idle') {
       qsoState = null;
     } else if (data.phase === 'error') {
       qsoState = null;
-      setTxOnState(false);
       cqBtn.classList.remove('active');
       setTxMsgDisplay(data.error || 'Error');
       if (data.txRefused || data.followRadio) {
@@ -1973,9 +1976,6 @@ function _applyPopoutTheme(payload) {
     // Keep TX msg in sync
     if (qsoState && qsoState.txMsg) setTxMsgDisplay(qsoState.txMsg);
     else if (!qsoState) setTxMsgDisplay('\u2014');
-    // Sync TX button state
-    if (qsoState && qsoState.phase !== 'done') setTxOnState(true);
-    if (qsoState && qsoState.phase === 'done') setTxOnState(false);
   });
 
   // --- QSO Logged notification ---
@@ -3162,7 +3162,7 @@ function _applyPopoutTheme(payload) {
   }
   window.api.onJtcatFullAutoCqState(function(state) {
     fullAutoCqActive = !!(state && state.active);
-    var paused = !!(state && state.paused);
+    var paused = !!(state && state.paused), txOff = !!(state && state.txOff); // txOff: Run waits for TX on (#2220)
     if (runStartPendingUntil && (fullAutoCqActive || Date.now() > runStartPendingUntil)) runStartPendingUntil = 0;
     if (runStartPendingUntil && state && state.reason) {
       runStartPendingUntil = 0;
@@ -3173,17 +3173,17 @@ function _applyPopoutTheme(payload) {
       // Paused = still running, deliberately not transmitting because the band
       // is worked out. Shown on the button so a silent TX always has a visible
       // reason; it clears itself when a new station calls CQ.
-      fullAutoCqBtn.classList.toggle('paused', fullAutoCqActive && paused);
+      fullAutoCqBtn.classList.toggle('paused', fullAutoCqActive && (paused || txOff));
       // "Run" (contest slang: call CQ and work the pileup) — renamed from
       // "Auto CQ" to end the CQ / Hunt / Auto CQ name collision.
-      fullAutoCqBtn.textContent = !fullAutoCqActive ? 'Run' : (paused ? 'Run ‖' : 'Run ●');
-      fullAutoCqBtn.title = (fullAutoCqActive && paused)
+      fullAutoCqBtn.textContent = !fullAutoCqActive ? 'Run' : (txOff ? 'Run: TX off' : paused ? 'Run ‖' : 'Run ●');
+      fullAutoCqBtn.title = (fullAutoCqActive && txOff) ? 'TX is off: nothing is sent. Turn TX on and Run goes on.' : (fullAutoCqActive && paused)
         ? 'Paused — everyone workable has been worked. Listening; CQ resumes when a new station calls.'
         : '';
     }
     // A paused run still owns TX and will resume on its own, so the TX-armed
     // indicator stays on — only a real stop clears it.
-    if (!fullAutoCqActive) setTxOnState(false);
+    if (!fullAutoCqActive) txButton.guess(false);
   });
   if (maxAttemptsInput) {
     maxAttemptsInput.addEventListener('change', function() {

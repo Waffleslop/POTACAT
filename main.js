@@ -16558,7 +16558,7 @@ function js8MaybeAckHeartbeat(msg) {
   // HB ACK is response-to-interrogation — answering a station that called the
   // net — not unattended beaconing; JS8Call's own autoreply runs the same way.
   // Session-only remains the backstop: it is OFF at every launch.
-  if (_swrTripped) return;                                       // don't beacon into a bad match
+  if (_swrTripped || jtcatTxHold.holdsBack('the JS8 heartbeat reply')) return; // don't beacon into a bad match
   if (eng._txActive || eng.txQueueLength > 0) return;            // not while we're already sending
   if (radioOwner !== 'none' && radioOwner !== 'jtcat') return;   // radio is busy
   const last = js8HbAcked.get(call) || 0;
@@ -16580,6 +16580,7 @@ function js8MaybeAckHeartbeat(msg) {
 let _js8AprsSeq = 0;
 function js8SendSmsEmail(kind, to, text) {
   const { buildSmsMessage, buildEmailMessage } = require('./lib/aprs-is');
+  jtcatTxHold.operatorStarts(true);
   const seq = (_js8AprsSeq = (_js8AprsSeq % 99) + 1);
   const body = String(text || '').slice(0, 67);
   const packet = kind === 'email'
@@ -16608,7 +16609,7 @@ function js8ServeMailQuery(msg) {
     sendCatLog(`[JS8 MAIL] ${call} queried but the operator is away >30 min and unattended service is off — not serving`);
     return;
   }
-  if (_swrTripped || eng._txActive || eng.txQueueLength > 0) return;
+  if (_swrTripped || jtcatTxHold.holdsBack('JS8 mail') || eng._txActive || eng.txQueueLength > 0) return;
   if (radioOwner !== 'none' && radioOwner !== 'jtcat') return;
   let reply;
   let served = null;
@@ -16727,7 +16728,7 @@ function js8SetHeartbeat(enabled) {
   js8HbEnabled = !!enabled;
   if (js8HbTimer) { clearInterval(js8HbTimer); js8HbTimer = null; }
   if (js8HbEnabled) {
-    js8HbLastActivity = Date.now();   // enabling IS operator activity
+    js8HbLastActivity = Date.now(); jtcatTxHold.operatorStarts(true); // enabling IS operator activity
     js8HbTimer = setInterval(js8HbTick, 30 * 1000);
     sendCatLog(`[JS8] heartbeat ON — @HB HB every ${js8HbIntervalMin()} min while you are here (30 min attended watchdog)`);
     // Pressing HB SENDS a heartbeat — a button named HB that only arms a
@@ -17003,7 +17004,7 @@ function js8QueueHeartbeat() {
  *  refusals still apply and now surface visibly (Casey 2026-08-09: "let me
  *  manually send a HB as many times as I want"). */
 function js8SendHeartbeatNow() {
-  js8HbLastActivity = Date.now();
+  js8HbLastActivity = Date.now(); jtcatTxHold.operatorStarts(true);
   if (_swrTripped) {
     // The transmission would be refused at the dispatch anyway; say why here
     // rather than let it look like the button did nothing.
@@ -17031,7 +17032,7 @@ function js8HbTick() {
     return;
   }
   if (Date.now() - _js8HbLastSent < js8HbIntervalMin() * 60 * 1000) return;
-  if (_swrTripped) return;                                 // don't beacon into a bad match
+  if (_swrTripped || jtcatTxHold.holdsBack('the JS8 heartbeat')) return; // don't beacon into a bad match
   const r = js8QueueHeartbeat();                           // shares the manual builder
   if (r.ok) sendCatLog(`[JS8] auto-heartbeat queued (every ${js8HbIntervalMin()} min)`);
 }
@@ -19523,46 +19524,17 @@ function jtcatAutoCqStatePayload() {
   };
 }
 
-// The Hunt status line (plan docs/plan-jtcat-hunt-priorities.md): what was
-// heard this period, why nobody was answered, or who is answered next. To the
-// FT8 window and every ECHOCAT client; {off:true} when Hunt stops.
-let _jtcatHuntStatusLast = null;
-function jtcatHuntStatusPush(candidates, best, priority) {
-  const r = (candidates && candidates.reasons) || {};
-  const status = {
-    heard: r.heard || 0, below: r.below || 0, worked: r.worked || 0, ownSlot: r.ownSlot || 0, notTarget: r.notTarget || 0,
-    ignored: r.ignored || 0, skipped: r.skipped || 0, notForUs: r.notForUs || 0,
-    floor: candidates ? candidates.floor : null,
-    next: best ? { call: best.call, why: HuntFilters.nextWhy(best, priority) } : null,
-    priority: HuntFilters.normalizePriority(priority),
-  };
-  status.text = HuntFilters.quietReasonText(status);
-  _jtcatHuntStatusLast = status;
-  if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-hunt-status', status);
-  if (remoteServer && remoteServer.hasClient && remoteServer.hasClient()) {
-    try { remoteServer.sendToClient({ type: 'jtcat-hunt-status', ...status }); } catch { /* no client */ }
-  }
-}
-// During a QSO the picker does not run, so the line said "answering K4POT
-// next" for the whole QSO (review of the hunt filters). It says who is being
-// worked instead, and the normal line returns with the next pick.
-function jtcatHuntStatusWorking(call) {
-  if (!call) return;
-  const status = { working: call, text: `Hunt: working ${call}` };
-  _jtcatHuntStatusLast = status;
-  if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-hunt-status', status);
-  if (remoteServer && remoteServer.hasClient && remoteServer.hasClient()) {
-    try { remoteServer.sendToClient({ type: 'jtcat-hunt-status', ...status }); } catch { /* no client */ }
-  }
-}
-function jtcatHuntStatusClear() {
-  if (!_jtcatHuntStatusLast) return;
-  _jtcatHuntStatusLast = null;
-  if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-hunt-status', { off: true });
-  if (remoteServer && remoteServer.hasClient && remoteServer.hasClient()) {
-    try { remoteServer.sendToClient({ type: 'jtcat-hunt-status', off: true }); } catch { /* no client */ }
-  }
-}
+// The Hunt status line (lib/jtcat-hunt-status.js): the JTCAT window and every ECHOCAT client.
+const jtcatHuntStatus = require('./lib/jtcat-hunt-status').createHuntStatus({
+  log: (m) => sendCatLog(m),
+  send: (status) => {
+    if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-hunt-status', status);
+    if (remoteServer && remoteServer.hasClient && remoteServer.hasClient()) {
+      try { remoteServer.sendToClient({ type: 'jtcat-hunt-status', ...status }); } catch { /* no client */ }
+    }
+  },
+});
+const { push: jtcatHuntStatusPush, working: jtcatHuntStatusWorking, clear: jtcatHuntStatusClear } = jtcatHuntStatus;
 
 // Settings that change what Hunt answers or shows; a save of any of them
 // re-sends jtcat-auto-cq-state so every surface's Filters panel follows.
@@ -19627,6 +19599,7 @@ function jtcatHuntFiltersSettings() {
 }
 function broadcastAutoCqState() {
   if (jtcatAutoCqMode === 'off' && !jtcatHuntFallbackMode) jtcatHuntStatusClear();
+  jtcatTxStatePush();
   const state = jtcatAutoCqStatePayload();
   if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) {
     jtcatPopoutWin.webContents.send('jtcat-auto-cq-state', state);
@@ -19711,14 +19684,14 @@ function broadcastFullAutoCqState(reason, opts) {
     workedCount: jtcatAutoCqWorkedSession.size,
     // Still running, just not transmitting — the band is worked out. The
     // popout shows this on the Run button so a silent TX has a visible reason.
-    paused: jtcatFullAutoCqPaused,
+    paused: jtcatFullAutoCqPaused, txOff: jtcatTxHold.txHeld(),
     unanswered: jtcatFullAutoCqUnanswered,
   };
   // o.here: a Run start this computer's own JTCAT window asked for was refused
   // (#1085). Only that window hears why; nothing changed for the phone.
   if (o.here) { state.code = o.code || ''; state.reason = o.here; }
   if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) {
-    jtcatPopoutWin.webContents.send('jtcat-full-auto-cq-state', state);
+    jtcatPopoutWin.webContents.send('jtcat-full-auto-cq-state', state); jtcatTxStatePush();
   }
   if (o.here) return;
   // Mirror to ECHOCAT clients (phone) so they can show the run indicator.
@@ -19731,7 +19704,7 @@ function broadcastFullAutoCqState(reason, opts) {
   if (remoteServer) {
     remoteServer.broadcastJtcatUltracatState({
       ultracat: !!settings.ultracat,
-      fullAutoCq: jtcatFullAutoCq,
+      fullAutoCq: jtcatFullAutoCq, txOff: jtcatTxHold.txHeld(),
       owner: jtcatFullAutoCqOwner,
       maxQsoAttempts: jtcatMaxQsoRetries(),
       reason: reason || null,
@@ -19807,7 +19780,7 @@ function jtcatReplySlot(engine, call, theirSlot, opts = {}) {
   if (!d.ok) {
     const text = JtcatTxSlot.refusalText(call, lock);
     sendCatLog(`[JTCAT] Not calling ${call || 'that station'}: they transmit in ${JtcatTxSlot.slotLabel(lock)}, the slot you locked`);
-    const payload = { call: call || '', lock, text, retry: opts.retry || null, retryType: opts.retryType || '' };
+    const payload = { call: call || '', lock, text, retry: opts.retry ? { ...opts.retry, auto: false } : null, retryType: opts.retryType || '' };
     if (opts.source === 'remote') {
       if (remoteServer) remoteServer.sendToAsker({ type: 'jtcat-slot-refused', ...payload }); // the device that tapped, not every device
     } else if (opts.source === 'popout' && jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) {
@@ -19880,6 +19853,7 @@ async function rearmCq(owner) {
   if (!JtcatSessionLimit.mayStartNew(_jtcatSessionLimit, Date.now())) { jtcatSessionLimitStop(); return false; }
   // Any other check that ends Run or Hunt here belongs ABOVE this point:
   // past it, Run answers a waiting caller or calls CQ.
+  if (jtcatTxHold.waits(owner)) return false;
   // Someone called us during the QSO that just ended: answer them, not CQ.
   if (jtcatRunAnswerWaiting(owner, { afterQso: true })) {
     jtcatFullAutoCqUnanswered = 0;
@@ -19945,6 +19919,30 @@ function jtcatRunCallerBlocked(call, band, mode) {
   return '';
 }
 
+// The operator's TX off holds everything until they turn TX on (lib/jtcat-tx-hold.js, #2220).
+const jtcatTxHold = require('./lib/jtcat-tx-hold').createTxHold({
+  engines: () => [ft8Engine, ...(jtcatManager ? jtcatManager.sliceIds.map((id) => jtcatManager.getEngine(id)) : [])],
+  engineOf: (q) => jtcatQsoEngine(q), qso: (surface) => (surface === 'remote' ? remoteJtcatQso : popoutJtcatQso),
+  put: (surface, q) => { if (surface === 'remote') { remoteJtcatQso = q; remoteJtcatBroadcastQso(); } else { popoutJtcatQso = q; popoutBroadcastQso(); } },
+  hunting: () => jtcatAutoCqMode !== 'off' || !!jtcatHuntFallbackMode, runOwner: () => (jtcatFullAutoCq && jtcatFullAutoCqOwner) || '',
+  windowMs: () => jtcatRunCallersWindowMs(), resumeRun: (owner) => rearmCq(owner),
+  freshCq: (modifier) => jtcatBuildCqQso(modifier),
+  lifted: () => wsprRunOwedAtuTune(), huntStatus: jtcatHuntStatus, log: (m) => sendCatLog(m), changed: () => broadcastFullAutoCqState(),
+  notice: (message) => {
+    if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-qso-notice', { message });
+    if (js8PopoutWin && !js8PopoutWin.isDestroyed()) js8PopoutWin.webContents.send('js8call-send-result', { ok: false, error: message });
+  },
+});
+
+// The JTCAT window's TX button follows the engine, not the QSO (lib/jtcat-tx-state.js). Sent after the
+// change in hand is complete; null while this window drives another shack, whose TX this PC cannot see.
+function jtcatTxStatePush() {
+  setImmediate(() => {
+    if (!jtcatPopoutWin || jtcatPopoutWin.isDestroyed()) return;
+    jtcatPopoutWin.webContents.send('jtcat-tx-on', { on: isRemoteMode() ? null : jtcatTxHold.txShown() });
+  });
+}
+
 function jtcatRunCallersWindowMs() {
   return JtcatRunCallers.windowMs(ft8Engine && typeof ft8Engine._cycleSec === 'function' ? ft8Engine._cycleSec() : 15);
 }
@@ -19960,9 +19958,7 @@ function jtcatRunCallersTick(results) {
   const owner = jtcatFullAutoCqOwner;
   const q = owner === 'remote' ? remoteJtcatQso : popoutJtcatQso;
   if (!q || q.mode !== 'cq' || q.phase !== 'cq' || jtcatFullAutoCqPaused) return;
-  // TX Off (the window's TX On/Off, the phone's enable) leaves Run on with the
-  // engine disabled. The answer turns TX on, so it is not made here: the state
-  // machine takes the caller as before and nothing keys until TX is back on.
+  // TX disabled by something else (the SWR guard): the answer would turn it on.
   if (!ft8Engine || !ft8Engine._txEnabled) return;
   // The CQ is listening: the queue picks the best caller (ranking, dupes, slot
   // lock). With nobody to pick, the state machine answers exactly as before.
@@ -20065,7 +20061,7 @@ async function startFullAutoCq(owner, modifier, opts) {
   const auto = !!(opts && opts.auto);
   jtcatFullAutoCq = true;
   jtcatFullAutoCqOwner = owner;
-  jtcatFullAutoCqModifier = modifier || '';
+  jtcatFullAutoCqModifier = modifier || ''; if (!auto && onAirCall() && settings.grid) jtcatTxHold.operatorStarts(true); // not a start that is refused below
   if (!auto) jtcatFullAutoCqLastActivity = Date.now();
   if (!auto) jtcatSessionLimitStart('run', owner);
   if (!auto && jtcatModeHopEnabled()) { _jtcatModeHopNote = ''; sendCatLog(jtcatModeHopStatusLine()); }
@@ -20156,7 +20152,7 @@ function jtcatPauseRunCq(engine) {
 
 // A workable station turned up while paused — start calling again.
 async function jtcatResumeRunCq(count) {
-  if (!jtcatFullAutoCq || !jtcatFullAutoCqPaused) return;
+  if (!jtcatFullAutoCq || !jtcatFullAutoCqPaused || jtcatTxHold.txHeld()) return;
   sendCatLog(`[JTCAT] Full Auto CQ RESUMING — ${count} workable station${count === 1 ? '' : 's'} calling CQ`);
   // rearmCq clears the paused flag and the unanswered counter, rebuilds the CQ
   // and re-enables TX.
@@ -20191,7 +20187,7 @@ function jtcatHuntCqFallbackTick(results, mode) {
   }
   // Not currently filling: only a plain Hunt session can fall back. An
   // operator-started Run is theirs and is left alone.
-  if (jtcatAutoCqMode === 'off' || jtcatFullAutoCq) { jtcatHuntQuietPeriods = 0; return; }
+  if (jtcatAutoCqMode === 'off' || jtcatFullAutoCq || jtcatTxHold.txHeld()) { jtcatHuntQuietPeriods = 0; return; }
   // Hopping to a mode where somebody might already be calling is cheaper
   // than manufacturing activity ourselves, so the carousel goes first.
   if (jtcatModeHopDefersCqFallback()) { jtcatHuntQuietPeriods = 0; return; }
@@ -20228,7 +20224,7 @@ async function jtcatHuntFallbackStart() {
 function setJtcatHuntMode(mode, owner) {
   // A fresh hunt explains itself again.
   _jtcatSpottedHuntLogged.clear();
-  const m = mode || 'off';
+  const m = mode || 'off', wasMode = jtcatHuntFallbackMode || jtcatAutoCqMode;
   const wasHunting = jtcatAutoCqMode !== 'off' || !!jtcatHuntFallbackMode;
   const runOn = jtcatFullAutoCq && !jtcatHuntFallbackMode; // the operator's own Run keeps its own timer
   if (jtcatHuntFallbackMode) {
@@ -20265,6 +20261,7 @@ function setJtcatHuntMode(mode, owner) {
   // The session limit starts when Hunt goes on; another target while on is the same session.
   if (m === 'off') { if (!runOn) JtcatSessionLimit.noteStop(_jtcatSessionLimit, 'hunt'); }
   else if (!wasHunting && !runOn) jtcatSessionLimitStart('hunt', owner);
+  if (m !== 'off' && m !== wasMode) jtcatTxHold.operatorStarts(); // not a device sending the same mode again
   broadcastAutoCqState();
 }
 
@@ -20889,7 +20886,7 @@ function wsprBeaconArmed() {
 }
 // Set to transmit: armed with a TX % above 0 (lib/wspr/bandhop.js, #747).
 function wsprBeaconWillTransmit() {
-  return wsprBandhop.beaconWillTransmit({ armed: wsprBeaconArmed(), txPct: jtcatWsprScheduler ? jtcatWsprScheduler.txPct : 0 });
+  return wsprBandhop.beaconWillTransmit({ armed: wsprBeaconArmed() && !jtcatTxHold.txHeld(), txPct: jtcatWsprScheduler ? jtcatWsprScheduler.txPct : 0 });
 }
 
 function wsprForgetPreCapPower() {
@@ -21017,7 +21014,7 @@ function wsprFrameRfEnd() {
 // Reuses the standard tx-start audio dispatch (now failsafe-correct for the
 // 110.6 s waveform); txComplete()/the failsafe release PTT.
 function wsprBeaconTransmit(call, grid, dbm) {
-  if (!ft8Engine || ft8Engine._mode !== 'WSPR' || ft8Engine._txActive) return;
+  if (!ft8Engine || ft8Engine._mode !== 'WSPR' || ft8Engine._txActive || jtcatTxHold.holdsBack('the WSPR beacon')) return;
   if (!WsprDbm.isValid(dbm)) dbm = WsprDbm.normalizeManual(dbm);
   // Pick a fresh random spot in the 200 Hz WSPR sub-band every transmission.
   // Unlike FT8 you can't FFT a quiet slot here — WSPR signals are below the
@@ -21117,7 +21114,7 @@ function wsprBeaconTick() {
   const slotNow = Math.floor(StationClock.now() / 120000);
   if (slotNow !== _jtcatWsprAnnouncedSlot) {
     _jtcatWsprAnnouncedSlot = slotNow;
-    const willTx = jtcatWsprScheduler.decideSlot(StationClock.now());
+    const willTx = jtcatWsprScheduler.decideSlot(StationClock.now()) && !jtcatTxHold.txHeld();
     const payload = { enabled: true, slotTx: willTx, txPct: jtcatWsprScheduler.txPct, ...wsprBeaconStateExtra() };
     if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) {
       jtcatPopoutWin.webContents.send('jtcat-wspr-beacon-state', payload);
@@ -21198,6 +21195,7 @@ function setWsprBeacon(on, opts = {}) {
   // Arming changes nothing on the radio: each frame sets the beacon's level
   // (if the operator entered one) and puts the radio's back at tx-end (#521).
   if (_wsprRestoreRetryTimer) { clearInterval(_wsprRestoreRetryTimer); _wsprRestoreRetryTimer = null; }
+  if (!wsprBeaconArmed()) jtcatTxHold.operatorStarts(true);
   if (!jtcatWsprScheduler) jtcatWsprScheduler = new WsprScheduler({});
   jtcatWsprScheduler.setTxPct(settings.wsprTxPct != null ? settings.wsprTxPct : 20);
   jtcatWsprScheduler.setDbm(wsprReportedDbm());
@@ -21753,7 +21751,7 @@ function jtcatTakeUnconfirmed(surface) {
 // The 73 going out logs it (jtcatNoteTxSent).
 function jtcatSendStashed73(u, eng, setTxMsg) {
   if (!_jtcatStateMachine.sendFinal73(u.q, setTxMsg, { log: sendCatLog })) return false;
-  u.q.txRetries = 0;
+  u.q.txRetries = 0; jtcatTxHold.operatorStarts(u.q);
   if (u.slot === 'even' || u.slot === 'odd') eng.setTxSlot(u.slot);
   eng._txEnabled = true;
   if (typeof eng.tryImmediateTx === 'function') eng.tryImmediateTx();
@@ -21812,7 +21810,7 @@ function jtcatRr73WatchTick(surface, results, engine, opts) {
     // Run is about to answer a station that called during the QSO: it wins.
     const waiting = (opts && opts.closing && runOwns) ? jtcatRunWaitingOther(w.q.call) : null;
     if (waiting) step = { action: 'cancel', reason: `Run is answering ${waiting.call}` };
-    else if (_swrTripped) step = { action: 'cancel', reason: 'the SWR guard is holding TX' };
+    else if (_swrTripped || jtcatTxHold.txHeld()) step = { action: 'cancel', reason: _swrTripped ? 'the SWR guard is holding TX' : 'TX is off' };
   }
   if (step.action === 'wait') return false;
   _jtcatRr73Watch[surface] = null;
@@ -22510,8 +22508,8 @@ function startJtcat(mode) {
   jtcatHuntQuietPeriods = 0;
   jtcatFullAutoCq = false;
   jtcatFullAutoCqOwner = null;
-  if (!jtcatManager) jtcatManager = new JtcatManager();
-  jtcatManager.setSlotLock(jtcatTxSlotLock()); // the operator's TX slot lock reaches every slice
+  if (!jtcatManager) { jtcatManager = new JtcatManager(); jtcatManager.on('tx-enabled', jtcatTxStatePush); }
+  jtcatManager.setTxHold(jtcatTxHold); jtcatManager.setSlotLock(jtcatTxSlotLock()); // the operator's TX slot lock reaches every slice
   jtcatManager.startSlice({
     sliceId: 'default',
     mode: mode || 'FT8',
@@ -22814,7 +22812,7 @@ function startJtcat(mode) {
     // Attended-operator watchdog for Full Auto CQ run mode (Part 97).
     jtcatFullAutoCqWatchdog();
     // Run: remember who is calling us; answer the best of them rather than CQ.
-    if (data.mode !== 'MSK144') jtcatRunCallersTick(data.results || []); // Run does not run in MSK144 (#685)
+    jtcatTxHold.tick(data.results); if (data.mode !== 'MSK144') jtcatRunCallersTick(data.results || []); // Run does not run in MSK144 (#685)
     // #1243: a QSO closed in an earlier cycle; did that station repeat?
     jtcatRr73WatchTick('popout', data.results || [], ft8Engine);
     jtcatRr73WatchTick('remote', data.results || [], ft8Engine);
@@ -22962,7 +22960,7 @@ function startJtcat(mode) {
           broadcastSpotTarget();
         } else if (tgt.status === 'armed' && !popoutJtcatQso && !remoteJtcatQso && !jtcatFullAutoCq) {
           // Idle — look for a polite opening: their CQ or QSO-end (tail-end).
-          const hits = tgtResults
+          const hits = (jtcatTxHold.spotWaits(tgt.call) ? [] : tgtResults)
             .map((d) => ({ d, trig: JtcatSpotTarget.openingFor(tgt, d.text, onAirCall()) }))
             .filter((h) => h.trig);
           const tgtBm = jtcatCurrentBandMode(ft8Engine);
@@ -22978,7 +22976,7 @@ function startJtcat(mode) {
             // precedent as jtcat-start-multi). Inherits Skip Grid / FD /
             // hound / Hold-TX no-op / opposite slot / dupe warning / TX arm.
             const fired = fireSpotTarget({
-              call: hit.trig.call, text: hit.d.text, df: hit.d.df, slot: hit.d.slot, snr: hit.d.db,
+              call: hit.trig.call, text: hit.d.text, df: hit.d.df, slot: hit.d.slot, snr: hit.d.db, auto: true,
             });
             if (fired) {
               tgt.status = 'engaged';
@@ -22998,7 +22996,7 @@ function startJtcat(mode) {
     if (jtcatAutoCqMode !== 'off' && !popoutJtcatQso && !remoteJtcatQso) {
       const myCall = onAirCall();
       const myGrid = (settings.grid || '').toUpperCase().substring(0, 4);
-      if (myCall && myGrid && ft8Engine && !jtcatSwrLatchBlocksHunt()) {
+      if (myCall && myGrid && ft8Engine && !jtcatSwrLatchBlocksHunt() && !jtcatTxHold.txHeld()) {
         const results = data.results || [];
         // Answer a station calling us DIRECTLY first (abandoned callbacks, late
         // answers) — see jtcatTryAnswerDirectCaller. Only hunt a fresh CQ if we
@@ -24432,7 +24430,7 @@ function stopJtcat() {
   // Single-slice stops it via the engine's 'stopped' status; multi-slice has
   // no status listener, so stop it here for both.
   stopJtcatClockMonitor();
-  ft8Engine = null;
+  ft8Engine = null; jtcatHuntStatusClear(); jtcatTxStatePush();
   console.log('[JTCAT] Engine stopped');
 }
 
@@ -31028,7 +31026,7 @@ function connectRemote() {
       // (same defect class as the popout's optimistic label; KF0U 2026-07-17).
       remoteServer.broadcastJtcatTxStatus({ state: 'rx', txFreq: ft8Engine._txFreq, slot: nextSlot });
     }
-    remoteJtcatQso = { mode: 'cq', call: null, grid: null, phase: 'cq', txMsg, cqMsg: txMsg, report: null, sentReport: null, myCall, myGrid, txRetries: 0 };
+    jtcatTxHold.operatorStarts(true); remoteJtcatQso = { mode: 'cq', call: null, grid: null, phase: 'cq', txMsg, cqMsg: txMsg, report: null, sentReport: null, myCall, myGrid, txRetries: 0 };
     await remoteJtcatSetTxMsg(txMsg); // encode first, then enable TX
     ft8Engine._txEnabled = true;
     ft8Engine.tryImmediateTx();
@@ -31080,7 +31078,7 @@ function connectRemote() {
     }
     // Clicking another station abandons the running QSO, on this surface and
     // the window's: logged only if it was already complete (#519).
-    await jtcatSupersedeQsos(call, 'remote');
+    if (!data.auto) jtcatTxHold.operatorStarts(true); /* not the spot watcher */ await jtcatSupersedeQsos(call, 'remote');
     // Halt any active TX (e.g. CQ) so reply goes out on next boundary
     if (targetEngine._txActive) targetEngine.txComplete();
     // Hound mode: fox at 300–900 Hz, hounds must call 1000–4000 Hz (see the
@@ -31210,7 +31208,7 @@ function connectRemote() {
   remoteServer.on('jtcat-enable-tx', ({ enabled }) => {
     if (enabled) jtcatNoteOperatorAtRadio(); // turning TX on is the operator (transmit watchdog)
     else jtcatRr73WatchClear('TX turned off'); // #1243
-    if (ft8Engine) ft8Engine._txEnabled = enabled;
+    jtcatTxHold.txSwitch(enabled);
   });
 
   remoteServer.on('jtcat-auto-cq-mode', ({ mode }) => {
@@ -31322,7 +31320,7 @@ function connectRemote() {
     if (!ft8Engine || ft8Engine._mode !== 'PSK31') return;
     const t = String(text || '');
     if (!t.trim()) return;
-    ft8Engine._txEnabled = true;
+    jtcatTxHold.operatorStarts(true); ft8Engine._txEnabled = true;
     Promise.resolve(ft8Engine.setTxMessage(t)).then(() => {
       if (!ft8Engine || ft8Engine._mode !== 'PSK31') return;
       if (!ft8Engine.requestTx()) {
@@ -31382,7 +31380,7 @@ function connectRemote() {
   });
   remoteServer.on('js8-send', ({ text, to, reqId }) => {
     markUserActive();
-    js8HbLastActivity = Date.now();   // sending IS operator activity
+    js8HbLastActivity = Date.now(); jtcatTxHold.operatorStarts(true); // sending IS operator activity
     const r = js8Transmit(text, to);
     remoteServer.sendJs8SendResult({ ok: !!r.ok, error: r.error, text: r.text, frames: r.frames, waiting: r.waiting, reqId });
   });
@@ -31397,7 +31395,7 @@ function connectRemote() {
     markUserActive();
     js8HbAck = !!enabled;
     js8HbLastActivity = Date.now();
-    if (js8HbAck) js8HbAcked.clear();
+    if (js8HbAck) { js8HbAcked.clear(); jtcatTxHold.operatorStarts(true); }
     sendCatLog('[JS8] heartbeat auto-reply (HB ACK) ' + (js8HbAck ? 'ON' : 'off') + ' (remote)');
     js8PushStatus();
   });
@@ -42782,7 +42780,7 @@ const CloudShacks = require('./lib/cloud-shacks');
       if (jtcatSpotTarget) broadcastSpotTarget();
       // ...the hunt mode a phone may have set, and whether "Hunt: Event
       // stations" is on offer (the option is appended by JS from this).
-      jtcatPopoutWin.webContents.send('jtcat-auto-cq-state', jtcatAutoCqStatePayload());
+      jtcatPopoutWin.webContents.send('jtcat-auto-cq-state', jtcatAutoCqStatePayload()); jtcatTxStatePush();
       // ...and the radio's RF power, so the TX Pwr slider never opens blank.
       pushJtcatPopoutRigPower(true);
       // ...and the beacon's reported dBm (Auto follows its RF power, #268).
@@ -43320,7 +43318,7 @@ const CloudShacks = require('./lib/cloud-shacks');
     markUserActive();
     js8HbAck = !!on;
     js8HbLastActivity = Date.now();
-    if (js8HbAck) js8HbAcked.clear();
+    if (js8HbAck) { js8HbAcked.clear(); jtcatTxHold.operatorStarts(true); }
     sendCatLog('[JS8] heartbeat auto-reply (HB ACK) ' + (js8HbAck ? 'ON' : 'off'));
     js8PushStatus();
   });
@@ -43378,7 +43376,7 @@ const CloudShacks = require('./lib/cloud-shacks');
   // way while the radio sends it another. A bare string still works.
   ipcMain.handle('js8call-send', (_e, arg) => {
     markUserActive();
-    js8HbLastActivity = Date.now();   // sending IS operator activity
+    js8HbLastActivity = Date.now(); jtcatTxHold.operatorStarts(true); // sending IS operator activity
     if (arg && typeof arg === 'object') return js8Transmit(arg.text, arg.to);
     return js8Transmit(arg);
   });
@@ -45179,7 +45177,7 @@ const CloudShacks = require('./lib/cloud-shacks');
     }
     // Clicking another station abandons the running QSO, in the window and on
     // ECHOCAT: logged only if it was already complete (#519).
-    await jtcatSupersedeQsos(data.call, 'popout');
+    if (!data.auto) jtcatTxHold.operatorStarts(true); /* not the spot watcher */ await jtcatSupersedeQsos(data.call, 'popout');
     // Halt any active TX (e.g. CQ) so reply goes out on next boundary
     if (replyEngine._txActive) replyEngine.txComplete();
     // Hound mode (FT8 DXpedition): the Fox transmits at 300–900 Hz but
@@ -45415,7 +45413,7 @@ const CloudShacks = require('./lib/cloud-shacks');
     // (never the opposite of whatever decode came in last: an activator's CQ
     // wandered between slots from QSO to QSO).
     const nextSlot = jtcatCqSlot(ft8Engine);
-    popoutJtcatQso = { mode: 'cq', call: null, grid: null, phase: 'cq', txMsg, cqMsg: txMsg, report: null, sentReport: null, myCall, myGrid, txRetries: 0 };
+    jtcatTxHold.operatorStarts(true); popoutJtcatQso = { mode: 'cq', call: null, grid: null, phase: 'cq', txMsg, cqMsg: txMsg, report: null, sentReport: null, myCall, myGrid, txRetries: 0 };
     if (fdCtx) { popoutJtcatQso.fd = true; popoutJtcatQso.myExch = fdCtx.myExch; }
     ft8Engine._txEnabled = true;
     sendCatLog(`[JTCAT] CQ encoding: ${txMsg} slot=${nextSlot} @ ${ft8Engine._txFreq}Hz, quiet pick ${JtcatQuietFreq.describePick(quietPick)}`);
@@ -50279,7 +50277,7 @@ const CloudShacks = require('./lib/cloud-shacks');
   ipcMain.on('jtcat-enable-tx', (_e, enabled) => {
     if (enabled) jtcatNoteOperatorAtRadio(); // turning TX on is the operator (transmit watchdog)
     else jtcatRr73WatchClear('TX turned off'); // #1243
-    if (ft8Engine) ft8Engine._txEnabled = enabled;
+    jtcatTxHold.txSwitch(enabled);
   });
   ipcMain.on('jtcat-halt-tx', () => { jtcatHaltTxNow('Halt TX (JTCAT window)'); });
   // Options > Sounds, the Test buttons: the same path a real chime takes.
@@ -50318,7 +50316,7 @@ const CloudShacks = require('./lib/cloud-shacks');
     if (!ft8Engine || ft8Engine._mode !== 'PSK31') return;
     const t = String(text || '');
     if (!t.trim()) return;
-    ft8Engine._txEnabled = true;
+    jtcatTxHold.operatorStarts(true); ft8Engine._txEnabled = true;
     Promise.resolve(ft8Engine.setTxMessage(t)).then(() => {
       if (!ft8Engine || ft8Engine._mode !== 'PSK31') return;
       if (!ft8Engine.requestTx()) {
@@ -50340,7 +50338,7 @@ const CloudShacks = require('./lib/cloud-shacks');
     const t = String(p.text || '');
     if (!t.trim()) return;
     jttyCqToClearSpot(ft8Engine, t); // before the waveform is built at the (new) offset
-    ft8Engine._txEnabled = true;
+    jtcatTxHold.operatorStarts(true); ft8Engine._txEnabled = true;
     Promise.resolve(ft8Engine.setTxMessage(t, { profile: p.profile })).then((samples) => {
       if (!ft8Engine || ft8Engine._mode !== 'JTTY') return;
       if (!samples) return; // refused — encode-failed already logged it
@@ -50648,8 +50646,8 @@ const CloudShacks = require('./lib/cloud-shacks');
     jtcatAutoCqOwner = null;
     jtcatHuntFallbackMode = '';
     jtcatHuntQuietPeriods = 0;
-    if (!jtcatManager) jtcatManager = new JtcatManager();
-    jtcatManager.setSlotLock(jtcatTxSlotLock());
+    if (!jtcatManager) { jtcatManager = new JtcatManager(); jtcatManager.on('tx-enabled', jtcatTxStatePush); }
+    jtcatManager.setTxHold(jtcatTxHold); jtcatManager.setSlotLock(jtcatTxSlotLock());
 
     _jtcatSliceExchangeBand.clear();
     for (const s of slices) {
@@ -50710,7 +50708,7 @@ const CloudShacks = require('./lib/cloud-shacks');
         // (same logic as single-engine path in startJtcat)
         jtcatFullAutoCqWatchdog();
         // Run answers only callers heard on the slice it transmits on (ft8Engine).
-        if (engine === ft8Engine) jtcatRunCallersTick(data.results || []);
+        jtcatTxHold.tick(data.results); if (engine === ft8Engine) jtcatRunCallersTick(data.results || []);
         // #1243: watch a closed QSO's station on the slice that transmits.
         if (engine === ft8Engine) {
           jtcatRr73WatchTick('popout', data.results || [], engine);

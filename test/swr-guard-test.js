@@ -176,7 +176,7 @@ check('the abandon covers both owners, stops Run, and clears + notifies', () => 
 });
 
 check('Hunt does not engage a caller while the latch holds, and says so once per latch', () => {
-  assert.ok(/if \(myCall && myGrid && ft8Engine && !jtcatSwrLatchBlocksHunt\(\)\) \{/.test(mainSrc), 'Hunt engagement is not gated on the latch');
+  assert.ok(/if \(myCall && myGrid && ft8Engine && !jtcatSwrLatchBlocksHunt\(\)( && !jtcatTxHold\.txHeld\(\))?\) \{/.test(mainSrc), 'Hunt engagement is not gated on the latch');
   const at = mainSrc.indexOf('function jtcatSwrLatchBlocksHunt(');
   const body = mainSrc.slice(at, mainSrc.indexOf('\n}', at));
   assert.ok(/if \(!_swrHuntNoted\) \{/.test(body), 'must log once, not every period');
