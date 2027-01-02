@@ -835,6 +835,7 @@ const TESTS = [
   'test/page-script-globals-test.js', // one top-level scope per page: a second const of the same name stops a script (WB3EGD, the dead 1.13.5 audio heal)
   'test/window-min-size-test.js',     // N0KAH: no window shrinks past its own controls
   'test/bandspread-window-test.js',   // the Bandspread window (main/bandspread-window.js) started with fakes
+  'test/vfo-window-test.js',          // the VFO window (main/vfo-window.js) started with fakes: two sizes, two places, closing
   'test/window-rules-test.js',        // every window opens in the theme and remembers its place
   'test/window-layout-test.js',       // #1159: the layout comes back across monitors (display by id, missing display, mixed DPI, maximized) and which windows reopen
   'test/mac-frameless-windows-test.js', // #866: every visible frameless window keeps the macOS traffic lights; the APRS and JTCAT map title bars keep their own controls on a Mac

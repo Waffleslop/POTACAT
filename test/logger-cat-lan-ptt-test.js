@@ -133,7 +133,7 @@ function rig({ enabled = true, window = true, maxMs = 180000 } = {}) {
   assert.ok(/hooks\.onAction\(r\.action, sock\)/.test(readSrc(path.join(__dirname, '..', 'lib', 'ts2000-cat-server.js'))), 'the server says which connection');
   assert.ok(/sock\.on\('close', \(\) => \{[\s\S]{0,200}_loggerCatLan\.disconnect\(sock\);/.test(main), 'main releases on that connection\'s close');
   assert.ok(/function stopLoggerCat\(\) \{\s*_loggerCatLan\.stop\('Logger CAT stopped'\);/.test(main), 'stopping Logger CAT releases');
-  assert.ok(/vfoPopoutWin = null;\s*_loggerCatLan\.stop\('the VFO window closed'\);/.test(main), 'the window closing releases');
+  assert.ok(/onClosed: \(\) => _loggerCatLan\.stop\('the VFO window closed'\),/.test(main) && /vfoPopoutWin = null;\s*windows\.set\('vfo', vfoPopoutWin\);\s*onClosed\(\);/.test(main), 'the window closing releases');
   ok('3. the keying program\'s connection dropping releases at once; others do not');
 
   // ---- 4. Off by default --------------------------------------------------
