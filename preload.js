@@ -6,6 +6,8 @@ const { contextBridge, ipcRenderer, shell, webFrame } = require('electron');
 // that needs those has to live in main and reach the renderer via IPC.
 
 contextBridge.exposeInMainWorld('api', {
+  cwAchievements: request => ipcRenderer.invoke('cw-achievements', request),
+  onCwAchievements: callback => ipcRenderer.on('cw-achievements-update', (_event, state) => callback(state)),
   // Waterfall palette (lib/waterfall-palettes.js), one setting for every waterfall window.
   getWaterfallPalette: () => ipcRenderer.invoke('get-waterfall-palette'),
   setWaterfallPalette: (id) => ipcRenderer.invoke('set-waterfall-palette', id),
