@@ -5,6 +5,7 @@ const { KiwiSdrClient } = require('../lib/kiwisdr');
 const { WebSdrClient } = require('../lib/websdr');
 const RtlTcpAudio = require('../lib/rtltcp-audio');
 const SdrConnectAudio = require('../lib/sdrconnect-audio');
+const SdrConnect = require('../lib/sdrconnect-client');
 const SdrConnectProto = require('../lib/sdrconnect-protocol');
 
 /**
@@ -203,6 +204,16 @@ function close() {
   kiwiActive = false;
 }
 
+// (Earlier this block wrapped sendCatFrequency to also retune the kiwi on
+// every cat 'frequency' poll response. That race-conditioned with the
+// spot-click path: the rig takes ~500 ms to process FA<new>, so the next
+// poll responds with the OLD frequency, and the wrapper would yank the
+// kiwi back to the previous tuning every second. tuneRadio() and the
+// 'tune' / 'apply-vfo-profile' IPC handlers already retune the kiwi
+// directly with the authoritative spot data, so the wrapper was strictly
+// harmful and is removed. External rig tunes (knob, SmartSDR app) no
+// longer auto-follow the kiwi — acceptable; that path needs a real
+// race-protection design before re-introducing.)
 function register() {
   ipcMain.on('kiwi-connect', connect);
   ipcMain.on('kiwi-disconnect', () => { close(); sdr.closed(); });
@@ -211,6 +222,12 @@ function register() {
       const m = (mode || 'usb').toLowerCase().replace('digu', 'usb').replace('digl', 'lsb').replace('pktusb', 'usb').replace('pktlsb', 'lsb');
       kiwiClient.tune(freqKhz, m);
     }
+  });
+  // Settings > Radio, Band scope from an SDR, SDRconnect: is it there, which receivers. Read-only.
+  ipcMain.handle('sdrconnect-probe', async (/** @type {any} */ _e, /** @type {any} */ { host, port } = {}) => {
+    const h = String(host || '127.0.0.1').trim() || '127.0.0.1';
+    const p = parseInt(port, 10) || SdrConnectProto.DEFAULT_PORT;
+    try { return await SdrConnect.probeSdrConnect(h, p); } catch (/** @type {any} */ e) { return { ok: false, problem: SdrConnectProto.describeSdrConnectError('unreachable', { host: h, port: p, detail: e && e.message }) }; }
   });
 }
 

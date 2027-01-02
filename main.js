@@ -43750,12 +43750,6 @@ const TunnelClaim = require('./lib/tunnel-claim');
     return { ...stationSetupPayload(rigId), message };
   });
   ipcMain.handle('icom-scope-capture', () => icomScopeCapture(30));
-  // Settings > Radio, Band scope from an SDR, SDRconnect: is it there, which receivers. Read-only.
-  ipcMain.handle('sdrconnect-probe', async (_e, { host, port } = {}) => {
-    const h = String(host || '127.0.0.1').trim() || '127.0.0.1';
-    const p = parseInt(port, 10) || SdrConnectProto.DEFAULT_PORT;
-    try { return await SdrConnect.probeSdrConnect(h, p); } catch (e) { return { ok: false, problem: SdrConnectProto.describeSdrConnectError('unreachable', { host: h, port: p, detail: e && e.message }) }; }
-  });
   ipcMain.on('scope-enable-on-radio', () => {
     // Remote shack: its own Enable (SCU-LAN10 on the shack's FT-710).
     if (isRemoteMode()) { if (isRemoteLinked()) remoteClient.sendRaw({ type: 'scope-enable-radio' }); else refuseRemoteNotLinked(null); return; }
@@ -44568,19 +44562,6 @@ const TunnelClaim = require('./lib/tunnel-claim');
   sstvStylePacks.register(); // SSTV style packs: main/sstv-style-packs.js
 
   sdrConnect.register();
-
-  // KiwiSDR bridge listeners are now inside connectRemote()
-
-  // (Earlier this block wrapped sendCatFrequency to also retune the kiwi on
-  // every cat 'frequency' poll response. That race-conditioned with the
-  // spot-click path: the rig takes ~500 ms to process FA<new>, so the next
-  // poll responds with the OLD frequency, and the wrapper would yank the
-  // kiwi back to the previous tuning every second. tuneRadio() and the
-  // 'tune' / 'apply-vfo-profile' IPC handlers already retune the kiwi
-  // directly with the authoritative spot data, so the wrapper was strictly
-  // harmful and is removed. External rig tunes (knob, SmartSDR app) no
-  // longer auto-follow the kiwi — acceptable; that path needs a real
-  // race-protection design before re-introducing.)
 
   // A band button (VFO window, main window): where to go on that band. The
   // radio's last frequency there, or the button's own preset (#680). A remote

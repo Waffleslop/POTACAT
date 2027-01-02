@@ -20,9 +20,10 @@ const client = (kind) => class extends EventEmitter {
 const fakes = {
   '../lib/kiwisdr': { KiwiSdrClient: client('kiwi') }, '../lib/websdr': { WebSdrClient: client('websdr') },
   '../lib/rtltcp-audio': { RtlTcpAudioClient: client('rtl'), probeRtlTcp: async () => probe.answer },
+  '../lib/sdrconnect-client': { probeSdrConnect: async (h, p) => { probe.at = [h, p]; if (probe.refuse) throw new Error('refused'); return { ok: true }; } },
   '../lib/sdrconnect-audio': { SdrConnectAudioClient: client('sdrconnect') },
 };
-const ipcMain = new EventEmitter(); ipcMain.handle = () => {};
+const ipcMain = new EventEmitter(); ipcMain.handle = (n, fn) => { ipcMain.asked = { ...ipcMain.asked, [n]: fn }; };
 const electron = { ipcMain, webContents: { getAllWebContents: () => [{ send: (...a) => told.push(['all', ...a]) }] } };
 const load = /** @type {any} */ (Module)._load;
 /** @type {any} */ (Module)._load = function (id, ...rest) { return id === 'electron' ? electron : fakes[id] || load.call(this, id, ...rest); };
@@ -211,6 +212,14 @@ test('JTCAT receiving from the SDR: it goes to JTCAT\'s dial and is decoded, hea
   const u = start(); u.jtcatHz = 7074000;
   const d = await u.up(); d.emit('audio', new Float32Array(1200), 12000);
   assert.deepStrictEqual([d.did[1], u.fed, u.jtcat.jtcatWebSdrFollowDial(21074)], [['tune', 14074, 'usb'], [], false]);
+});
+test('Settings asks whether SDRconnect is there: one question, and a refusal is explained', async () => {
+  start();
+  const ask = (...a) => ipcMain.asked['sdrconnect-probe']({}, ...a);
+  assert.deepStrictEqual([await ask(), probe.at, await ask({ host: ' pi ', port: '6000' }), probe.at], [{ ok: true }, ['127.0.0.1', 5454], { ok: true }, ['pi', 6000]]);
+  probe.refuse = true;
+  const r = await ask({ host: 'pi' });
+  assert.ok(r.ok === false && r.problem && !made.length, JSON.stringify(r));
 });
 test('what the main window is told at load: an SDR is listed, and its reach', () => {
   const t = start();
