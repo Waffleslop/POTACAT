@@ -289,7 +289,7 @@ async function openSettingsDialog(tab) {
     syncMeterBoxShown();
   }
   document.getElementById('set-show-meter').checked = meterBoxVisible;
-  document.getElementById('set-show-qsos-today').checked = s.showQsosToday !== false; document.getElementById('set-show-header-ka').checked = s.showHeaderKA === true;
+  document.getElementById('set-show-qsos-today').checked = s.showQsosToday !== false; document.getElementById('set-show-header-ka').checked = s.showHeaderKA === true; streakPill.fillSettings(s);
   setEnableBandActivity.checked = s.enableBandActivity === true;
   setShowBearing.checked = s.showBearing === true;
   setEnableSplitView.checked = s.enableSplitView !== false;

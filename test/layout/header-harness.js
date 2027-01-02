@@ -28,7 +28,7 @@ const MEASURE = (ka) => `(() => {
   document.getElementById('header-ka').classList.toggle('hidden', ${!ka});
   document.getElementById('header-k').textContent = '4';
   document.getElementById('header-a').textContent = '27';
-  for (const id of ['cw-keyer-status', 'rig-panel-btn', 'parks-stats-toggle', 'remote-ptt-btn']) { const e = document.getElementById(id); if (e) e.classList.remove('hidden'); }
+  for (const id of ['qsos-today', 'streak-pill', 'cw-keyer-status', 'rig-panel-btn', 'parks-stats-toggle', 'remote-ptt-btn']) { const e = document.getElementById(id); if (e) e.classList.remove('hidden'); }
   document.getElementById('utc-clock').textContent = '14:02:33z';
   document.getElementById('cat-status').textContent = 'IC-7300';
   document.getElementById('spot-count').textContent = '66 spots';

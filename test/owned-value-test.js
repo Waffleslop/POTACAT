@@ -238,6 +238,7 @@ const settingsReaders = [
   ['contact-details', { qrz: { configured: true, lookupDetails: async () => null } }, (m) => { m.contactCardData({ call: 'W1AW' }); }],
   ['worked-roster', { dialHz: () => 0, dialMode: () => '' }, (m) => m.workedOverlayState()],
   ['worked-parks', { app: { getPath: () => '' } }, (m) => m.loadWorkedParks()],
+  ['streak', { worked: () => [] }, (m) => { m.forPanel(); }],
   ['expeditions', { app: {} }, (m) => { m.getClublogApiKey(); }],
   ['dxcc', { app: { getPath: () => '' }, ctyOwner: owning({ entities: [] }) }, (m) => { m.buildDxccData(); }],
 ];
