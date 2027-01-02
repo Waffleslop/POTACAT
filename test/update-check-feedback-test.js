@@ -149,4 +149,44 @@ t('the renderer shows the status the main process sends', () => {
   assert.ok(/showLogToast\(/.test(app.slice(i, i + 800)));
 });
 
+t('a main-window message leaves when asked to, not before, and a sticky one only on a click (#1590)', () => {
+  const taken = (from) => { const i = app.indexOf(from); assert.ok(i > 0, from); return app.slice(i, app.indexOf('\n}\n', i) + 2); };
+  const shown = [], timers = [];
+  const el = () => { const o = /** @type {any} */ ({ classList: { add: () => { o.mic = true; } }, style: {}, on: {}, appendChild() {}, addEventListener: (n, fn) => { o.on[n] = fn; }, remove: () => { o.parentNode = null; shown.splice(shown.indexOf(o), 1); } }); return o; };
+  const document = { querySelector: (/** @type {string} */ q) => (shown[0] && (!q.includes('mac-mic') || shown[0].mic) ? shown[0] : null), createElement: el, body: { appendChild: (o) => { o.parentNode = document.body; shown.push(o); } } };
+  const window = { api: { onAppNotice: (fn) => { window.say = fn; }, onMacMicNotice: (fn) => { window.mic = fn; } } };
+  // eslint-disable-next-line no-new-func
+  new Function('document', 'window', 'AppMessage', 'setTimeout', taken('\nfunction showLogToast(') + taken('\nif (window.api.onMacMicNotice) {') + taken('\nif (window.api.onAppNotice) {'))(document, window, require('../lib/app-message'), (fn, ms) => timers.push({ fn, ms }));
+  window.say({ message: 'address', duration: 12000 });
+  assert.deepStrictEqual([shown[0].textContent, shown[0].style.animationDuration, timers[0].ms], ['address', '12000ms', 12000]);
+  timers[0].fn(); assert.strictEqual(shown.length, 0);
+  window.say({ text: 'nobody can hear it', kind: 'warn' }); // the other way a sender writes it (#1591)
+  assert.deepStrictEqual([shown[0].textContent, shown[0].className], ['nobody can hear it', 'log-toast warn']); shown[0].remove(); timers.pop();
+  window.say({ message: 'not reachable', warn: true, sticky: true, duration: 0 });
+  assert.deepStrictEqual([timers.length, shown[0].className], [1, 'log-toast warn sticky']);
+  // Other messages come and go over it, and it is back after them; clicked, or settled, it stays away.
+  window.say({ message: 'Logged' }); window.say({ message: 'Spotted' }); assert.strictEqual(shown[0].textContent, 'Spotted');
+  timers[1].fn(); assert.strictEqual(shown.length, 1); timers[2].fn(); assert.deepStrictEqual([shown.length, shown[0].textContent], [1, 'not reachable']);
+  shown[0].on.click({ target: shown[0] }); assert.strictEqual(shown.length, 0);
+  window.say({ message: 'not reachable', sticky: true }); window.say({ message: 'Logged' }); window.say({ message: 'server is up', clears: true });
+  timers.at(-1).fn(); assert.strictEqual(shown.length, 0);
+  // Under the microphone message (macOS): back when that is clicked or clears itself. An old timer never brings it back.
+  const mic = { message: 'no microphone', show: true }, top = () => [shown.length, shown[0].textContent];
+  window.say({ message: 'not reachable', sticky: true }); window.say({ message: 'not reachable', sticky: true }); window.mic(mic); window.mic({ show: false }); assert.deepStrictEqual(top(), [1, 'not reachable']);
+  window.mic(mic); timers.forEach((x) => x.fn()); assert.deepStrictEqual(top(), [1, 'no microphone']);
+  shown[0].on.click({ target: shown[0] }); assert.deepStrictEqual(top(), [1, 'not reachable']);
+  shown[0].on.click({ target: shown[0] }); assert.strictEqual(shown.length, 0);
+  assert.ok(/ECHOCAT is off', duration: 5000, clears: true/.test(main)); assert.ok(/server is up on port[^\n]*clears: true/.test(main));
+  assert.ok(/<script src="\.\.\/lib\/app-message\.js"><\/script>/.test(require('fs').readFileSync(require('path').join(__dirname, '..', 'renderer', 'index.html'), 'utf8')));
+});
+
+t('every message sent to the main window is written in a way it reads (#1591)', () => {
+  const sent = [...main.matchAll(/send\('app-notice', \{\s*(\w+)/g)].map((m) => m[1]);
+  assert.ok(sent.length > 40);
+  assert.strictEqual(sent.length, main.split("send('app-notice'").length - 1, 'each one is written out where it is sent');
+  const cloud = [...readSrc(require('path').join(__dirname, '..', 'lib', 'cloud-ipc.js')).matchAll(/sendToRenderer\('app-notice', \{\s*(\w+)/g)].map((m) => m[1]);
+  assert.ok(cloud.length); sent.push(...cloud);
+  assert.deepStrictEqual(sent.filter((k) => !require('../lib/app-message').notice({ [k]: 'x' })), []);
+});
+
 console.log(`\n${passed} passed`);
