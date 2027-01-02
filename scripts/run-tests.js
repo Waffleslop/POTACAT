@@ -844,6 +844,7 @@ const TESTS = [
   'test/log-reads-test.js', // answers read from the log (main/log-reads.js), from a log of the test's own
   'test/voice-macro-files-test.js', // voice macro recordings and a device's VFO profiles (main/) started with fakes
   'test/pairing-files-test.js', // the Pair my device screen, pairing through the Cloud and the launcher buttons (main/) started with fakes
+  'test/echocat-cloud-account-test.js', // the Cloud account as an ECHOCAT device uses it (main/) started with fakes
   'test/window-rules-test.js',        // every window opens in the theme and remembers its place
   'test/window-layout-test.js',       // #1159: the layout comes back across monitors (display by id, missing display, mixed DPI, maximized) and which windows reopen
   'test/mac-frameless-windows-test.js', // #866: every visible frameless window keeps the macOS traffic lights; the APRS and JTCAT map title bars keep their own controls on a Mac

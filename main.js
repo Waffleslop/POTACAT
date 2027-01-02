@@ -29879,158 +29879,6 @@ function connectRemote() {
     console.log('[Echo CAT] Custom CAT buttons updated from phone');
   });
 
-  // ── Cloud Sync via ECHOCAT ──────────────────────────────────────
-  remoteServer.on('cloud-login', async (msg, reply) => {
-    const result = await ipcMain.handle('cloud-login', null, msg.email, msg.password).catch(e => ({ error: e.message }));
-    // IPC handles are already registered, invoke them directly
-    reply(result || { error: 'No handler' });
-  });
-
-  // Bridge ECHOCAT cloud messages to the existing IPC handlers
-  const cloudBridge = (event, handler) => {
-    remoteServer.on(event, async (...args) => {
-      const reply = args[args.length - 1]; // last arg is always the reply callback
-      try {
-        const result = await handler(...args.slice(0, -1));
-        reply(result);
-      } catch (err) {
-        reply({ error: err.message });
-      }
-    });
-  };
-
-  // ECHOCAT ask 2026-11-21 item 3 (Casey: yes; this one case changes "the door
-  // is set at the desktop only"): an owner device turns the Cloud Tunnel ON,
-  // only while the account has Cloud access. A Guest Pass never reaches here
-  // (remote-server refuses it). Off stays a desktop choice.
-  cloudBridge('cloud-tunnel-enable', async () => {
-    if (!cloudTunnel) return { ok: false, error: 'not_ready', message: 'The Cloud Tunnel is not ready on the desktop yet.' };
-    if (!settings.cloudAccessToken) return { ok: false, error: 'signed_out', message: 'Sign in to POTACAT Cloud first.' };
-    if (!CloudBillingUi.hasAccess(settings.cloudSubscriptionCache)) return { ok: false, error: 'no_access', message: 'This account has no Cloud access. Start a trial or subscribe first.' };
-    if (cloudTunnel.getState().enabled && !cloudTunnel.getState().addressGone) return { ok: true };
-    const st = await cloudTunnel.enable({});
-    if (st.enabled && settings.cloudTunnelUserOff) { delete settings.cloudTunnelUserOff; saveSettings(settings); }
-    sendCatLog('[cloud-tunnel] turned on from an ECHOCAT device (the account has Cloud access)');
-    return { ok: true };
-  });
-
-  // Remove the direct handler above and use the bridge pattern for all cloud events
-  remoteServer.removeAllListeners('cloud-login');
-  cloudBridge('cloud-login', async (msg) => {
-    if (!cloudIpc) return { error: 'Cloud not initialized' };
-    const sync = cloudIpc.getCloudSync();
-    const deviceId = (() => { if (!settings.cloudDeviceId) { settings.cloudDeviceId = require('crypto').randomUUID(); saveSettings(settings); } return settings.cloudDeviceId; })();
-    const result = await sync._post('/v1/auth/login', { email: msg.email, password: msg.password, deviceId }, true);
-    settings.cloudAccessToken = result.accessToken;
-    settings.cloudRefreshToken = result.refreshToken;
-    settings.cloudUser = result.user;
-    saveSettings(settings);
-    // Same funnel as the Settings-tab login: fresh client for the NEW
-    // tokens (the old one kept the previous session's until restart) and
-    // a device re-registration so the heartbeat isn't on the old client.
-    cloudIpc.cloudSessionChanged('signin');
-    return { success: true, user: result.user };
-  });
-
-  cloudBridge('cloud-register', async (msg) => {
-    if (!cloudIpc) return { error: 'Cloud not initialized' };
-    const sync = cloudIpc.getCloudSync();
-    const deviceId = (() => { if (!settings.cloudDeviceId) { settings.cloudDeviceId = require('crypto').randomUUID(); saveSettings(settings); } return settings.cloudDeviceId; })();
-    const result = await sync._post('/v1/auth/register', { email: msg.email, password: msg.password, callsign: msg.callsign, displayName: msg.callsign, deviceId, signup: { client: 'echocat-device', entry: 'settings' } }, true);
-    settings.cloudAccessToken = result.accessToken;
-    settings.cloudRefreshToken = result.refreshToken;
-    settings.cloudUser = result.user;
-    // Same as the desktop's own sign-up (lib/cloud-ipc.js): a new account syncs from the first contact.
-    settings.cloudSyncEnabled = true;
-    saveSettings(settings);
-    // Fresh client + device registration (see cloud-login above) so the
-    // welcome screen's "find your shacks" flow has this desktop at once.
-    cloudIpc.cloudSessionChanged('register');
-    return { success: true, user: result.user };
-  });
-
-  cloudBridge('cloud-logout', async () => {
-    teardownCloudDeviceHeartbeat();
-    if (settings.cloudRefreshToken) {
-      try {
-        const sync = cloudIpc.getCloudSync();
-        await sync._post('/v1/auth/logout', { refreshToken: settings.cloudRefreshToken }, true);
-      } catch {}
-    }
-    settings.cloudAccessToken = null;
-    settings.cloudRefreshToken = null;
-    settings.cloudUser = null;
-    settings.cloudLastSyncTimestamp = null;
-    settings.cloudLastSyncAt = null;
-    saveSettings(settings);
-    // Drop the cached client (and its sync timer) and the device heartbeat
-    // so nothing keeps talking to the cloud with the signed-out tokens.
-    if (cloudIpc) cloudIpc.cloudSessionChanged('signout');
-    return { success: true };
-  });
-
-  cloudBridge('cloud-get-status', async () => {
-    if (!settings.cloudAccessToken) return { loggedIn: false };
-    // The web client's Cloud section draws the trial countdown, the billing
-    // strip and the subscribe/manage buttons from `subscription` (live, with
-    // the cached copy when the cloud is unreachable) — the same object the
-    // desktop card renders from.
-    const subscription = cloudIpc ? ((await cloudIpc.refreshSubscription('web-status')) || cloudIpc.cachedSubscription()) : null;
-    return {
-      loggedIn: true,
-      user: settings.cloudUser,
-      subscription,
-      localQsos: localQsoCount(),
-      checkout: cloudIpc ? cloudIpc.checkoutState() : null,
-      lastSyncAt: settings.cloudLastSyncAt,
-      ...(cloudIpc ? cloudIpc.pendingStatus() : { pendingChanges: 0 }),
-      sync: {
-        totalQsos: settings.cloudTotalQsos ?? null,
-        deviceCount: settings.cloudDeviceCount ?? null,
-      },
-    };
-  });
-
-  // Stripe from an ECHOCAT client (web + app): main mints the URL and hands
-  // it back; the CLIENT opens it in its own browser/tab, because the system
-  // browser on the shack PC is no use to a phone. The checkout watch still
-  // runs here, so the activation reaches every surface.
-  cloudBridge('cloud-stripe-checkout', async (msg) => {
-    if (!cloudIpc) return { error: 'Cloud not initialized' };
-    return cloudIpc.startCheckout(msg && msg.plan, 'echocat', { noOpen: true });
-  });
-  cloudBridge('cloud-stripe-portal', async () => {
-    if (!cloudIpc) return { error: 'Cloud not initialized' };
-    return cloudIpc.portalUrl();
-  });
-
-  cloudBridge('cloud-sync-now', async () => {
-    if (!cloudIpc) return { error: 'Cloud not initialized' };
-    // The same cycle as the desktop button. This used to pass no-op
-    // callbacks, so a sync started from a mobile device advanced the pull
-    // cursor past QSOs it then threw away.
-    return cloudIpc.syncNow();
-  });
-
-  cloudBridge('cloud-bulk-upload', async () => {
-    if (!cloudIpc) return { error: 'Cloud not initialized' };
-    return cloudIpc.uploadFullLog();
-  });
-
-  cloudBridge('cloud-verify-subscription', async () => {
-    if (!cloudIpc) return { error: 'Cloud not initialized' };
-    const sync = cloudIpc.getCloudSync();
-    return await sync.verifySubscription();
-  });
-
-  cloudBridge('cloud-save-bmac-email', async (bmacEmail) => {
-    if (!cloudIpc) return { error: 'Cloud not initialized' };
-    settings.cloudBmacEmail = bmacEmail;
-    saveSettings(settings);
-    const sync = cloudIpc.getCloudSync();
-    return await sync._authedRequest('POST', '/v1/subscription/set-bmac-email', { bmacEmail });
-  });
-
   // Enable remote CW if setting is on
   if (settings.remoteCwEnabled) {
     remoteServer.setCwEnabled(true);
@@ -41080,6 +40928,9 @@ const shackList = require('./main/shack-list')({
   ipcMain, windows, getSettings: () => settings, saveSettings, sendCatLog, getRemoteServer: () => remoteServer,
 });
 
+const echocatCloudAccount = require('./main/echocat-cloud-account')({
+  onRemoteServer, settingsOwner, tunnelOwner, saveSettings, sendCatLog, getCloudIpc: () => cloudIpc, teardownCloudDeviceHeartbeat, localQsoCount,
+});
 const pairingScreen = require('./main/pairing-screen')({
   ipcMain, onRemoteServer, getRemoteServer: () => remoteServer, settingsOwner, tunnelOwner, sendCatLog, _pairQrParamsFor, ensureTailscaleCertReady,
 });

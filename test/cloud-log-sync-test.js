@@ -650,7 +650,7 @@ check('wiring: sign-in schedules the catch-up (never on sign-out); boot runs it 
   assert.ok(/function pushJournal\(\) \{\s*const view = myJournal\(\);/.test(ipc), 'the push view is built on the owner view');
   const main = readSrc(path.join(__dirname, '..', 'main.js'));
   assert.ok(/cloudIpc\.reconcileWithCloud\('boot'\)/.test(main));
-  assert.ok(/cloudIpc\.pendingStatus\(\)/.test(main) && !/cloudIpc\.journal\.length/.test(main), 'ECHOCAT status counts only this account');
+  assert.ok(/getCloudIpc\(\)\.pendingStatus\(\)/.test(main) && !/[cC]loudIpc(\(\))?\.journal\.length/.test(main), 'ECHOCAT status counts only this account');
 });
 
 // ── source guards on main.js ──────────────────────────────────────────────
@@ -659,7 +659,7 @@ check('main.js: every log write goes through lib/qso-log.js', () => {
   for (const banned of ['rewriteAdifFile(', 'appendRawQso(', 'appendQso(', 'appendImportedQso(', 'journalCreate(', 'journalUpdate(', 'journalDelete(']) {
     assert.ok(!src.includes(banned), `main.js still calls ${banned}`);
   }
-  assert.ok(/cloudBridge\('cloud-sync-now'[\s\S]{0,400}cloudIpc\.syncNow\(\)/.test(src), 'mobile Sync Now uses the shared cycle');
+  assert.ok(/cloudBridge\('cloud-sync-now'[\s\S]{0,400}getCloudIpc\(\)\.syncNow\(\)/.test(src), 'mobile Sync Now uses the shared cycle');
   assert.ok(!/journal\.clear\(\)/.test(src), 'full upload must not clear pending edits');
 });
 

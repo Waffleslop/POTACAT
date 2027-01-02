@@ -37,6 +37,7 @@
 | Sound | `linux-sound-capture.js` | On Linux: list raw ALSA devices, start and stop captures, stop them all at quit |
 | Logbook | `log-reads.js` | Read the log for the windows: counts per mode, the last ten, all contacts, today, and where calls are. Changes and deletes stay in `main.js` |
 | Voice macros | `voice-macro-files.js` | The recordings, their labels, and telling the VFO window and the devices. Playing one stays in `main.js` |
+| ECHOCAT messages | `echocat-cloud-account.js` | Sign in and out, status, sync, upload and paying, asked by a device. Which devices may ask is decided in `lib/remote-server.js` |
 | ECHOCAT messages | `echocat-vfo-profiles.js` | Clean, save and show the VFO profile list a device edits. Applying one stays in `main.js` |
 | Windows | `window-look.js` | Open every window in the theme, with its frame and icon, where it was the last time |
 | ECHOCAT audio | `remote-audio-health.js` | Take the audio window's report that the radio's audio is silent or back, tell the phone, and answer the status push. Audio set-up, the TX meter and everything that keys stay in `main.js` |
