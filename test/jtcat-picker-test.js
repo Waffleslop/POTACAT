@@ -19,7 +19,21 @@ function test(name, fn) {
 test('the band and mode selects stay in the DOM as the sources of truth', () => {
   for (const id of ['jp-band', 'jp-mode', 'jp-auto-cq', 'jp-enable-tx']) assert.ok(html.includes('id="' + id + '"'), id);
   assert.ok(/class="jp-src-selects" hidden/.test(html));
-  assert.ok(/id="jp-enable-tx" class="jp-btn" hidden/.test(html));
+});
+test('the TX switch is in sight, right before HALT, and says what a press does (#2220)', () => {
+  const tag = /<button id="jp-enable-tx"[^>]*>TX Off<\/button>\s*<!--[^>]*-->\s*<button id="jp-halt-tx"/.exec(html.replace(/<!--[\s\S]*?-->/g, '<!---->'));
+  assert.ok(tag && !/ hidden/.test(tag[0]), 'visible, beside HALT');
+  const at = js.indexOf('  function setTxOnState(on) {');
+  const el = () => ({ cls: {}, attrs: {}, classList: { toggle(c, on) { this.o[c] = on; } }, setAttribute(k, v) { this.attrs[k] = v; } });
+  const b = el(), halt = el(); b.classList.o = b.cls; halt.classList.o = halt.cls;
+  const show = new Function('enableTxBtn', 'haltTxBtn', 'var txEnabled;' + js.slice(at, js.indexOf('\n  }\n', at) + 4) + 'return setTxOnState;')(b, halt);
+  show(true);
+  assert.deepStrictEqual([b.textContent, b.cls.active, b.attrs['aria-pressed'], halt.cls.armed], ['TX On', true, 'true', true]);
+  assert.match(b.title, /^TX is on\. Press to turn it off: nothing is sent by itself/);
+  show(false);
+  assert.deepStrictEqual([b.textContent, b.cls.active, b.attrs['aria-pressed'], halt.cls.armed], ['TX Off', false, 'false', false]);
+  assert.match(b.title, /^TX is off\. Press to turn it on\.$/);
+  assert.ok(/body\.jp-msk144 #jp-hunt-status:not\(\.jp-tx-off\)/.test(html), 'the TX is off line shows in MSK144 too');
 });
 test('picker: taps only pick; Switch drives the selects; hidden bands stay out', () => {
   assert.ok(/if \(bo\.hidden && band !== curBand\) return;/.test(js), 'rig-bands filter');

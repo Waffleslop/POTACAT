@@ -571,14 +571,14 @@ function _applyPopoutTheme(payload) {
     if (resendRr73Toggle) resendRr73Toggle.classList.toggle('active', resendRr73);
   }
   var enableTxBtn = document.getElementById('jp-enable-tx');
-  // The TX button is a STATE indicator (Casey 2026-07-16): green "TX On" while
-  // armed, grey "TX Off" while not — label and color always agree. Every place
-  // that arms/disarms TX goes through this one setter.
+  // The TX button is a STATE indicator: green "TX On" while armed, grey "TX Off"
+  // while not. Every place that arms/disarms TX goes through this one setter.
   function setTxOnState(on) {
     txEnabled = !!on;
     if (enableTxBtn) {
       enableTxBtn.classList.toggle('active', txEnabled);
-      enableTxBtn.textContent = txEnabled ? 'TX On' : 'TX Off';
+      enableTxBtn.textContent = txEnabled ? 'TX On' : 'TX Off'; enableTxBtn.setAttribute('aria-pressed', String(txEnabled));
+      enableTxBtn.title = txEnabled ? 'TX is on. Press to turn it off: nothing is sent by itself until you turn it on again.' : 'TX is off. Press to turn it on.';
     }
     // HALT shows the state now: solid red while TX is on.
     if (haltTxBtn) haltTxBtn.classList.toggle('armed', txEnabled);
@@ -3896,7 +3896,7 @@ function _applyPopoutTheme(payload) {
     window.api.onJtcatHuntStatus(function (st) {
       if (!st || st.off || !st.text) { huntStatusEl.hidden = true; huntStatusEl.textContent = ''; return; }
       huntStatusEl.hidden = false;
-      huntStatusEl.textContent = st.text;
+      huntStatusEl.textContent = st.text; huntStatusEl.classList.toggle('jp-tx-off', !!st.txOff); // shown in MSK144 too
     });
   }
 
