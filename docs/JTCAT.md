@@ -89,7 +89,7 @@ Rule: a setting that is operating policy is per profile; a setting about this ma
 - A message already on the air goes out to its end, as before. Halt is not TX off: it ends Run and Hunt and sets no hold.
 - Run that was on while the operator, with TX off, called a station or sent a CQ is owed its CQ: it goes on when that
   contact is over (createRunOwed). A CQ being built (freshCq, runWanted) is dropped if a station is picked, the contact
-  cancelled or TX turned off meanwhile.
+  cancelled or TX turned off meanwhile. A Cancel, or a Skip that gives up, ends what Run was owed (`cancelled`).
 - Call now on an armed spot with TX off replaces a contact or a Run that only waits.
 - A Guest Pass: the owner's choice is kept when it starts and comes back when it ends (lend, giveBack), so the guest's
   own TX on or off lasts as long as the pass. With TX off, the owner's Run, Hunt and contact are put down at the start;
@@ -101,7 +101,8 @@ Rule: a setting that is operating policy is per profile; a setting about this ma
   except while the window drives an older shack that does not say. While held: "TX is off" in the Hunt line (also on
   devices, each cycle), "Run: TX off" on the Run button, and one notice for each thing held.
 - On the wire: `jtcat-ultracat-state` carries `txOff` (held) and `txOn` (what the TX button shows), sent when either
-  changes and replayed at connect. ECHOCAT Web's TX button shows and toggles `txOn`. An armed spot that waits is said in
+  changes, when a device connects, and replayed. jtcatTxStatePush sends it with `devices`, which never pushes again, and
+  txNews counts as told once asked: a push cannot cause itself, with ECHOCAT off too. ECHOCAT Web's TX button shows and toggles `txOn`. An armed spot that waits is said in
   the `notice` of `jtcat-spot-target`, JS8 in `js8-send-result`.
 
 ### Chimes (jtcatChimeCall, jtcatChimeStop; machine-wide; Casey 2026-11-24)

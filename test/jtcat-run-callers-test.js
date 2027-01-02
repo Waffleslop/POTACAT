@@ -748,6 +748,100 @@ test('the real TX state is told as it is: txOn and txOff to the devices, the but
   assert.deepStrictEqual(last(), [true, false, true], 'an armed spot will be called');
 });
 
+test('the TX state push never causes itself: ECHOCAT off, on, and a server that throws (#2220)', async () => {
+  for (const kind of ['no server', 'server', 'throws']) {
+    const h = harness(), out = told(h);
+    h.ctx.jtcatFullAutoCq = false;
+    const real = h.ctx.remoteServer;
+    if (kind === 'no server') h.ctx.remoteServer = null;
+    if (kind === 'throws') real.broadcastJtcatUltracatState = () => { throw new Error('gone'); };
+    let scheduled = 0;
+    h.ctx.setImmediate = (fn) => { if (++scheduled < 200) setImmediate(fn); };
+    const spin = async () => { for (let i = 0; i < 40; i++) await settle(); };
+    for (const change of [() => { h.engine._txEnabled = true; }, () => { h.engine._txEnabled = false; h.ctx.wsprBeaconArmed = () => true; }, () => { h.ctx.wsprBeaconArmed = () => false; }]) {
+      change();
+      scheduled = 0; out.window.length = 0;
+      h.ctx.jtcatTxStatePush();
+      await spin();
+      assert.strictEqual(scheduled, 1, kind);
+      assert.strictEqual(out.window.length, 1, kind + ': the window is told');
+    }
+    if (kind !== 'throws') for (const press of [false, true]) { // from the top: one press, a handful of pushes
+      scheduled = 0;
+      h.ctx.hold.txSwitch(press); await spin();
+      assert.ok(scheduled <= 3, kind + ': ' + scheduled);
+    }
+    if (kind === 'no server') { // ECHOCAT switched on later: a device that joins is told
+      h.ctx.remoteServer = real;
+      const joined = spaceSrc("remoteServer.on('client-connected'", 'noteOwnerPhoneApp(platform);');
+      assert.ok(joined.includes("broadcastFullAutoCqState(undefined, { devices: true });"));
+      vm.runInContext('broadcastFullAutoCqState(undefined, { devices: true })', h.ctx);
+      assert.strictEqual(out.devices.at(-1).txOn, true);
+    }
+  }
+});
+
+test('a Run refused here tells this window; a TX change at the same moment still reaches the devices', async () => {
+  const h = harness(), out = told(h);
+  h.ctx.jtcatFullAutoCq = false;
+  h.engine._txEnabled = true;
+  vm.runInContext("broadcastFullAutoCqState(undefined, { here: 'no', code: 'x' })", h.ctx);
+  assert.strictEqual(out.devices.length, 0);
+  await settle(); await settle();
+  assert.strictEqual(out.devices.at(-1).txOn, true);
+});
+
+test('each thing that will send by itself shows TX on: an armed spot, the JS8 heartbeat, the WSPR beacon, a watched RR73', () => {
+  const h = harness();
+  h.ctx.jtcatFullAutoCq = false;
+  const shown = () => h.ctx.hold.txShown();
+  assert.strictEqual(shown(), false);
+  for (const [on, off] of [[{ jtcatSpotTarget: {} }, { jtcatSpotTarget: null }], [{ js8HbEnabled: true }, { js8HbEnabled: false }], [{ wsprBeaconArmed: () => true }, { wsprBeaconArmed: () => false }],
+    [{ _jtcatRr73Watch: { popout: {} } }, { _jtcatRr73Watch: {} }], [{ _jtcatRr73Watch: { remote: {} } }, { _jtcatRr73Watch: {} }]]) {
+    Object.assign(h.ctx, on); assert.strictEqual(shown(), true, Object.keys(on)[0]);
+    Object.assign(h.ctx, off); assert.strictEqual(shown(), false);
+  }
+});
+
+test('Cancel, in the window and on a device, and Skip that gives up: no CQ follows, though Run is on', async () => {
+  const SKIP = ["remoteServer.on('jtcat-skip-phase'", "ipcMain.on('jtcat-popout-skip-phase'"];
+  for (const from of ["remoteServer.on('jtcat-cancel-qso'", "ipcMain.on('jtcat-popout-cancel-qso'", ...SKIP]) {
+    const h = harness(), remote = from.startsWith('remote');
+    Object.assign(h.ctx, { JtcatSpotTarget: require('../lib/jtcat-spot-target'), jtcatHaltTxNow() {}, remoteJtcatMyCall: () => ME, jtcatUnconfirmedFor: () => null, _jtcatUnconfirmed: {} });
+    h.ctx.jtcatFullAutoCqOwner = remote ? 'popout' : 'remote';
+    h.ctx.hold.txSwitch(false); h.ctx.hold.operatorStarts(true);
+    const q = { mode: 'reply', phase: 'reply', call: 'N8PFK', myCall: ME, txRetries: 0 };
+    if (remote) h.ctx.remoteJtcatQso = q; else h.ctx.setQso(q);
+    await h.ctx.cycle([], 'P0');
+    await press(h, from, {});
+    assert.deepStrictEqual([h.ctx.getQso(), h.ctx.remoteJtcatQso], [null, null], from);
+    h.tx.length = 0;
+    for (let i = 1; i < 5; i++) { await h.ctx.cycle([], 'P' + i); await settle(); }
+    assert.deepStrictEqual([h.built, h.tx, h.engine._txEnabled, h.ctx.jtcatFullAutoCq], [[], [], false, true], from);
+  }
+});
+
+test('the "not called" notice is not kept for a device that joins after TX is on', async () => {
+  const h = harness(), out = told(h);
+  h.ctx.jtcatSpotTarget = { call: 'N8PFK', mode: 'FT8', status: 'armed' };
+  h.ctx.hold.txSwitch(false); h.ctx.hold.spotWaits('N8PFK');
+  const kept = () => out.devices.filter((x) => x.spot).at(-1).spot.notice;
+  assert.ok(kept());
+  h.ctx.hold.txSwitch(true);
+  assert.strictEqual(kept(), undefined);
+});
+
+test('another shack\'s TX state is forgotten when that session starts or ends; ECHOCAT Web shows why a spot waits', () => {
+  assert.strictEqual(main.split('_remoteBridgeState.txOn = null;').length, 3);
+  assert.ok(/_remoteBridgeState\.txOn = null; _remoteBridgeState\.aprs = false;[^\n]*\n    if \(aprsWin/.test(main), 'a new session');
+  assert.ok(/remoteShackLocation = null;[\s\S]{0,400}_remoteBridgeState\.txOn = null; jtcatTxStatePush\(\);/.test(main), 'its end, and the button follows');
+  const line = /case 'jtcat-spot-target': (.*?) break;/.exec(readSrc(path.join(ROOT, 'renderer', 'remote.js')))[1];
+  const shown = [];
+  const hear = new Function('msg', 'showToast', line);
+  for (const m of [{ status: 'armed', notice: 'TX is off' }, { status: 'armed' }, { status: 'cleared', notice: 'x' }]) hear(m, (t) => shown.push(t));
+  assert.deepStrictEqual(shown, ['TX is off']);
+});
+
 test('a spot armed with TX off: the devices hear why it is not called, in the spot message they show', () => {
   const h = harness(), out = told(h);
   h.ctx.jtcatSpotTarget = { call: 'N8PFK', mode: 'FT8', status: 'armed' };

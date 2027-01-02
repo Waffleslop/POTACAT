@@ -8422,7 +8422,7 @@ function ensureRemoteClient() {
     pushRemoteShackInfo();
     if (_remoteScopeWanted) remoteClient.sendRaw({ type: 'scope-subscribe', on: true, bins: YaesuScope.BINS });
     // APRS (#868): this shack's aprs-state follows (an older shack sends none); watch again while the window is open.
-    _remoteBridgeState.aprs = false; _remoteBridgeState.aprsListenOn = false; _remoteAprsListen = null;
+    _remoteBridgeState.txOn = null; _remoteBridgeState.aprs = false; _remoteBridgeState.aprsListenOn = false; _remoteAprsListen = null;
     if (aprsWin && !aprsWin.isDestroyed()) remoteAprsWatch(true);
     // Winlink (#299): the shack hydrates this session; a stale shack's folders go first.
     remoteWinlinkReset();
@@ -8812,7 +8812,7 @@ function tearDownRemoteClient() {
   // A scope window left open goes back to this PC's own source (or says why not).
   if (_remoteScopeWanted) { _remoteScopeWanted = false; if (yaesuScopeWanted()) startYaesuScope(); }
   // APRS (#868): the listening card goes back to this PC's own radio.
-  _remoteAprsWanted = false; _remoteBridgeState.aprs = false; _remoteBridgeState.aprsListenOn = false; _remoteAprsListen = null;
+  _remoteBridgeState.txOn = null; jtcatTxStatePush(); _remoteAprsWanted = false; _remoteBridgeState.aprs = false; _remoteBridgeState.aprsListenOn = false; _remoteAprsListen = null;
   try { aprsListenPush(); } catch { /* the APRS state is declared further down; nothing to show yet */ }
   // Winlink (#299): an open Mail window goes back to this PC's own Pat.
   remoteWinlinkReset(); _remoteWinlink.wanted = false;
@@ -19691,9 +19691,10 @@ function broadcastFullAutoCqState(reason, opts) {
   // o.here: a Run start this computer's own JTCAT window asked for was refused
   // (#1085). Only that window hears why; nothing changed for the phone.
   if (o.here) { state.code = o.code || ''; state.reason = o.here; }
-  jtcatTxStatePush();
+  if (!o.devices) jtcatTxStatePush(); // that push sends with `devices`, so it never causes itself
   if (!o.devices && jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-full-auto-cq-state', state);
   if (o.here) return;
+  const txOn = jtcatTxHold.txTold(); // also with ECHOCAT off: there is nobody else to tell
   // Mirror to ECHOCAT clients (phone) so they can show the run indicator.
   // `reason` (display-ready string) rides along on stop/refusal pushes so
   // the phone can say WHY a run ended — the Part 97 watchdog stop must
@@ -19704,7 +19705,7 @@ function broadcastFullAutoCqState(reason, opts) {
   if (remoteServer) {
     remoteServer.broadcastJtcatUltracatState({
       ultracat: !!settings.ultracat,
-      fullAutoCq: jtcatFullAutoCq, txOff: jtcatTxHold.txHeld(), txOn: jtcatTxHold.txTold(),
+      fullAutoCq: jtcatFullAutoCq, txOff: jtcatTxHold.txHeld(), txOn,
       owner: jtcatFullAutoCqOwner,
       maxQsoAttempts: jtcatMaxQsoRetries(),
       reason: reason || null,
@@ -19929,7 +19930,7 @@ const jtcatTxHold = require('./lib/jtcat-tx-hold').createTxHold({
   resumeRun: (owner) => rearmCq(owner), freshCq: (modifier, wanted) => jtcatBuildCqQso(modifier, wanted),
   standDown: () => { if (jtcatFullAutoCq) stopFullAutoCq('the station was lent'); setJtcatHuntMode('off'); },
   willSend: () => !!(jtcatSpotTarget || js8HbEnabled || wsprBeaconArmed() || _jtcatRr73Watch.popout || _jtcatRr73Watch.remote), txPush: () => jtcatTxStatePush(),
-  lifted: () => wsprRunOwedAtuTune(), huntStatus: jtcatHuntStatus, log: (m) => sendCatLog(m), changed: () => broadcastFullAutoCqState(), spotNotice: (notice) => broadcastSpotTarget({ notice }),
+  lifted: () => { wsprRunOwedAtuTune(); if (jtcatSpotTarget) broadcastSpotTarget(); /* without the notice */ }, huntStatus: jtcatHuntStatus, log: (m) => sendCatLog(m), changed: () => broadcastFullAutoCqState(), spotNotice: (notice) => broadcastSpotTarget({ notice }),
   notice: (message) => {
     if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-qso-notice', { message });
     if (js8PopoutWin && !js8PopoutWin.isDestroyed()) js8PopoutWin.webContents.send('js8call-send-result', { ok: false, error: message });
@@ -19940,8 +19941,8 @@ const jtcatTxHold = require('./lib/jtcat-tx-hold').createTxHold({
 // The TX buttons (lib/jtcat-tx-state.js), after the change in hand: devices get txOn in the Run state; the window, the shack's it drives (null: not known).
 function jtcatTxStatePush() {
   setImmediate(() => {
-    if (jtcatTxHold.txNews()) broadcastFullAutoCqState(undefined, { devices: true });
     if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-tx-on', { on: isRemoteMode() ? _remoteBridgeState.txOn : jtcatTxHold.txShown() });
+    try { if (jtcatTxHold.txNews()) broadcastFullAutoCqState(undefined, { devices: true }); } catch (e) { console.error('[JTCAT] TX state to devices:', e); }
   });
 }
 
@@ -29540,7 +29541,7 @@ function connectRemote() {
       remoteServer.refuseCurrentClient(REMOTE_NO_RADIO_TO_SHARE_MSG);
       return;
     }
-    if (!pass) noteOwnerPhoneApp(platform); // an owner device that was admitted
+    broadcastFullAutoCqState(undefined, { devices: true }); if (!pass) noteOwnerPhoneApp(platform); // an owner device that was admitted
     // Cancel any pending teardown — the phone came back inside the
     // grace window, so the engine kept running and we're whole.
     if (_clientDisconnectGraceTimer) {
@@ -31816,7 +31817,7 @@ function connectRemote() {
   });
 
   remoteServer.on('jtcat-cancel-qso', () => {
-    jtcatRr73WatchClear('QSO cancelled'); // #1243
+    jtcatRr73WatchClear('QSO cancelled'); jtcatTxHold.cancelled(); // #1243, #2220
     // Operator abandoned the QSO from the phone: a spot target on that call
     // ends too, or the watcher would call them again (#518).
     if (remoteJtcatQso && JtcatSpotTarget.qsoEndClearsTarget(jtcatSpotTarget, remoteJtcatQso.call)) {
@@ -31875,7 +31876,7 @@ function connectRemote() {
       // listening (Hunt picks its next station), never a made-up exchange.
       sendCatLog(`[JTCAT] Skip: ${q.call} never answered — stopped calling them; listening`);
       if (JtcatSpotTarget.qsoEndClearsTarget(jtcatSpotTarget, q.call)) clearSpotTarget('user');
-      remoteJtcatQso = null;
+      remoteJtcatQso = null; jtcatTxHold.cancelled();
       ft8Engine._txEnabled = false;
       ft8Engine.setTxMessage('');
       ft8Engine.setTxSlot('auto');
@@ -45553,7 +45554,7 @@ const CloudShacks = require('./lib/cloud-shacks');
       // listening (Hunt picks its next station), never a made-up exchange.
       sendCatLog(`[JTCAT] Skip: ${q.call} never answered — stopped calling them; listening`);
       if (JtcatSpotTarget.qsoEndClearsTarget(jtcatSpotTarget, q.call)) clearSpotTarget('user');
-      popoutJtcatQso = null;
+      popoutJtcatQso = null; jtcatTxHold.cancelled();
       eng._txEnabled = false;
       eng.setTxMessage('');
       eng.setTxSlot('auto');
@@ -45596,7 +45597,7 @@ const CloudShacks = require('./lib/cloud-shacks');
   });
 
   ipcMain.on('jtcat-popout-cancel-qso', () => {
-    jtcatRr73WatchClear('QSO cancelled'); // #1243
+    jtcatRr73WatchClear('QSO cancelled'); jtcatTxHold.cancelled(); // #1243, #2220
     if (jtcatFullAutoCq && jtcatFullAutoCqOwner === 'popout') stopFullAutoCq('cancelled by operator');
     const q = popoutJtcatQso;
     // Operator abandoned a Spot Target QSO — clear the target too, or the

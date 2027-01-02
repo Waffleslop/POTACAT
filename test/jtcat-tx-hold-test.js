@@ -30,7 +30,7 @@ function shack(engines) {
     resumeRun: (o) => s.did.push('run ' + o),
     freshCq: async (m, wanted) => { s.did.push('cq ' + m); s.wanted = wanted; if (s.during) { await null; s.during(); } return wanted() ? { phase: 'cq', fresh: true } : null; },
     standDown: () => { s.did.push('stand down'); s.run = ''; s.hunt = false; }, willSend: () => s.will,
-    spotNotice: (m) => s.spot.push(m), txPush: () => { s.pushed++; s.hold.txTold(); },
+    spotNotice: (m) => s.spot.push(m), txPush: () => s.pushed++,
     lifted: () => s.did.push('lifted'), changed: () => s.did.push('changed'),
     huntStatus: { txOff: (hunting) => s.line.push(hunting ? 'off, Hunt' : 'off'), txOn: () => s.line.push('on') },
     notice: (m) => s.notices.push(m), log: (m) => s.logs.push(m),
@@ -277,11 +277,9 @@ test('the TX button reads on for what else will send by itself (an armed spot, a
   const s = shack();
   s.hold.txTold();
   s.will = true;
-  assert.deepStrictEqual([s.hold.txShown(), s.hold.txNews()], [true, true]);
   s.hold.tick([]);
-  assert.deepStrictEqual([s.pushed, s.hold.txNews()], [1, false], 'found within a cycle');
-  s.hold.tick([]);
-  assert.strictEqual(s.pushed, 1, 'only a change');
+  assert.deepStrictEqual([s.hold.txShown(), s.pushed], [true, 1], 'looked at each cycle');
+  assert.deepStrictEqual([s.hold.txNews(), s.hold.txNews()], [true, false], 'news once, sent or not');
   s.hold.txSwitch(false);
   assert.strictEqual(s.hold.txShown(), false);
 });
@@ -379,6 +377,60 @@ test('Run\'s next CQ is not wanted after a station was picked or Run stopped; Ru
   const stopped = s.hold.runWanted('popout');
   s.run = '';
   assert.strictEqual(stopped(), false);
+});
+
+test('the operator cancels the contact: Run does not follow it with a CQ, now or later', () => {
+  const s = shack();
+  s.run = 'popout';
+  s.hold.txSwitch(false); s.hold.operatorStarts(true);
+  s.qsos.remote = contact('N8PFK');
+  s.hold.tick([]);
+  s.hold.cancelled(); s.qsos.remote = null;
+  for (let i = 0; i < 5; i++) s.hold.tick([]);
+  assert.deepStrictEqual(did(s), []);
+  const wanted = s.hold.runWanted('popout'); // the same while Run's CQ is being built
+  s.hold.cancelled();
+  assert.strictEqual(wanted(), false);
+  s.hold.tick([]);
+  assert.deepStrictEqual(did(s), []);
+});
+
+test('a cancel on the other surface while the operator\'s CQ is being built again: it is not sent', async () => {
+  const s = shack();
+  s.qsos.popout = { mode: 'cq', phase: 'cq', call: null, myCall: ME, txMsg: 'CQ W5XY EM12' };
+  s.hold.txSwitch(false); s.t += 10 * MIN;
+  s.during = () => s.hold.cancelled();
+  s.hold.txSwitch(true);
+  await settle();
+  assert.deepStrictEqual([s.wanted(), s.qsos.popout], [false, null]);
+});
+
+test('TX on with nothing held is told too, so a button pressed with no engine running is put right', () => {
+  const s = shack([]);
+  s.hold.txSwitch(true);
+  assert.deepStrictEqual(s.did, ['changed']);
+});
+
+test('after a pass nothing of it is left: what was said, who was heard, a CQ Run was owed', () => {
+  const s = shack();
+  s.hold.txSwitch(false);
+  s.hold.spotWaits('K1ABC');
+  s.hold.lend();
+  s.t += 10 * MIN;
+  s.hold.tick([{ text: `${ME} N8PFK R-07` }]);
+  s.hold.giveBack();
+  s.hold.spotWaits('K1ABC');
+  assert.strictEqual(s.spot.length, 2, 'said again');
+  s.qsos.popout = contact('N8PFK');
+  s.hold.txSwitch(true);
+  assert.strictEqual(s.qsos.popout, null, 'heard during the pass does not count');
+  const r = shack();
+  r.hold.lend();
+  r.run = 'popout';
+  r.hold.txSwitch(false); r.hold.operatorStarts(true);
+  r.hold.giveBack();
+  r.hold.tick([]);
+  assert.deepStrictEqual(did(r), []);
 });
 
 test('the owner\'s choice comes back after a pass', () => {

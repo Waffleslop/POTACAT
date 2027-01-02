@@ -3317,7 +3317,7 @@
         }
         break;
       }
-
+      case 'jtcat-spot-target': if (msg.notice && msg.status !== 'cleared') showToast(msg.notice, 6000); break; // why an armed spot waits
       case 'jtcat-chase-target':
         // Desktop (or another client) changed the shared chase target.
         if (typeof window.__ft8ReflectChase === 'function') window.__ft8ReflectChase(msg.tag || '');
