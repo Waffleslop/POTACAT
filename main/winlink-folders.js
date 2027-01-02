@@ -3,7 +3,7 @@ const WinlinkMailActions = require('../lib/winlink-mail-actions'); // Archive, D
 const WinlinkStateLib = require('../lib/winlink-state');
 
 module.exports = function startWinlinkFolders({
-  patOwner, settingsOwner, winlinkPaths, winlinkLog, winlinkState, winlinkPushMailbox, winlinkRefreshMailboxes, winlinkPush,
+  ipcMain, patOwner, settingsOwner, winlinkPaths, winlinkLog, winlinkState, winlinkPushMailbox, winlinkRefreshMailboxes, winlinkPush,
 }) {
 let settings = null;
 let patClient = null;
@@ -147,7 +147,19 @@ async function winlinkAttachment(box, mid, name) {
   catch (e) { return { ok: false, error: e.message }; }
 }
 
+// The mail window's own messages, answered here. Called by main.js at start.
+function register() {
+  ipcMain.handle('winlink-cmd-list', async (_e, box) => {
+    const b = WinlinkStateLib.FOLDERS.includes(box) ? box : 'in';
+    await winlinkRefreshMailboxes([b]);
+    return { ok: true, box: b, messages: winlinkState.list(b) };
+  });
+  ipcMain.handle('winlink-cmd-delete', (_e, /** @type {any} */ { box, mid } = {}) => winlinkDelete(String(box), String(mid)));
+  ipcMain.handle('winlink-cmd-move', (_e, /** @type {any} */ { box, mid, to } = {}) => winlinkMove(String(box || ''), String(mid || ''), String(to || '')));
+}
+
 return {
+  register,
   winlinkRefreshDeleted, winlinkArmDeletedPurge, winlinkMailboxDir, winlinkAttachment, winlinkDelete,
   winlinkMove, winlinkPurgeDeleted,
 };
