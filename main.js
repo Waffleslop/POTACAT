@@ -341,7 +341,7 @@ if (process.env.POTACAT_NO_PREFETCH !== '1') {
 const { execFile, execFileSync, spawn } = require('child_process');
 const { fetchSpotHistory: fetchPotaSpotHistory, parkStatesFromLocation } = require('./lib/pota');
 const { loadAssociations, sotaChaseSummits, chaseNotUploadedNotice } = require('./lib/sota');
-const { CatClient, RigctldClient, CivClient, listSerialPorts } = require('./lib/cat');
+const { CatClient, RigctldClient, CivClient } = require('./lib/cat');
 // New rig abstraction layer
 const { RigController } = require('./lib/rig-controller');
 const { attachCatWireLog } = require('./lib/cat-wire-log');
@@ -356,7 +356,7 @@ const LogAs = require('./lib/log-as'); // log a QSO for another operator on this
 const LoggerForward = require('./lib/logger-forward'); // external-logger fan-out: live saves + Cloud-pulled phone QSOs (#267)
 const LotwAuto = require('./lib/lotw-auto-upload'); // automatic LoTW upload after logging, unsent only (#155)
 const JtcatLatencyLog = require('./lib/jtcat-latency-log'); // session-log lines for JTCAT audio latency (#1232)
-const { normalizeSerialPath, normalizeSettingsSerialPaths } = require('./lib/serial-path'); // "COM Port 10" -> COM10 (KF0TDB)
+const { normalizeSettingsSerialPaths } = require('./lib/serial-path'); // "COM Port 10" -> COM10 (KF0TDB)
 const { TcpTransport, SerialTransport, calloutTwin } = require('./lib/transport');
 const SerialQuit = require('./lib/serial-quit'); // every serial port closed and its native calls done before exit (#657)
 try { SerialQuit.install(require('serialport')); } catch {}
@@ -369,13 +369,13 @@ const { YaesuLegacyCodec } = require('./lib/codecs/yaesu-legacy-codec');
 const { RigctldCodec } = require('./lib/codecs/rigctld-codec');
 // flrig holds the radio, POTACAT is one of its clients (KM4CFT 2026-10-25).
 const { FlrigCodec, flrigModel, normalizeRadioMode } = require('./lib/codecs/flrig-codec');
-const { FlrigTransport, probeFlrig } = require('./lib/flrig-transport');
+const { FlrigTransport } = require('./lib/flrig-transport');
 const { CivCodec } = require('./lib/codecs/civ-codec');
 const IcomScope = require('./lib/icom-scope');
 const Sculan10Scope = require('./lib/sculan10-scope');
 const K4Pan = require('./lib/k4-pan');
 const KenwoodScope = require('./lib/kenwood-scope');
-const { CommanderCodec, commanderModel, probeCommander } = require('./lib/codecs/commander-codec');
+const { CommanderCodec, commanderModel } = require('./lib/codecs/commander-codec');
 const CommanderSequences = require('./lib/commander-sequences');
 const { getTuneQuirks, resolveSerialHandshake, holdSerialLinesLow } = require('./lib/rig-models');
 const { gridToLatLon, latLonToGrid, haversineDistanceMiles, bearing } = require('./lib/grid');
@@ -466,7 +466,6 @@ const SdrConnect = require('./lib/sdrconnect-client');          // SDRconnect's 
 const SdrConnectAudio = require('./lib/sdrconnect-audio');
 const SdrConnectProto = require('./lib/sdrconnect-protocol');
 const ScopeOverlay = require('./lib/scope-overlay');
-const { explainRigctldFailure } = require('./lib/rigctld-stderr');
 const RigFamily = require('./lib/rig-family');
 const { voicePttRoute } = require('./lib/voice-ptt-route');
 const SpotHideRules = require('./lib/spot-hide-rules');
@@ -802,7 +801,7 @@ function parkInfoFor(ref) {
 // the community feed served by worker/dxpeditions — aggregated DX-World +
 // DXNews + NG3K, refreshed server-side every 6h. See README in that
 // worker for the schema served at /feeds/dxpeditions.json.
-const { getModel, getModelList, hamlibTwinQuirks, RIG_MODELS, modelFromYaesuId } = require('./lib/rig-models');
+const { getModel, getModelList, hamlibTwinQuirks, RIG_MODELS } = require('./lib/rig-models');
 const { resolveSetupNotes, radioTypeFromCatTarget, icomScopeBaudAction } = require('./lib/rig-setup-notes');
 const StationSetup = require('./lib/station-setup');
 const ReviewAsk = require('./lib/review-ask'); // one-time "Rate ECHOCAT" card
@@ -7281,7 +7280,6 @@ async function restoreIcomNetworkDataMod(reason = 'disconnect') {
 //                            (KD9WI 2026-09-13). POTACAT starts the bundled
 //                            rotctld itself, or connects to one already running.
 const dgram = require('dgram');
-const { parseRotorList } = require('./lib/rotctld-client');
 const rotor = require('./main/rotor')({
   settingsOwner, appRoot: __dirname, app, sendCatLog, dgram,
 });
@@ -9065,87 +9063,39 @@ const SERIAL_HS_NOANSWER_MS = 6000;
 // reporting transmit: a radio whose PTT SELECT is RTS keys on that line.
 const SERIAL_HS_KEY_WATCH_MS = 2000;
 const _serialHsTrial = new Map(); // port path -> 'hardware' (trying) | 'done'
-// One Test Connection probe of a direct-serial CAT radio: open the port with
-// the given line settings, ask for the frequency, close. `portError` marks a
-// port that would not open (no retry with other settings helps that).
-function probeSerialCat({ portPath, baudRate, dtrOff, rtscts, rtsAsserted, stopBits, legacy }) {
-  const { SerialPort } = require('serialport');
-  return new Promise((resolve) => {
-    let settled = false;
-    let buf = '';
-    let bytes = Buffer.alloc(0);
-    const port = new SerialPort({
-      path: portPath,
-      baudRate: baudRate || (legacy ? 4800 : 9600),
-      dataBits: 8, stopBits: stopBits === 2 ? 2 : 1, parity: 'none',
-      autoOpen: false,
-      rtscts: !!rtscts, hupcl: false,
-    });
-    const done = (r) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeout);
-      try { port.close(); } catch { /* ignore */ }
-      resolve(r);
-    };
-
-    let allData = ''; // capture everything for diagnostics
-
-    const timeout = setTimeout(() => {
-      const hint = legacy
-        ? 'No reply to the frequency read. Check the radio\'s CAT RATE menu matches the baud rate here, and the cable.'
-        : allData
-          ? `Received data but no valid FA frequency response: ${JSON.stringify(allData.slice(0, 120))}. Check the radio's CAT baud rate and serial settings.`
-          : 'No response from radio. Check baud rate and cable.';
-      done({ success: false, error: hint });
-    }, 5000);
-
-    // Yaesu legacy "read frequency and mode": 00 00 00 00 03, five bytes back
-    // (four BCD bytes of 10 Hz, then the mode).
-    const legacyRead = Buffer.from([0x00, 0x00, 0x00, 0x00, 0x03]);
-    port.on('open', () => {
-      // "Asserted, no flow control" (#136): RTS high, DTR low, as the live link opens it.
-      if (rtsAsserted) {
-        try { port.set({ dtr: false, rts: true }); } catch { /* ignore */ }
-      } else if (dtrOff) {
-        try { port.set({ dtr: false, rts: !!rtscts }); } catch { /* ignore */ }
-      }
-      const q = () => port.write(legacy ? legacyRead : 'FA;');
-      // Send frequency query immediately, and again after 1s in case startup data interfered
-      setTimeout(q, 100);
-      setTimeout(() => { if (!settled) q(); }, 1200);
-    });
-
-    port.on('data', (chunk) => {
-      if (legacy) {
-        bytes = Buffer.concat([bytes, chunk]);
-        if (bytes.length < 5) return;
-        const digits = bytes.slice(0, 4).toString('hex');
-        if (!/^\d{8}$/.test(digits)) { done({ success: false, error: `The radio replied, but not with a frequency (${bytes.slice(0, 5).toString('hex')}). Check the radio model.` }); return; }
-        done({ success: true, frequency: (parseInt(digits, 10) * 10 / 1e6).toFixed(6) });
-        return;
-      }
-      const text = chunk.toString();
-      allData += text;
-      buf += text;
-      console.log('[serial-cat-test] rx:', JSON.stringify(text));
-      // A startup banner may not be semicolon-terminated, so scan the whole
-      // stream instead of assuming FA starts a delimited message. Eight
-      // digits is the FT-450/FT-2000/FTDX3000/FTDX5000 generation (#107:
-      // "FA28074000;" was reported as no valid reply).
-      const faMatch = /FA(\d{8,11});/.exec(buf);
-      if (!faMatch) return;
-      const hz = parseInt(faMatch[1], 10);
-      done({ success: true, frequency: (hz / 1e6).toFixed(6) });
-    });
-
-    port.on('error', (err) => done({ success: false, error: err.message }));
-
-    port.open((err) => {
-      if (err) done({ success: false, error: err.message, portError: true });
-    });
-  });
+// A connection test needs the radio: the live link lets go of it (main/radio-tests.js, which connects it again afterwards).
+// 'serial' also frees the port; 'network' only hangs up; 'lan' (SCU-LAN10) drops the link's object too, and waits itself.
+async function letGoOfRadio(how, why) {
+  if (how === 'lan') {
+    if (cat) { cat.disconnect(); cat = null; await new Promise((r) => setTimeout(r, 300)); }
+    return;
+  }
+  if (cat) {
+    await restoreIcomNetworkDataMod(why);
+    cat.disconnect();
+    if (how === 'serial') {
+      _rememberCatClose(cat);
+      await _awaitPendingCatClose(2000); // the radio's own menus are still going out (#1412)
+    }
+  }
+  if (how === 'serial') killRigctld(); // a Hamlib rig entry's rigctld holds the COM port: "Access denied" (#910)
 }
+
+// The Hamlib test (main/hamlib-test.js): the live rigctld stops, and the test's own can be ended by killRigctld()/gracefulCleanup.
+async function stopLiveRigctld() {
+  const dying = rigctldProc;
+  killRigctld();
+  if (dying) await killAndWait(dying);
+  return !!dying;
+}
+async function startTestRigctld(target, port) {
+  return (rigctldTestProc = await spawnRigctld(target, port));
+}
+async function endTestRigctld(proc) {
+  await killAndWait(proc);
+  if (rigctldTestProc === proc) rigctldTestProc = null;
+}
+const rigctldForTest = { stopLive: stopLiveRigctld, startTest: startTestRigctld, endTest: endTestRigctld, errors: () => rigctldStderr };
 
 function armSerialHandshakeNoAnswerTrial(rigCat, transport, target, hs) {
   const path = target && target.path;
@@ -40928,6 +40878,19 @@ const shackList = require('./main/shack-list')({
 const echocatCloudAccount = require('./main/echocat-cloud-account')({
   onRemoteServer, settingsOwner, tunnelOwner, saveSettings, sendCatLog, getCloudIpc: () => cloudIpc, teardownCloudDeviceHeartbeat, localQsoCount,
 });
+const rigCommands = require('./main/rig-commands')({
+  ipcMain, settingsOwner, saveSettings, sendCatLog, connectCatSafe, getCat: () => cat, getSmartSdr: () => smartSdr,
+});
+const rigLists = require('./main/rig-lists')({
+  ipcMain, sendCatLog, findRigctld, listRigs, hamlibInstallHint, findRotctld, rotctldInstallHint,
+});
+const radioTests = require('./main/radio-tests')({
+  ipcMain, settingsOwner, sendCatLog, connectCatSafe, waitForSerialPortFree, resolveCatHostPort, letGoOfRadio,
+});
+const hamlibTest = require('./main/hamlib-test')({
+  ipcMain, settingsOwner, sendCatLog, connectCatSafe, waitForSerialPortFree,
+  rigctld: rigctldForTest,
+});
 const adifExports = require('./main/adif-exports')({
   ipcMain, app, BrowserWindow, dialog, windows, settingsOwner, saveSettings, fillActivationExport,
 });
@@ -46523,73 +46486,7 @@ const TunnelClaim = require('./lib/tunnel-claim');
     antenna: tgxlClient ? tgxlClient.antenna : 0,
   }));
 
-  // --- Rig Command Table IPC ---
-  ipcMain.handle('get-rig-commands', () => {
-    const activeRig = (settings.rigs || []).find(r => r.id === settings.activeRigId);
-    const modelName = activeRig?.model || 'Unknown';
-    // SmartSDR (Flex) path
-    if (smartSdr && smartSdr.connected) {
-      return {
-        commands: smartSdr.getCommandTable(),
-        modelName,
-        protocol: 'smartsdr',
-      };
-    }
-    // RigController (Kenwood/Yaesu/Icom/rigctld) path
-    if (!cat) return { commands: [], modelName: null, protocol: null };
-    return {
-      commands: cat.getCommandTable(),
-      modelName,
-      protocol: cat.protocol || 'unknown',
-    };
-  });
-
-  // The answer to the transmit audio input question (#594): saved on the rig,
-  // then CAT reconnects so the codec keys with the chosen command.
-  ipcMain.handle('set-tx-audio-input', (_e, data) => {
-    const rigId = data && data.rigId;
-    const choice = data && data.choice;
-    if (choice !== TxAudioInput.FRONT && choice !== TxAudioInput.REAR) return { ok: false };
-    const rig = (settings.rigs || []).find(r => r && r.id === rigId);
-    if (!rig || !TxAudioInput.hasChoice(rig.model)) return { ok: false };
-    rig.txAudioInput = choice;
-    saveSettings(settings);
-    sendCatLog(`[PTT] Transmit audio input for ${rig.model}: ${TxAudioInput.LABELS[choice]} — saved on this rig. Transmit again.`);
-    if (rig.id === settings.activeRigId) connectCatSafe('transmit audio input saved');
-    return { ok: true };
-  });
-
-  ipcMain.handle('save-rig-command-override', (_e, { key, value }) => {
-    if (!key || typeof key !== 'string') return;
-    const activeRig = (settings.rigs || []).find(r => r.id === settings.activeRigId);
-    const modelName = activeRig?.model;
-    if (!modelName) return;
-    // Store overrides per rig model
-    if (!settings.rigCommandOverrides) settings.rigCommandOverrides = {};
-    if (!settings.rigCommandOverrides[modelName]) settings.rigCommandOverrides[modelName] = {};
-    if (value && typeof value === 'string') {
-      settings.rigCommandOverrides[modelName][key] = value;
-    } else {
-      delete settings.rigCommandOverrides[modelName][key];
-    }
-    saveSettings(settings);
-    // Apply override to live codec
-    if (cat && cat.connected) {
-      cat.applyCommandOverrides(settings.rigCommandOverrides[modelName]);
-    }
-  });
-
-  ipcMain.handle('reset-all-rig-commands', () => {
-    const activeRig = (settings.rigs || []).find(r => r.id === settings.activeRigId);
-    const modelName = activeRig?.model;
-    if (!modelName) return;
-    if (settings.rigCommandOverrides) {
-      delete settings.rigCommandOverrides[modelName];
-      saveSettings(settings);
-    }
-    // Reconnect to rebuild codec with clean defaults
-    if (cat) connectCatSafe('command override change');
-  });
+  rigCommands.register(); // the radio's command table and its overrides: main/rig-commands.js
 
   // --- ECHOCAT IPC ---
   ipcMain.handle('get-local-ips', () => RemoteServer.getLocalIPs());
@@ -46711,34 +46608,7 @@ const TunnelClaim = require('./lib/tunnel-claim');
 
   eventMessages.registerExport(); // an event's contacts as an ADIF file: main/event-messages.js
 
-  // Hamlib rotor models for the Settings picker ("rotctld -l").
-  ipcMain.handle('rotctld-list-models', () => new Promise((resolve) => {
-    const bin = findRotctld();
-    execFile(bin, ['-l'], { timeout: 10000 }, (err, stdout) => {
-      if (err) {
-        sendCatLog(`[rotctld] could not list rotor models (${bin}): ${err.message} — ${rotctldInstallHint()}`);
-        resolve({ ok: false, error: err.message, models: [] });
-        return;
-      }
-      resolve({ ok: true, models: parseRotorList(stdout) });
-    });
-  }));
-
-  ipcMain.handle('list-ports', async () => {
-    return listSerialPorts();
-  });
-
-  ipcMain.handle('list-rigs', async () => {
-    try {
-      const rigctldPath = findRigctld();
-      console.log(`[hamlib] Using rigctld at: ${rigctldPath}`);
-      return await listRigs(rigctldPath);
-    } catch (err) {
-      console.error(`[hamlib] Failed to list rigs: ${err.message}`);
-      sendCatLog(`[hamlib] could not list rigs: ${err.message}. To use a different one, ${hamlibInstallHint()}`);
-      return [];
-    }
-  });
+  rigLists.register(); // serial ports, Hamlib's radios and rotors: main/rig-lists.js
 
   ipcMain.handle('get-waterfall-palette', () => WaterfallPalettes.normalize(settings.waterfallPalette));
   ipcMain.handle('set-waterfall-palette', (_e, id) => applyWaterfallPalette(id));
@@ -47776,555 +47646,8 @@ const TunnelClaim = require('./lib/tunnel-claim');
   adifExports.register(); // ADIF files and the POTA upload: main/adif-exports.js
   logbookSend.register({ lotwUpload, lotwDownloadConfirmations, clublogUpload }); // the Logbook's Send menu: main/logbook-send.js
 
-  // A passing test while WSJT-X Mode holds the radio says that POTACAT will
-  // not keep the link (#407); the rig editor shows result.wsjtxNote.
-  const withWsjtxTestNote = (result) => {
-    if (result && result.success && CatGate.wsjtxHoldsRadio(settings)) result.wsjtxNote = CatGate.wsjtxTestNote();
-    return result;
-  };
-  // Every connection test below disconnects the live link to free the port
-  // and, until 2026-10-02, never put it back: a PASSING test was followed by
-  // "Radio not connected - check the USB/serial link" until Settings were
-  // saved, which reads as "the test lied" (KF0TDB, FT-991A). After the test,
-  // pass or fail, reconnect the SAVED rig, once the test has let go of the
-  // port. (test-hamlib restores its own rigctld.)
-  const handleCatTest = (name, label, fn) => ipcMain.handle(name, async (e, config) => {
-    try { return withWsjtxTestNote(await fn(e, config)); }
-    finally {
-      // Not awaited: the operator sees the result now, the reconnect follows.
-      // A serial test waits for Windows to really release the port first
-      // (waitForSerialPortFree, the K5AWJ race).
-      // WSJT-X Mode is honoured here as on every other connect path: the
-      // test proves the cable and settings, it does not take the radio from
-      // WSJT-X for the rest of the session (#407). The result says so.
-      const testedPath = config && (config.portPath || config.path);
-      (async () => {
-        await new Promise((r) => setTimeout(r, 300));
-        if (testedPath) await waitForSerialPortFree(testedPath, 3000);
-        const next = CatGate.afterCatTest(settings);
-        if (next === 'reconnect') connectCatSafe(label + ' finished');
-        else if (next === 'wsjtx') sendCatLog(`[CAT] ${label} finished. ` + CatGate.wsjtxTestNote());
-      })().catch(() => {});
-    }
-  });
-
-  handleCatTest('test-serial-cat', 'serial CAT test', async (_e, config) => {
-    if (config && config.portPath) config.portPath = normalizeSerialPath(config.portPath);
-    const { portPath, baudRate } = config;
-    // The test opens the port the way the live link will: the rig's RTS line
-    // choice (or the model's default) and the model's stop bits. It used to
-    // open every radio with flow control off, so a radio whose CAT RTS menu
-    // is on never answered the test while the live link worked (W7OSG
-    // FTDX101, 1.13.9: "test connection reports that the rig failed to
-    // respond ... everything works fine"). The legacy FT-817/818/857/897
-    // protocol gets its own 5-byte read; it never answers "FA;".
-    const model = getModel(config.model) || null;
-    const legacy = !!(model && model.protocol === 'yaesu-legacy');
-    const hs = resolveSerialHandshake(model, { serialHandshake: config.serialHandshake });
-    // And with the lines the live link holds low (every Yaesu: Test keyed the radio once, stein).
-    const dtrOff = holdSerialLinesLow(model, { dtrOff: config.dtrOff });
-
-    // Temporarily disconnect live CAT + kill rigctld to release the serial port
-    if (cat) {
-      await restoreIcomNetworkDataMod('serial CAT test');
-      cat.disconnect();
-      _rememberCatClose(cat);
-      await _awaitPendingCatClose(2000); // the radio's own menus are still going out (#1412)
-    }
-    killRigctld();
-
-    // Wait for OS to fully release the serial port
-    await new Promise((r) => setTimeout(r, 500));
-
-    const first = await probeSerialCat({ portPath, baudRate, dtrOff, rtscts: hs.handshake === 'hardware', rtsAsserted: hs.handshake === 'asserted', stopBits: (model && model.serialStopBits) || 1, legacy });
-    if (first.success || first.portError) return first;
-    // On Auto, a Kenwood-protocol Yaesu that does not answer with RTS low is
-    // tried with RTS/CTS, as the live connect does (#103).
-    // Never on a port whose RTS keys PTT: raising it would transmit (#544).
-    const trialTarget = { ptt: config.ptt };
-    if (hs.source === 'model' && hs.handshake !== 'hardware' && !legacy && SerialHsTrial.trialSkipReason(model, trialTarget) === 'ptt-rts') {
-      sendCatLog(SerialHsTrial.pttRtsSkipLine(portPath));
-    } else if (hs.source === 'model' && hs.handshake !== 'hardware' && !legacy && SerialHsTrial.trialApplies(model, trialTarget)) {
-      await new Promise((r) => setTimeout(r, 300));
-      const second = await probeSerialCat({ portPath, baudRate, dtrOff, rtscts: true, stopBits: model.serialStopBits || 1, legacy });
-      if (second.success) {
-        second.note = model.brand === 'Kenwood'
-          ? 'it answered with RTS/CTS flow control. POTACAT keeps it on for this radio once connected; or set RTS line to RTS/CTS flow control.'
-          : 'it answered with RTS/CTS flow control: the radio\'s CAT RTS menu is on. POTACAT keeps it on for this radio once connected; or set RTS line to RTS/CTS flow control.';
-        return second;
-      }
-    }
-    return first;
-  });
-
-  handleCatTest('test-icom-civ', 'Icom CI-V test', async (_e, config) => {
-    if (config && config.portPath) config.portPath = normalizeSerialPath(config.portPath);
-    const { portPath, baudRate, civAddress } = config;
-    const { SerialPort } = require('serialport');
-
-    // Temporarily disconnect live CAT + kill rigctld to release the serial port
-    // (a Hamlib rig entry's rigctld holds the COM port: "Access denied", #910)
-    if (cat) {
-      await restoreIcomNetworkDataMod('Icom CI-V test');
-      cat.disconnect();
-      _rememberCatClose(cat);
-      await _awaitPendingCatClose(2000); // the radio's own menus are still going out (#1412)
-    }
-    killRigctld();
-
-    await new Promise((r) => setTimeout(r, 500));
-
-    return new Promise((resolve) => {
-      let settled = false;
-      const radioAddr = civAddress || 0x94;
-      const ctrlAddr = 0xE0;
-      let buf = Buffer.alloc(0);
-
-      const port = new SerialPort({
-        path: portPath,
-        baudRate: baudRate || 115200,
-        dataBits: 8, stopBits: 1, parity: 'none',
-        autoOpen: false, rtscts: false, hupcl: false,
-      });
-
-      const timeout = setTimeout(() => {
-        if (!settled) {
-          settled = true;
-          try { port.close(); } catch {}
-          resolve({ success: false, error: 'No CI-V response. Check baud rate, COM port, and CI-V address.' });
-        }
-      }, 5000);
-
-      port.on('open', () => {
-        try { port.set({ dtr: false, rts: false }); } catch {}
-        // Send CI-V frequency read command (0x03)
-        const cmd = Buffer.from([0xFE, 0xFE, radioAddr, ctrlAddr, 0x03, 0xFD]);
-        setTimeout(() => port.write(cmd), 100);
-        setTimeout(() => { if (!settled) port.write(cmd); }, 1500);
-      });
-
-      port.on('data', (chunk) => {
-        buf = Buffer.concat([buf, chunk]);
-        // Scan for complete CI-V frames
-        while (buf.length >= 6) {
-          let preamble = -1;
-          for (let i = 0; i < buf.length - 1; i++) {
-            if (buf[i] === 0xFE && buf[i + 1] === 0xFE) { preamble = i; break; }
-          }
-          if (preamble === -1) { buf = Buffer.alloc(0); return; }
-          if (preamble > 0) buf = buf.slice(preamble);
-          const fdIdx = buf.indexOf(0xFD, 4);
-          if (fdIdx === -1) return;
-          const body = buf.slice(2, fdIdx);
-          buf = buf.slice(fdIdx + 1);
-          if (body.length < 3) continue;
-          const toAddr = body[0];
-          const cmd = body[2];
-          const payload = body.slice(3);
-          // Only process frames addressed to us
-          if (toAddr !== ctrlAddr) continue;
-          // Frequency response (cmd 0x03)
-          if (cmd === 0x03 && payload.length >= 5 && !settled) {
-            let hz = 0, mult = 1;
-            for (let i = 0; i < 5; i++) {
-              hz += ((payload[i] >> 4) * 10 + (payload[i] & 0x0F)) * mult;
-              mult *= 100;
-            }
-            settled = true;
-            clearTimeout(timeout);
-            try { port.close(); } catch {}
-            resolve({ success: true, frequency: (hz / 1e6).toFixed(6) });
-            return;
-          }
-          // NAK — wrong address or unsupported command
-          if (cmd === 0xFA && !settled) {
-            settled = true;
-            clearTimeout(timeout);
-            try { port.close(); } catch {}
-            resolve({ success: false, error: 'Radio rejected command (NAK). Check CI-V address matches your radio model.' });
-            return;
-          }
-        }
-      });
-
-      port.on('error', (err) => {
-        if (!settled) { settled = true; clearTimeout(timeout); resolve({ success: false, error: err.message }); }
-      });
-
-      port.open((err) => {
-        if (err && !settled) { settled = true; clearTimeout(timeout); resolve({ success: false, error: err.message }); }
-      });
-    });
-  });
-
-  handleCatTest('test-civ-tcp', 'CI-V over TCP test', async (_e, config) => {
-    const { host, port, civAddress } = config || {};
-
-    // Temporarily disconnect live CAT to avoid two clients driving the rig.
-    if (cat) {
-      await restoreIcomNetworkDataMod('CI-V TCP test');
-      cat.disconnect();
-    }
-    await new Promise((r) => setTimeout(r, 500));
-
-    return new Promise((resolve) => {
-      let settled = false;
-      const transport = new TcpTransport();
-      const model = { brand: 'Icom', protocol: 'civ', civAddr: civAddress || 0x94, caps: {}, cw: {} };
-      const codec = new CivCodec(model, (data) => transport.write(data));
-
-      const finish = (result) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timeout);
-        try { transport.disconnect(); } catch {}
-        resolve(result);
-      };
-
-      const timeout = setTimeout(() => {
-        finish({ success: false, error: 'No CI-V response. Check host, TCP port, CI-V address, and that this endpoint is a raw CI-V TCP bridge.' });
-      }, 6000);
-
-      transport.on('data', (chunk) => codec.onData(chunk));
-      transport.on('connect', () => {
-        setTimeout(() => codec.getFrequency(), 100);
-        setTimeout(() => { if (!settled) codec.getFrequency(); }, 1500);
-      });
-      transport.on('error', (err) => {
-        finish({ success: false, error: err.message || String(err) });
-      });
-      codec.on('frequency', (hz) => {
-        finish({ success: true, frequency: (hz / 1e6).toFixed(6) });
-      });
-      codec.on('error', (err) => {
-        finish({ success: false, error: err.message || 'CI-V NAK' });
-      });
-
-      transport.connect({
-        host: String(host || '').trim() || '127.0.0.1',
-        port: parseInt(port, 10) || 50001,
-      });
-    });
-  });
-
-  // Yaesu SCU-LAN10 (experimental): log in, ask ID; and FA;, report what
-  // came back. The log lines it gathers are what a tester sends us; the
-  // transport never logs the password.
-  handleCatTest('test-yaesu-lan', 'Yaesu LAN test', async (_e, config) => {
-    const { host, port, username, password } = config || {};
-    if (!String(host || '').trim()) return { success: false, error: 'Enter the SCU-LAN10 address first (factory default 192.168.49.1).' };
-    if (cat) { cat.disconnect(); cat = null; await new Promise((r) => setTimeout(r, 300)); }
-    const t = new Sculan10Transport();
-    const logs = [];
-    t.on('log', (m) => { logs.push(m); sendCatLog(m); });
-    try {
-      const result = await new Promise((resolve) => {
-        const got = {};
-        const finish = (r) => { clearTimeout(timer); resolve(r); };
-        const timer = setTimeout(() => finish(got.sessionId != null
-          ? { success: true, sessionId: got.sessionId, id: got.id || null, frequency: got.frequency || null, note: 'Logged in, but the radio did not answer ID; or FA; within 3 s.' }
-          : { success: false, error: 'No answer within 8 s.' }), 8000);
-        t.on('error', (err) => finish({ success: false, error: String(err.message || err).replace(/^SCU-LAN10: /, '') }));
-        t.on('connect', () => {
-          got.sessionId = t.sessionId;
-          t.write('ID;FA;');
-          setTimeout(() => finish({ success: true, sessionId: got.sessionId, id: got.id || null, frequency: got.frequency || null }), 3000);
-        });
-        t.on('data', (buf) => {
-          const text = buf.toString('latin1');
-          let m;
-          if ((m = text.match(/^ID(\d{4});?$/))) got.id = m[1];
-          if ((m = text.match(/^FA(\d{9,11});?$/))) got.frequency = (parseInt(m[1], 10) / 1e6).toFixed(6);
-          if (got.id && got.frequency) finish({ success: true, sessionId: got.sessionId, id: got.id, frequency: got.frequency });
-        });
-        t.connect({ host: String(host).trim(), basePort: Number(port) || 50000, username, password, loginTimeoutMs: 5000 });
-      });
-      const radio = modelFromYaesuId(result.id);
-      return { ...result, radio, logs: logs.slice(-30) };
-    } finally {
-      t.disconnect();
-    }
-  });
-
-  handleCatTest('test-icom-network', 'Icom network test', async (_e, config) => {
-    const { host, controlPort, civPort, username, password, civAddress } = config || {};
-
-    if (!String(host || '').trim()) {
-      return { success: false, error: 'Host/IP is required.' };
-    }
-
-    // Temporarily disconnect live CAT to avoid two clients driving the rig.
-    if (cat) {
-      await restoreIcomNetworkDataMod('Icom Network test');
-      cat.disconnect();
-    }
-    await new Promise((r) => setTimeout(r, 500));
-
-    return new Promise((resolve) => {
-      let settled = false;
-      let civStreamReady = false;
-      let activeProbeAddr = civAddress || 0x94;
-      const probeTimers = [];
-      const transport = new RsBa1Transport();
-      const model = { brand: 'Icom', protocol: 'civ', civAddr: civAddress || 0x94, caps: {}, cw: {} };
-      const codec = new CivCodec(model, (data) => transport.write(data));
-      const logs = [];
-
-      const uniq = (items) => {
-        const seen = new Set();
-        return items.filter((item) => {
-          const n = Number(item);
-          if (!Number.isFinite(n) || n < 0 || n > 0xff || seen.has(n)) return false;
-          seen.add(n);
-          return true;
-        });
-      };
-      let probeAddrs = uniq([
-        civAddress || 0x94,
-        0x00, // CI-V broadcast/default probe.
-        0x98, // IC-7610
-        0x94, // IC-7300
-        0xB6, // IC-7300 MK II
-        0xB2, // IC-7760
-        0xA4, // IC-705
-        0xA2, // IC-9700
-        0x8E, // IC-7851
-        0x96, // IC-7850
-        0x88, // IC-7100
-        0x7A, // IC-7600
-        0x76, // IC-7200
-      ]);
-      let radioName = null;
-
-      const recordLog = (msg) => {
-        if (!msg) return;
-        logs.push(String(msg));
-        if (logs.length > 40) logs.shift();
-      };
-
-      const failureForError = (err) => {
-        const code = err && err.code;
-        let message = (err && err.message) || String(err || 'unknown error');
-        if (code === 'RSBA1_NO_IAMHERE') {
-          message += ' Try the radio numeric IPv4 address instead of the hostname, fully quit any other POTACAT/RS-BA1/wfview/USB-CAT controller that may be occupying the radio, confirm Network Control/RS-BA1 is enabled on the radio, confirm UDP control port 50001, and make sure macOS/Windows firewall is not blocking the UDP reply. Credentials are not being checked yet.';
-        } else if (code === 'RSBA1_DNS_FAILED') {
-          message += ' Try entering the radio numeric IPv4 address directly.';
-        } else if (code === 'RSBA1_NO_CIV_IAMHERE') {
-          message += ' Login worked, but the CI-V UDP stream did not open. Check the radio CI-V/network data port settings or try setting the CI-V port explicitly.';
-        }
-        const tail = logs.slice(-12);
-        if (code && String(code).startsWith('RSBA1_') && logs.length) {
-          const head = logs.slice(0, 8);
-          const diagnosticLines = head.length + tail.length < logs.length
-            ? [...head, '...', ...tail]
-            : logs.slice();
-          message += `\nDiagnostics:\n${diagnosticLines.join('\n')}`;
-        }
-        return { success: false, error: message, code: code || null, logs: tail };
-      };
-
-      const finish = (result) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timeout);
-        probeTimers.forEach((t) => clearTimeout(t));
-        try { transport.disconnect(); } catch {}
-        resolve(result);
-      };
-
-      const timeout = setTimeout(() => {
-        const tail = logs.slice(-12);
-        const tried = probeAddrs.map((addr) => `0x${addr.toString(16).toUpperCase().padStart(2, '0')}`).join(', ');
-        const hint = civStreamReady
-          ? `RS-BA1 connected, but the radio did not answer CI-V frequency probes (${tried}). Check the radio CI-V address, CI-V Transceive setting, and whether Network CI-V allows remote control.`
-          : 'No RS-BA1/CI-V response before the CI-V stream opened. Check Network Control, UDP ports, username/password, and CI-V address.';
-        finish({ success: false, error: hint, logs: tail });
-      }, 22000);
-
-      transport.on('log', recordLog);
-      transport.on('data', (chunk) => codec.onData(chunk));
-      // The Capabilities packet names the radio and its CI-V address; probe
-      // that first so the common case answers on the first frame.
-      transport.on('radio-info', (info) => {
-        const reported = Number(info && info.civAddress);
-        if (info && info.name) radioName = String(info.name);
-        if (Number.isInteger(reported) && reported > 0 && reported !== 0xE0 && reported <= 0xFF) {
-          probeAddrs = uniq([reported, ...probeAddrs]);
-          recordLog(`[rsba1/test] radio reports CI-V address 0x${reported.toString(16).toUpperCase().padStart(2, '0')}${radioName ? ` (${radioName})` : ''}`);
-        }
-      });
-      transport.on('connect', () => {
-        civStreamReady = true;
-        const probeStartMs = 1200;
-        const probeIntervalMs = 550;
-        const probeRounds = 2;
-        for (let round = 0; round < probeRounds; round++) {
-          probeAddrs.forEach((addr, idx) => {
-            const offset = (round * probeAddrs.length + idx) * probeIntervalMs;
-            probeTimers.push(setTimeout(() => {
-              if (settled) return;
-              activeProbeAddr = addr;
-              codec.setRadioAddress(addr);
-              recordLog(`[rsba1/test] probing CI-V address 0x${addr.toString(16).toUpperCase().padStart(2, '0')} (round ${round + 1})`);
-              codec.getFrequency();
-            }, probeStartMs + offset));
-          });
-        }
-      });
-      transport.on('error', (err) => {
-        finish(failureForError(err));
-      });
-      codec.on('frequency', (hz, meta = {}) => {
-        const responseAddr = meta.fromAddr != null ? meta.fromAddr : activeProbeAddr;
-        finish({
-          success: true,
-          frequency: (hz / 1e6).toFixed(6),
-          civAddress: responseAddr,
-          probedAddress: activeProbeAddr,
-          radioName,
-        });
-      });
-      codec.on('error', (err) => {
-        finish({ success: false, error: err.message || 'CI-V NAK' });
-      });
-
-      transport.connect({
-        host: String(host || '').trim(),
-        controlPort: parseInt(controlPort, 10) || 50001,
-        civPort: parseInt(civPort, 10) || null,
-        username: username || '',
-        password: password || '',
-        compName: 'POTACAT-Test',
-        timeoutMs: 18000,
-      });
-    });
-  });
-
-  // Rig editor "Test Connection" for an flrig rig: one probe, no live
-  // connection touched (flrig takes any number of clients).
-  ipcMain.handle('test-flrig', async (_e, config) => {
-    const c = config || {};
-    const { host, port } = resolveCatHostPort({ host: c.host, port: c.port }, 12345, 'flrig test');
-    const r = await probeFlrig({ host, port });
-    if (!r.ok) return { success: false, error: r.error };
-    const radio = r.xcvr
-      ? `${r.xcvr}, ${FreqDots.hzMhz(r.freqHz)} ${r.mode}`
-      : 'no transceiver online in flrig yet (Config > Setup > Transceiver, then Init)';
-    return { success: true, version: r.version, xcvr: r.xcvr, frequency: r.freqHz, mode: r.mode, modes: r.modes,
-      message: `Connected! flrig ${r.version}: ${radio}` };
-  });
-
-  // Rig editor "Test Connection" for a DXLab Commander rig: one CmdGetFreq +
-  // CmdSendMode on a separate socket, no live connection touched. Each of the
-  // three outcomes gets its own words: nothing on the port, Commander with no
-  // radio (.000), or the radio's frequency and mode.
-  ipcMain.handle('test-commander', async (_e, config) => {
-    const c = config || {};
-    const { host, port } = resolveCatHostPort({ host: c.host, port: c.port }, CommanderSequences.DEFAULT_PORT, 'DXLab Commander test');
-    const r = await probeCommander({ host, port });
-    if (!r.ok) return { success: false, error: r.error };
-    if (r.noRadio) {
-      return { success: false, commander: true,
-        error: 'DXLab Commander answered, but it has no radio (frequency .000). Check that Commander is connected to your transceiver.' };
-    }
-    return { success: true, frequency: r.freqHz, mode: r.mode,
-      message: `Connected! DXLab Commander: ${FreqDots.hzMhz(r.freqHz)} ${r.mode || '(mode not reported)'}` };
-  });
-
-  ipcMain.handle('test-hamlib', async (_e, config) => {
-    const { rigId, serialPort, baudRate, dtrOff } = config;
-    let testProc = null;
-    const net = require('net');
-    // Kill live rigctld first — two rigctld instances can't share a serial port
-    const hadLiveRigctld = !!rigctldProc;
-    const dying = rigctldProc;
-    killRigctld();
-    // Wait for the port, don't guess at it. 300ms was usually enough and
-    // sometimes wasn't; killAndWait returns as soon as the process is reaped.
-    if (hadLiveRigctld) await killAndWait(dying);
-    if (hadLiveRigctld && !(await waitForSerialPortFree(serialPort, 4000))) {
-      sendCatLog(`[rigctld] ${serialPort} is still busy 4 s after the live rigctld exited — another program may hold it`);
-    }
-
-    // Whether the OS lists the port: Hamlib on Windows calls a port another
-    // program holds "No such file or directory" (NO4D, Jupiter on COM3).
-    let portListed;
-    try {
-      const want = String(serialPort || '').trim().toLowerCase();
-      const ports = await require('serialport').SerialPort.list();
-      portListed = ports.some((p) => String(p.path || '').toLowerCase() === want);
-    } catch { portListed = undefined; }
-    const explain = (fallback) => explainRigctldFailure(rigctldStderr, fallback, { portListed });
-
-    try {
-      testProc = await spawnRigctld({ rigId, serialPort, baudRate, dtrOff, verbose: true }, '4533');
-      rigctldTestProc = testProc; // reapable by killRigctld()/gracefulCleanup
-
-      // Give rigctld time to initialize and open the serial port
-      await new Promise((r) => setTimeout(r, 1000));
-
-      // Check if rigctld already exited (bad config, serial port issue, etc.)
-      if (testProc.exitCode !== null) {
-        const lastLine = rigctldStderr.trim().split('\n').pop() || `rigctld exited with code ${testProc.exitCode}`;
-        return { success: false, error: explain(lastLine) };
-      }
-
-      const freq = await new Promise((resolve, reject) => {
-        const timeout = setTimeout(() => {
-          sock.destroy();
-          const lines = rigctldStderr.trim().split('\n').filter(Boolean);
-          const hint = lines.slice(-3).join(' | ');
-          reject(new Error(explain(hint ? `Timed out — rigctld: ${hint}` : 'Timed out waiting for rigctld response')));
-        }, 5000);
-
-        const sock = net.createConnection({ host: RIGCTLD_HOST, port: 4533 }, () => {
-          sock.write('f\n');
-        });
-
-        let data = '';
-        sock.on('data', (chunk) => {
-          data += chunk.toString();
-          if (data.includes('\n')) {
-            clearTimeout(timeout);
-            sock.destroy();
-            const line = data.trim().split('\n')[0];
-            // rigctld returns frequency in Hz as a number, or RPRT -N on error
-            if (line.startsWith('RPRT')) {
-              const { rprtMessage } = require('./lib/codecs/rigctld-codec');
-              const meaning = rprtMessage(line);
-              reject(new Error(meaning ? `${meaning} (${line})` : `rigctld error: ${line}`));
-            } else {
-              resolve(line);
-            }
-          }
-        });
-
-        sock.on('error', (err) => {
-          clearTimeout(timeout);
-          // Surface rigctld's stderr if available — it has the real error
-          const lastLine = rigctldStderr.trim().split('\n').pop();
-          reject(new Error(explain(lastLine || `Connection failed: ${err.message}`)));
-        });
-      });
-
-      return withWsjtxTestNote({ success: true, frequency: freq });
-    } catch (err) {
-      return { success: false, error: err.message };
-    } finally {
-      // WAIT for the test rigctld to release the serial port before anything
-      // else opens it. Killing and immediately reconnecting raced the dying
-      // process straight into "Resource busy" — and because a failed restore
-      // leaves no rig connected, it looked like Save Rig had not persisted.
-      if (testProc) {
-        await killAndWait(testProc);
-        if (rigctldTestProc === testProc) rigctldTestProc = null;
-      }
-      // Restart live rigctld if one was running before the test
-      if (hadLiveRigctld && settings.catTarget && settings.catTarget.type === 'rigctld') {
-        connectCatSafe('rigctld restore after test');
-      }
-    }
-  });
+  radioTests.register(); // Test Connection, but for Hamlib: main/radio-tests.js
+  hamlibTest.register(); // main/hamlib-test.js
 
   ipcMain.handle('save-qso', async (_e, qsoData) => {
     markUserActive();

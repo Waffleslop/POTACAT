@@ -22,7 +22,7 @@ async function test(name, fn) {
 // probeSerialCat lifted from main.js, run on a fake serial port.
 function liftProbe(radio) {
   const at = main.indexOf('function probeSerialCat(');
-  const end = main.indexOf('\nfunction armSerialHandshakeNoAnswerTrial(', at);
+  const end = main.indexOf('\n}\n', at) + 2;
   assert.ok(at > 0 && end > at);
   const opened = [];
   class FakePort extends EventEmitter {
@@ -54,7 +54,7 @@ function liftProbe(radio) {
 
   await test('a port that will not open is marked, so no second try is made', async () => {
     const at = main.indexOf('function probeSerialCat(');
-    const end = main.indexOf('\nfunction armSerialHandshakeNoAnswerTrial(', at);
+    const end = main.indexOf('\n}\n', at) + 2;
     class Busy extends EventEmitter { open(cb) { setImmediate(() => cb(new Error('Access denied'))); } close() {} }
     // eslint-disable-next-line no-new-func
     const probe = new Function('require', main.slice(at, end) + '\nreturn probeSerialCat;')(() => ({ SerialPort: Busy }));
@@ -63,7 +63,7 @@ function liftProbe(radio) {
   });
 
   await test('the handler resolves the rig\'s RTS line and model, and retries a silent Yaesu on Auto with RTS/CTS', () => {
-    const h = main.slice(main.indexOf("handleCatTest('test-serial-cat'"), main.indexOf("handleCatTest('test-icom-civ'"));
+    const h = main.slice(main.indexOf('async function testSerialCat('), main.indexOf('async function testIcomCiv('));
     assert.ok(/resolveSerialHandshake\(model, \{ serialHandshake: config\.serialHandshake \}\)/.test(h));
     assert.ok(/rtscts: hs\.handshake === 'hardware'/.test(h));
     assert.ok(/hs\.source === 'model' && hs\.handshake !== 'hardware' && !legacy && SerialHsTrial\.trialApplies\(model, trialTarget\)/.test(h)); // and never where RTS keys PTT (#544)

@@ -83,7 +83,7 @@ test('wiring: Test Connection honours WSJT-X Mode and says so', () => {
   assert.ok(/const next = CatGate\.afterCatTest\(settings\);\n\s*if \(next === 'reconnect'\) connectCatSafe\(label \+ ' finished'\);/.test(w));
   assert.ok(/else if \(next === 'wsjtx'\) sendCatLog\(/.test(w));
   assert.ok(/return withWsjtxTestNote\(await fn\(e, config\)\);/.test(w));
-  assert.ok(/return withWsjtxTestNote\(\{ success: true, frequency: freq \}\);/.test(main), 'the Hamlib test says it too');
+  assert.ok(/return CatGate\.withWsjtxTestNote\(settings, \{ success: true, frequency: freq \}\);/.test(main), 'the Hamlib test says it too');
   assert.ok(/function rigTestWsjtxNote\(result\)/.test(app));
   assert.ok((app.match(/rigTestWsjtxNote\((result|r)\)/g) || []).length >= 6, 'every rig-editor test shows the note');
 });
