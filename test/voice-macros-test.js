@@ -72,6 +72,7 @@ console.log('=== main.js: a phone save or delete reaches every client (Casey 202
   const main = readSrc(path.join(__dirname, '..', 'main.js')).replace(/\r\n/g, '\n');
   const sync = main.slice(main.indexOf("remoteServer.on('voice-macro-sync'"), main.indexOf("remoteServer.on('voice-macro-delete'"));
   eq(/remoteServer\.sendToClient\(\{ type: 'voice-macro-sync', idx, label: l, audio: [^}]*hash: voiceMacroHash\(idx\) \}\)/.test(sync), true, 'a phone upload is echoed as voice-macro-sync with the hash (the uploader\'s confirmation)');
+  eq(main.includes('\n  voiceMacroFiles.register();') && /require\('\.\/main\/voice-macro-files'\)\(\{[^}]*currentRemoteServer: \(\) => remoteServer,/.test(main), true, 'main.js starts main/voice-macro-files.js with the running server');
   const del = main.slice(main.indexOf("remoteServer.on('voice-macro-delete'"), main.indexOf("remoteServer.on('voice-macro-delete'") + 700);
   eq(/sendToClient\(\{ type: 'voice-macro-delete', idx \}\)/.test(del), true, 'a phone delete is pushed to the other clients');
   const play = main.slice(main.indexOf("remoteServer.on('voice-macro-play'"), main.indexOf("remoteServer.on('voice-macro-play'") + 400);
