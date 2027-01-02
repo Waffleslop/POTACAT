@@ -10,6 +10,7 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { ownedValue } = require('../lib/owned-value');
 const { readSrc } = require('./_src');
 
 let passed = 0, failed = 0;
@@ -31,7 +32,8 @@ Object.defineProperty(process, 'platform', { ...real.platform, value: 'darwin' }
 
 (async () => {
   const launcher = require('../main/launcher')({
-    appRoot: ROOT, app: { isPackaged: false, getPath: () => path.join(home, 'userData') }, path, fs, sendCatLog() {}, resolveCloudflaredPath: () => null,
+    settingsOwner: ownedValue(), tunnelOwner: ownedValue(),
+    appRoot: ROOT, app: { isPackaged: false, getPath: () => path.join(home, 'userData') }, sendCatLog() {},
   });
   const launchctl = () => ran.filter((r) => /^launchctl/.test(r.cmd));
 

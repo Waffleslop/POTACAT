@@ -1,7 +1,4 @@
 {
-  "main/launcher.js": {
-    "TS2769": 1
-  },
   "main/logbook-forwarding.js": {
     "TS2339": 6,
     "TS2810": 5
