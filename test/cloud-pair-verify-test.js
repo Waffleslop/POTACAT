@@ -166,6 +166,10 @@ t('main.js and remote-server.js pass the refusal through', () => {
   assert.ok(/pairErrorText\(j, /.test(redeem), 'a desktop pairing reads Cloud\'s words too');
 });
 
+t('main.js starts the pairing screen, the device list, the Cloud shacks and the launcher buttons', () => {
+  for (const call of ['pairingScreen.register(_refreshAltHosts);', 'pairingScreen.registerDevices();', 'cloudShacks.register();', 'launcher.register();']) assert.ok(main.includes('\n  ' + call), call);
+});
+
 t('main.js lists only shacks that hold their Cloud address', () => {
   const main = read('main.js');
   const find = main.slice(main.indexOf("ipcMain.handle('cloud-find-shacks'"), main.indexOf("ipcMain.handle('cloud-pair-shack'"));
