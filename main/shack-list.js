@@ -1,5 +1,5 @@
-// The shacks this computer can dial: their list, finding one on this network and asking it to pair. Going over to a
-// shack, taking the radio there, Guest Passes and pairing through the Cloud stay in main.js.
+// The shacks this computer can dial: their list, finding one on this network and asking it to pair. Pairing
+// through the Cloud is main/cloud-shacks.js. Going over to a shack, taking the radio there and Guest Passes stay in main.js.
 const { shackRowsForWindow } = require('../lib/settings-secrets');
 
 module.exports = function startShackList({
@@ -18,6 +18,17 @@ function registerList() {
   ipcMain.handle('connection-targets-list', () => {
     // Without the shacks' keys, as every window gets them (lib/settings-secrets.js).
     return shackRowsForWindow(getSettings().connectionTargets);
+  });
+
+  ipcMain.handle('connection-targets-rename', (_e, id, newName) => {
+    const settings = getSettings();
+    if (!Array.isArray(settings.connectionTargets)) return { ok: false };
+    const row = settings.connectionTargets.find(t => t.id === id);
+    if (!row) return { ok: false, reason: 'not-found' };
+    row.name = String(newName || '').trim().slice(0, 60) || row.name;
+    saveSettings(settings);
+    sendList();
+    return { ok: true };
   });
 }
 

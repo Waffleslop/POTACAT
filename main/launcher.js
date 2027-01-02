@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { resolveCloudflaredPath } = require('../lib/cloudflared');
 
-module.exports = function startLauncher({ settingsOwner, tunnelOwner, appRoot, app, sendCatLog }) {
+module.exports = function startLauncher({ ipcMain, settingsOwner, tunnelOwner, saveSettings, appRoot, app, sendCatLog }) {
 let settings = null;
 let cloudTunnel = null;
 settingsOwner.watch((s) => { settings = s; });
@@ -421,8 +421,39 @@ async function launcherDiagLine() {
   } catch (err) { return 'unknown (' + (err && err.message || err) + ')'; }
 }
 
-return {
-  _refreshInstalledLauncher, launcherCloudSync, _installLauncher, _uninstallLauncher, _launcherStatus,
-  launcherDiagLine, _startLauncher,
-};
+// Called by main.js at start, where these handlers have always been registered.
+function register() {
+  // --- Remote Launcher install / uninstall / status ---
+  // Lets the phone start/restart POTACAT when it crashes or the user
+  // closes it. The launcher itself (scripts/launcher.js) is a standalone
+  // Node script on port 7301 — separate process so it outlives POTACAT.
+  // Install logic ported inline from scripts/launcher-install.js so we
+  // don't need a shell-out (and `node` doesn't need to be on PATH).
+  // Install/Uninstall ARE the opt-in: persist it so boot re-asserts the login
+  // item only for operators who chose it (and stops for those who removed it).
+  ipcMain.handle('launcher-install', async () => {
+    const r = await _installLauncher();
+    if (r && r.ok && settings.enableLauncher !== true) { settings.enableLauncher = true; saveSettings(settings); }
+    launcherCloudSync('launcher installed');
+    return r;
+  });
+  ipcMain.handle('launcher-uninstall', async () => {
+    const r = await _uninstallLauncher();
+    if (r && r.ok && settings.enableLauncher !== false) { settings.enableLauncher = false; saveSettings(settings); }
+    launcherCloudSync('launcher uninstalled');
+    return r;
+  });
+  // "Restart from anywhere through your Cloud Tunnel" (Settings > ECHOCAT).
+  ipcMain.handle('launcher-set-via-cloud', async (_e, on) => {
+    settings.launcherViaCloud = !!on;
+    saveSettings(settings);
+    launcherCloudSync(on ? 'turned on in Settings' : 'turned off in Settings');
+    return _launcherStatus();
+  });
+  ipcMain.handle('launcher-diag', async () => launcherDiagLine());
+  ipcMain.handle('launcher-status', async () => _launcherStatus());
+  ipcMain.handle('launcher-start', async () => _startLauncher());
+}
+
+return { _refreshInstalledLauncher, launcherCloudSync, _installLauncher, _uninstallLauncher, register };
 };

@@ -1,6 +1,6 @@
 {
   "topLevelVars": {
-    "main.js": 843,
+    "main.js": 842,
     "renderer/app.js": 493
   },
   "longFunctions": {
@@ -16,7 +16,7 @@
       "handleRemotePtt": 417,
       "createWindow": 308,
       "tuneRadio": 454,
-      "app.whenReady().then() callback": 9457,
+      "app.whenReady().then() callback": 9108,
       "startSstv": 474,
       "applyRigControl": 786,
       "ipcMain.handle('save-settings') callback": 812,
@@ -151,6 +151,30 @@
   },
   "textTests": 819,
   "raised": [
+    {
+      "measure": "handed",
+      "file": "main/launcher.js",
+      "by": 2,
+      "why": "the launcher buttons now answer in the file that does the work, so it also needs the message channel and saving the settings"
+    },
+    {
+      "measure": "reach",
+      "file": "main/launcher.js",
+      "by": 2,
+      "why": "the launcher buttons now answer in the file that does the work, so it also needs the message channel and saving the settings"
+    },
+    {
+      "measure": "handed",
+      "file": "main/cloud-shacks.js",
+      "by": 2,
+      "why": "pairing through the Cloud uses the account, this computer's registration, the dial to a shack and the shack list, and pairing again hangs up and dials the shack in use; those last two belong to the remote session, which stays in main.js"
+    },
+    {
+      "measure": "reach",
+      "file": "main/cloud-shacks.js",
+      "by": 2,
+      "why": "pairing through the Cloud uses the account, this computer's registration, the dial to a shack and the shack list, and pairing again hangs up and dials the shack in use; those last two belong to the remote session, which stays in main.js"
+    },
     {
       "measure": "handed",
       "file": "main/sstv-style-packs.js",
