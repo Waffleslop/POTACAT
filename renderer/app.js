@@ -17539,8 +17539,8 @@ function showLogToast(message, opts) {
   const existing = document.querySelector('.log-toast');
   if (existing) existing.remove();
   const toast = document.createElement('div');
-  toast.className = 'log-toast' + (opts && opts.warn ? ' warn' : '') + (opts && opts.sticky ? ' sticky' : '') +
-    (opts && opts.long && !(opts.warn || opts.sticky) ? ' long' : '');
+  const look = AppMessage.look(opts); // how long it stays, and its fade (#1590)
+  toast.className = look.className; toast.style.animationDuration = look.fade;
   toast.textContent = message;
   if (opts && opts.sticky) {
     const dismiss = document.createElement('span');
@@ -17554,10 +17554,7 @@ function showLogToast(message, opts) {
     });
   }
   document.body.appendChild(toast);
-  if (!(opts && opts.sticky)) {
-    const duration = (opts && opts.duration) || 2200;
-    setTimeout(() => { if (toast.parentNode) toast.remove(); }, duration);
-  }
+  if (look.ms) setTimeout(() => { if (toast.parentNode) toast.remove(); }, look.ms);
 }
 
 // --- External ATU tune progress modal ---
@@ -34000,7 +33997,7 @@ if (window.api.onTxAudioInputAsk) {
 if (window.api.onAppNotice) {
   window.api.onAppNotice(function show(data) {
     if (!data || !data.message) return; // wait: after the "Logged" message, not over it (#1388)
-    if (data.wait) setTimeout(() => show({ ...data, wait: !!document.querySelector('.log-toast:not(.sticky)') }), 1000); else showLogToast(data.message, { warn: !!data.warn, duration: data.duration || 5000 });
+    if (data.wait) setTimeout(() => show({ ...data, wait: !!document.querySelector('.log-toast:not(.sticky)') }), 1000); else showLogToast(data.message, AppMessage.noticeOptions(data));
   });
 }
 

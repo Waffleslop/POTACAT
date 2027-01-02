@@ -149,4 +149,21 @@ t('the renderer shows the status the main process sends', () => {
   assert.ok(/showLogToast\(/.test(app.slice(i, i + 800)));
 });
 
+t('a main-window message leaves when asked to, not before, and a sticky one only on a click (#1590)', () => {
+  const taken = (from) => { const i = app.indexOf(from); assert.ok(i > 0, from); return app.slice(i, app.indexOf('\n}\n', i) + 2); };
+  const shown = [], timers = [];
+  const el = () => { const o = /** @type {any} */ ({ style: {}, on: {}, appendChild() {}, addEventListener: (n, fn) => { o.on[n] = fn; }, remove: () => { o.parentNode = null; shown.splice(shown.indexOf(o), 1); } }); return o; };
+  const document = { querySelector: () => shown[0] || null, createElement: el, body: { appendChild: (o) => { o.parentNode = document.body; shown.push(o); } } };
+  const window = { api: { onAppNotice: (fn) => { window.say = fn; } } };
+  // eslint-disable-next-line no-new-func
+  new Function('document', 'window', 'AppMessage', 'setTimeout', taken('\nfunction showLogToast(') + taken('\nif (window.api.onAppNotice) {'))(document, window, require('../lib/app-message'), (fn, ms) => timers.push({ fn, ms }));
+  window.say({ message: 'address', duration: 12000 });
+  assert.deepStrictEqual([shown[0].textContent, shown[0].style.animationDuration, timers[0].ms], ['address', '12000ms', 12000]);
+  timers[0].fn(); assert.strictEqual(shown.length, 0);
+  window.say({ message: 'not reachable', warn: true, sticky: true, duration: 0 });
+  assert.deepStrictEqual([timers.length, shown[0].className], [1, 'log-toast warn sticky']);
+  shown[0].on.click({ target: shown[0] }); assert.strictEqual(shown.length, 0);
+  assert.ok(/<script src="\.\.\/lib\/app-message\.js"><\/script>/.test(require('fs').readFileSync(require('path').join(__dirname, '..', 'renderer', 'index.html'), 'utf8')));
+});
+
 console.log(`\n${passed} passed`);
