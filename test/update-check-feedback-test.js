@@ -162,7 +162,12 @@ t('a main-window message leaves when asked to, not before, and a sticky one only
   timers[0].fn(); assert.strictEqual(shown.length, 0);
   window.say({ message: 'not reachable', warn: true, sticky: true, duration: 0 });
   assert.deepStrictEqual([timers.length, shown[0].className], [1, 'log-toast warn sticky']);
+  // Other messages come and go over it, and it is back after them; clicked, or settled, it stays away.
+  window.say({ message: 'Logged' }); window.say({ message: 'Spotted' }); assert.strictEqual(shown[0].textContent, 'Spotted');
+  timers[1].fn(); assert.strictEqual(shown.length, 1); timers[2].fn(); assert.deepStrictEqual([shown.length, shown[0].textContent], [1, 'not reachable']);
   shown[0].on.click({ target: shown[0] }); assert.strictEqual(shown.length, 0);
+  window.say({ message: 'not reachable', sticky: true }); window.say({ message: 'Logged' }); window.say({ message: 'server is up', clears: true });
+  timers.at(-1).fn(); assert.strictEqual(shown.length, 0); assert.ok(/server is up on port[^\n]*clears: true/.test(main));
   assert.ok(/<script src="\.\.\/lib\/app-message\.js"><\/script>/.test(require('fs').readFileSync(require('path').join(__dirname, '..', 'renderer', 'index.html'), 'utf8')));
 });
 

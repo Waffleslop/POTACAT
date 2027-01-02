@@ -17541,7 +17541,8 @@ function showLogToast(message, opts) {
   const toast = document.createElement('div');
   const look = AppMessage.look(opts); // how long it stays, and its fade (#1590)
   toast.className = look.className; toast.style.animationDuration = look.fade;
-  toast.textContent = message;
+  toast.textContent = message; toast.keep = !!(opts && opts.keep); toast.under = AppMessage.comesBack(existing, opts);
+  const end = () => { if (!toast.parentNode) return; toast.remove(); if (toast.under) document.body.appendChild(toast.under); };
   if (opts && opts.sticky) {
     const dismiss = document.createElement('span');
     dismiss.className = 'log-toast-dismiss';
@@ -17550,11 +17551,11 @@ function showLogToast(message, opts) {
     toast.addEventListener('click', (ev) => {
       // opts.onClick acts on a click on the text; the x only dismisses.
       if (opts.onClick && ev.target !== dismiss) opts.onClick();
-      toast.remove();
+      end();
     });
   }
   document.body.appendChild(toast);
-  if (look.ms) setTimeout(() => { if (toast.parentNode) toast.remove(); }, look.ms);
+  if (look.ms) setTimeout(end, look.ms);
 }
 
 // --- External ATU tune progress modal ---

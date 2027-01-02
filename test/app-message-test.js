@@ -27,9 +27,9 @@ test('the slower fade is for an ordinary message that stays longer', () => {
   assert.deepStrictEqual([{ duration: 2200 }, { duration: 4000 }, { long: true }, { warn: true, duration: 4000 }].map((o) => / long/.test(M.look(o).className)), [false, true, true, false]);
 });
 test('a message from the main process keeps its time, its colour and "until dismissed"', () => {
-  assert.deepStrictEqual(M.noticeOptions({ message: 'x' }), { warn: false, sticky: false, duration: 5000 });
+  assert.deepStrictEqual(M.noticeOptions({ message: 'x' }), { warn: false, sticky: false, keep: false, clears: false, duration: 5000 });
   assert.strictEqual(M.look(M.noticeOptions({ duration: 12000 })).ms, 12000);
-  assert.strictEqual(M.look(M.noticeOptions({ warn: true, sticky: true, duration: 0 })).ms, 0, 'ECHOCAT is not reachable');
+  assert.strictEqual(M.look(M.noticeOptions({ warn: true, sticky: true, keep: true, clears: false, duration: 0 })).ms, 0, 'ECHOCAT is not reachable');
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);
