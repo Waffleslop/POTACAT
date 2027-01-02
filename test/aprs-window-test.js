@@ -68,7 +68,7 @@ test('range: no more "93 mi" from 150 km: an older saved range becomes the neare
   const main = read('main.js');
   const ready = main.slice(main.indexOf("ipcMain.on('aprs-ready'"), main.indexOf("ipcMain.on('aprs-beacon-get'"));
   assert.ok(/AprsWindowState\.convertSavedRange\(/.test(ready) && /if \(conv\.changed\) \{/.test(ready) && /settings\.aprsRangeKm = conv\.km;/.test(ready), 'main converts before the init and the feed');
-  assert.ok(ready.indexOf('convertSavedRange') < ready.indexOf('aprsStartFeed()'));
+  assert.ok(ready.indexOf('convertSavedRange') < ready.indexOf('aprsInternetFeed.start()') && ready.includes('aprsInternetFeed.start()'));
   const pop = read('renderer/aprs-popout.js');
   assert.ok(/W\.rangeOptions\(unit\)/.test(pop) && !/RANGES_KM|Math\.round\(k \/ KM_PER_MI\)/.test(pop), 'the window lists the choices, no km-to-miles rounding');
 });
@@ -295,7 +295,7 @@ test('window rules: themed background, remembered place, theme query (test/windo
   const open = main.slice(main.indexOf("ipcMain.on('aprs-popout-open'"), main.indexOf("ipcMain.on('aprs-ready'"));
   assert.ok(/backgroundColor: getThemeWindowBg\(\)/.test(open));
   assert.ok(/rememberWindowPlace\(aprsWin, 'aprsPopoutBounds'/.test(open));
-  assert.ok(/loadFile\(path\.join\(__dirname, 'renderer', 'aprs-popout\.html'\), \{ query: themeQuery\(\) \}\)/.test(open));
+  assert.ok(/loadFile\(path\.join\(appRoot, 'renderer', 'aprs-popout\.html'\), \{ query: themeQuery\(\) \}\)/.test(open));
 });
 
 test('theme: colours are theme variables only, never a hard-coded hex', () => {

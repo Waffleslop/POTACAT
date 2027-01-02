@@ -178,7 +178,7 @@ test('a Winlink gateway pick and a Winlink session take the modem from APRS firs
 });
 
 test('closing the APRS window stops listening; quit puts the radio back while CAT is open', () => {
-  assert.ok(/aprsWin\.on\('closed', \(\) => \{[^}]*aprsListenStop\(/.test(main));
+  assert.ok(/function aprsWindowClosing\(\) \{[^}]*aprsListenStop\(/.test(main));
   const g = fnBody('gracefulCleanup');
   const stop = g.indexOf('aprsListenStop(');
   assert.ok(stop > 0, 'gracefulCleanup calls aprsListenStop');

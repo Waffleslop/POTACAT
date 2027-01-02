@@ -1,6 +1,6 @@
 {
   "topLevelVars": {
-    "main.js": 847,
+    "main.js": 845,
     "renderer/app.js": 493
   },
   "longFunctions": {
@@ -16,7 +16,7 @@
       "handleRemotePtt": 417,
       "createWindow": 308,
       "tuneRadio": 454,
-      "app.whenReady().then() callback": 9996,
+      "app.whenReady().then() callback": 9879,
       "startSstv": 474,
       "applyRigControl": 786,
       "ipcMain.handle('save-settings') callback": 812,
@@ -151,6 +151,30 @@
   },
   "textTests": 819,
   "raised": [
+    {
+      "measure": "handed",
+      "file": "main/aprs-feed.js",
+      "by": 3,
+      "why": "the feed serves the window and the ECHOCAT devices at once: it is handed the home position, the devices' side of it, the one sender to both, the log, and what main.js does with each line and packet"
+    },
+    {
+      "measure": "reach",
+      "file": "main/aprs-feed.js",
+      "by": 3,
+      "why": "the feed serves the window and the ECHOCAT devices at once: it is handed the home position, the devices' side of it, the one sender to both, the log, and what main.js does with each line and packet"
+    },
+    {
+      "measure": "handed",
+      "file": "main/aprs-window.js",
+      "by": 2,
+      "why": "a window file needs the five names of window-look.js and the five things every window file is handed; this one also keeps settings, and tells main.js when it opens and, twice, when it closes"
+    },
+    {
+      "measure": "reach",
+      "file": "main/aprs-window.js",
+      "by": 6,
+      "why": "a window file needs the five names of window-look.js and the five things every window file is handed; this one also keeps settings, and tells main.js when it opens and, twice, when it closes"
+    },
     {
       "measure": "handed",
       "file": "main/winlink-catalog.js",

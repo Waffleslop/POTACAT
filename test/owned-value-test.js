@@ -230,6 +230,7 @@ const settingsReaders = [
   ['winlink-catalog', { winlinkMailboxDir: () => '', patOwner: ownedValue(), app: { getPath: () => '' }, fs: { readFileSync() { throw new Error('none'); } }, winlinkState: { list: () => [] }, _settingsWriteStatus: new Map() }, (m) => m.winlinkCatalogStamp()],
   ['winlink-vara', {}, (m) => m._winlinkVaraPort()],
   ['aprs-internet', { app: { isPackaged: true }, aprsListen: {} }, (m) => m.aprsIgateStatus()],
+  ['aprs-feed', { aprsHomePosition: () => ({ lat: 1, lon: 2, kind: 'grid' }) }, (m) => m.home()],
   ['sstv-sideband', {}, (m) => m.modeFor(7171)],
   ['logbook-forwarding', {}, (m) => { m.forwardToLogbook({}); }],
   ['logbook-uploads', { ipcMain: { handle() {} }, LotwAuto: { createQuietTimer() {} } }, (m) => { m.register().lotwUpload({}); }],
@@ -246,8 +247,8 @@ test('every main/ file that watches the settings is in the list below', () => {
   const fs = require('fs'), dir = require('path').join(__dirname, '..', 'main');
   const watching = fs.readdirSync(dir).filter((f) => fs.readFileSync(dir + '/' + f, 'utf8').includes('settingsOwner.watch(')).map((f) => f.replace('.js', ''));
   // The launcher works on files in the home folder: test/launcher-updates-now-test.js gives it one.
-  // The VFO window has its own, test/vfo-window-test.js.
-  assert.deepStrictEqual(watching.filter((f) => f !== 'launcher' && f !== 'vfo-window').sort(), settingsReaders.map(([f]) => String(f)).sort());
+  // The VFO window has its own, test/vfo-window-test.js; the APRS window and its templates, test/aprs-window-file-test.js.
+  assert.deepStrictEqual(watching.filter((f) => !['launcher', 'vfo-window', 'aprs-window', 'aprs-templates'].includes(f)).sort(), settingsReaders.map(([f]) => String(f)).sort());
 });
 for (const [file, given, look] of settingsReaders) test(`main/${file}.js reads the settings that hold now`, () => {
   const settingsOwner = ownedValue(), read = [];

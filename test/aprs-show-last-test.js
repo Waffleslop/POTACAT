@@ -218,7 +218,7 @@ test('the choice is saved (settings.aprsShowLastMin, per profile) and sent back 
   const hb = main.slice(h, main.indexOf('});', h));
   assert.ok(/settings\.aprsShowLastMin = AprsWindowState\.normShowLast\(/.test(hb), 'normalised');
   assert.ok(/saveSettings\(settings\)/.test(hb), 'saved');
-  const init = main.slice(main.indexOf("aprsSend('aprs-init'"), main.indexOf('\n', main.indexOf("aprsSend('aprs-init'")));
+  const init = main.slice(main.indexOf("aprsWinSend('aprs-init'"), main.indexOf('\n', main.indexOf("aprsWinSend('aprs-init'")));
   assert.ok(/showLastMin: AprsWindowState\.normShowLast\(settings\.aprsShowLastMin\)/.test(init), 'aprs-init carries the saved choice');
   assert.ok(/setShowLast: \(min\) => ipcRenderer\.send\('aprs-set-show-last', min\)/.test(read('preload-aprs-popout.js')), 'preload');
   const js = read('renderer/aprs-popout.js');
