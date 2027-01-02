@@ -157,7 +157,7 @@ test('Logbook ADIF export writes each record through adifExportRecord', () => {
   assert.ok(i > 0);
   const body = main.slice(i, main.indexOf('\n  });', i));
   assert.ok(/Object\.entries\(adifExportRecord\(q\)\)/.test(body), 'export-adif');
-  assert.ok(/const \{ adifAppMode, adifModeSubmode, adifExportRecord \} = require\('\.\/lib\/adif-mode'\);/.test(main));
+  assert.ok(/const \{ adifModeSubmode, adifExportRecord \} = require\('\.\/lib\/adif-mode'\);/.test(main));
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
