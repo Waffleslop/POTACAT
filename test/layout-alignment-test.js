@@ -82,12 +82,11 @@ test('the mode column keeps enough room for SSB and CW speed badges', () => {
 // ---------------------------------------------------------------------------
 // 2. Render and measure.
 // ---------------------------------------------------------------------------
-let electronPath = null;
-try { electronPath = require('electron'); } catch { electronPath = null; }
+const electronPath = require('./_electron').electronPath();
 let data = null;
 let skipReason = '';
 if (!electronPath || typeof electronPath !== 'string' || !fs.existsSync(electronPath)) {
-  skipReason = 'Electron binary not installed (npm install)';
+  skipReason = 'Electron not installed (npm install), or no screen';
 } else {
   const res = spawnSync(electronPath, [path.join(__dirname, 'layout', 'harness.js'), '--no-sandbox'], {
     cwd: ROOT, encoding: 'utf8', timeout: 120000, env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: '1' },
