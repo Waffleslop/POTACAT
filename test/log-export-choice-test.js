@@ -224,7 +224,7 @@ test('main names the file from a checked name and still writes with the ADIF wri
   assert.ok(/defaultPath: path\.join\(adifExportDefaultDir\(\), LogExportChoice\.safeFileName\(opts && opts\.fileName\)\)/.test(h));
   assert.ok(/let content = ADIF_HEADER;/.test(h) && /parts\.push\(adifField\(key, value\)\)/.test(h), 'the same writer as before');
   assert.ok(!/mutateLog|logContact|appendFile/.test(h), 'exporting never writes the log');
-  assert.ok(/const LogExportChoice = require\('\.\/lib\/log-export-choice'\);/.test(mainSrc));
+  assert.ok(/const LogExportChoice = require\('\.\.\/lib\/log-export-choice'\);/.test(mainSrc));
 });
 
 test('the lib is read-only and dual-mode', () => {
