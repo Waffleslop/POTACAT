@@ -1,9 +1,12 @@
-module.exports = function startLauncher({
-  appRoot, app, path, fs, sendCatLog, resolveCloudflaredPath,
-}) {
+const fs = require('fs');
+const path = require('path');
+const { resolveCloudflaredPath } = require('../lib/cloudflared');
+
+module.exports = function startLauncher({ settingsOwner, tunnelOwner, appRoot, app, sendCatLog }) {
 let settings = null;
 let cloudTunnel = null;
-function share(now) { ({ settings, cloudTunnel } = now); }
+settingsOwner.watch((s) => { settings = s; });
+tunnelOwner.watch((t) => { cloudTunnel = t; });
 
 // --- Remote Launcher install / uninstall / status ---
 // The launcher (scripts/launcher.js) is a standalone Node script that runs
@@ -120,6 +123,7 @@ function _spawnLauncherProc(launcherDest) {
   // keeps history across spawns (you can see all the failed attempts
   // back to back).
   const { launcherCfgDir } = _launcherPaths();
+  /** @type {number | 'ignore'} */
   let logFd = 'ignore';
   try {
     fs.mkdirSync(launcherCfgDir, { recursive: true });
@@ -418,7 +422,7 @@ async function launcherDiagLine() {
 }
 
 return {
-  share, _refreshInstalledLauncher, launcherCloudSync, _installLauncher, _uninstallLauncher, _launcherStatus,
+  _refreshInstalledLauncher, launcherCloudSync, _installLauncher, _uninstallLauncher, _launcherStatus,
   launcherDiagLine, _startLauncher,
 };
 };

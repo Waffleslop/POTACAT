@@ -828,11 +828,16 @@ function routeOf(pathname) {
 function readPairedDevices(configDir) {
   const out = [];
   const seen = new Set();
+  // A device revoked in POTACAT is refused even if a settings file still has it (lib/revoked-pairings.js).
+  const revoked = new Set();
+  for (const ext of ['', '.bak']) {
+    try { for (const id of JSON.parse(fs.readFileSync(path.join(configDir, 'profiles', '_revoked-pairings.json' + ext), 'utf8')).ids) revoked.add(id); } catch { /* none */ }
+  }
   const take = (file) => {
     let s;
     try { s = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return; }
     for (const d of (Array.isArray(s && s.pairedDevices) ? s.pairedDevices : [])) {
-      if (!d || typeof d.token !== 'string' || !d.token || seen.has(d.token)) continue;
+      if (!d || typeof d.token !== 'string' || !d.token || seen.has(d.token) || revoked.has(d.id)) continue;
       seen.add(d.token);
       out.push(d);
     }

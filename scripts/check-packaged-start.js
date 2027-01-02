@@ -17,7 +17,10 @@ const target = process.argv[2];
 const port = 9300 + Math.floor(Math.random() * 500);
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'potacat-start-'));
 const args = [`--user-data-dir=${profile}`, `--remote-debugging-port=${port}`];
-const child = target ? spawn(target, args) : spawn(require('electron'), [ROOT, ...args], { cwd: ROOT });
+// The Remote Launcher's own files are not in the profile but in the user's folder. A start with no Cloud
+// login would take the real launcher's way in through Cloud out of them, so this one gets its own folder.
+const env = { ...process.env, ...(process.platform === 'win32' ? { APPDATA: profile } : { HOME: profile }) };
+const child = target ? spawn(target, args, { env }) : spawn(require('electron'), [ROOT, ...args], { cwd: ROOT, env });
 let out = '', gone = null;
 child.stdout.on('data', (d) => { out += d; });
 child.stderr.on('data', (d) => { out += d; });

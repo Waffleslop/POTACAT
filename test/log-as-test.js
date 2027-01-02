@@ -16,14 +16,59 @@ const P = require('../lib/echocat-protocol');
 
 const R = (f) => readSrc(path.join(__dirname, '..', f)).replace(/\r\n/g, '\n');
 let passed = 0, failed = 0;
+const pending = [];
 function test(name, fn) {
-  try { fn(); passed++; console.log('  ok  ' + name); }
-  catch (e) { failed++; console.log('  FAIL ' + name + '\n       ' + (e.message || e)); }
+  const ok = () => { passed++; console.log('  ok  ' + name); };
+  const bad = (e) => { failed++; console.log('  FAIL ' + name + '\n       ' + (e.message || e)); };
+  try { const r = fn(); if (r && r.then) pending.push(r.then(ok, bad)); else ok(); } catch (e) { bad(e); }
 }
 console.log('Log as another operator');
 
 const ctx = { activeCall: 'KD9WI', profiles: ['KD9WI', 'W9XYZ', 'LZ3AW/P'] };
 
+test('after a save: when the phone\'s list is updated', () => {
+  const main = R('main.js');
+  const from = main.indexOf('  try {\n', main.indexOf('BUG-N3VD-20260701.\n', main.indexOf('async function saveQsoRecord(')));
+  const block = main.slice(from, main.indexOf('\n  }\n', main.indexOf('Broadcast to mobile clients failed', from)) + 4);
+  const run = (logAs, hasLogClient = true) => {
+    const read = [], sent = [];
+    new Function('logAs', 'remoteServer', 'ops', 'path', 'app', 'parseAllRawQsos', 'CallZones', 'callZonesOf', 'console', block)(
+      logAs, { running: true, hasClient: () => true, hasLogClient: () => hasLogClient, sendQsoAdded: (q) => { sent.push(q.CALL); return true; }, sendAllQsos: () => sent.push('all') },
+      { adifLogPath: 'some.adi' }, path, null, (p) => { read.push(p); return [{ CALL: 'N8PFK' }]; }, { withQsoZones: (x) => x }, null, { warn(...a) { throw new Error(a.join(' ')); } });
+    return { read, sent };
+  };
+  assert.deepStrictEqual(run(null), { read: ['some.adi'], sent: ['N8PFK'] });
+  assert.deepStrictEqual(run({ call: 'W9XYZ' }), { read: [], sent: [] });
+  assert.deepStrictEqual(run(null, false), { read: [], sent: [] }, 'only a guest is connected: the log is not even read');
+});
+test('after a save: whose log each copy went into, and the session list on the phone', async () => {
+  const main = R('main.js');
+  const fn = (name) => { const i = main.indexOf(`function ${name}(`); return main.slice(i, main.indexOf('\n}\n', i) + 2); };
+  const loop = main.slice(main.indexOf("  const activeCall = String(settings.myCallsign || '').toUpperCase();\n  for (const rec of records)"), main.indexOf('  const sotaNote = settings.sotaUpload'));
+  const say = main.match(/announceActivationContact\(written, .*\);(?= \} catch)/)[0];
+  const Announce = require('../lib/activation-announce');
+  const run = async (logAs, activeProfile = 'KD9WI') => {
+    const phone = [], shown = [];
+    const src = `${fn('resolveLogAsForSave')}\n${fn('bookOfCopy')}\n${fn('announceActivationContact')}
+      const operatorSettingsFor = () => ({}), written = [], chased = [], afters = []; let first, failure;
+      const saveQsoRecord = async (q) => { const w = resolveLogAsForSave(q); q.to = w ? w.call : 'active'; return { success: true }; };
+      return (async () => { ${loop}\n ${say} return written.map((q) => [q.to, q.bookOf]); })();`;
+    const rec = { callsign: 'N8PFK', band: '20M', frequency: '14250', timeOn: '1200', mySig: 'POTA', mySigInfo: 'US-0001', logAs };
+    const names = { settings: { myCallsign: 'KD9WI', activeProfile }, LogAs, records: [rec], opts: {}, ActivationAnnounce: Announce,
+      listProfiles: () => ctx.profiles, liveActivationMyRefs: () => [{ sig: 'POTA', ref: 'US-0001' }], sotaChaseSummits: () => [],
+      win: { isDestroyed: () => false, webContents: { send: (_c, m) => shown.push(m.qsoDataList.length) } },
+      ContactParks: require('../lib/contact-parks'),
+      remoteServer: { running: true, getSessionContacts: () => [], addSessionContact: (c) => phone.push(c.callsign), sendSessionContacts() {} } };
+    const books = await new Function(...Object.keys(names), src)(...Object.values(names));
+    return { books, phone, shown };
+  };
+  const me = ['active', 'KD9WI'], other = ['W9XYZ', 'W9XYZ'];
+  assert.deepStrictEqual(await run(''), { books: [me], phone: ['N8PFK'], shown: [1] });
+  assert.deepStrictEqual(await run('KD9WI'), { books: [me], phone: ['N8PFK'], shown: [1] });
+  assert.deepStrictEqual(await run('W9XYZ'), { books: [other], phone: [], shown: [1] });
+  assert.deepStrictEqual(await run('W9XYZ,KD9WI'), { books: [other, me], phone: ['N8PFK'], shown: [2] });
+  assert.deepStrictEqual(await run('KD9WI,W9XYZ'), { books: [me, other], phone: ['N8PFK'], shown: [2] });
+});
 test('no request = the active operator', () => {
   assert.strictEqual(LogAs.resolveLogAs('', ctx), null);
   assert.strictEqual(LogAs.resolveLogAs(undefined, ctx), null);
@@ -134,6 +179,7 @@ test('ECHOCAT log-qso passes logAs through, except for a Guest Pass', () => {
   assert.ok(/remoteServer\.sendOperators\(operatorsPayload\(\)\);/.test(main), 'hydrate copy beside spot-hides');
   assert.ok(/'profiles-add', \(_e, callsign\) => \{ const r = addProfile\(callsign\); pushOperatorsToClients\(\);/.test(main));
   assert.ok(/'profiles-archive', \(_e, callsign\) => \{ const r = archiveProfile\(callsign\); pushOperatorsToClients\(\);/.test(main));
+  assert.ok(/function archiveProfile\([\s\S]{0,800}?\n  const unpair = echocatPairing\.unpairOnArchive\(call, remoteServer\);[\s\S]{0,500}?fs\.renameSync\(src, dest\);\n    unpair\(\);/.test(main), 'the phones are unpaired once the folder has moved, not before');
 });
 test('forwardToLogbook and sendToQrzLogbook take the operator\'s settings', () => {
   assert.ok(/function forwardToLogbook\(qsoData, s = settings\) \{/.test(main));
@@ -221,11 +267,69 @@ test('desktop dialog and pop-out: a checkbox per operator, active ticked, none =
     assert.ok(/if \(logAsChosen\(\) === null\) return; \/\/ Log for: nobody ticked/.test(js), 'nobody ticked never saves');
   }
 });
+test('the folder cannot be moved: archiveProfile says so and everything stays paired', () => {
+  const os = require('os');
+  const fn = main.match(/\nfunction archiveProfile\([\s\S]*?\n}\n/)[0];
+  for (const fails of [true, false]) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'potacat-archive-'));
+    const PROFILES_DIR = path.join(root, 'profiles'), dir = (c) => path.join(PROFILES_DIR, c), file = (c) => path.join(dir(c), 'settings.json');
+    const read = (p, f) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return f; } };
+    const write = (p, o) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify(o)); };
+    write(file('K1AAA'), {});
+    write(file('K2BBB'), { pairedDevices: [{ id: 'b', token: 't', expiresAt: null }] });
+    const before = fs.readFileSync(file('K2BBB'), 'utf8');
+    const settings = { activeProfile: 'K1AAA', pairedDevices: [{ id: 'kept', token: 'k', profileCallsign: 'K2BBB' }] };
+    write(file('K1AAA'), settings);
+    const revoked = [], saved = [];
+    const remoteServer = { exportPairedDevices: () => settings.pairedDevices, listPairedDevices: () => [], emit() {}, revokeDevice: (id) => revoked.push(id) };
+    const echocatPairing = require('../main/echocat-pairing')({ onRemoteServer() {}, getSettings: () => settings, saveSettings: (s) => saved.push(s), getWin: () => null,
+      profileDir: dir, profileSettingsPath: file, _readJsonSafe: read, _writeJsonAtomic: write });
+    const fakeFs = { ...fs, renameSync: (x, y) => { if (fails) throw new Error('EPERM'); fs.renameSync(x, y); } };
+    // eslint-disable-next-line no-new-func
+    const r = new Function('fs', 'path', 'profileDir', 'profileDirName', 'settings', 'echocatPairing', 'remoteServer', 'PROFILES_ARCHIVE_DIR', fn + 'return archiveProfile("K2BBB");')(
+      fakeFs, path, dir, (c) => c, settings, echocatPairing, remoteServer, path.join(PROFILES_DIR, '_archived'));
+    assert.strictEqual(r.ok, !fails);
+    assert.deepStrictEqual(revoked.sort(), fails ? [] : ['b', 'kept']);
+    assert.strictEqual(fs.existsSync(path.join(PROFILES_DIR, '_revoked-pairings.json')), !fails);
+    if (fails) { assert.strictEqual(fs.readFileSync(file('K2BBB'), 'utf8'), before); assert.deepStrictEqual(saved, []); }
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+// The Archive button's handler, run with fakes: what the question says, and that Cancel sends nothing.
+async function archiveClick({ list, yes }) {
+  const app = R('renderer/app.js');
+  const from = app.indexOf("    const btn = e.target.closest('[data-act=\"op-archive\"]');");
+  const body = app.slice(from, app.indexOf('\n  });', from));
+  const ask = app.match(/\nasync function confirmArchive\([\s\S]*?\n}\n/)[0];
+  const asked = [], sent = [];
+  // eslint-disable-next-line no-new-func
+  await new Function('e', 'window', 'confirm', 'alert', '_summaryOpRenderManageList', 'refreshSummaryCard', `return (async () => {${ask}${body}\n})();`)(
+    { target: { closest: () => ({ dataset: { call: 'K2BBB' } }) } },
+    { api: { profilesList: list, profilesArchive: async (c) => { sent.push(c); return { ok: true }; } } },
+    (t) => { asked.push(t); return yes; }, () => {}, async () => {}, () => {});
+  return { text: asked.join('|'), sent };
+}
+async function archiveTests() {
+  const { archiveNote } = require('../lib/paired-device-store');
+  const list = async () => ({ archiveNotes: { K2BBB: archiveNote(2), K1AAA: archiveNote(1) } });
+  const no = await archiveClick({ list, yes: false }), yes = await archiveClick({ list, yes: true });
+  const none = await archiveClick({ list: async () => ({ archiveNotes: {} }), yes: false });
+  const unknown = await archiveClick({ list: async () => { throw new Error('no answer'); }, yes: false });
+  test('Archive says the phones are unpaired before it asks, only when there are any; Cancel archives nothing', () => {
+    assert.ok(no.text.includes(archiveNote(2)) && !no.text.includes(archiveNote(1)), no.text);
+    assert.deepStrictEqual(no.sent, []);
+    assert.deepStrictEqual(yes.sent, ['K2BBB']);
+    assert.ok(!/paired/.test(none.text), none.text);
+    assert.ok(/Any phone paired with this operator is unpaired now\./.test(unknown.text), unknown.text);
+  });
+}
 test('ECHOCAT Web: a Both / All choice sends every operator', () => {
   const js = R('renderer/remote.js');
   assert.ok(/function logAsValue\(\) \{ return logAsCall === LOG_AS_ALL \? logAsAllCalls\(\) : logAsCall; \}/.test(js));
   assert.ok(/'Both \(' \+ active \+ ' \+ ' \+ others\[0\] \+ '\)'/.test(js));
 });
 
-console.log(`\n${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+Promise.all([archiveTests().catch((err) => { failed++; console.log('  FAIL ' + err.stack); }), ...pending]).then(() => {
+  console.log(`\n${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+});

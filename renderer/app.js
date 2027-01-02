@@ -3097,8 +3097,7 @@ function winlinkStampRigAudio(rigs) {
     if (r && r.id === currentActiveRigId && window.winlinkListenStamp) r.winlinkListen = window.winlinkListenStamp();
     // The virtual cable VARA is wired to (phase 4): saved on the active rig like its audio devices.
     if (r && r.id === currentActiveRigId && setVaraCableIn && winlinkVaraSection && !winlinkVaraSection.classList.contains('hidden')) {
-      const inputId = setVaraCableIn.value || '', outputId = setVaraCableOut.value || '';
-      r.modemCable = (inputId || outputId) ? { inputId, outputId } : null;
+      r.modemCable = window.VaraCable.picked(r.modemCable, setVaraCableIn.value, setVaraCableOut.value);
     }
   }
   return rigs;
@@ -6651,16 +6650,15 @@ if (setMercuryEnable) {
       let r = null;
       try { r = await window.api.winlinkVaraSetup(kind, devs, labels); } catch (e) { r = { ok: false, error: e.message }; }
       if (btn) btn.disabled = false;
-      if (!r || !r.ok) {
-        varaSetupStatus.style.color = 'var(--accent-red,#e94560)';
-        varaSetupStatus.textContent = (r && r.error) || 'Could not set up VARA';
-        return;
-      }
-      varaSetupStatus.textContent = r.text;
-      // Mirror what main saved so a later Save in this panel keeps it.
-      if (kind === 'fm') { if (setVaraFmEnable) setVaraFmEnable.checked = true; if (setVaraFmPath && !setVaraFmPath.value) setVaraFmPath.value = r.path || ''; }
-      else { if (setVaraHfEnable) setVaraHfEnable.checked = true; if (setVaraHfPath && !setVaraHfPath.value) setVaraHfPath.value = r.path || ''; }
-      if (window.fillVaraCableDevices) window.fillVaraCableDevices(r.cable ? r.cable.inputId || '' : '', r.cable ? r.cable.outputId || '' : '');
+      if (!r || !r.ok) varaSetupStatus.style.color = 'var(--accent-red,#e94560)';
+      varaSetupStatus.textContent = r && r.ok ? r.text : (r && r.error) || 'Could not set up VARA';
+      if (!r || !('rigId' in r)) return; // nothing was saved
+      // Mirror what main saved, a setup that failed after it too, so a later Save in this panel keeps it.
+      const [box, file] = kind === 'fm' ? [setVaraFmEnable, setVaraFmPath] : [setVaraHfEnable, setVaraHfPath];
+      if (box && r.on) box.checked = true; if (file && !file.value) file.value = r.path;
+      for (const x of currentRigs) if (x && x.id === r.rigId) x.modemCable = r.cable;
+      // The two boxes are the active radio's: not when another one was chosen meanwhile.
+      if (r.rigId === currentActiveRigId && window.fillVaraCableDevices) window.fillVaraCableDevices(r.cable ? r.cable.inputId || '' : '', r.cable ? r.cable.outputId || '' : '');
     };
     const varaSetupHf = document.getElementById('vara-setup-hf');
     const varaSetupFm = document.getElementById('vara-setup-fm');
@@ -10277,6 +10275,11 @@ async function _summaryOpOpenManage() {
   if (typeof dlg.showModal === 'function') dlg.showModal();
 }
 
+async function confirmArchive(call) { // says so when the operator has phones, or when that is not known
+  const note = await window.api.profilesList().then((r) => r.archiveNotes[call] || '').catch(() => 'Any phone paired with this operator is unpaired now.');
+  return confirm('Archive operator ' + call + '?' + (note ? '\n\n' + note : '') + '\n\nTheir logbook and settings move to profiles/_archived/ and disappear from the dropdown. You can restore by moving the folder back later.');
+}
+
 async function _summaryOpRenderManageList() {
   const list = document.getElementById('operators-list');
   if (!list) return;
@@ -10762,7 +10765,7 @@ function _wireSummaryCardActionsOnce() {
     if (!btn) return;
     const call = btn.dataset.call;
     if (!call) return;
-    if (!confirm('Archive operator ' + call + '? Their logbook and settings move to profiles/_archived/ and disappear from the dropdown. You can restore by moving the folder back later.')) return;
+    if (!await confirmArchive(call)) return;
     const r = await window.api.profilesArchive(call);
     if (!r || !r.ok) {
       alert('Could not archive: ' + (r && r.error ? r.error : 'unknown'));
