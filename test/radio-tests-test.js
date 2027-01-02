@@ -58,12 +58,12 @@ function start(settings = { catTarget: { type: 'serial' } }) {
 }
 
 test('a serial radio: let go first, then the port; the saved radio is connected again when the port is free', async () => {
-  const t = start();
+  const t = start(), port = require('../lib/serial-path').normalizeSerialPath('COM Port 3'); // tidied to COM3 on Windows only
   fake.port = { answer: (d) => (String(d) === 'FA;' ? 'FA014074000;' : null) };
   assert.deepStrictEqual(await t.ask('test-serial-cat', { portPath: 'COM Port 3', baudRate: 38400, model: 'FT-710' }), { success: true, frequency: '14.074000' });
   assert.deepStrictEqual(fake.log[0], 'let go serial serial CAT test');
-  assert.match(fake.log[1], /^open COM3 38400/);
-  assert.deepStrictEqual(t.after, ['wait COM3 3000', 'connect serial CAT test finished']);
+  assert.ok(fake.log[1].startsWith(`open ${port} 38400`), fake.log[1]);
+  assert.deepStrictEqual(t.after, [`wait ${port} 3000`, 'connect serial CAT test finished']);
 });
 test('no answer with RTS low: RTS/CTS is tried, but never where RTS keys the radio, nor after a port that will not open', async () => {
   const model = 'FTDX10', opens = () => fake.log.filter((l) => /^open/.test(l)).length;
