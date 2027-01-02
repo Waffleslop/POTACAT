@@ -660,6 +660,8 @@ check('main.js: every log write goes through lib/qso-log.js', () => {
     assert.ok(!src.includes(banned), `main.js still calls ${banned}`);
   }
   assert.ok(/cloudBridge\('cloud-sync-now'[\s\S]{0,400}getCloudIpc\(\)\.syncNow\(\)/.test(src), 'mobile Sync Now uses the shared cycle');
+  const given = src.slice(src.indexOf("require('./main/echocat-cloud-account')({"));
+  assert.ok(/getCloudIpc: \(\) => cloudIpc,/.test(given.slice(0, given.indexOf('});'))), 'a device reaches the account');
   assert.ok(!/journal\.clear\(\)/.test(src), 'full upload must not clear pending edits');
 });
 
