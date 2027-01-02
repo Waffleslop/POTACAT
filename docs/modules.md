@@ -27,6 +27,7 @@
 | SSTV | `sstv-gallery.js` | Hold the SSTV picture folder, read the gallery from it, and open and save the SSTV window's files. Sending a picture, template import and sync, and style packs stay in `main.js` |
 | Windows | `map-windows.js`, `spot-windows.js`, `activation-map-window.js`, `conditions-window.js`, `bandspread-window.js` | Open the map, propagation, Spots, DX Cluster, Activation Map, Conditions and Bandspread windows, and pass on what the main window sends them |
 | Windows | `logbook-window.js`, `log-window.js` | Open the Logbook and Log QSO windows. Reading, writing and reviewing contacts stays in `main.js` |
+| Windows | `vfo-window.js` | Open and close the VFO window, switch it between large and small, keep each size's place, and keep it on top. Its commands to the radio stay in `main.js` |
 | Windows | `window-look.js` | Open every window in the theme, with its frame and icon, where it was the last time |
 | ECHOCAT audio | `remote-audio-health.js` | Take the audio window's report that the radio's audio is silent or back, tell the phone, and answer the status push. Audio set-up, the TX meter and everything that keys stay in `main.js` |
 | Application | `launcher.js`, `updates.js`, `tx-at-quit.js` | Manage the remote launcher, check for updates and coordinate transmitter release at shutdown |

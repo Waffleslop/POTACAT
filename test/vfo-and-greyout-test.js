@@ -76,8 +76,8 @@ test('the VFO\'s multi-op lines carry the park and the spot source', () => {
 test('a VFO opened after the tune gets the card: main replays it, the window re-sends it', () => {
   const main = R('main.js');
   assert.ok(/_lastVfoTunedSpot = spot \|\| null;/.test(main), 'main does not keep the last card');
-  const load = slice(main, "vfoPopoutWin.webContents.on('did-finish-load', () => {", '    });');
-  assert.ok(/vfo-tuned-spot', _lastVfoTunedSpot/.test(load), 'not replayed on load');
+  const load = slice(main, 'function sendVfoWindowItsState() {', '\n}');
+  assert.ok(/onLoaded: sendVfoWindowItsState,/.test(main) && /vfo-tuned-spot', _lastVfoTunedSpot/.test(load), 'not replayed on load');
   assert.ok(/window\.api\.onVfoPopoutStatus\(\(open\) => \{[\s\S]{0,500}notifyVfoTunedSpot\(spot\)/.test(app), 'the main window does not re-send on open');
 });
 

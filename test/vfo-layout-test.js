@@ -216,7 +216,7 @@ test('main: the window opens the size it was left, at its width; open state is w
   assert.ok(/if \(settings\.vfoCompact\) \{/.test(h) && /VfoCompact\.miniSize\(\{ saved: settings\.vfoMiniWidth \}\)/.test(h));
   assert.ok(/settings\.vfoMiniWidth = vfoPopoutWin\.getBounds\(\)\.width;/.test(h), 'the operator\'s own width');
   assert.ok(/settings\.vfoPopoutOpen = true; saveSettings\(settings\);/.test(h));
-  assert.ok(/if \(!_appWindowsClosing && settings\.vfoPopoutOpen\) \{ settings\.vfoPopoutOpen = false; saveSettings\(settings\); \}/.test(h));
+  assert.ok(/if \(!isAppClosing\(\) && settings\.vfoPopoutOpen\) \{ settings\.vfoPopoutOpen = false; saveSettings\(settings\); \}/.test(h));
   assert.ok(/catCaps: vfoCatCaps\(\),/.test(main) && /apf: _currentApfState,/.test(main));
 });
 

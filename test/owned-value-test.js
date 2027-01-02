@@ -246,7 +246,8 @@ test('every main/ file that watches the settings is in the list below', () => {
   const fs = require('fs'), dir = require('path').join(__dirname, '..', 'main');
   const watching = fs.readdirSync(dir).filter((f) => fs.readFileSync(dir + '/' + f, 'utf8').includes('settingsOwner.watch(')).map((f) => f.replace('.js', ''));
   // The launcher works on files in the home folder: test/launcher-updates-now-test.js gives it one.
-  assert.deepStrictEqual(watching.filter((f) => f !== 'launcher').sort(), settingsReaders.map(([f]) => String(f)).sort());
+  // The VFO window has its own, test/vfo-window-test.js.
+  assert.deepStrictEqual(watching.filter((f) => f !== 'launcher' && f !== 'vfo-window').sort(), settingsReaders.map(([f]) => String(f)).sort());
 });
 for (const [file, given, look] of settingsReaders) test(`main/${file}.js reads the settings that hold now`, () => {
   const settingsOwner = ownedValue(), read = [];
