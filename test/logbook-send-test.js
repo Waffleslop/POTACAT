@@ -106,6 +106,9 @@ const between = (s, a, b) => { const i = s.indexOf(a); assert.ok(i >= 0, 'missin
 
 test('main: the menu and the send are computed in main, with the existing senders', () => {
   assert.ok(/ipcMain\.handle\('logbook-send-menu', \(\) => \{[\s\S]*?LogbookSend\.menuItems\(settings, \{ tqslFound \}\)/.test(main));
+  // started and registered with the real things, each in its own place
+  assert.ok(/\n  adifExports\.register\(\);/.test(main) && /\n  logbookSend\.register\(\{ lotwUpload, lotwDownloadConfirmations, clublogUpload \}\);/.test(main));
+  assert.ok(/windows, settingsOwner, saveSettings, fillActivationExport,\n\}\);/.test(main) && /sendCatLog, qsoLogPath, rawQsoToQsoData, forwardToLogbook, sendToQrzLogbook,\n\}\);/.test(main));
   const h = between(main, "ipcMain.handle('logbook-send', async", '\n  });\n');
   assert.ok(/LogbookSend\.notReadyReason\(service, settings\)/.test(h), 'refused when not set up');
   assert.ok(/lotwDownloadConfirmations\(\{\}\)/.test(h));
